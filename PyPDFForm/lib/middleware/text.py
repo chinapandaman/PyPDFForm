@@ -7,10 +7,10 @@ Widget class. It represents a text field form field in a PDF document,
 allowing users to enter text.
 """
 
-from typing import Any, Optional
+from typing import Optional
 
-from ..errors import InvalidInputValueError, field_label
 from .base import Widget
+from .rules import FONT_RULES, Boolean, Integer
 
 
 class Text(Widget):
@@ -46,6 +46,14 @@ class Text(Widget):
         "max_length",
     }
     CLEARABLE_PROPERTIES = Widget.CLEARABLE_PROPERTIES | {"alignment", "max_length"}
+    PROPERTY_RULES = {
+        **Widget.PROPERTY_RULES,
+        **FONT_RULES,
+        "comb": Boolean(),
+        "alignment": Integer(0, 2),
+        "multiline": Boolean(),
+        "max_length": Integer(minimum=1),
+    }
 
     def __init__(
         self,
@@ -64,10 +72,12 @@ class Text(Widget):
                 `/Helv`. Defaults to None.
             font_size (float): The font size of the text field, where 0 sizes
                 the text to fit. Defaults to None.
-            font_color (tuple): The RGB font color of the text field. Defaults
+            font_color (tuple): The RGB font color of the text field, each
+                component from 0 to 1. A list is stored as a tuple. Defaults
                 to None.
             comb (bool): Whether the text field is a comb field. Defaults to None.
-            alignment (str): The alignment of the text field. Defaults to None.
+            alignment (int): The alignment of the text field: 0 for left, 1
+                for center, or 2 for right. Defaults to None.
             multiline (bool): Whether the text field is multiline. Defaults to None.
             max_length (int): The maximum length of the text field. Defaults to None.
         """
@@ -91,38 +101,6 @@ class Text(Widget):
         self.alignment: Optional[int] = None
         self.multiline: Optional[bool] = None
         self.max_length: Optional[int] = None
-
-    def prepare_property(self, name: str, value: Any) -> tuple[Any, Any]:
-        """
-        Validates a hooked property value before the text field changes.
-
-        An integer maximum length must be at least one, and an integer
-        alignment must be 0, 1, or 2, since reopening the PDF reports other
-        values as None.
-
-        Args:
-            name (str): The name of the property.
-            value (Any): The proposed value of the property.
-
-        Returns:
-            tuple[Any, Any]: The value to store on the widget and the value to
-                pass to the property's hook.
-
-        Raises:
-            InvalidInputError: Raised when a property read back from the PDF
-                is set to None, or geometry is not a number, which is also a
-                `TypeError`, or when an integer maximum length is less than
-                one, or an integer alignment isn't 0, 1, or 2, which is also a
-                `ValueError`.
-        """
-        if name == "max_length" and isinstance(value, int) and value < 1:
-            msg = f"{field_label(self.name, self)} max_length must be at least 1."
-            raise InvalidInputValueError(msg)
-        if name == "alignment" and isinstance(value, int) and value not in (0, 1, 2):
-            msg = f"{field_label(self.name, self)} alignment must be 0, 1, or 2."
-            raise InvalidInputValueError(msg)
-
-        return super().prepare_property(name, value)
 
     @property
     def value(self) -> str:

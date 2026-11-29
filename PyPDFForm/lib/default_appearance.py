@@ -17,7 +17,7 @@ one; reading such a string gives no value instead.
 import re
 from collections.abc import Callable, Iterator
 from contextlib import suppress
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from fractions import Fraction
 from typing import List, NamedTuple, Optional
 
@@ -251,33 +251,26 @@ def _parse(default_appearance: str, change: str) -> List[_Operation]:
     return operations
 
 
-def _format_number(value: object, change: str) -> str:
+def _format_number(value: int | float) -> str:
     """
     Writes a number in the decimal form of a PDF number.
 
     A value whose text already has that form, such as `12` or `30.5`, is
-    written as it is, and other numbers, such as `1e-05` or `１２` written
-    with digits other than ASCII, are written in that form, as `0.00001` and
-    `12`.
+    written as it is, and other numbers, such as `1e-05`, are written in that
+    form, as `0.00001`. The text is that of the numeric value, not the
+    value's own `str()`, so a subclass such as a float `Enum` is written as
+    its number. Values are checked when they are assigned to the widget, so
+    the number is finite.
 
     Args:
-        value (object): The number.
-        change (str): What is being changed, such as `font size`, for errors.
+        value (int | float): The number, an `int` or `float` or a subclass.
 
     Returns:
         str: The number as PDF text.
-
-    Raises:
-        ValueError: If the value has no decimal form, such as infinity.
     """
-    text = str(value)
+    text = int.__repr__(value) if isinstance(value, int) else float.__repr__(value)
     if not _NUMBER_PATTERN.fullmatch(text):
-        with suppress(InvalidOperation):
-            text = format(Decimal(text), "f")
-
-    if not _NUMBER_PATTERN.fullmatch(text):
-        msg = f"Cannot change the {change}: {value!r} is not a number a PDF can store."
-        raise InvalidInputValueError(msg)
+        text = format(Decimal(text), "f")
 
     return text
 
@@ -507,11 +500,11 @@ def change_font_size(default_appearance: object, font_size: float) -> str | byte
         str | bytes: The changed `/DA`, as bytes when it was a byte string.
 
     Raises:
-        ValueError: If the size has no decimal form, or the `/DA` can't be
-            read or has no `Tf` operation with a font and a numeric size.
+        ValueError: If the `/DA` can't be read or has no `Tf` operation with
+            a font and a numeric size.
     """
     return _replace_font_operands(
-        default_appearance, "font size", 1, _format_number(font_size, "font size")
+        default_appearance, "font size", 1, _format_number(font_size)
     )
 
 
@@ -575,28 +568,18 @@ def change_font_color(default_appearance: object, font_color: tuple) -> str | by
 
     Args:
         default_appearance (object): The resolved `/DA` value.
-        font_color (tuple): The RGB color, each component from 0 to 1, as a
-            tuple or list of three numbers.
+        font_color (tuple): The RGB color, three numbers from 0 to 1, as the
+            widget's `font_color` rule checks it.
 
     Returns:
         str | bytes: The changed `/DA`, as bytes when it was a byte string.
 
     Raises:
-        ValueError: If the color doesn't have three components, or a component
-            has no decimal form, or the `/DA` can't be read, or a gray, RGB, or
-            CMYK fill color operation doesn't have the number of numeric
-            operands it takes.
+        ValueError: If the `/DA` can't be read, or a gray, RGB, or CMYK fill
+            color operation doesn't have the number of numeric operands it
+            takes.
     """
-    if not isinstance(font_color, (tuple, list)) or len(font_color) != 3:
-        msg = (
-            f"Cannot change the font color: {font_color!r} is not an RGB color "
-            "with three components."
-        )
-        raise InvalidInputValueError(msg)
-    color = (
-        " ".join(_format_number(each, "font color") for each in font_color)
-        + f" {_RGB_OPERATOR}"
-    )
+    color = " ".join(_format_number(each) for each in font_color) + f" {_RGB_OPERATOR}"
 
     return _rewrite(
         default_appearance,

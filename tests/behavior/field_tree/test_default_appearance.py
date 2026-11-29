@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import decimal
+from enum import Enum
 from io import BytesIO
 
 import pytest
@@ -208,13 +209,30 @@ def test_change_inherited_dropdown_default_appearance(
             (1e-5, 0, 2.5e-7),
             "/Arial 12 Tf 0.00001 0 0.00000025 rg",
         ),
-        # digits of other scripts are written as ASCII digits
-        ("/Arial 9 Tf 0 g", "font_size", "\uff11\uff12", "/Arial 12 Tf 0 g"),
+        # subclasses are written as their numbers, whatever their str() gives
+        (
+            "/Arial 9 Tf 0 g",
+            "font_size",
+            Enum("FontSize", [("BODY", 12.0)], type=float).BODY,
+            "/Arial 12.0 Tf 0 g",
+        ),
+        (
+            "/Arial 9 Tf 0 g",
+            "font_size",
+            type("Size", (float,), {"__str__": lambda self: "NaN"})(14),
+            "/Arial 14.0 Tf 0 g",
+        ),
+        (
+            "/Arial 9 Tf 0 g",
+            "font_size",
+            type("Size", (int,), {"__str__": lambda self: "big"})(10),
+            "/Arial 10 Tf 0 g",
+        ),
         (
             "/Arial 9 Tf 0 g",
             "font_color",
-            ("\uff10", "\uff10", "\uff11"),
-            "/Arial 9 Tf 0 0 1 rg",
+            (type("Part", (float,), {"__str__": lambda self: "NaN"})(0.5), 0, 1),
+            "/Arial 9 Tf 0.5 0 1 rg",
         ),
         ("/Arial 9 Tf 0 g", "font", "/My#20Font", "/My#20Font 9 Tf 0 g"),
         # the CLI passes a list
@@ -322,12 +340,6 @@ def test_default_appearance_in_any_decimal_context(template_stream):
         ("/Helv 12 Tf [2 3 0 d", "font_size", 20, r"unclosed '\['"),
         ("/Helv 12 Tf 2] 0 d", "font_size", 20, r"unexpected '\]'"),
         ("[/Helv] 12 Tf", "font", "/Cour", "needs a font and a font size"),
-        ("/Helv 12 Tf 0 g", "font_size", float("inf"), "is not a number a PDF"),
-        ("/Helv 12 Tf 0 g", "font_color", (float("nan"), 0, 0), "is not a number"),
-        ("/Helv 12 Tf 0 g", "font_color", (1, 0, "red"), "is not a number"),
-        ("/Helv 12 Tf 0 g", "font_color", (1, 0), "with three components"),
-        ("/Helv 12 Tf 0 g", "font_color", (1, 0, 0, 0), "with three components"),
-        ("/Helv 12 Tf 0 g", "font_color", 0.5, "with three components"),
         ("/Helv 12 Tf 0 g", "font", "/My Font", "is not a PDF name"),
         ("/Helv 12 Tf 0 g", "font", "/\u4e2d", "is not a PDF name"),
         ("/Helv 12 Tf 0 g", "font", "/Arial#", "is not a PDF name"),

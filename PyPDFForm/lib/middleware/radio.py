@@ -59,9 +59,11 @@ class Radio(Checkbox):
                 pass to the property's hook.
 
         Raises:
-            InvalidInputError: Raised when a property read back from the PDF
-                is set to None, or geometry is not a number. It is also a
-                `TypeError`.
+            InvalidInputError: Raised when a property that can't be cleared
+                is set to None, or a value is of the wrong type, such as
+                geometry that isn't a number, which is also a `TypeError`, or
+                when a value is out of range or not finite, which is also a
+                `ValueError`.
         """
         value, hook_value = super().prepare_property(name, value)
         if name in self.GEOMETRY_PROPERTIES & self.READ_PROPERTIES:

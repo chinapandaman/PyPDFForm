@@ -296,8 +296,16 @@ def test_bulk_create_fields_does_not_duplicate_widgets():
     assert widget_count == len(fields)
 
 
+@pytest.mark.parametrize(
+    "failing",
+    [
+        Fields.TextField("new_text", 1, "100", 100),
+        # rejected when it is applied to the created field
+        Fields.TextField("new_text", 1, 100, 100, alignment=1.5),
+    ],
+)
 def test_bulk_create_fields_failure_creates_nothing(
-    template_stream, assert_widgets_match_output
+    template_stream, failing, assert_widgets_match_output
 ):
     obj = PdfWrapper(template_stream)
     obj.widgets["test"].x = 200
@@ -306,12 +314,7 @@ def test_bulk_create_fields_failure_creates_nothing(
 
     # the image field is created before the text field fails
     with pytest.raises(TypeError):
-        obj.bulk_create_fields(
-            [
-                Fields.ImageField("new_image", 1, 100, 100),
-                Fields.TextField("new_text", 1, "100", 100),
-            ]
-        )
+        obj.bulk_create_fields([Fields.ImageField("new_image", 1, 100, 100), failing])
 
     assert obj.widgets == widgets
     assert obj.read() == original

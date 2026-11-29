@@ -9,6 +9,7 @@ Widget class. It represents a checkbox form field in a PDF document.
 from typing import Any, Optional
 
 from .base import Widget
+from .rules import Number
 
 
 class Checkbox(Widget):
@@ -22,6 +23,7 @@ class Checkbox(Widget):
 
     TYPE_SPECIFIC_PROPERTIES = frozenset({"size"})
     GEOMETRY_PROPERTIES = Widget.GEOMETRY_PROPERTIES | {"size"}
+    PROPERTY_RULES = {**Widget.PROPERTY_RULES, "size": Number(minimum=0)}
 
     def __init__(
         self,
@@ -61,8 +63,9 @@ class Checkbox(Widget):
             value (Any): The value to set for the attribute.
 
         Raises:
-            InvalidInputError: Raised when the size is None or not a number.
-                It is also a `TypeError`.
+            InvalidInputError: Raised when the size is None or not a number,
+                which is also a `TypeError`, or is negative or not finite,
+                which is also a `ValueError`.
         """
         constructed = name in self.__dict__
         super().__setattr__(name, value)

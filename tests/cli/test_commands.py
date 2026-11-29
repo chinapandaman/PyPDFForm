@@ -15,6 +15,8 @@ from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
 from PyPDFForm.cli.root import cli_app
+from PyPDFForm.cli.common import load_data_file
+from PyPDFForm.cli.schemas.update import RENAME_SCHEMA
 from PyPDFForm.lib.constants import (
     DA,
     AcroForm,
@@ -178,3 +180,75 @@ def test_remove_fields_cli_widget_not_in_catalog(template_stream, tmp_path):
             for page in pdf.pages
             for annot in page.get("/Annots", [])
         )
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize(
+    ("command", "data", "key", "name", "expected"),
+    [
+        (
+            ["update", "field", "PDF", "--field", "test_1", "--alignment", "1.0"],
+            None,
+            "test_1",
+            "alignment",
+            1,
+        ),
+        (
+            ["update", "field", "PDF"],
+            {"test_1": {"max_length": 4.0}},
+            "test_1",
+            "max_length",
+            4,
+        ),
+        (["fill", "PDF", "--radio_1", "1.0"], None, "radio_1", "value", 1),
+        (["fill", "PDF", "--dropdown_1", "1.0"], None, "dropdown_1", "value", 1),
+        (
+            ["create", "field", "PDF"],
+            {
+                "text": [
+                    {
+                        "name": "new",
+                        "page_number": 1.0,
+                        "x": 9,
+                        "y": 9,
+                        "alignment": 1.0,
+                    }
+                ]
+            },
+            "new",
+            "alignment",
+            1,
+        ),
+    ],
+)
+def test_cli_integer_written_as_float(
+    sample_template_with_dropdown, tmp_path, command, data, key, name, expected
+):
+    # JSON Schema accepts 1.0 as an integer, and the library only an int
+    path = tmp_path / "input.pdf"
+    path.write_bytes(sample_template_with_dropdown)
+    output = tmp_path / "output.pdf"
+    args = [str(path) if each == "PDF" else each for each in command]
+    args += ["-o", str(output)]
+    if data is not None:
+        data_path = tmp_path / "data.json"
+        data_path.write_text(json.dumps(data))
+        args += ["-f", str(data_path)]
+
+    result = CliRunner().invoke(cli_app, args)
+
+    assert result.exit_code == 0, result.output
+    assert getattr(PdfWrapper(str(output)).widgets[key], name) == expected
+
+
+@pytest.mark.cli_test
+def test_cli_integer_in_additional_properties(tmp_path):
+    # renaming compares the index, so 1.0 already renamed the same widget,
+    # but its schema gives the index under additionalProperties
+    path = tmp_path / "data.json"
+    path.write_text(json.dumps([{"test": {"new_key": "new", "index": 1.0}}]))
+
+    data = load_data_file(path, RENAME_SCHEMA, "--file")
+
+    assert data == [{"test": {"new_key": "new", "index": 1}}]
+    assert type(data[0]["test"]["index"]) is int

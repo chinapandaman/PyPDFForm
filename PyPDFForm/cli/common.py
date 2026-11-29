@@ -8,6 +8,7 @@ into the objects expected by `PdfWrapper` methods.
 """
 
 import json
+import re
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Any, Iterator, NoReturn
@@ -15,6 +16,7 @@ from typing import Annotated, Any, Iterator, NoReturn
 import typer
 import yaml
 from jsonschema import ValidationError, validate
+from jsonschema.validators import validator_for
 
 from .. import (
     InvalidInputError,
@@ -213,6 +215,73 @@ def _input_file_kind(data: Path) -> str:
     return "JSON"
 
 
+def _subschemas(schema: dict, key: str) -> Iterator[dict]:
+    """
+    Gives the schemas that apply to a property of an object.
+
+    As in JSON Schema validation, these are the schema of the property, the
+    schema of each pattern the key matches, and otherwise the schema for
+    additional properties.
+
+    Args:
+        schema (dict): The schema of the object.
+        key (str): The name of the property.
+
+    Yields:
+        dict: Each schema that applies to the property's value.
+    """
+    matched = False
+    if key in schema.get("properties", {}):
+        matched = True
+        yield schema["properties"][key]
+    for pattern, each in schema.get("patternProperties", {}).items():
+        if re.search(pattern, key):
+            matched = True
+            yield each
+    additional = schema.get("additionalProperties")
+    if not matched and isinstance(additional, dict):
+        yield additional
+
+
+def _integers_as_int(data: Any, schema: Any, validator: type) -> Any:
+    """
+    Gives validated data with each number its schema types as an integer as an int.
+
+    JSON Schema accepts a number without a fractional part, such as `1.0`, as
+    an integer, and YAML and JSON read it as a float, but PyPDFForm accepts
+    only an `int` where it needs an integer, such as for `alignment`. The data
+    is walked along its schema: object properties, array items, and the first
+    branch of `anyOf` that the value matches.
+
+    Args:
+        data (Any): Data that passed validation against the schema.
+        schema (Any): The schema of the data.
+        validator (type): The JSON Schema validator class for the schema.
+
+    Returns:
+        Any: The data, with such numbers as integers.
+    """
+    if not isinstance(schema, dict):
+        return data
+    for branch in schema.get("anyOf", ()):
+        if validator(branch).is_valid(data):
+            data = _integers_as_int(data, branch, validator)
+            break
+    if isinstance(data, float) and schema.get("type") == "integer":
+        return int(data)
+    if isinstance(data, dict):
+        result = {}
+        for key, value in data.items():
+            for each in _subschemas(schema, key):
+                value = _integers_as_int(value, each, validator)
+            result[key] = value
+        return result
+    if isinstance(data, list):
+        return [_integers_as_int(each, schema.get("items"), validator) for each in data]
+
+    return data
+
+
 def _validate_input_data(
     input_data: Any,
     schema: dict,
@@ -221,6 +290,9 @@ def _validate_input_data(
 ) -> Any:
     """
     Validates parsed CLI input against a JSON schema.
+
+    A number that the schema accepts as an integer, such as `1.0`, is given
+    as an `int`, as `_integers_as_int` describes.
 
     Args:
         input_data (Any): Parsed input data to validate.
@@ -245,7 +317,7 @@ def _validate_input_data(
             cause=exc,
         )
 
-    return input_data
+    return _integers_as_int(input_data, schema, validator_for(schema))
 
 
 def load_data_file(data: Path, schema: dict, param_hint: str) -> Any:

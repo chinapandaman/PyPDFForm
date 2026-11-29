@@ -339,9 +339,9 @@ def test_register_bad_fonts(tmp_path):
 @pytest.mark.parametrize(
     ("key", "name", "value", "builtin", "message"),
     [
-        ("test", "x", "1", TypeError, "Text field 'test': Geometry values must"),
+        ("test", "x", "1", TypeError, "Text field 'test' property 'x' must be"),
         ("test", "readonly", None, TypeError, "Text field 'test' property"),
-        ("test", "alignment", 3, ValueError, "Text field 'test' alignment"),
+        ("test", "alignment", 3, ValueError, "Text field 'test' property 'alignment'"),
         ("check", "max_length", 5, AttributeError, "Checkbox field 'check' does"),
     ],
 )

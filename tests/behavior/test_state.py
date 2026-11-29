@@ -179,7 +179,7 @@ def test_assigned_choices_are_a_snapshot(
     assert_widgets_match_output(obj)
 
     # choices that can't be read raise before the widget changes
-    with pytest.raises(ValueError, match="too many values to unpack"):
+    with pytest.raises(ValueError, match="choice 0 must have two items, not 3"):
         obj.widgets["dropdown_1"].choices = [("a", "b", "c")]
     assert obj.widgets["dropdown_1"].choices == ("bar", "foo")
     assert not obj.widgets["dropdown_1"].hooks_to_trigger

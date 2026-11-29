@@ -11,12 +11,8 @@ and schema definition.
 from dataclasses import dataclass
 from typing import Any, List, Optional, TextIO
 
-from ..errors import (
-    InvalidInputAttributeError,
-    InvalidInputTypeError,
-    field_label,
-    naming_field,
-)
+from ..errors import InvalidInputAttributeError, InvalidInputTypeError, field_label
+from .rules import Boolean, Number, Script, String
 
 
 @dataclass(frozen=True)
@@ -51,9 +47,12 @@ class Widget:
     Attributes:
         TYPE_SPECIFIC_PROPERTIES (frozenset): Properties supported only by this
             widget type and its subclasses. Subclasses declare their own.
-        GEOMETRY_PROPERTIES (frozenset): Coordinates and dimensions, which must
-            be integers or floats and can't be None. Subclasses add their own,
-            such as `size`.
+        GEOMETRY_PROPERTIES (frozenset): Coordinates and dimensions.
+            Subclasses add their own, such as `size`. A radio group stores
+            the ones read back from the PDF as one value per option.
+        PROPERTY_RULES (dict): The rule that checks the values of each hooked
+            property, from `rules.py`, such as `Boolean()` for `readonly`.
+            Subclasses add rules for their own properties.
         READ_PROPERTIES (frozenset): Hooked properties read back from the PDF
             when a wrapper is opened, by the `_populate_*` functions in
             `template.py`. Other hooked properties, such as fonts and
@@ -67,6 +66,27 @@ class Widget:
 
     TYPE_SPECIFIC_PROPERTIES = frozenset()
     GEOMETRY_PROPERTIES = frozenset({"x", "y", "width", "height"})
+    PROPERTY_RULES = {
+        "x": Number(),
+        "y": Number(),
+        "width": Number(minimum=0),
+        "height": Number(minimum=0),
+        "readonly": Boolean(),
+        "required": Boolean(),
+        "hidden": Boolean(),
+        "tooltip": String(),
+        **{
+            f"on_{event}_javascript": Script()
+            for event in (
+                "hovered_over",
+                "hovered_off",
+                "mouse_pressed",
+                "mouse_released",
+                "focused",
+                "blurred",
+            )
+        },
+    }
     READ_PROPERTIES = GEOMETRY_PROPERTIES | {
         "readonly",
         "required",
@@ -156,9 +176,9 @@ class Widget:
         is constructed, assigning a hooked property validates the value with
         `prepare_property` and queues a hook that applies it to the PDF on the
         next read. The property's committed value is kept until the hook is
-        applied or reverted. None queues a hook only for clearable properties.
-        Type-specific properties that the widget does not support are rejected
-        before any change.
+        applied or reverted. None is accepted only for clearable properties,
+        whose hook then clears the property. Type-specific properties that the
+        widget does not support are rejected before any change.
 
         Args:
             name (str): The name of the attribute.
@@ -167,10 +187,10 @@ class Widget:
         Raises:
             InvalidInputError: Raised when the widget type does not support
                 the property, which is also an `AttributeError`; when a
-                property read back from the PDF is set to None, or geometry is
-                not a number, which is also a `TypeError`; or when a value is
-                outside its valid range, which is also a `ValueError`. The
-                error names the field.
+                property that can't be cleared is set to None, or a value is
+                of the wrong type, which is also a `TypeError`; or when a value
+                is out of range, not finite, or of the wrong length, which is
+                also a `ValueError`. The error names the field.
         """
         self.check_property_supported(name)
 
@@ -180,9 +200,8 @@ class Widget:
         )
         if hook is not None:
             value, hook_value = self.prepare_property(name, value)
-            if hook_value is not None or name in self.CLEARABLE_PROPERTIES:
-                self._committed_values.setdefault(name, self.__dict__[name])
-                self.hooks_to_trigger.append((hook, hook_value))
+            self._committed_values.setdefault(name, self.__dict__[name])
+            self.hooks_to_trigger.append((hook, hook_value))
 
         super().__setattr__(name, value)
 
@@ -192,9 +211,13 @@ class Widget:
 
         Properties read back from the PDF must be values the PDF can store, so
         reopening the PDF reports the same value. None is accepted only for
-        clearable properties, and an empty tooltip clears the tooltip. Geometry
-        must be an integer or float. Subclasses can validate their own
-        properties and change how a value is stored.
+        clearable properties, such as `tooltip`, so a property that None can't
+        remove from the PDF, such as a JavaScript action, never reads None
+        while the PDF has a value. An empty tooltip clears the tooltip. Other
+        values are checked by the property's rule in `PROPERTY_RULES`, which
+        also gives the value to store, such as a color list as a tuple.
+        Subclasses can validate their own properties and change how a value is
+        stored.
 
         Args:
             name (str): The name of the property.
@@ -205,43 +228,23 @@ class Widget:
                 pass to the property's hook.
 
         Raises:
-            InvalidInputError: Raised when a property read back from the PDF
-                is set to None, or geometry is not a number. The error names
-                the field and is also a `TypeError`.
+            InvalidInputError: Raised when a property that can't be cleared
+                is set to None, or a value is of the wrong type, which is also
+                a `TypeError`, or when a value is out of range, not finite, or
+                of the wrong length, which is also a `ValueError`. The error
+                names the field and the property.
         """
+        subject = f"{field_label(self.name, self)} property '{name}'"
         if value is None:
-            if (
-                name in self.READ_PROPERTIES | self.GEOMETRY_PROPERTIES
-                and name not in self.CLEARABLE_PROPERTIES
-            ):
-                msg = (
-                    f"{field_label(self.name, self)} property '{name}' cannot be None."
-                )
+            if name not in self.CLEARABLE_PROPERTIES:
+                msg = f"{subject} cannot be None."
                 raise InvalidInputTypeError(msg)
-        elif name in self.GEOMETRY_PROPERTIES:
-            with naming_field(field_label(self.name, self)):
-                self.validate_geometry_value(value)
-        elif name == "tooltip" and value == "":
-            value = None
+        else:
+            value = self.PROPERTY_RULES[name].check(value, subject)
+            if name == "tooltip" and value == "":
+                value = None
 
         return value, value
-
-    @staticmethod
-    def validate_geometry_value(value: Any) -> None:
-        """
-        Validates a scalar coordinate or dimension.
-
-        Args:
-            value (Any): The coordinate or dimension to validate.
-
-        Raises:
-            InvalidInputError: If the value is not an integer or float, or is a
-                boolean. It is also a `TypeError`.
-        """
-        # bool subclasses int, so the numeric type check alone would accept booleans.
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            msg = "Geometry values must be integers or floats; booleans are invalid."
-            raise InvalidInputTypeError(msg)
 
     def save_state(self) -> dict:
         """
