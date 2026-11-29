@@ -51,6 +51,7 @@ from .constants import (
     U,
     Widget,
 )
+from .errors import UnsupportedFeatureValueError, field_label, naming_field
 from .patterns import get_widget_key
 from .utils import (
     get_array,
@@ -98,8 +99,9 @@ def remove_widgets_by_keys(
         bytes: The updated PDF stream with the matching fields removed.
 
     Raises:
-        ValueError: If the `/Parent` chain of a field or widget to remove has a
-            cycle.
+        UnsupportedFeatureError: If the `/Parent` chain of a field or widget
+            to remove has a cycle. The error names the field and is also a
+            `ValueError`.
     """
     if not keys:
         return pdf
@@ -134,7 +136,8 @@ def remove_widgets_by_keys(
 
     # every match first, so that a cycle raises before anything is detached
     for each in matched.values():
-        _check_parent_chain(each)
+        with naming_field(field_label(get_widget_key(each, use_full_widget_name))):
+            _check_parent_chain(each)
 
     detached = {}
     for field in matched.values():
@@ -281,14 +284,15 @@ def _check_parent_chain(obj: DictionaryObject) -> None:
         obj (DictionaryObject): A field or widget annotation.
 
     Raises:
-        ValueError: If the chain reaches an object a second time.
+        UnsupportedFeatureError: If the chain reaches an object a second
+            time. It is also a `ValueError`.
     """
     seen = set()
     node: Optional[DictionaryObject] = obj
     while node is not None:
         if id(node) in seen:
             msg = "Cannot remove the field: the /Parent chain of the field has a cycle."
-            raise ValueError(msg)
+            raise UnsupportedFeatureValueError(msg)
         seen.add(id(node))
         node = get_dictionary(node, Parent)
 

@@ -448,7 +448,10 @@ def test_change_font_to_unknown_name(
     widget.font_size = 20
     widget.font = font
 
-    with pytest.raises(ValueError, match=f"^Cannot change the font: '{font}' is not"):
+    label = f"{type(widget).__name__} field '{key}'"
+    with pytest.raises(
+        ValueError, match=f"^{label}: Cannot change the font: '{font}' is not"
+    ):
         obj.read()
 
     assert (widget.font, widget.font_size) == read_style

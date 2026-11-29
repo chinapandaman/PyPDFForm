@@ -13,7 +13,13 @@ import json
 import typer
 
 from .. import PdfWrapper
-from .common import FIELD_NAME, INPUT_PDF, get_widget, without_unnamed
+from .common import (
+    FIELD_NAME,
+    INPUT_PDF,
+    get_widget,
+    library_errors,
+    without_unnamed,
+)
 
 inspect_cli = typer.Typer(
     context_settings={"help_option_names": ["--help", "-h"]}, no_args_is_help=True
@@ -39,7 +45,9 @@ def title(
             options in `ctx.obj`.
         pdf (Path): Input PDF path.
     """
-    typer.echo(PdfWrapper(str(pdf), **ctx.obj).title)
+    with library_errors():
+        title_value = PdfWrapper(str(pdf), **ctx.obj).title
+    typer.echo(title_value)
 
 
 @inspect_cli.command(
@@ -62,7 +70,8 @@ def schema(
             options in `ctx.obj`.
         pdf (Path): Input PDF path.
     """
-    form_schema = PdfWrapper(str(pdf), **ctx.obj).schema
+    with library_errors():
+        form_schema = PdfWrapper(str(pdf), **ctx.obj).schema
     form_schema["properties"] = without_unnamed(form_schema["properties"])
     typer.echo(json.dumps(form_schema))
 
@@ -87,7 +96,9 @@ def data(
             options in `ctx.obj`.
         pdf (Path): Input PDF path.
     """
-    typer.echo(json.dumps(without_unnamed(PdfWrapper(str(pdf), **ctx.obj).data)))
+    with library_errors():
+        form_data = PdfWrapper(str(pdf), **ctx.obj).data
+    typer.echo(json.dumps(without_unnamed(form_data)))
 
 
 @inspect_cli.command(
@@ -111,7 +122,9 @@ def sample(
             options in `ctx.obj`.
         pdf (Path): Input PDF path.
     """
-    typer.echo(json.dumps(without_unnamed(PdfWrapper(str(pdf), **ctx.obj).sample_data)))
+    with library_errors():
+        sample_data = PdfWrapper(str(pdf), **ctx.obj).sample_data
+    typer.echo(json.dumps(without_unnamed(sample_data)))
 
 
 @inspect_cli.command(
@@ -139,7 +152,9 @@ def location(
     Raises:
         typer.BadParameter: Raised when the requested field does not exist.
     """
-    f = get_widget(PdfWrapper(str(pdf), **ctx.obj), field, "--field")
+    with library_errors():
+        obj = PdfWrapper(str(pdf), **ctx.obj)
+    f = get_widget(obj, field, "--field")
 
     typer.echo(
         json.dumps(

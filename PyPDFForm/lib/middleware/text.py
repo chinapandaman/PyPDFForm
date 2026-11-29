@@ -9,6 +9,7 @@ allowing users to enter text.
 
 from typing import Any, Optional
 
+from ..errors import InvalidInputValueError
 from .base import Widget
 
 
@@ -108,17 +109,18 @@ class Text(Widget):
                 pass to the property's hook.
 
         Raises:
-            TypeError: Raised when a property read back from the PDF is set to
-                None, or geometry is not a number.
-            ValueError: Raised when an integer maximum length is less than one,
-                or an integer alignment isn't 0, 1, or 2.
+            InvalidInputError: Raised when a property read back from the PDF
+                is set to None, or geometry is not a number, which is also a
+                `TypeError`, or when an integer maximum length is less than
+                one, or an integer alignment isn't 0, 1, or 2, which is also a
+                `ValueError`.
         """
         if name == "max_length" and isinstance(value, int) and value < 1:
             msg = f"Text field '{self.name}' max_length must be at least 1."
-            raise ValueError(msg)
+            raise InvalidInputValueError(msg)
         if name == "alignment" and isinstance(value, int) and value not in (0, 1, 2):
             msg = f"Text field '{self.name}' alignment must be 0, 1, or 2."
-            raise ValueError(msg)
+            raise InvalidInputValueError(msg)
 
         return super().prepare_property(name, value)
 

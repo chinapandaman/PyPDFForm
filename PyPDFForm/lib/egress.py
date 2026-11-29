@@ -60,6 +60,7 @@ from .constants import (
     WinAnsiEncoding,
     XObject,
 )
+from .errors import OutputOSError
 from .field_tree import is_widget_annotation, share_inline_objects
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
@@ -100,7 +101,7 @@ def write_path(dest: str | bytes | os.PathLike, content: bytes) -> None:
     else:
         if not stat.S_ISREG(destination_stat.st_mode):
             message = "The output destination must be a regular file."
-            raise OSError(message)
+            raise OutputOSError(message)
         mode = stat.S_IMODE(destination_stat.st_mode)
 
     temporary_path = None
@@ -111,7 +112,7 @@ def write_path(dest: str | bytes | os.PathLike, content: bytes) -> None:
             temporary_path = output.name
             if output.write(content) != len(content):
                 message = "The temporary PDF write was incomplete."
-                raise OSError(message)
+                raise OutputOSError(message)
 
         if mode is not None:
             os.chmod(temporary_path, mode)

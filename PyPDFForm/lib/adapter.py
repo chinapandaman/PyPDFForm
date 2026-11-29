@@ -14,6 +14,8 @@ from os import PathLike
 from os.path import isfile
 from typing import Any, BinaryIO
 
+from .errors import InvalidInputTypeError
+
 
 def readable(obj: Any) -> bool:
     """
@@ -56,7 +58,8 @@ def fp_or_f_obj_or_stream_to_stream(
     Raises:
         OSError: If a file path cannot be opened, such as ``FileNotFoundError``
             for a missing path.
-        TypeError: If the input is not bytes, a file path, or a readable object.
+        InvalidInputError: If the input is not bytes, a file path, or a
+            readable object. It is also a `TypeError`.
     """
     # not cached to handle writing to the same disk file
     if isinstance(fp_or_f_obj_or_stream, bytes):
@@ -71,7 +74,7 @@ def fp_or_f_obj_or_stream_to_stream(
 
     else:
         msg = f"Expected bytes, a file path, or a readable binary stream, got {type(fp_or_f_obj_or_stream).__name__}."
-        raise TypeError(msg)
+        raise InvalidInputTypeError(msg)
     return result
 
 

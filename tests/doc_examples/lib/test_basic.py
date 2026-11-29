@@ -3,7 +3,9 @@
 import os
 from io import BytesIO
 
-from PyPDFForm import PdfWrapper
+import pytest
+
+from PyPDFForm import InvalidInputError, PdfWrapper
 
 
 def test_create_pdf_wrapper(static_pdfs):
@@ -67,3 +69,14 @@ def test_write_io(static_pdfs):
     buff.seek(0)
 
     assert buff.read() == pdf.read()
+
+
+def test_handle_errors(static_pdfs):
+    pdf = PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf"))
+
+    with pytest.raises(InvalidInputError) as error:
+        pdf.widgets["check"].max_length = 5
+
+    assert str(error.value) == (
+        "Checkbox field 'check' does not support property 'max_length'."
+    )

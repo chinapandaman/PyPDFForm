@@ -12,7 +12,13 @@ import typer
 
 from .. import PdfWrapper
 from ..lib.field_tree import get_field_keys
-from .common import FIELD_NAMES, INPUT_PDF, OPTIONAL_OUTPUT_PDF, get_widget
+from .common import (
+    FIELD_NAMES,
+    INPUT_PDF,
+    OPTIONAL_OUTPUT_PDF,
+    get_widget,
+    library_errors,
+)
 
 remove_cli = typer.Typer(
     context_settings={"help_option_names": ["--help", "-h"]}, no_args_is_help=True
@@ -50,7 +56,8 @@ def field(
     Raises:
         typer.BadParameter: Raised when any requested field does not exist.
     """
-    obj = PdfWrapper(str(pdf), **ctx.obj)
+    with library_errors():
+        obj = PdfWrapper(str(pdf), **ctx.obj)
     missing = [field_name for field_name in fields if field_name not in obj.widgets]
     if missing:
         field_keys = get_field_keys(
@@ -60,4 +67,5 @@ def field(
             if field_name not in field_keys:
                 get_widget(obj, field_name, "--field")
 
-    obj.remove_fields(fields).write(output or pdf)
+    with library_errors("--field"):
+        obj.remove_fields(fields).write(output or pdf)

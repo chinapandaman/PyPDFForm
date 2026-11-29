@@ -54,6 +54,7 @@ from .constants import (
     Yes,
 )
 from .default_appearance import TextStyle, read_default_appearance
+from .errors import UnsupportedFeatureValueError
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown, DropdownOption
 from .middleware.image import Image
@@ -789,7 +790,7 @@ def resolve_inherited_entry(
             break
         if id(parent) in seen:
             msg = f"Cannot resolve {key}: the /Parent chain of the field has a cycle."
-            raise ValueError(msg)
+            raise UnsupportedFeatureValueError(msg)
         if has_name(node) and get_entry(parent, Subtype) == Widget:
             break
         seen.add(id(parent))
@@ -850,7 +851,7 @@ def parse_field_flags(value: Any) -> int:
 
     # malformed PDF data, raised like the other errors of field entries
     msg = f"Cannot read the field flags: /Ff {value!r} is not a number."
-    raise ValueError(msg)
+    raise UnsupportedFeatureValueError(msg)
 
 
 def is_pushbutton(widget: DictionaryObject) -> bool:

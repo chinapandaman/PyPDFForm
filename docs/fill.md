@@ -155,13 +155,13 @@ A dropdown can be filled with either the zero-based option index or the option t
 ???+ note
     If you fill a dropdown field with a `string` value that is not one of its existing options, the new value is added as the last option in the dropdown and automatically selected.
 
-If a `string` value matches more than one different option, for example two options with the same displayed text but different export values, it is rejected with a `ValueError` and nothing is changed. Use the option index instead. The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) rejects these values too.
+If a `string` value matches more than one different option, for example two options with the same displayed text but different export values, it is rejected with an [`InvalidInputError`](basic.md#handle-errors), which is also a `ValueError`, and nothing is changed. Use the option index instead. The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) rejects these values too.
 
 ### Choice-index validation
 
 Dropdown and radio indices must satisfy `0 <= index < option_count`: zero selects the first option, and `option_count - 1` selects the last. Negative indices and indices equal to or greater than the option count are rejected. A field with no options rejects every integer index. An empty dropdown can still accept a string, which adds and selects a new option.
 
-The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) enforces these integer bounds, and the CLI validates fill data against that schema. In the Python API, an out-of-range integer passed to `fill()` or assigned to `pdf.widgets[name].value` raises `ValueError`.
+The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) enforces these integer bounds, and the CLI validates fill data against that schema. In the Python API, an out-of-range integer passed to `fill()` or assigned to `pdf.widgets[name].value` raises an `InvalidInputError`, which is also a `ValueError`.
 
 `fill()` checks both supplied and retained selections before applying values or pending field updates. If an index is invalid, existing widget values, queued updates, and PDF data remain unchanged. [Changing a dropdown's choices](style.md#change-dropdown-field-choices) keeps or clears its selection, so it never leaves an index out of range. If filling fails later, for example because an image can't be read, the widget values and PDF data are restored before the error is raised.
 

@@ -61,7 +61,8 @@ class Checkbox(Widget):
             value (Any): The value to set for the attribute.
 
         Raises:
-            TypeError: Raised when the size is None or not a number.
+            InvalidInputError: Raised when the size is None or not a number.
+                It is also a `TypeError`.
         """
         constructed = name in self.__dict__
         super().__setattr__(name, value)

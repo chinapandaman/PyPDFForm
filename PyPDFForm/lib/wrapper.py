@@ -44,7 +44,13 @@ from .adapter import (
     fp_or_f_obj_or_stream_to_stream,
     readable,
 )
-from .constants import CHOICES_HOOK, FEATURE_HOOKS, FONT_HOOK, JAVASCRIPT_HOOKS
+from .constants import (
+    CHOICES_HOOK,
+    FEATURE_HOOKS,
+    FONT_HOOK,
+    FULL_NAME_RENAME_MESSAGE,
+    JAVASCRIPT_HOOKS,
+)
 from .coordinate import generate_coordinate_grid
 from .deprecation import reject_unsupported_kwargs
 from .egress import (
@@ -52,6 +58,7 @@ from .egress import (
     sync_acroform_fields,
     write_path,
 )
+from .errors import InvalidOperationNotImplementedError
 from .field_tree import remove_widgets_by_keys, share_inline_fields
 from .filler import fill
 from .font import (
@@ -178,7 +185,10 @@ class PdfWrapper:
                 For example: `use_full_widget_name=True` or `need_appearances=False`.
 
         Raises:
-            TypeError: If a keyword argument is not in `USER_PARAMS` or the template type is unsupported.
+            InvalidInputError: If a keyword argument is not in `USER_PARAMS` or the template type is
+                unsupported. It is also a `TypeError`.
+            UnsupportedFeatureError: If a field can't be read, such as one whose flags (`/Ff`) aren't a
+                number. The error names the field and is also a `ValueError`.
             OSError: If the template path cannot be opened, such as `FileNotFoundError`.
         """
 
@@ -461,9 +471,10 @@ class PdfWrapper:
             tuple[bytes, ...]: Single-page PDF streams with widgets preserved.
 
         Raises:
-            ValueError: If a page refers to content of another page in a way
-                that cannot be removed, or a field shared with another page
-                has a `/Parent` cycle before an entry it inherits.
+            UnsupportedFeatureError: If a page refers to content of another
+                page in a way that cannot be removed, or a field shared with
+                another page has a `/Parent` cycle before an entry it
+                inherits. It is also a `ValueError`.
         """
 
         return tuple(get_page_streams(stream))
@@ -627,10 +638,10 @@ class PdfWrapper:
             Sequence[PdfWrapper]: A list of `PdfWrapper` objects, one for each page in the PDF.
 
         Raises:
-            ValueError: If a page refers to content of another page in another way,
+            UnsupportedFeatureError: If a page refers to content of another page in another way,
                 such as an action that resets a field on another page, or a
                 field shared with another page has a `/Parent` cycle before an
-                entry it inherits.
+                entry it inherits. It is also a `ValueError`.
         """
 
         stream = self._read()
@@ -718,6 +729,14 @@ class PdfWrapper:
 
         Returns:
             bytes: The processed PDF document content as a byte string.
+
+        Raises:
+            PyPDFFormError: If a queued change can't be applied, such as a font
+                that isn't registered (`InvalidInputError`), a field without a
+                default appearance (`UnsupportedFeatureError`), or a property
+                that a parent field shared with other fields sets
+                (`InvalidOperationError`). The error names the field and is
+                also a `ValueError`.
         """
 
         result = self._egress(self._read())
@@ -1023,6 +1042,11 @@ class PdfWrapper:
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
+
+        Raises:
+            PyPDFFormError: If a queued change can't be applied, as `read()` describes.
+            OutputError: If the path isn't a regular file, or the temporary file was written
+                incompletely. It is also an `OSError`.
         """
 
         content = self.read()
@@ -1135,11 +1159,11 @@ class PdfWrapper:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
 
         Raises:
-            TypeError: If a keyword argument other than `readonly` is passed. Nothing is changed.
-            ValueError: If an integer dropdown or radio index is out of range, a
-                dropdown string matches options that differ, or `readonly` is
-                True and the parent fields of a field form a cycle. Nothing is
-                changed.
+            InvalidInputError: If a keyword argument other than `readonly` is passed, which is also a
+                `TypeError`, or an integer dropdown or radio index is out of range or a dropdown string
+                matches options that differ, which is also a `ValueError`. Nothing is changed.
+            UnsupportedFeatureError: If `readonly` is True and the parent fields of a field form a
+                cycle. The error names the field and is also a `ValueError`. Nothing is changed.
         """
 
         reject_unsupported_kwargs(self, "fill", kwargs, ["readonly"])
@@ -1337,8 +1361,9 @@ class PdfWrapper:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
 
         Raises:
-            ValueError: If the `/Parent` chain of a field or widget to remove has
-                a cycle.
+            UnsupportedFeatureError: If the `/Parent` chain of a field or widget
+                to remove has a cycle. The error names the field and is also a
+                `ValueError`.
         """
 
         with self._restore_on_failure(defer=True):
@@ -1367,10 +1392,14 @@ class PdfWrapper:
 
         Returns:
             PdfWrapper: The PdfWrapper object.
+
+        Raises:
+            InvalidOperationError: Raised when full widget names are used for
+                lookup. It is also a `NotImplementedError`.
         """
 
         if getattr(self, "use_full_widget_name"):
-            raise NotImplementedError
+            raise InvalidOperationNotImplementedError(FULL_NAME_RENAME_MESSAGE)
 
         self._keys_to_update.append((old_key, new_key, index))
         return self
@@ -1390,10 +1419,14 @@ class PdfWrapper:
 
         Returns:
             PdfWrapper: The PdfWrapper object.
+
+        Raises:
+            InvalidOperationError: Raised when full widget names are used for
+                lookup. It is also a `NotImplementedError`.
         """
 
         if getattr(self, "use_full_widget_name"):
-            raise NotImplementedError
+            raise InvalidOperationNotImplementedError(FULL_NAME_RENAME_MESSAGE)
 
         old_keys = [each[0] for each in self._keys_to_update]
         new_keys = [each[1] for each in self._keys_to_update]
@@ -1473,7 +1506,7 @@ class PdfWrapper:
 
         Raises:
             OSError: If the font path cannot be opened, such as `FileNotFoundError`.
-            TypeError: If the font input type is unsupported.
+            InvalidInputError: If the font input type is unsupported. It is also a `TypeError`.
         """
 
         ttf_file = fp_or_f_obj_or_stream_to_stream(ttf_file)

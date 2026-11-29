@@ -146,7 +146,7 @@ For example, to use [this PDF](pdfs/sample_template_with_full_key.pdf):
     ```
 
     ???+ warning
-        When using full names, the `update_widget_key` and `commit_widget_key_updates` methods of `PdfWrapper` are disabled and raise a `NotImplementedError` because full names involve both the field and its parent.
+        When using full names, the `update_widget_key` and `commit_widget_key_updates` methods of `PdfWrapper` are disabled and raise an [`InvalidOperationError`](#handle-errors), which is also a `NotImplementedError`, because full names involve both the field and its parent.
 === "CLI"
     Set the global option `--use-full-widget-name` when running a command:
 
@@ -207,3 +207,42 @@ This enables accessing fields by their full names. For instance, you can access 
         ```
 === "CLI"
     The CLI is stateless. When a command writes a file, it either updates the input file in place or writes to the location specified by the `--output/-o` option.
+
+## Handle errors
+
+=== "Library"
+    PyPDFForm raises these errors, which you can import from `PyPDFForm`:
+
+    | Error | Raised when | Example |
+    | --- | --- | --- |
+    | `InvalidInputError` | A value or argument you passed is wrong. | A dropdown index that is out of range |
+    | `UnsupportedFeatureError` | The PDF has content PyPDFForm can't process, because it is damaged or uses a feature PyPDFForm doesn't support. Changing the arguments doesn't help. | Parent fields that loop back on themselves |
+    | `InvalidOperationError` | The arguments and the PDF are valid, but the operation isn't allowed. | Renaming fields when using full names |
+    | `OutputError` | Writing the PDF failed. | Writing to a path that isn't a regular file |
+
+    They are all subclasses of `PyPDFFormError`. Each one is also a built-in exception, such as `ValueError` or `TypeError`, so code that catches those keeps working. An error about a field starts with the field's type and name:
+
+    ```python
+    from PyPDFForm import InvalidInputError, PdfWrapper
+
+    pdf = PdfWrapper("sample_template.pdf")
+
+    try:
+        pdf.widgets["check"].max_length = 5
+    except InvalidInputError as error:
+        print(error)  # Checkbox field 'check' does not support property 'max_length'.
+    ```
+
+    Other errors, such as those raised by the libraries PyPDFForm uses, are raised unchanged.
+=== "CLI"
+    When the input or the requested operation is the problem, a command exits with status 2 and names the option or file to change:
+
+    ```shell
+    pypdfform update field sample_template.pdf --field check --max_length 5
+    ```
+
+    ```
+    Invalid value for --field: Checkbox field 'check' does not support property 'max_length'.
+    ```
+
+    When the PDF has content PyPDFForm can't process, or the output can't be written, a command exits with status 1 and prints one line starting with `Error:`. Other errors exit with status 1 and show a traceback. A command that fails doesn't write a PDF.

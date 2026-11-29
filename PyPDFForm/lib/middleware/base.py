@@ -11,6 +11,13 @@ and schema definition.
 from dataclasses import dataclass
 from typing import Any, List, Optional, TextIO
 
+from ..errors import (
+    InvalidInputAttributeError,
+    InvalidInputTypeError,
+    field_label,
+    naming_field,
+)
+
 
 @dataclass(frozen=True)
 class PreparedValue:
@@ -158,11 +165,12 @@ class Widget:
             value (Any): The value of the attribute.
 
         Raises:
-            AttributeError: Raised when the widget type does not support the
-                property.
-            TypeError: Raised when a property read back from the PDF is set to
-                None, or geometry is not a number.
-            ValueError: Raised when a value is outside its valid range.
+            InvalidInputError: Raised when the widget type does not support
+                the property, which is also an `AttributeError`; when a
+                property read back from the PDF is set to None, or geometry is
+                not a number, which is also a `TypeError`; or when a value is
+                outside its valid range, which is also a `ValueError`. The
+                error names the field.
         """
         self.check_property_supported(name)
 
@@ -197,8 +205,9 @@ class Widget:
                 pass to the property's hook.
 
         Raises:
-            TypeError: Raised when a property read back from the PDF is set to
-                None, or geometry is not a number.
+            InvalidInputError: Raised when a property read back from the PDF
+                is set to None, or geometry is not a number. The error names
+                the field and is also a `TypeError`.
         """
         if value is None:
             if (
@@ -209,9 +218,10 @@ class Widget:
                     f"{type(self).__name__} field '{self.name}' property "
                     f"'{name}' cannot be None."
                 )
-                raise TypeError(msg)
+                raise InvalidInputTypeError(msg)
         elif name in self.GEOMETRY_PROPERTIES:
-            self.validate_geometry_value(value)
+            with naming_field(field_label(self.name, self)):
+                self.validate_geometry_value(value)
         elif name == "tooltip" and value == "":
             value = None
 
@@ -226,13 +236,13 @@ class Widget:
             value (Any): The coordinate or dimension to validate.
 
         Raises:
-            TypeError: If the value is not an integer or float, or is a boolean.
+            InvalidInputError: If the value is not an integer or float, or is a
+                boolean. It is also a `TypeError`.
         """
         # bool subclasses int, so the numeric type check alone would accept booleans.
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            # TODO: Refactor this raise into a centralized exception raiser when one is introduced.
             msg = "Geometry values must be integers or floats; booleans are invalid."
-            raise TypeError(msg)
+            raise InvalidInputTypeError(msg)
 
     def save_state(self) -> dict:
         """
@@ -310,8 +320,8 @@ class Widget:
             name (str): The name of the property.
 
         Raises:
-            AttributeError: Raised when the widget type does not support the
-                property.
+            InvalidInputError: Raised when the widget type does not support
+                the property. It is also an `AttributeError`.
         """
         if (
             name in Widget._ALL_TYPE_SPECIFIC_PROPERTIES
@@ -321,7 +331,7 @@ class Widget:
                 f"{type(self).__name__} field '{self.name}' does not support "
                 f"property '{name}'."
             )
-            raise AttributeError(msg)
+            raise InvalidInputAttributeError(msg)
 
     @property
     def name(self) -> str:

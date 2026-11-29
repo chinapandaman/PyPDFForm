@@ -25,6 +25,7 @@ from .common import (
     data_file_option,
     get_widget,
     handle_font_registration,
+    library_errors,
     load_data_file,
     load_data_options,
 )
@@ -74,7 +75,8 @@ def title(
         output (Path, optional): Output PDF path. If omitted, the input PDF is
             overwritten. Defaults to None.
     """
-    PdfWrapper(str(pdf), title=new_title, **ctx.obj).write(output or pdf)
+    with library_errors():
+        PdfWrapper(str(pdf), title=new_title, **ctx.obj).write(output or pdf)
 
 
 @update_cli.command(
@@ -106,9 +108,10 @@ def version(
         output (Path, optional): Output PDF path. If omitted, the input PDF is
             overwritten. Defaults to None.
     """
-    PdfWrapper(str(pdf), **ctx.obj).change_version(pdf_version.value).write(
-        output or pdf
-    )
+    with library_errors():
+        PdfWrapper(str(pdf), **ctx.obj).change_version(pdf_version.value).write(
+            output or pdf
+        )
 
 
 @update_cli.command(
@@ -174,15 +177,16 @@ def bounds(
     Raises:
         typer.BadParameter: Raised when the requested field does not exist.
     """
-    obj = PdfWrapper(str(pdf), **ctx.obj)
-    f = get_widget(obj, widget, "--field")
+    with library_errors():
+        obj = PdfWrapper(str(pdf), **ctx.obj)
+        f = get_widget(obj, widget, "--field")
 
-    f.x = x if x is not None else f.x
-    f.y = y if y is not None else f.y
-    f.width = width if width is not None else f.width
-    f.height = height if height is not None else f.height
+        f.x = x if x is not None else f.x
+        f.y = y if y is not None else f.y
+        f.width = width if width is not None else f.width
+        f.height = height if height is not None else f.height
 
-    obj.write(output or pdf)
+        obj.write(output or pdf)
 
 
 @update_cli.command(
@@ -258,17 +262,18 @@ def rename(
         ]
         field_param_hint = "--field"
 
-    obj = PdfWrapper(str(pdf), **ctx.obj)
-    for item in input_data:
-        for k, v in item.items():
-            field_widget = get_widget(obj, k, field_param_hint)
-            obj.update_widget_key(
-                field_widget.name,
-                v["new_key"],
-                index=v.get("index", 0),
-            )
+    with library_errors(field_param_hint, "--use-full-widget-name"):
+        obj = PdfWrapper(str(pdf), **ctx.obj)
+        for item in input_data:
+            for k, v in item.items():
+                field_widget = get_widget(obj, k, field_param_hint)
+                obj.update_widget_key(
+                    field_widget.name,
+                    v["new_key"],
+                    index=v.get("index", 0),
+                )
 
-    obj.commit_widget_key_updates().write(output or pdf)
+        obj.commit_widget_key_updates().write(output or pdf)
 
 
 @update_cli.command(
@@ -338,24 +343,23 @@ def field(
         }
         field_param_hint = "--field"
 
-    obj = PdfWrapper(str(pdf), **ctx.obj)
-    field_widgets = {}
-    for k, each in input_data.items():
-        field_widget = get_widget(obj, k, field_param_hint)
-        for param in each:
-            try:
+    with library_errors(field_param_hint):
+        obj = PdfWrapper(str(pdf), **ctx.obj)
+        field_widgets = {}
+        for k, each in input_data.items():
+            field_widget = get_widget(obj, k, field_param_hint)
+            # every field and property before anything changes
+            for param in each:
                 field_widget.check_property_supported(param)
-            except AttributeError as exc:
-                cli_bad_parameter(str(exc), param_hint=field_param_hint, cause=exc)
-        field_widgets[k] = field_widget
+            field_widgets[k] = field_widget
 
-    registered_font = {}
-    for k, each in input_data.items():
-        handle_font_registration(obj, each, registered_font)
-        for param, v in each.items():
-            setattr(field_widgets[k], param, v)
+        registered_font = {}
+        for k, each in input_data.items():
+            handle_font_registration(obj, each, registered_font)
+            for param, v in each.items():
+                setattr(field_widgets[k], param, v)
 
-    obj.write(output or pdf)
+        obj.write(output or pdf)
 
 
 @update_cli.command(
@@ -406,6 +410,7 @@ def script(
         output (Path, optional): Output PDF path. If omitted, the input PDF is
             overwritten. Defaults to None.
     """
-    obj = PdfWrapper(str(pdf), **ctx.obj)
-    setattr(obj, f"on_{event.value}_javascript", str(js_script))
-    obj.write(output or pdf)
+    with library_errors():
+        obj = PdfWrapper(str(pdf), **ctx.obj)
+        setattr(obj, f"on_{event.value}_javascript", str(js_script))
+        obj.write(output or pdf)

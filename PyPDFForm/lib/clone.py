@@ -50,6 +50,7 @@ from .constants import (
     V,
     Widget,
 )
+from .errors import UnsupportedFeatureValueError
 
 
 def _get_entry(obj: DictionaryObject, key: str) -> object:
@@ -335,7 +336,7 @@ class ClonePlan:
             "not being copied, such as another page or a field or annotation on "
             "one."
         )
-        raise ValueError(msg)
+        raise UnsupportedFeatureValueError(msg)
 
     def _find_field(self, name: str) -> IndirectObject | None:
         """
@@ -455,7 +456,7 @@ class ClonePlan:
                     f"Cannot copy page {page_number}: the /Parent chain of the "
                     "field has a cycle."
                 )
-                raise ValueError(msg)
+                raise UnsupportedFeatureValueError(msg)
             seen.add(id(node))
             if _get_entry(node, key) is not None:
                 return node[key]

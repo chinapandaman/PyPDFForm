@@ -22,6 +22,7 @@ from .common import (
     cli_bad_parameter,
     create_elements_from_file,
     data_file_option,
+    library_errors,
 )
 from .schemas.create import ANNOTATION_SCHEMA, FIELD_SCHEMA, RAW_SCHEMA
 
@@ -90,7 +91,8 @@ def blank(
     if count is not None and count > 1:
         obj = BlankPage(**params) * count
 
-    PdfWrapper(obj, **ctx.obj).write(output)
+    with library_errors():
+        PdfWrapper(obj, **ctx.obj).write(output)
 
 
 @create_cli.command(
@@ -154,7 +156,10 @@ def extract(
             param_hint="--end",
         )
 
-    PdfWrapper(str(pdf), **ctx.obj).pages[slice((start or 1) - 1, end)].write(output)
+    with library_errors():
+        PdfWrapper(str(pdf), **ctx.obj).pages[slice((start or 1) - 1, end)].write(
+            output
+        )
 
 
 @create_cli.command(
@@ -189,7 +194,10 @@ def merge(
         pdfs (list[Path]): Input PDF paths in merge order.
         output (Path): Output PDF path.
     """
-    PdfArray([PdfWrapper(str(pdf), **ctx.obj) for pdf in pdfs]).merge().write(output)
+    with library_errors():
+        PdfArray([PdfWrapper(str(pdf), **ctx.obj) for pdf in pdfs]).merge().write(
+            output
+        )
 
 
 @create_cli.command(
@@ -374,7 +382,6 @@ def annotation(
         options_param_hint="annotation options",
         output=output,
         element_type=element_type,
-        input_errors=(ValueError,),
     )
 
 
@@ -458,6 +465,7 @@ def grid(
 
     if margin is not None:
         params["margin"] = int(margin) if margin.is_integer() else margin
-    PdfWrapper(str(pdf), **ctx.obj).generate_coordinate_grid(**params).write(
-        output or pdf
-    )
+    with library_errors():
+        PdfWrapper(str(pdf), **ctx.obj).generate_coordinate_grid(**params).write(
+            output or pdf
+        )

@@ -20,6 +20,13 @@ __version__ = "6.4.0"
 
 from .lib.annotations import Annotations
 from .lib.assets.blank import BlankPage
+from .lib.errors import (
+    InvalidInputError,
+    InvalidOperationError,
+    OutputError,
+    PyPDFFormError,
+    UnsupportedFeatureError,
+)
 from .lib.middleware import Widgets
 from .lib.raw import RawElements
 from .lib.widgets import Fields
@@ -33,4 +40,9 @@ __all__ = [
     "BlankPage",
     "RawElements",
     "Widgets",
+    "PyPDFFormError",
+    "InvalidInputError",
+    "UnsupportedFeatureError",
+    "InvalidOperationError",
+    "OutputError",
 ]

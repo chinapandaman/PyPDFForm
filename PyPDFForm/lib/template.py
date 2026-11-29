@@ -37,6 +37,7 @@ from .constants import (
     S,
     Title,
 )
+from .errors import field_label, naming_field
 from .middleware import WIDGET_TYPES
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
@@ -218,7 +219,8 @@ def _build_widget_cache(
     Builds and caches reusable widget objects from a PDF stream.
 
     The cached widgets must be treated as prototypes only. Use `build_widgets`
-    to get independent copies that are safe to mutate.
+    to get independent copies that are safe to mutate. An error raised while
+    reading a widget names its field, as `naming_field` describes.
 
     Args:
         pdf_stream (bytes): The PDF stream to parse.
@@ -235,15 +237,10 @@ def _build_widget_cache(
 
     for page_num, page in enumerate(reader.pages, start=1):
         for index, (widget, annot) in enumerate(_get_widget_annotations(page)):
-            _process_widget(
-                widget,
-                get_widget_key(annot, use_full_widget_name),
-                page_num,
-                results,
-                radios,
-                acroform,
-                index,
-            )
+            key = get_widget_key(annot, use_full_widget_name)
+            # the type isn't known until the widget is read
+            with naming_field(field_label(key)):
+                _process_widget(widget, key, page_num, results, radios, acroform, index)
 
     return results
 

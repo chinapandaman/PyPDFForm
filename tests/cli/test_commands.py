@@ -21,7 +21,11 @@ from PyPDFForm.lib.constants import (
     T,
 )
 from tests.support.builders import with_catalog_extras, without_default_appearance
-from tests.support.checks import describe_catalog, without_duplicate_keys
+from tests.support.checks import (
+    assert_cli_error,
+    describe_catalog,
+    without_duplicate_keys,
+)
 
 
 @pytest.mark.cli_test
@@ -64,8 +68,12 @@ def test_cli_font_size_without_default_appearance(template_stream, tmp_path):
         cli_app, ["update", "field", str(path), "--field", "test", "--font_size", "14"]
     )
 
-    assert result.exit_code == 1
-    assert isinstance(result.exception, ValueError)
+    assert_cli_error(
+        result,
+        "Error: Text field 'test': Cannot change /DA: neither the field nor the "
+        "form sets one.",
+        exit_code=1,
+    )
     assert path.read_bytes() == original
 
 

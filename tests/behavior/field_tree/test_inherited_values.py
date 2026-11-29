@@ -344,7 +344,9 @@ def test_clearing_dropdown_value_set_above_raises(
     obj.widgets["dropdown_1"].choices = ["foo", "x"]
     assert obj.data["dropdown_1"] is None
     with pytest.raises(
-        ValueError, match="Cannot remove /V: a parent field shared with other fields"
+        ValueError,
+        match="^Dropdown field 'dropdown_1': Cannot remove /V: a parent field "
+        "shared with other fields",
     ):
         obj.read()
 
@@ -353,9 +355,11 @@ def test_clearing_dropdown_value_set_above_raises(
     assert obj.read() == original
     assert_widgets_match_output(obj)
 
-    # so does filling no value
+    # so does filling no value, which raises after filling
     obj.widgets["dropdown_1"].choices = ["foo", "x"]
-    with pytest.raises(ValueError, match="Cannot remove /V"):
+    with pytest.raises(
+        ValueError, match="^Dropdown field 'dropdown_1': Cannot remove /V"
+    ):
         obj.fill({"dropdown_1": None})
 
 

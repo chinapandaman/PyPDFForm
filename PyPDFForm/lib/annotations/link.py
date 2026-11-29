@@ -21,6 +21,7 @@ from pypdf.generic import (
 )
 
 from ..constants import A, Link, S
+from ..errors import InvalidInputValueError
 from .base import Annotation
 
 
@@ -86,13 +87,14 @@ class LinkAnnotation(Annotation):
                 the window, or None if the link has a URI or no page.
 
         Raises:
-            ValueError: If `page` is outside the pages of the PDF.
+            InvalidInputError: If `page` is outside the pages of the PDF. It is
+                also a `ValueError`.
         """
         if self.uri is not None or self.page is None:
             return None
 
         if not 1 <= self.page <= len(page_references):
             msg = f"Link page {self.page} must satisfy 1 <= page <= {len(page_references)}."
-            raise ValueError(msg)
+            raise InvalidInputValueError(msg)
 
         return ArrayObject([page_references[self.page - 1], NameObject("/Fit")])
