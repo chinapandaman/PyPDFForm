@@ -3,9 +3,12 @@
 Commits the changes to tracked files on the current branch through GitHub's API.
 
 The script commits the same changes as `git commit -a`: every tracked file that
-differs from HEAD, staged or not. GitHub creates the commit with its
+differs from HEAD, staged or not. GitHub creates the commit on the current
+branch of the repository named by GITHUB_REPOSITORY with its
 createCommitOnBranch mutation, which signs it so GitHub shows it as verified.
-The commit is authored by the owner of the token.
+The commit is authored by the owner of the token. If GitHub creates the commit
+but doesn't sign it, the script exits with status 1 and names the commit, which
+is already on the branch.
 
 The commit's parent is the local HEAD, so the branch on GitHub must still point
 at HEAD; otherwise nothing is committed. The API can't set file modes, so a
@@ -14,7 +17,8 @@ before anything is committed. If there are no changes, nothing is committed
 and the script succeeds. Any failure, including an unexpected API response, a
 request error, or a timeout, exits with status 1.
 
-Requires the GITHUB_TOKEN environment variable for authentication.
+Requires the GITHUB_TOKEN environment variable for authentication and the
+GITHUB_REPOSITORY environment variable (owner/name), which GitHub Actions sets.
 
 Usage:
     python scripts/create_signed_commit.py <commit_message>
@@ -28,7 +32,6 @@ import sys
 import requests
 
 GRAPHQL_URL = "https://api.github.com/graphql"
-REPOSITORY = "chinapandaman/PyPDFForm"
 REQUEST_TIMEOUT = 30
 REGULAR_FILE_MODE = "100644"
 CREATE_COMMIT = """
@@ -91,11 +94,12 @@ def file_changes():
     return {"additions": additions, "deletions": deletions}
 
 
-def create_commit(token, branch, head, changes, headline):
+def create_commit(token, repository, ref, head, changes, headline):
     """Creates the commit on GitHub and returns it, raising RuntimeError on failure."""
     variables = {
         "input": {
-            "branch": {"repositoryNameWithOwner": REPOSITORY, "branchName": branch},
+            # A fully qualified ref can't be mistaken for a tag or another branch.
+            "branch": {"repositoryNameWithOwner": repository, "branchName": ref},
             "expectedHeadOid": head,
             "fileChanges": changes,
             "message": {"headline": headline},
@@ -111,7 +115,7 @@ def create_commit(token, branch, head, changes, headline):
     except requests.RequestException as exc:
         message = (
             f"Creating the commit failed: {exc}. It may still have been created; "
-            f"check {branch} on GitHub before rerunning."
+            f"check {ref} in {repository} on GitHub before rerunning."
         )
         raise RuntimeError(message) from exc
 
@@ -144,14 +148,31 @@ def commit_changes(headline):
         message = "GITHUB_TOKEN is not set."
         raise RuntimeError(message)
 
-    branch = git("symbolic-ref", "--quiet", "--short", "HEAD").strip()
+    repository = os.environ.get("GITHUB_REPOSITORY")
+    if not repository:
+        message = "GITHUB_REPOSITORY is not set."
+        raise RuntimeError(message)
+
+    try:
+        ref = git("symbolic-ref", "--quiet", "HEAD").strip()
+    except RuntimeError:
+        ref = ""
+    if not ref.startswith("refs/heads/"):
+        message = "HEAD is not on a branch."
+        raise RuntimeError(message)
+
     head = git("rev-parse", "HEAD").strip()
-    created = create_commit(token, branch, head, changes, headline)
-    print(f"Created {created.get('oid')} on {branch}: {created.get('url')}")
-    if (created.get("signature") or {}).get("isValid"):
-        print("GitHub signed the commit.")
-    else:
-        print("GitHub did not sign the commit, so it will not show as verified.")
+    created = create_commit(token, repository, ref, head, changes, headline)
+    oid = created.get("oid")
+    print(f"Created {oid} on {ref} in {repository}: {created.get('url')}")
+    if not (created.get("signature") or {}).get("isValid"):
+        message = (
+            f"GitHub created {oid} on {ref} in {repository} but did not sign it, "
+            "so it does not show as verified. The commit is already on the "
+            "branch; inspect it before rerunning."
+        )
+        raise RuntimeError(message)
+    print("GitHub signed the commit.")
 
 
 def main():
