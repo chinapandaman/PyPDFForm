@@ -18,6 +18,7 @@ from pypdf.generic import ArrayObject, TextStringObject
 
 from ..errors import InvalidInputValueError, field_label
 from .base import PreparedValue, Widget
+from .rules import FONT_RULES, Choices
 
 
 @dataclass(frozen=True)
@@ -113,7 +114,7 @@ class Dropdown(Widget):
         font (str): The font of the dropdown field, as the font resource name
             its default appearance uses, such as `/Helv`.
         choices (Tuple[str | Tuple[str, str], ...]): The available options,
-            stored as a tuple whatever sequence is assigned. Each is a
+            assigned as a tuple or list and stored as a tuple. Each is a
             string when its displayed text and export value are equal, or a
             `(display, export)` tuple when they differ.
         value (int): The index of the selected choice in the choices.
@@ -129,6 +130,11 @@ class Dropdown(Widget):
         "font_size",
         "font_color",
         "choices",
+    }
+    PROPERTY_RULES = {
+        **Widget.PROPERTY_RULES,
+        **FONT_RULES,
+        "choices": Choices(),
     }
 
     def __init__(
@@ -200,8 +206,9 @@ class Dropdown(Widget):
         New choices are stored, and passed to their hook, as a tuple of
         strings and `(display, export)` tuples, as reading the PDF gives them,
         so changing the assigned list or its pairs afterwards changes neither
-        the widget nor the PDF. Each choice must be a string or a
-        `(display, export)` pair, which becomes a string when both are equal.
+        the widget nor the PDF. The choices must be a tuple or list, and each
+        choice a string or a `(display, export)` pair of strings, which
+        becomes a string when both are equal.
 
         Args:
             name (str): The name of the property.
@@ -212,12 +219,20 @@ class Dropdown(Widget):
                 pass to the property's hook.
 
         Raises:
-            ValueError: Raised when a choice is a sequence of another length.
+            InvalidInputError: Raised when a property read back from the PDF
+                is set to None, or a value is of the wrong type, such as
+                choices given as a string, which is also a `TypeError`, or
+                when a value is out of range, not finite, or of the wrong
+                length, such as a choice with three items, which is also a
+                `ValueError`.
         """
+        value, hook_value = super().prepare_property(name, value)
         if name == "choices" and value is not None:
-            value = tuple(DropdownOption.from_choice(each).choice for each in value)
+            value = hook_value = tuple(
+                DropdownOption.from_choice(each).choice for each in value
+            )
 
-        return super().prepare_property(name, value)
+        return value, hook_value
 
     @staticmethod
     def follow_selection(

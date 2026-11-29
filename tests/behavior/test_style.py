@@ -6,10 +6,17 @@ from io import BytesIO
 import pytest
 from pikepdf import Pdf, String
 
-from PyPDFForm import BlankPage, Fields, PdfWrapper
+from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfWrapper
+from PyPDFForm.lib.middleware import Widgets
 from PyPDFForm.lib.middleware.checkbox import Checkbox
 from tests.support.builders import change_widgets, get_field, save, split_widgets
-from tests.support.checks import find_widget, get_normal_appearance
+from tests.support.checks import (
+    assert_error_category,
+    find_widget,
+    get_normal_appearance,
+)
+
+DROPDOWN_TEMPLATE = os.path.join("dropdown", "sample_template_with_dropdown.pdf")
 
 
 @pytest.mark.parametrize("field_name", ["test", "check", "radio_1"])
@@ -50,9 +57,7 @@ def test_invalid_scalar_geometry(template_stream):
 
     for attribute in ("x", "y", "width", "height", "size"):
         for value in ("123", True, [123]):
-            with pytest.raises(
-                TypeError, match="Geometry values must be integers or floats"
-            ):
+            with pytest.raises(TypeError, match="must be an integer or float"):
                 setattr(widget, attribute, value)
 
         with pytest.raises(TypeError, match=f"property '{attribute}' cannot be None"):
@@ -493,3 +498,234 @@ def test_commit_widget_key_updates_without_pdf():
     obj = PdfWrapper().update_widget_key("a", "b").commit_widget_key_updates()
 
     assert obj.widgets == {}
+
+
+@pytest.mark.parametrize(
+    ("key", "name", "value", "builtin", "message"),
+    [
+        ("test_1", "readonly", "yes", TypeError, "must be True or False, not str"),
+        ("test_1", "required", 1, TypeError, "must be True or False, not int"),
+        ("check_1", "hidden", "no", TypeError, "must be True or False, not str"),
+        ("test_1", "comb", 1, TypeError, "must be True or False, not int"),
+        ("test_1", "multiline", "yes", TypeError, "must be True or False, not str"),
+        ("test_1", "alignment", 1.5, TypeError, "must be an integer, not float"),
+        ("test_1", "alignment", 2.0, TypeError, "must be an integer, not float"),
+        ("test_1", "alignment", "1", TypeError, "must be an integer, not str"),
+        ("test_1", "alignment", True, TypeError, "must be an integer, not bool"),
+        ("test_1", "max_length", "3", TypeError, "must be an integer, not str"),
+        ("test_1", "max_length", 3.0, TypeError, "must be an integer, not float"),
+        (
+            "test_1",
+            "font_size",
+            "12",
+            TypeError,
+            "must be an integer or float, not str",
+        ),
+        (
+            "test_1",
+            "font_size",
+            True,
+            TypeError,
+            "must be an integer or float, not bool",
+        ),
+        ("test_1", "font_size", -1, ValueError, "must be at least 0, not -1"),
+        ("test_1", "font_size", float("inf"), ValueError, "must be finite, not inf"),
+        (
+            "test_1",
+            "font_color",
+            0.5,
+            TypeError,
+            "must be a tuple or list of three numbers, not float",
+        ),
+        (
+            "test_1",
+            "font_color",
+            "red",
+            TypeError,
+            "must be a tuple or list of three numbers, not str",
+        ),
+        (
+            "test_1",
+            "font_color",
+            (1, 0),
+            ValueError,
+            "must have three components, not 2",
+        ),
+        (
+            "test_1",
+            "font_color",
+            (1, 0, 0, 0),
+            ValueError,
+            "must have three components, not 4",
+        ),
+        (
+            "test_1",
+            "font_color",
+            ("1", 0, 0),
+            TypeError,
+            "component 0 must be an integer or float, not str",
+        ),
+        (
+            "test_1",
+            "font_color",
+            (1, 0, True),
+            TypeError,
+            "component 2 must be an integer or float, not bool",
+        ),
+        (
+            "test_1",
+            "font_color",
+            (2, 0, 0),
+            ValueError,
+            "component 0 must be from 0 to 1, not 2",
+        ),
+        (
+            "test_1",
+            "font_color",
+            (0, -0.5, 0),
+            ValueError,
+            "component 1 must be from 0 to 1, not -0.5",
+        ),
+        (
+            "test_1",
+            "font_color",
+            (float("nan"), 0, 0),
+            ValueError,
+            "component 0 must be finite, not nan",
+        ),
+        ("test_1", "font", 5, TypeError, "must be a string, not int"),
+        ("test_1", "tooltip", 5, TypeError, "must be a string, not int"),
+        (
+            "test_1",
+            "on_focused_javascript",
+            b"app.alert(1)",
+            TypeError,
+            "must be a string or a readable file object, not bytes",
+        ),
+        ("test_1", "x", float("inf"), ValueError, "must be finite, not inf"),
+        ("test_1", "width", -5, ValueError, "must be at least 0, not -5"),
+        ("test_1", "height", float("nan"), ValueError, "must be finite, not nan"),
+        ("check_1", "size", -5, ValueError, "must be at least 0, not -5"),
+        ("radio_1", "size", float("-inf"), ValueError, "must be finite, not -inf"),
+        (
+            "dropdown_1",
+            "font_size",
+            "12",
+            TypeError,
+            "must be an integer or float, not str",
+        ),
+        (
+            "dropdown_1",
+            "font_color",
+            [1, 0],
+            ValueError,
+            "must have three components, not 2",
+        ),
+        ("dropdown_1", "choices", "abc", TypeError, "must be a tuple or list, not str"),
+        (
+            "dropdown_1",
+            "choices",
+            [1],
+            TypeError,
+            "choice 0 must be a string or a (display, export) pair of strings, not 1",
+        ),
+        (
+            "dropdown_1",
+            "choices",
+            ["a", ("b", 1)],
+            TypeError,
+            (
+                "choice 1 must be a string or a (display, export) pair of "
+                "strings, not ('b', 1)"
+            ),
+        ),
+        (
+            "dropdown_1",
+            "choices",
+            [("a", "b", "c")],
+            ValueError,
+            "choice 0 must have two items, not 3",
+        ),
+        (
+            "dropdown_1",
+            "choices",
+            [[]],
+            ValueError,
+            "choice 0 must have two items, not 0",
+        ),
+    ],
+)
+def test_reject_property_value(
+    pdf_samples, key, name, value, builtin, message, assert_widgets_match_output
+):
+    obj = PdfWrapper(os.path.join(pdf_samples, DROPDOWN_TEMPLATE))
+    original = obj.read()
+    widget = obj.widgets[key]
+    state = dict(vars(widget))
+
+    with pytest.raises(InvalidInputError) as error:
+        setattr(widget, name, value)
+
+    assert_error_category(error.value, InvalidInputError, builtin)
+    assert (
+        str(error.value)
+        == f"{type(widget).__name__} field '{key}' property '{name}' {message}."
+    )
+    # rejected before the widget changes, so reads don't retry it
+    assert vars(widget) == state
+    assert not widget.hooks_to_trigger
+    assert obj.read() == original
+    assert_widgets_match_output(obj)
+
+
+@pytest.mark.parametrize(
+    ("key", "name", "value", "expected"),
+    [
+        ("test_1", "font_size", 0, 0),
+        ("test_1", "font_color", [0, 0.5, 1], (0, 0.5, 1)),
+        ("test_1", "alignment", 0, 0),
+        ("test_1", "alignment", 2, 2),
+        ("test_1", "max_length", 1, 1),
+        ("test_1", "width", 0, 0),
+        ("dropdown_1", "font_color", [0, 0, 1], (0, 0, 1)),
+        (
+            "dropdown_1",
+            "choices",
+            [["a", "b"], "c", ("d", "d")],
+            (("a", "b"), "c", "d"),
+        ),
+        ("dropdown_1", "choices", [], ()),
+    ],
+)
+def test_property_value_matches_pdf(
+    pdf_samples, key, name, value, expected, assert_widgets_match_output
+):
+    obj = PdfWrapper(os.path.join(pdf_samples, DROPDOWN_TEMPLATE))
+    widget = obj.widgets[key]
+    setattr(widget, name, value)
+    # a list is stored as a tuple, so changing it afterwards changes nothing
+    if isinstance(value, list):
+        value.clear()
+
+    assert getattr(widget, name) == expected
+    assert type(getattr(widget, name)) is type(expected)
+    reopened = PdfWrapper(obj.read()).widgets[key]
+    assert getattr(reopened, name) == expected
+    assert_widgets_match_output(obj)
+
+
+@pytest.mark.parametrize(
+    "widget_type",
+    [
+        Widgets.Text,
+        Widgets.Checkbox,
+        Widgets.Radio,
+        Widgets.Dropdown,
+        Widgets.Signature,
+        Widgets.Image,
+    ],
+)
+def test_every_hooked_property_has_a_rule(widget_type):
+    widget = widget_type("name")
+
+    assert set(widget.SET_ATTR_TRIGGER_HOOK_MAP) == set(widget_type.PROPERTY_RULES)

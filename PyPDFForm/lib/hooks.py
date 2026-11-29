@@ -753,8 +753,8 @@ def _normalize_geometry_value(val: int | float) -> float:
     """
     Normalizes scalar geometry to a float before modifying an annotation.
 
-    Values are validated when they are assigned to the widget, by
-    `Widget.validate_geometry_value`.
+    Values are validated when they are assigned to the widget, by its
+    `PROPERTY_RULES`.
 
     Args:
         val (int | float): The coordinate or dimension to normalize.

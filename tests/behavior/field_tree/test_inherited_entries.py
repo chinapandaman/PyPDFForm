@@ -83,7 +83,7 @@ def test_reject_property_value_not_stored_in_pdf(
     widget = obj.widgets[key]
     state = dict(vars(widget))
 
-    with pytest.raises(error, match=rf"'{key}'|Geometry values"):
+    with pytest.raises(error, match=rf"'{key}'"):
         setattr(widget, name, value)
 
     assert vars(widget) == state
