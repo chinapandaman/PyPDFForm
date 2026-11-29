@@ -671,6 +671,11 @@ def test_create_field_font_it_uses():
 
     assert PdfWrapper(obj.read()).widgets["new"].font == "/Helv"
 
+    with pytest.raises(InvalidInputError, match=r"not '/Arial'\.$"):
+        PdfWrapper(BlankPage()).bulk_create_fields(
+            [Fields.TextField("new", 1, 100, 100, font="/Arial")]
+        )
+
 
 def test_create_fields_iterable_by_index(template_stream):
     fields = [Fields.TextField("by_index", 1, 100, 100)]

@@ -50,16 +50,13 @@ def count_coordinate_labels(pdf: bytes, margin: float) -> float:
     so the count also bounds the lines drawn on such a page.
 
     Args:
-        pdf (bytes): The PDF as bytes, or empty bytes for no PDF.
+        pdf (bytes): The PDF as bytes.
         margin (float): The grid margin, in points, greater than 0.
 
     Returns:
         float: The number of labels, or infinity when the margin is too small
             for the count to be computed.
     """
-    if not pdf:
-        return 0
-
     return sum(
         max(_grid_steps(float(page.mediabox[2]), margin), 1)
         * max(_grid_steps(float(page.mediabox[3]), margin), 1)
