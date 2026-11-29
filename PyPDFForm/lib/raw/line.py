@@ -5,9 +5,10 @@ directly onto a PDF page at specified coordinates.
 """
 
 from ..constants import DEFAULT_FONT_COLOR
+from ..middleware.rules import Arguments, Color, Integer, Number
 
 
-class RawLine:
+class RawLine(Arguments):
     """
     Represents a line object intended for direct drawing onto a specific page
     of a PDF document defined by starting and ending coordinates.
@@ -15,6 +16,15 @@ class RawLine:
     This class encapsulates the necessary information (start point, end point,
     page number, and color) to render a straight line on a PDF page.
     """
+
+    ARGUMENT_RULES = {
+        "page_number": Integer(minimum=1),
+        "src_x": Number(),
+        "src_y": Number(),
+        "dest_x": Number(),
+        "dest_y": Number(),
+        "color": Color(),
+    }
 
     def __init__(
         self,

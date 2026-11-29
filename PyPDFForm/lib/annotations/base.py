@@ -20,10 +20,11 @@ from pypdf.generic import (
 )
 
 from ..constants import Annot, Contents, Rect, Subtype, Type
+from ..middleware.rules import Arguments, Integer, Number, String
 
 
 @dataclass
-class Annotation:
+class Annotation(Arguments):
     """
     Base dataclass for all PDF annotations.
 
@@ -39,6 +40,15 @@ class Annotation:
         height (float): The height of the annotation. Defaults to 20.
         contents (str): The contents of the annotation. Defaults to "".
     """
+
+    ARGUMENT_RULES = {
+        "page_number": Integer(minimum=1),
+        "x": Number(),
+        "y": Number(),
+        "width": Number(minimum=0),
+        "height": Number(minimum=0),
+        "contents": String(),
+    }
 
     page_number: int
     x: float

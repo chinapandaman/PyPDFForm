@@ -5,9 +5,10 @@ directly onto a PDF page at specified coordinates and radius.
 """
 
 from ..constants import DEFAULT_FONT_COLOR
+from ..middleware.rules import Arguments, Color, Integer, Number
 
 
-class RawCircle:
+class RawCircle(Arguments):
     """
     Represents a circle object intended for direct drawing onto a specific page
     of a PDF document at specified coordinates and radius.
@@ -15,6 +16,16 @@ class RawCircle:
     This class encapsulates the necessary information (center position, radius,
     color, and fill color) to render a circle on a PDF page.
     """
+
+    ARGUMENT_RULES = {
+        "page_number": Integer(minimum=1),
+        "center_x": Number(),
+        "center_y": Number(),
+        "radius": Number(minimum=0),
+        "color": Color(),
+        "fill_color": Color(),
+    }
+    NULLABLE_ARGUMENTS = frozenset({"fill_color"})
 
     def __init__(
         self,

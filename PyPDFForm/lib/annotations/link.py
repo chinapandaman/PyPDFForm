@@ -22,6 +22,7 @@ from pypdf.generic import (
 
 from ..constants import A, Link, S
 from ..errors import InvalidInputValueError
+from ..middleware.rules import Integer, String
 from .base import Annotation
 
 
@@ -33,12 +34,22 @@ class LinkAnnotation(Annotation):
     This class extends the `Annotation` base class to specifically handle
     link annotations, including the target URI or an internal page.
 
+    A link has exactly one of `uri` and `page`.
+
     Attributes:
-        uri (str): The URI that the link annotation points to. Takes precedence
-            over `page` when both are set. Defaults to None.
+        uri (str): The URI that the link annotation points to. Defaults to
+            None.
         page (int): The 1-based page number in the same PDF that the link
             annotation points to. Defaults to None.
     """
+
+    ARGUMENT_RULES = {
+        **Annotation.ARGUMENT_RULES,
+        "uri": String(),
+        "page": Integer(minimum=1),
+    }
+    NULLABLE_ARGUMENTS = frozenset({"uri", "page"})
+    PAGE_ARGUMENTS = Annotation.PAGE_ARGUMENTS | {"page"}
 
     _annotation_type: str = Link
 
@@ -76,7 +87,8 @@ class LinkAnnotation(Annotation):
         A destination in the same PDF must refer to the target page object
         rather than a page index, which is reserved for destinations in other
         PDFs. The 1-based `page` is resolved against the page references of the
-        PDF that will contain the link.
+        PDF that will contain the link, whose pages `annotate` has already
+        checked it against.
 
         Args:
             page_references (Sequence[IndirectObject]): References to the pages
@@ -84,17 +96,27 @@ class LinkAnnotation(Annotation):
 
         Returns:
             Optional[ArrayObject]: The destination that fits the target page in
-                the window, or None if the link has a URI or no page.
-
-        Raises:
-            InvalidInputError: If `page` is outside the pages of the PDF. It is
-                also a `ValueError`.
+                the window, or None if the link has a URI.
         """
-        if self.uri is not None or self.page is None:
+        if self.page is None:
             return None
 
-        if not 1 <= self.page <= len(page_references):
-            msg = f"Link page {self.page} must satisfy 1 <= page <= {len(page_references)}."
-            raise InvalidInputValueError(msg)
-
         return ArrayObject([page_references[self.page - 1], NameObject("/Fit")])
+
+    def check_combination(self, subject: str) -> None:
+        """
+        Checks that the link has exactly one of `uri` and `page`.
+
+        Args:
+            subject (str): What the link is, for errors.
+
+        Raises:
+            InvalidInputError: If the link has both or neither. It is also a
+                `ValueError`.
+        """
+        if (self.uri is None) == (self.page is None):
+            which = "neither" if self.uri is None else "both"
+            msg = (
+                f"{subject} must have exactly one of 'uri' and 'page', but has {which}."
+            )
+            raise InvalidInputValueError(msg)

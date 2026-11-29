@@ -53,6 +53,7 @@ from ..constants import (
     Widget,
 )
 from ..constants import Type as PdfType
+from ..middleware.image import Image
 from .signature import SignatureField, SignatureWidget
 
 
@@ -167,5 +168,7 @@ class ImageField(SignatureField):
     Attributes:
         _widget_class (Type[ImageWidget]): The widget class associated with this field type.
     """
+
+    MIDDLEWARE = Image
 
     _widget_class: Type[ImageWidget] = ImageWidget

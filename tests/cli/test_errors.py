@@ -310,7 +310,7 @@ def test_create_annotation_link_page_out_of_range(pdf_samples, tmp_path, use_fil
     assert_cli_error(
         result,
         "Invalid value",
-        "Link page 2 must satisfy",
+        "a page of the PDF, from 1 to 1, not 2.",
         output_path=output_path,
     )
 
@@ -324,6 +324,66 @@ def test_create_grid_invalid_range(pdf_samples):
 
     # the range message itself depends on the installed Typer version
     assert_cli_error(result, "Invalid value for")
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize(
+    ("margin", "shown"), [("0", "0"), ("-5", "-5"), ("-0.5", "-0.5")]
+)
+def test_create_grid_invalid_margin(pdf_samples, tmp_path, margin, shown):
+    output_path = os.path.join(tmp_path, "output.pdf")
+    # a margin of 0 drew lines without end
+    result = runner.invoke(
+        cli_app,
+        [
+            "create",
+            "grid",
+            os.path.join(pdf_samples, "dummy.pdf"),
+            "--margin",
+            margin,
+            "-o",
+            output_path,
+        ],
+    )
+
+    assert_cli_error(
+        result,
+        "Invalid value for --margin",
+        f"greater than 0, not {shown}.",
+        output_path=output_path,
+    )
+
+
+@pytest.mark.cli_test
+def test_create_field_page_out_of_range(pdf_samples, tmp_path):
+    output_path = os.path.join(tmp_path, "output.pdf")
+    result = runner.invoke(
+        cli_app,
+        [
+            "create",
+            "field",
+            os.path.join(pdf_samples, "dummy.pdf"),
+            "--type",
+            "text",
+            "--name",
+            "new",
+            "--page_number",
+            "2",
+            "--x",
+            "1",
+            "--y",
+            "1",
+            "-o",
+            output_path,
+        ],
+    )
+
+    assert_cli_error(
+        result,
+        "Invalid value for field options",
+        "a page of the PDF, from 1 to 1, not 2.",
+        output_path=output_path,
+    )
 
 
 @pytest.mark.cli_test

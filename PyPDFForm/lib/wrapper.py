@@ -44,6 +44,7 @@ from .adapter import (
     fp_or_f_obj_or_stream_to_stream,
     readable,
 )
+from .annotations import AnnotationTypes
 from .constants import (
     CHOICES_HOOK,
     FEATURE_HOOKS,
@@ -74,7 +75,9 @@ from .hooks import (
     check_cleared_selections,
     trigger_widget_hooks,
 )
+from .middleware.rules import Color, Number, check_placements
 from .patterns import is_unchanged, record_pdf_value
+from .raw import RawText, RawTypes
 from .template import (
     build_widgets,
     create_annotations,
@@ -92,6 +95,7 @@ from .utils import (
     get_catalog_version,
     get_newest_version,
     get_output_version,
+    get_page_count,
     get_page_streams,
     get_required_version,
     get_version,
@@ -106,16 +110,14 @@ from .watermark import (
 from .widgets import (
     CheckBoxField,
     DropdownField,
+    FieldTypes,
     ImageField,
     RadioGroup,
     SignatureField,
 )
 
 if TYPE_CHECKING:
-    from .annotations import AnnotationTypes
     from .assets.blank import BlankPage
-    from .raw import RawTypes
-    from .widgets import FieldTypes
 
 
 class PdfWrapper:
@@ -1109,8 +1111,18 @@ class PdfWrapper:
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
+
+        Raises:
+            InvalidInputError: If the color isn't three numbers from 0 to 1, or
+                the margin isn't a number greater than 0. The error is also a
+                `TypeError` for a value of the wrong type and a `ValueError`
+                otherwise.
         """
 
+        color = Color().check(color, "generate_coordinate_grid argument 'color'")
+        Number(exclusive_minimum=0).check(
+            margin, "generate_coordinate_grid argument 'margin'"
+        )
         self._stream = generate_coordinate_grid(self._read(), color, margin)
 
         return self
@@ -1218,14 +1230,33 @@ class PdfWrapper:
         annotations/sticky notes) to the PDF pages. The annotation objects are
         converted to PDF dictionaries and appended to the target pages.
 
+        Every argument of every annotation, including its page, is checked
+        before any annotation is added, so an annotation that can't be added
+        adds none.
+
         Args:
             annotations (Sequence[AnnotationTypes]): A list of annotation objects
                 to be added to the PDF.
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
+
+        Raises:
+            InvalidInputError: If an item isn't an annotation, an argument is of
+                the wrong type or out of range, a page isn't a page of the PDF,
+                or a link doesn't have exactly one of `uri` and `page`. The
+                error names the annotation by its position and is also a
+                `TypeError` for a value of the wrong type and a `ValueError`
+                otherwise.
         """
 
+        annotations = check_placements(
+            annotations,
+            AnnotationTypes,
+            "annotate argument 'annotations'",
+            "an annotation, such as Annotations.TextAnnotation",
+            lambda: get_page_count(self._stream),
+        )
         self._stream = create_annotations(self._read(), annotations)
 
         return self
@@ -1240,8 +1271,12 @@ class PdfWrapper:
         separately because each constructs a different PDF annotation; checkboxes
         and radio groups are grouped together because they share ReportLab button
         handling; multiple dropdown fields are routed through the general creation
-        path. If creating any group raises, the PDF and widgets are restored, so
-        no field is created.
+        path. Every argument of every field, including its page, is checked
+        before any field is created. Changes that apply to created fields, such
+        as their fonts, are then applied, so a font that isn't available fails
+        here rather than in `read()`. If creating any group or applying these
+        changes raises, the PDF and widgets are restored, so no field is
+        created.
 
         Args:
             fields (Sequence[FieldTypes]): A list of field definition objects
@@ -1249,7 +1284,23 @@ class PdfWrapper:
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
+
+        Raises:
+            InvalidInputError: If an item isn't a field, an argument is of the
+                wrong type or out of range, a page isn't a page of the PDF, a
+                radio group's `x` and `y` have different lengths, or a font
+                isn't a registered font, a font of the PDF, or a font resource
+                name. The error names the field and is also a `TypeError` for
+                a value of the wrong type and a `ValueError` otherwise.
         """
+
+        fields = check_placements(
+            fields,
+            FieldTypes,
+            "bulk_create_fields argument 'fields'",
+            "a field, such as Fields.TextField",
+            lambda: get_page_count(self._stream),
+        )
 
         needs_separate_creation = [
             CheckBoxField,
@@ -1283,6 +1334,8 @@ class PdfWrapper:
             ]:
                 if each:
                     self._bulk_create_fields(each)
+            # applies the queued changes of the created fields, such as fonts
+            self._read()
 
         return self
 
@@ -1462,14 +1515,38 @@ class PdfWrapper:
         unchanged. Registered fonts stay in the AcroForm resources and are not
         embedded again.
 
+        Every argument of every element, including its page and the font of
+        text, is checked before anything is drawn, so an element that can't be
+        drawn draws none.
+
         Args:
             elements (Sequence[RawTypes]): A list of raw elements to draw (e.g., [RawText(...), RawImage(...)]).
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
+
+        Raises:
+            InvalidInputError: If an item isn't a raw element, an argument is of
+                the wrong type or out of range, a page isn't a page of the PDF,
+                or the font of text is neither a registered font nor a standard
+                PDF font. The error names the element by its position and is
+                also a `TypeError` for a value of the wrong type and a
+                `ValueError` otherwise.
+            OSError: If an image path can't be opened, such as
+                `FileNotFoundError`.
         """
 
+        elements = check_placements(
+            elements,
+            RawTypes,
+            "draw argument 'elements'",
+            "a raw element, such as RawElements.RawText",
+            lambda: get_page_count(self._stream),
+        )
         with temporary_font_registration(self._font_register_events) as font_mapping:
+            for i, each in enumerate(elements):
+                if isinstance(each, RawText):
+                    each.check_font(i, font_mapping)
             watermarks = create_watermarks_and_draw(
                 self._read(), [each.to_draw for each in elements], font_mapping
             )

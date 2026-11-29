@@ -13,7 +13,9 @@ functionality for interacting with text form fields in PDFs.
 from dataclasses import dataclass
 from typing import Optional, Tuple, Type
 
-from .base import Field, Widget
+from ..middleware.rules import Color, Number
+from ..middleware.text import Text
+from .base import REQUIRED_FIELD_ARGUMENTS, Field, Widget
 
 
 class TextWidget(Widget):
@@ -77,6 +79,29 @@ class TextField(Field):
         alignment (Optional[int]): The text alignment within the field (e.g., 0 for left, 1 for center, 2 for right).
         multiline (Optional[bool]): If True, the text field can display multiple lines of text.
     """
+
+    MIDDLEWARE = Text
+    ARGUMENT_RULES = {
+        **Field.ARGUMENT_RULES,
+        **{
+            name: Text.PROPERTY_RULES[name]
+            for name in (
+                "width",
+                "height",
+                "max_length",
+                "comb",
+                "font",
+                "font_size",
+                "font_color",
+                "alignment",
+                "multiline",
+            )
+        },
+        "bg_color": Color(alpha=True),
+        "border_color": Color(alpha=True),
+        "border_width": Number(minimum=0),
+    }
+    NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
 
     _widget_class: Type[Widget] = TextWidget
 

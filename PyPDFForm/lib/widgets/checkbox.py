@@ -13,7 +13,9 @@ functionality for interacting with checkbox form fields in PDFs.
 from dataclasses import dataclass
 from typing import Optional, Tuple, Type
 
-from .base import Field, Widget
+from ..middleware.checkbox import Checkbox
+from ..middleware.rules import Color, Number, OneOf
+from .base import REQUIRED_FIELD_ARGUMENTS, Field, Widget
 
 
 class CheckBoxWidget(Widget):
@@ -58,13 +60,25 @@ class CheckBoxField(Field):
     Attributes:
         _widget_class (Type[Widget]): The widget class associated with this field type.
         size (Optional[float]): The size of the checkbox.
-        button_style (Optional[str]): The visual style of the checkbox button
-            (e.g., "check", "circle", "cross").
+        button_style (Optional[str]): The visual style of the checkbox button:
+            "check", "circle", "cross", "star", or "diamond".
         tick_color (Optional[Tuple[float, ...]]): The color of the checkmark or tick.
         bg_color (Optional[Tuple[float, ...]]): The background color of the checkbox.
         border_color (Optional[Tuple[float, ...]]): The color of the checkbox's border.
         border_width (Optional[float]): The width of the checkbox's border.
     """
+
+    MIDDLEWARE = Checkbox
+    ARGUMENT_RULES = {
+        **Field.ARGUMENT_RULES,
+        "size": Checkbox.PROPERTY_RULES["size"],
+        "button_style": OneOf("check", "circle", "cross", "star", "diamond"),
+        "tick_color": Color(),
+        "bg_color": Color(alpha=True),
+        "border_color": Color(alpha=True),
+        "border_width": Number(minimum=0),
+    }
+    NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
 
     _widget_class: Type[Widget] = CheckBoxWidget
 

@@ -6,8 +6,9 @@ from io import BytesIO
 import pytest
 from pypdf import PdfReader
 
-from PyPDFForm import BlankPage, Fields, PdfWrapper
+from PyPDFForm import Annotations, BlankPage, Fields, InvalidInputError, PdfWrapper
 from PyPDFForm.lib.constants import Annots, Subtype, Widget
+from tests.support.checks import assert_error_category
 
 
 def test_create_checkbox_complex_fill(template_stream):
@@ -151,7 +152,7 @@ def test_create_widget_sejda_schema(sejda_template):
                     width=120,
                     height=40,
                     max_length=6,
-                    font="Times-Roman",
+                    font="Helvetica",
                     font_size=20,
                     font_color=(0, 0, 1),
                 )
@@ -319,3 +320,320 @@ def test_bulk_create_fields_failure_creates_nothing(
     assert obj.widgets == widgets
     assert obj.read() == original
     assert_widgets_match_output(obj)
+
+
+@pytest.mark.parametrize(
+    ("field", "builtin", "message"),
+    [
+        (
+            Fields.TextField("new", 0, 100, 100),
+            ValueError,
+            (
+                "Text field 'new' argument 'page_number' must be a page of the PDF, "
+                "from 1 to 3, not 0"
+            ),
+        ),
+        (
+            Fields.TextField("new", 4, 100, 100),
+            ValueError,
+            (
+                "Text field 'new' argument 'page_number' must be a page of the PDF, "
+                "from 1 to 3, not 4"
+            ),
+        ),
+        (
+            Fields.TextField("new", 1.0, 100, 100),  # type: ignore
+            TypeError,
+            "Text field 'new' argument 'page_number' must be an integer, not float",
+        ),
+        (
+            Fields.TextField("new", True, 100, 100),
+            TypeError,
+            "Text field 'new' argument 'page_number' must be an integer, not bool",
+        ),
+        (
+            Fields.TextField("new", None, 100, 100),  # type: ignore
+            TypeError,
+            "Text field 'new' argument 'page_number' cannot be None",
+        ),
+        (
+            Fields.TextField(5, 1, 100, 100),  # type: ignore
+            TypeError,
+            "Text field '5' argument 'name' must be a string, not int",
+        ),
+        (
+            Fields.TextField("new", 1, True, 100),
+            TypeError,
+            "Text field 'new' argument 'x' must be an integer or float, not bool",
+        ),
+        (
+            Fields.TextField("new", 1, 100, float("inf")),
+            ValueError,
+            "Text field 'new' argument 'y' must be finite, not inf",
+        ),
+        (
+            Fields.TextField("new", 1, 100, 100, width=-1),
+            ValueError,
+            "Text field 'new' argument 'width' must be at least 0, not -1",
+        ),
+        (
+            Fields.TextField("new", 1, 100, 100, font_size="12"),  # type: ignore
+            TypeError,
+            (
+                "Text field 'new' argument 'font_size' must be an integer or float, "
+                "not str"
+            ),
+        ),
+        (
+            Fields.TextField("new", 1, 100, 100, font_color=(1, 0, 0, 1)),
+            ValueError,
+            "Text field 'new' argument 'font_color' must have three components, not 4",
+        ),
+        (
+            Fields.TextField("new", 1, 100, 100, bg_color=(1, 0, 0, 1, 1)),
+            ValueError,
+            (
+                "Text field 'new' argument 'bg_color' must have three or four "
+                "components, not 5"
+            ),
+        ),
+        (
+            Fields.TextField("new", 1, 100, 100, border_color=(0, 0, 2)),
+            ValueError,
+            (
+                "Text field 'new' argument 'border_color' component 2 must be from 0 "
+                "to 1, not 2"
+            ),
+        ),
+        (
+            Fields.TextField("new", 1, 100, 100, border_width="2"),  # type: ignore
+            TypeError,
+            (
+                "Text field 'new' argument 'border_width' must be an integer or float, "
+                "not str"
+            ),
+        ),
+        (
+            Fields.TextField("new", 1, 100, 100, max_length=0),
+            ValueError,
+            "Text field 'new' argument 'max_length' must be at least 1, not 0",
+        ),
+        (
+            Fields.TextField("new", 1, 100, 100, required="yes"),  # type: ignore
+            TypeError,
+            "Text field 'new' argument 'required' must be True or False, not str",
+        ),
+        (
+            Fields.TextField("new", 1, 100, 100, tooltip=5),  # type: ignore
+            TypeError,
+            "Text field 'new' argument 'tooltip' must be a string, not int",
+        ),
+        (
+            Fields.CheckBoxField("new", 1, 100, 100, button_style="square"),
+            ValueError,
+            (
+                "Checkbox field 'new' argument 'button_style' must be one of 'check', "
+                "'circle', 'cross', 'star', or 'diamond', not 'square'"
+            ),
+        ),
+        (
+            Fields.CheckBoxField("new", 1, 100, 100, button_style=1),  # type: ignore
+            TypeError,
+            "Checkbox field 'new' argument 'button_style' must be a string, not int",
+        ),
+        (
+            Fields.CheckBoxField("new", 1, 100, 100, tick_color=(0, 1, 0, 1)),
+            ValueError,
+            (
+                "Checkbox field 'new' argument 'tick_color' must have three components, "
+                "not 4"
+            ),
+        ),
+        (
+            Fields.RadioGroup("new", 1, [100], [100]),
+            ValueError,
+            "Radio field 'new' argument 'x' must have at least 2 items, not 1",
+        ),
+        (
+            Fields.RadioGroup("new", 1, 100, [100, 200]),  # type: ignore
+            TypeError,
+            (
+                "Radio field 'new' argument 'x' must be a list, tuple, or other "
+                "sequence of numbers, not int"
+            ),
+        ),
+        (
+            Fields.RadioGroup("new", 1, [100, 200], [100, "200"]),  # type: ignore
+            TypeError,
+            (
+                "Radio field 'new' argument 'y' item 1 must be an integer or float, "
+                "not str"
+            ),
+        ),
+        (
+            Fields.RadioGroup("new", 1, [100, 200, 300], [100, 200]),
+            ValueError,
+            (
+                "Radio field 'new' arguments 'x' and 'y' must have the same number of "
+                "items, not 3 and 2"
+            ),
+        ),
+        (
+            Fields.RadioGroup("new", 1, [100, 200], [100, 200], shape="triangle"),
+            ValueError,
+            (
+                "Radio field 'new' argument 'shape' must be one of 'circle' or "
+                "'square', not 'triangle'"
+            ),
+        ),
+        (
+            Fields.DropdownField("new", 1, 100, 100),
+            TypeError,
+            "Dropdown field 'new' argument 'options' cannot be None",
+        ),
+        (
+            Fields.DropdownField("new", 1, 100, 100, options=[]),
+            ValueError,
+            (
+                "Dropdown field 'new' argument 'options' must have at least 1 choice, "
+                "not 0"
+            ),
+        ),
+        (
+            Fields.SignatureField("new", 1, 100, 100, height=-1),
+            ValueError,
+            "Signature field 'new' argument 'height' must be at least 0, not -1",
+        ),
+        (
+            Fields.ImageField("new", 1, 100, 100, width="5"),  # type: ignore
+            TypeError,
+            "Image field 'new' argument 'width' must be an integer or float, not str",
+        ),
+    ],
+)
+def test_reject_field_argument(
+    template_stream, field, builtin, message, assert_widgets_match_output
+):
+    obj = PdfWrapper(template_stream)
+    obj.widgets["test"].x = 200
+    original = obj.read()
+    widgets = dict(obj.widgets)
+
+    # a valid field before the invalid one isn't created either
+    with pytest.raises(InvalidInputError) as error:
+        obj.bulk_create_fields([Fields.TextField("valid", 1, 300, 300), field])
+
+    assert_error_category(error.value, InvalidInputError, builtin)
+    assert str(error.value) == f"{message}."
+    assert obj.widgets == widgets
+    assert obj.read() == original
+    assert_widgets_match_output(obj)
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        (
+            Fields.TextField("new", 1, 100, 100),
+            (
+                "bulk_create_fields argument 'fields' must be a list, tuple, or other "
+                "iterable, not TextField"
+            ),
+        ),
+        (
+            "new",
+            (
+                "bulk_create_fields argument 'fields' must be a list, tuple, or other "
+                "iterable, not str"
+            ),
+        ),
+        (
+            {"name": "new"},
+            (
+                "bulk_create_fields argument 'fields' must be a list, tuple, or other "
+                "iterable, not dict"
+            ),
+        ),
+        (
+            [Fields.TextField("new", 1, 100, 100), {"name": "new"}],
+            (
+                "bulk_create_fields argument 'fields' item 1 must be a field, such as "
+                "Fields.TextField, not dict"
+            ),
+        ),
+        (
+            [Annotations.TextAnnotation(1, 100, 100)],
+            (
+                "bulk_create_fields argument 'fields' item 0 must be a field, such as "
+                "Fields.TextField, not TextAnnotation"
+            ),
+        ),
+    ],
+)
+def test_reject_fields_argument(template_stream, fields, message):
+    obj = PdfWrapper(template_stream)
+    original = obj.read()
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.bulk_create_fields(fields)
+
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value) == f"{message}."
+    assert obj.read() == original
+
+
+def test_create_field_font_not_available(template_stream):
+    obj = PdfWrapper(template_stream)
+    obj.widgets["test"].tooltip = "queued"
+    widgets = dict(obj.widgets)
+
+    # checked when the operation applies it, not later by read()
+    with pytest.raises(InvalidInputError) as error:
+        obj.bulk_create_fields(
+            [
+                Fields.TextField("valid", 1, 300, 300),
+                Fields.TextField("new", 1, 100, 100, font="missing"),
+            ]
+        )
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value).startswith(
+        "Text field 'new': Cannot change the font: 'missing' is not a registered font"
+    )
+    assert obj.widgets == widgets
+    # a change queued before the operation is kept
+    assert PdfWrapper(obj.read()).widgets["test"].tooltip == "queued"
+
+
+def test_create_field_argument_boundaries(template_stream):
+    fields = [
+        Fields.TextField(
+            "text",
+            3,
+            -10,
+            0,
+            width=0,
+            max_length=1,
+            alignment=2,
+            font_size=0,
+            bg_color=(0, 0, 1, 0),
+            border_color=[1, 0, 0],
+            required=False,
+            tooltip="",
+        ),
+        Fields.CheckBoxField("star", 1, 10, 10, button_style="star"),
+        Fields.CheckBoxField(
+            "diamond", 1, 50, 10, button_style="diamond", tick_color=[0, 1, 0]
+        ),
+        Fields.RadioGroup("radio", 2, (10, 50), [10, 10], shape="square"),
+        Fields.DropdownField("dropdown", 1, 100, 100, options=[("A", "a")]),
+        Fields.SignatureField("signature", 1, 200, 200, width=0, height=0),
+    ]
+    # any iterable of fields
+    obj = PdfWrapper(template_stream).bulk_create_fields(each for each in fields)
+    reopened = PdfWrapper(obj.read())
+
+    assert {each.name for each in fields} <= set(reopened.widgets)
+    assert reopened.widgets["text"].max_length == 1
+    assert reopened.widgets["text"].alignment == 2
+    assert reopened.widgets["dropdown"].choices == (("A", "a"),)

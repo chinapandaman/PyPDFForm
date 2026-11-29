@@ -15,7 +15,10 @@ from typing import List, Optional, Type
 
 from reportlab.pdfgen.canvas import Canvas
 
-from .base import Widget
+from ..errors import InvalidInputValueError
+from ..middleware.radio import Radio
+from ..middleware.rules import Numbers, OneOf
+from .base import REQUIRED_FIELD_ARGUMENTS, Widget
 from .checkbox import CheckBoxField, CheckBoxWidget
 
 
@@ -91,14 +94,43 @@ class RadioGroup(CheckBoxField):
 
     Attributes:
         _widget_class (Type[Widget]): The widget class associated with this field type.
-        x (List[float]): A list of x-coordinates for each radio button in the group.
-        y (List[float]): A list of y-coordinates for each radio button in the group.
+        x (List[float]): A list of x-coordinates for each radio button in the
+            group, at least two.
+        y (List[float]): A list of y-coordinates for each radio button in the
+            group, one for each x-coordinate.
         shape (Optional[str]): The shape of the radio button. Valid values are
             "circle" or "square". Defaults to None, which typically means a default circle shape.
     """
+
+    MIDDLEWARE = Radio
+    ARGUMENT_RULES = {
+        **CheckBoxField.ARGUMENT_RULES,
+        "x": Numbers(min_items=2),
+        "y": Numbers(min_items=2),
+        "shape": OneOf("circle", "square"),
+    }
+    NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
 
     _widget_class: Type[Widget] = RadioWidget
 
     x: List[float]
     y: List[float]
     shape: Optional[str] = None
+
+    def check_combination(self, subject: str) -> None:
+        """
+        Checks that the radio group has one `y` for each `x`.
+
+        Args:
+            subject (str): What the radio group is, for errors.
+
+        Raises:
+            InvalidInputError: If `x` and `y` have different lengths. It is
+                also a `ValueError`.
+        """
+        if len(self.x) != len(self.y):
+            msg = (
+                f"{subject} arguments 'x' and 'y' must have the same number of "
+                f"items, not {len(self.x)} and {len(self.y)}."
+            )
+            raise InvalidInputValueError(msg)

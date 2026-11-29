@@ -226,6 +226,19 @@ def clone_page_annotations(
     return ClonePlan(reader, writer, page_references, select).clone_annotations()
 
 
+def get_page_count(pdf: bytes) -> int:
+    """
+    Counts the pages of a PDF.
+
+    Args:
+        pdf (bytes): The PDF as a bytes stream, or empty bytes for no PDF.
+
+    Returns:
+        int: The number of pages, 0 for empty bytes.
+    """
+    return len(PdfReader(BytesIO(pdf)).pages) if pdf else 0
+
+
 def get_page_streams(pdf: bytes) -> List[bytes]:
     """
     Splits a PDF into single-page PDF streams that keep their annotations.

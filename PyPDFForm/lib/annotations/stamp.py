@@ -12,6 +12,7 @@ from typing import Optional
 
 from pypdf.generic import NameObject
 
+from ..middleware.rules import OneOf
 from .base import Annotation
 
 
@@ -39,7 +40,8 @@ class RubberStampAnnotation(Annotation):
         top_secret (str): The identifier for a "TopSecret" stamp.
         draft (str): The identifier for a "Draft" stamp.
         for_public_release (str): The identifier for a "ForPublicRelease" stamp.
-        name (Optional[str]): The name of the stamp to be used.
+        name (Optional[str]): The stamp to be used, one of the stamps above.
+            Defaults to None, which viewers show as the "Draft" stamp.
     """
 
     _annotation_type: str = "/Stamp"
@@ -58,6 +60,27 @@ class RubberStampAnnotation(Annotation):
     top_secret = "/TopSecret"
     draft = "/Draft"
     for_public_release = "/ForPublicRelease"
+
+    ARGUMENT_RULES = {
+        **Annotation.ARGUMENT_RULES,
+        "name": OneOf(
+            approved,
+            experimental,
+            not_approved,
+            as_is,
+            expired,
+            not_for_public_release,
+            confidential,
+            final,
+            sold,
+            departmental,
+            for_comment,
+            top_secret,
+            draft,
+            for_public_release,
+        ),
+    }
+    NULLABLE_ARGUMENTS = frozenset({"name"})
 
     name: Optional[str] = None
 

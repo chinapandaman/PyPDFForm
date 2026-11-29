@@ -4,11 +4,15 @@ Contains the RawText class, which represents a text element
 that can be drawn directly onto a PDF page without relying on existing form fields.
 """
 
+from reportlab.pdfbase.pdfmetrics import getFont
+
 from ..constants import DEFAULT_FONT, DEFAULT_FONT_COLOR, DEFAULT_FONT_SIZE
+from ..errors import InvalidInputValueError
+from ..middleware.rules import FONT_RULES, Arguments, Integer, Number, String
 from ..middleware.text import Text
 
 
-class RawText:
+class RawText(Arguments):
     """
     Represents a text object intended for direct drawing onto a specific page
     of a PDF document at specified coordinates.
@@ -17,6 +21,14 @@ class RawText:
     font, size, and color) to render text on a PDF page outside of traditional
     form fields.
     """
+
+    ARGUMENT_RULES = {
+        "text": String(),
+        "page_number": Integer(minimum=1),
+        "x": Number(),
+        "y": Number(),
+        **FONT_RULES,
+    }
 
     def __init__(
         self,
@@ -71,3 +83,30 @@ class RawText:
             "x": self.x,
             "y": self.y,
         }
+
+    def check_font(self, index: int, font_mapping: dict) -> None:
+        """
+        Checks that the text can be drawn with its font.
+
+        The font is a font registered with the wrapper, which `font_mapping`
+        maps to the name it is drawn with, or a standard PDF font, such as
+        `Helvetica` or `Courier-Bold`.
+
+        Args:
+            index (int): The position of the text among the elements given to
+                `draw`.
+            font_mapping (dict): The names registered fonts are drawn with,
+                by their registered names.
+
+        Raises:
+            InvalidInputError: If the font is neither. It is also a
+                `ValueError`.
+        """
+        try:
+            getFont(font_mapping.get(self.font, self.font))
+        except KeyError as error:
+            msg = (
+                f"{self.describe(index)} argument 'font' must be a registered "
+                f"font or a standard PDF font, such as 'Helvetica', not {self.font!r}."
+            )
+            raise InvalidInputValueError(msg) from error

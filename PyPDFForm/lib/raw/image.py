@@ -10,9 +10,10 @@ from typing import BinaryIO
 
 from ..adapter import fp_or_f_obj_or_stream_to_stream
 from ..image import rotate_image
+from ..middleware.rules import Arguments, BinarySource, Integer, Number
 
 
-class RawImage:
+class RawImage(Arguments):
     """
     Represents an image object intended for direct drawing onto a specific page
     of a PDF document at specified coordinates, size, and rotation.
@@ -20,6 +21,16 @@ class RawImage:
     This class handles converting various input types for the image (file path, bytes,
     or stream) into a standardized stream format, applying rotation if necessary.
     """
+
+    ARGUMENT_RULES = {
+        "image": BinarySource(),
+        "page_number": Integer(minimum=1),
+        "x": Number(),
+        "y": Number(),
+        "width": Number(minimum=0),
+        "height": Number(minimum=0),
+        "rotation": Number(),
+    }
 
     def __init__(
         self,

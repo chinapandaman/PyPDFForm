@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 
+import pytest
 
-from PyPDFForm import BlankPage, Fields, PdfWrapper
+from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfWrapper
+from tests.support.checks import assert_error_category
 
 
 def test_widget_coord_resolution():
@@ -53,3 +55,58 @@ def test_widget_coord_resolution():
     assert obj.widgets["signature"].y == 600
     assert obj.widgets["signature"].width == 600
     assert obj.widgets["signature"].height == 500
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "builtin", "message"),
+    [
+        # a margin of 0 drew lines without end
+        (
+            {"margin": 0},
+            ValueError,
+            "generate_coordinate_grid argument 'margin' must be greater than 0, not 0",
+        ),
+        (
+            {"margin": -5.5},
+            ValueError,
+            (
+                "generate_coordinate_grid argument 'margin' must be greater than 0, "
+                "not -5.5"
+            ),
+        ),
+        (
+            {"margin": "100"},
+            TypeError,
+            (
+                "generate_coordinate_grid argument 'margin' must be an integer or "
+                "float, not str"
+            ),
+        ),
+        (
+            {"color": "red"},
+            TypeError,
+            (
+                "generate_coordinate_grid argument 'color' must be a tuple or list of "
+                "three numbers, not str"
+            ),
+        ),
+        (
+            {"color": (0, 0, 2)},
+            ValueError,
+            (
+                "generate_coordinate_grid argument 'color' component 2 must be from 0 "
+                "to 1, not 2"
+            ),
+        ),
+    ],
+)
+def test_reject_grid_argument(template_stream, kwargs, builtin, message):
+    obj = PdfWrapper(template_stream)
+    original = obj.read()
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.generate_coordinate_grid(**kwargs)
+
+    assert_error_category(error.value, InvalidInputError, builtin)
+    assert str(error.value) == f"{message}."
+    assert obj.read() == original
