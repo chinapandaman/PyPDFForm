@@ -257,16 +257,18 @@ def _format_number(value: int | float) -> str:
 
     A value whose text already has that form, such as `12` or `30.5`, is
     written as it is, and other numbers, such as `1e-05`, are written in that
-    form, as `0.00001`. Values are checked when they are assigned to the
-    widget, so the number is finite.
+    form, as `0.00001`. The text is that of the numeric value, not the
+    value's own `str()`, so a subclass such as a float `Enum` is written as
+    its number. Values are checked when they are assigned to the widget, so
+    the number is finite.
 
     Args:
-        value (int | float): The number.
+        value (int | float): The number, an `int` or `float` or a subclass.
 
     Returns:
         str: The number as PDF text.
     """
-    text = str(value)
+    text = int.__repr__(value) if isinstance(value, int) else float.__repr__(value)
     if not _NUMBER_PATTERN.fullmatch(text):
         text = format(Decimal(text), "f")
 

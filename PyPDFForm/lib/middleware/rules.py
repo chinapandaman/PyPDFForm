@@ -12,6 +12,7 @@ that is out of range, not finite, or of the wrong length is one that is also a
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from math import isfinite
 from typing import Any
 
@@ -271,11 +272,26 @@ class Color(PropertyRule):
         )
 
 
+def _is_sequence(value: Any) -> bool:
+    """
+    Checks whether a value is a sequence other than a string or bytes.
+
+    Args:
+        value (Any): The value.
+
+    Returns:
+        bool: True for a sequence such as a list, tuple, or `UserList`.
+    """
+    return isinstance(value, Sequence) and not isinstance(
+        value, (str, bytes, bytearray)
+    )
+
+
 class Choices(PropertyRule):
     """
-    Dropdown choices: a tuple or list whose items are strings or
-    `(display, export)` pairs of strings, stored as a tuple of strings and
-    tuples.
+    Dropdown choices: a sequence other than a string, such as a list or tuple,
+    whose items are strings or `(display, export)` pairs of strings, stored as
+    a tuple of strings and tuples.
     """
 
     def check(self, value: Any, subject: str) -> tuple:
@@ -292,13 +308,16 @@ class Choices(PropertyRule):
                 the widget.
 
         Raises:
-            InvalidInputError: If the value isn't a tuple or list, or a choice
-                is neither a string nor a tuple or list of strings, which is
-                also a `TypeError`, or a pair doesn't have two items, which is
-                also a `ValueError`.
+            InvalidInputError: If the value isn't a sequence other than a
+                string or bytes, or a choice is neither a string nor such a
+                sequence of strings, which is also a `TypeError`, or a pair
+                doesn't have two items, which is also a `ValueError`.
         """
-        if not isinstance(value, (tuple, list)):
-            msg = f"{subject} must be a tuple or list, not {_type_name(value)}."
+        if not _is_sequence(value):
+            msg = (
+                f"{subject} must be a list, tuple, or other sequence of "
+                f"choices, not {_type_name(value)}."
+            )
             raise InvalidInputTypeError(msg)
 
         return tuple(
@@ -324,7 +343,7 @@ class Choices(PropertyRule):
         """
         if isinstance(choice, str):
             return choice
-        if not isinstance(choice, (tuple, list)) or not all(
+        if not _is_sequence(choice) or not all(
             isinstance(each, str) for each in choice
         ):
             msg = (

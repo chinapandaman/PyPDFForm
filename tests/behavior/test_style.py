@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+from collections import UserList
 from io import BytesIO
 
 import pytest
@@ -594,6 +595,8 @@ def test_commit_widget_key_updates_without_pdf():
             "component 0 must be finite, not nan",
         ),
         ("test_1", "font", 5, TypeError, "must be a string, not int"),
+        # None can't remove a script from the PDF
+        ("test_1", "on_focused_javascript", None, TypeError, "cannot be None"),
         ("test_1", "tooltip", 5, TypeError, "must be a string, not int"),
         (
             "test_1",
@@ -621,7 +624,30 @@ def test_commit_widget_key_updates_without_pdf():
             ValueError,
             "must have three components, not 2",
         ),
-        ("dropdown_1", "choices", "abc", TypeError, "must be a tuple or list, not str"),
+        (
+            "dropdown_1",
+            "choices",
+            "abc",
+            TypeError,
+            "must be a list, tuple, or other sequence of choices, not str",
+        ),
+        (
+            "dropdown_1",
+            "choices",
+            b"abc",
+            TypeError,
+            "must be a list, tuple, or other sequence of choices, not bytes",
+        ),
+        (
+            "dropdown_1",
+            "choices",
+            ["a", "bc", b"de"],
+            TypeError,
+            (
+                "choice 2 must be a string or a (display, export) pair of "
+                "strings, not b'de'"
+            ),
+        ),
         (
             "dropdown_1",
             "choices",
@@ -695,6 +721,12 @@ def test_reject_property_value(
             (("a", "b"), "c", "d"),
         ),
         ("dropdown_1", "choices", [], ()),
+        (
+            "dropdown_1",
+            "choices",
+            UserList(["one", UserList(["two", "2"])]),
+            ("one", ("two", "2")),
+        ),
     ],
 )
 def test_property_value_matches_pdf(

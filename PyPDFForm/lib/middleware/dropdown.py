@@ -114,9 +114,9 @@ class Dropdown(Widget):
         font (str): The font of the dropdown field, as the font resource name
             its default appearance uses, such as `/Helv`.
         choices (Tuple[str | Tuple[str, str], ...]): The available options,
-            assigned as a tuple or list and stored as a tuple. Each is a
-            string when its displayed text and export value are equal, or a
-            `(display, export)` tuple when they differ.
+            stored as a tuple whatever sequence other than a string is
+            assigned. Each is a string when its displayed text and export
+            value are equal, or a `(display, export)` tuple when they differ.
         value (int): The index of the selected choice in the choices.
 
     Methods:
@@ -206,9 +206,10 @@ class Dropdown(Widget):
         New choices are stored, and passed to their hook, as a tuple of
         strings and `(display, export)` tuples, as reading the PDF gives them,
         so changing the assigned list or its pairs afterwards changes neither
-        the widget nor the PDF. The choices must be a tuple or list, and each
-        choice a string or a `(display, export)` pair of strings, which
-        becomes a string when both are equal.
+        the widget nor the PDF. The choices must be a sequence other than a
+        string, such as a list, and each choice a string or a
+        `(display, export)` pair of strings, which becomes a string when both
+        are equal.
 
         Args:
             name (str): The name of the property.
@@ -219,7 +220,7 @@ class Dropdown(Widget):
                 pass to the property's hook.
 
         Raises:
-            InvalidInputError: Raised when a property read back from the PDF
+            InvalidInputError: Raised when a property that can't be cleared
                 is set to None, or a value is of the wrong type, such as
                 choices given as a string, which is also a `TypeError`, or
                 when a value is out of range, not finite, or of the wrong

@@ -175,9 +175,9 @@ class Widget:
         is constructed, assigning a hooked property validates the value with
         `prepare_property` and queues a hook that applies it to the PDF on the
         next read. The property's committed value is kept until the hook is
-        applied or reverted. None queues a hook only for clearable properties.
-        Type-specific properties that the widget does not support are rejected
-        before any change.
+        applied or reverted. None is accepted only for clearable properties,
+        whose hook then clears the property. Type-specific properties that the
+        widget does not support are rejected before any change.
 
         Args:
             name (str): The name of the attribute.
@@ -186,7 +186,7 @@ class Widget:
         Raises:
             InvalidInputError: Raised when the widget type does not support
                 the property, which is also an `AttributeError`; when a
-                property read back from the PDF is set to None, or a value is
+                property that can't be cleared is set to None, or a value is
                 of the wrong type, which is also a `TypeError`; or when a value
                 is out of range, not finite, or of the wrong length, which is
                 also a `ValueError`. The error names the field.
@@ -199,9 +199,8 @@ class Widget:
         )
         if hook is not None:
             value, hook_value = self.prepare_property(name, value)
-            if hook_value is not None or name in self.CLEARABLE_PROPERTIES:
-                self._committed_values.setdefault(name, self.__dict__[name])
-                self.hooks_to_trigger.append((hook, hook_value))
+            self._committed_values.setdefault(name, self.__dict__[name])
+            self.hooks_to_trigger.append((hook, hook_value))
 
         super().__setattr__(name, value)
 
@@ -211,7 +210,9 @@ class Widget:
 
         Properties read back from the PDF must be values the PDF can store, so
         reopening the PDF reports the same value. None is accepted only for
-        clearable properties, and an empty tooltip clears the tooltip. Other
+        clearable properties, such as `tooltip`, so a property that None can't
+        remove from the PDF, such as a JavaScript action, never reads None
+        while the PDF has a value. An empty tooltip clears the tooltip. Other
         values are checked by the property's rule in `PROPERTY_RULES`, which
         also gives the value to store, such as a color list as a tuple.
         Subclasses can validate their own properties and change how a value is
@@ -226,7 +227,7 @@ class Widget:
                 pass to the property's hook.
 
         Raises:
-            InvalidInputError: Raised when a property read back from the PDF
+            InvalidInputError: Raised when a property that can't be cleared
                 is set to None, or a value is of the wrong type, which is also
                 a `TypeError`, or when a value is out of range, not finite, or
                 of the wrong length, which is also a `ValueError`. The error
@@ -234,10 +235,7 @@ class Widget:
         """
         subject = f"{field_label(self.name, self)} property '{name}'"
         if value is None:
-            if (
-                name in self.READ_PROPERTIES | self.GEOMETRY_PROPERTIES
-                and name not in self.CLEARABLE_PROPERTIES
-            ):
+            if name not in self.CLEARABLE_PROPERTIES:
                 msg = f"{subject} cannot be None."
                 raise InvalidInputTypeError(msg)
         else:

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import decimal
+from enum import Enum
 from io import BytesIO
 
 import pytest
@@ -207,6 +208,31 @@ def test_change_inherited_dropdown_default_appearance(
             "font_color",
             (1e-5, 0, 2.5e-7),
             "/Arial 12 Tf 0.00001 0 0.00000025 rg",
+        ),
+        # subclasses are written as their numbers, whatever their str() gives
+        (
+            "/Arial 9 Tf 0 g",
+            "font_size",
+            Enum("FontSize", [("BODY", 12.0)], type=float).BODY,
+            "/Arial 12.0 Tf 0 g",
+        ),
+        (
+            "/Arial 9 Tf 0 g",
+            "font_size",
+            type("Size", (float,), {"__str__": lambda self: "NaN"})(14),
+            "/Arial 14.0 Tf 0 g",
+        ),
+        (
+            "/Arial 9 Tf 0 g",
+            "font_size",
+            type("Size", (int,), {"__str__": lambda self: "big"})(10),
+            "/Arial 10 Tf 0 g",
+        ),
+        (
+            "/Arial 9 Tf 0 g",
+            "font_color",
+            (type("Part", (float,), {"__str__": lambda self: "NaN"})(0.5), 0, 1),
+            "/Arial 9 Tf 0.5 0 1 rg",
         ),
         ("/Arial 9 Tf 0 g", "font", "/My#20Font", "/My#20Font 9 Tf 0 g"),
         # the CLI passes a list
