@@ -83,6 +83,22 @@ def test_widget_coord_resolution():
             ),
         ),
         (
+            {"margin": 0.125},
+            ValueError,
+            (
+                "generate_coordinate_grid argument 'margin' must give at most "
+                "100,000 coordinate labels on this PDF, not 93,029,475"
+            ),
+        ),
+        (
+            {"margin": 5e-324},
+            ValueError,
+            (
+                "generate_coordinate_grid argument 'margin' must give at most "
+                "100,000 coordinate labels on this PDF, not inf"
+            ),
+        ),
+        (
             {"color": "red"},
             TypeError,
             (
@@ -110,3 +126,11 @@ def test_reject_grid_argument(template_stream, kwargs, builtin, message):
     assert_error_category(error.value, InvalidInputError, builtin)
     assert str(error.value) == f"{message}."
     assert obj.read() == original
+
+
+def test_grid_label_limit():
+    # 100 columns by 1,001 rows of labels, one more row than allowed
+    obj = PdfWrapper(BlankPage(width=101, height=1002))
+
+    with pytest.raises(InvalidInputError, match=r"not 100,100\.$"):
+        obj.generate_coordinate_grid(margin=1)

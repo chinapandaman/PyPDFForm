@@ -8,6 +8,7 @@ for debugging and precisely positioning elements when filling or drawing on PDF 
 """
 
 from io import BytesIO
+from math import ceil, isfinite
 from typing import Tuple
 
 from pypdf import PdfReader
@@ -16,6 +17,54 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from .constants import COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO, DEFAULT_FONT
 from .middleware.text import Text
 from .watermark import create_watermarks_and_draw, merge_watermarks_with_pdf
+
+
+def _grid_steps(length: float, margin: float) -> float:
+    """
+    Counts the grid lines across one side of a page.
+
+    Lines are drawn at each multiple of the margin that is less than the
+    side's length, as `generate_coordinate_grid` draws them.
+
+    Args:
+        length (float): The length of the side, in points.
+        margin (float): The grid margin, in points, greater than 0.
+
+    Returns:
+        float: The number of lines, or infinity when the margin is too small
+            for the count to be computed.
+    """
+    ratio = length / margin
+    if not isfinite(ratio):
+        return ratio
+
+    return max(ceil(ratio) - 1, 0)
+
+
+def count_coordinate_labels(pdf: bytes, margin: float) -> float:
+    """
+    Counts the coordinate labels a grid with a margin draws on a PDF.
+
+    A label is drawn where each vertical line crosses each horizontal line.
+    A page narrower or shorter than the margin counts as one column or row,
+    so the count also bounds the lines drawn on such a page.
+
+    Args:
+        pdf (bytes): The PDF as bytes, or empty bytes for no PDF.
+        margin (float): The grid margin, in points, greater than 0.
+
+    Returns:
+        float: The number of labels, or infinity when the margin is too small
+            for the count to be computed.
+    """
+    if not pdf:
+        return 0
+
+    return sum(
+        max(_grid_steps(float(page.mediabox[2]), margin), 1)
+        * max(_grid_steps(float(page.mediabox[3]), margin), 1)
+        for page in PdfReader(BytesIO(pdf)).pages
+    )
 
 
 def generate_coordinate_grid(

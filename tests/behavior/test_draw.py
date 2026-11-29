@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 
 import os
+from io import BytesIO, StringIO
 
 import pytest
+from pypdf import PdfReader
 
 from PyPDFForm import Fields, InvalidInputError, PdfWrapper, RawElements
 from tests.support.checks import assert_error_category
@@ -57,6 +59,11 @@ from tests.support.checks import assert_error_category
                 "RawImage at index 1 argument 'image' must be bytes, a file path, or a "
                 "readable file object, not int"
             ),
+        ),
+        (
+            RawElements.RawImage(StringIO("image"), 1, 100, 100, 10, 10),
+            TypeError,
+            "RawImage at index 1 argument 'image' must give bytes when read, not str",
         ),
         (
             RawElements.RawImage(b"image", 1, 100, 100, 10, 10, rotation="90"),  # type: ignore
@@ -168,3 +175,41 @@ def test_draw_without_pages():
         "RawText at index 0 argument 'page_number' must be a page of the PDF, "
         "which has no pages, not 1."
     )
+
+
+def test_draw_elements_as_given(template_stream):
+    def labels():
+        text = RawElements.RawText("first", 1, 100, 100)
+        yield text
+        # changing the element after it was given doesn't change it
+        text.text = "second"
+        text.y = 200
+        yield text
+
+    obj = PdfWrapper(template_stream).draw(labels())
+
+    text = PdfReader(BytesIO(obj.read())).pages[0].extract_text()
+    assert "first" in text
+    assert "second" in text
+
+
+def test_draw_iterable_by_index(template_stream):
+    elements = [RawElements.RawText("by index", 1, 100, 100)]
+    # iterable through __getitem__ only, as iter() accepts
+    by_index = type("ByIndex", (), {"__getitem__": lambda _, i: elements[i]})()
+
+    obj = PdfWrapper(template_stream).draw(by_index)
+
+    assert "by index" in PdfReader(BytesIO(obj.read())).pages[0].extract_text()
+
+
+def test_draw_failure_keeps_pending_changes(template_stream):
+    obj = PdfWrapper(template_stream)
+    obj.widgets["test"].tooltip = "pending"
+
+    # PIL's error, raised while drawing, after the arguments were checked
+    with pytest.raises(OSError, match="cannot identify image file"):
+        obj.draw([RawElements.RawImage(b"not an image", 1, 100, 100, 10, 10)])
+
+    assert obj.widgets["test"].hooks_to_trigger
+    assert PdfWrapper(obj.read()).widgets["test"].tooltip == "pending"

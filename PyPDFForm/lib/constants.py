@@ -296,6 +296,8 @@ DEFAULT_FONT_COLOR = (0, 0, 0)
 IMAGE_IMPORT_JAVASCRIPT = "event.target.buttonImportIcon();"
 
 COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO = DEFAULT_FONT_SIZE / 100
+COORDINATE_GRID_MAX_LABELS = 100_000
+"""The most coordinate labels a grid may draw on a PDF, which bounds its time and memory."""
 UNIQUE_SUFFIX_LENGTH = 20
 
 # blank page

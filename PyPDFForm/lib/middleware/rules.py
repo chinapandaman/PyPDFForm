@@ -18,7 +18,8 @@ changes, as `check_placements` describes.
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from copy import copy
 from math import isfinite
 from os import PathLike
 from typing import Any
@@ -638,17 +639,23 @@ class Arguments:
         """
         return f"{type(self).__name__} at index {index}"
 
-    def check_arguments(self, index: int, page_count: int) -> None:
+    def check_arguments(self, index: int, page_count: int) -> Any:
         """
-        Checks every argument of the object.
+        Checks every argument of the object and gives a checked copy of it.
 
         Each argument is checked by its rule, or as a page of the PDF if it is
-        a page argument. None is accepted only for optional arguments.
+        a page argument. None is accepted only for nullable arguments. The
+        copy holds each value as its rule gives it, such as a list of choices
+        as a tuple, so the operation uses the values that were checked, even
+        if the object changes afterwards.
 
         Args:
             index (int): The position of the object among those given to the
                 operation.
             page_count (int): The number of pages of the PDF.
+
+        Returns:
+            Any: The checked copy, of the object's type.
 
         Raises:
             InvalidInputError: If an argument isn't allowed. The error names
@@ -656,6 +663,7 @@ class Arguments:
         """
         subject = self.describe(index)
         page = Page(page_count)
+        checked = copy(self)
         for name, rule in self.ARGUMENT_RULES.items():
             value = getattr(self, name)
             argument = f"{subject} argument '{name}'"
@@ -664,9 +672,11 @@ class Arguments:
                     msg = f"{argument} cannot be None."
                     raise InvalidInputTypeError(msg)
             else:
-                (page if name in self.PAGE_ARGUMENTS else rule).check(value, argument)
+                checker = page if name in self.PAGE_ARGUMENTS else rule
+                setattr(checked, name, checker.check(value, argument))
 
-        self.check_combination(subject)
+        checked.check_combination(subject)
+        return checked
 
     def check_combination(self, subject: str) -> None:
         """
@@ -691,12 +701,15 @@ def check_placements(
     """
     Checks the objects given to an operation that places them on pages.
 
+    Each object is checked as the iterable gives it, and a checked copy is
+    kept, as `Arguments.check_arguments` describes, so a generator that
+    changes and gives the same object again places it as it was each time.
     Every object is checked before the operation changes anything, so a
     sequence with one bad object places none of them.
 
     Args:
-        items (Any): The objects, such as a list of fields. Any iterable but
-            a string, bytes, or a mapping is accepted.
+        items (Any): The objects, such as a list of fields. Anything `iter`
+            accepts but a string, bytes, or a mapping is accepted.
         kinds (Any): The types each object can be, such as `FieldTypes`.
         subject (str): What the argument is, for errors, such as
             `bulk_create_fields argument 'fields'`.
@@ -706,28 +719,31 @@ def check_placements(
             It is called only when there are objects.
 
     Returns:
-        list: The objects.
+        list: The checked copies of the objects.
 
     Raises:
         InvalidInputError: If the argument isn't such an iterable, an object
             isn't of a type in `kinds`, or an argument of an object isn't
             allowed.
     """
-    if isinstance(items, (str, bytes, bytearray, Mapping)) or not isinstance(
-        items, Iterable
-    ):
-        msg = f"{subject} must be a list, tuple, or other iterable, not {_type_name(items)}."
+    msg = (
+        f"{subject} must be a list, tuple, or other iterable, not {_type_name(items)}."
+    )
+    if isinstance(items, (str, bytes, bytearray, Mapping)):
         raise InvalidInputTypeError(msg)
+    try:
+        iterator = iter(items)
+    except TypeError as error:
+        raise InvalidInputTypeError(msg) from error
 
-    items = list(items)
-    for i, each in enumerate(items):
+    checked = []
+    pages = None
+    for i, each in enumerate(iterator):
         if not isinstance(each, kinds):
             msg = f"{subject} item {i} must be {kind_description}, not {_type_name(each)}."
             raise InvalidInputTypeError(msg)
+        if pages is None:
+            pages = page_count()
+        checked.append(each.check_arguments(i, pages))
 
-    if items:
-        pages = page_count()
-        for i, each in enumerate(items):
-            each.check_arguments(i, pages)
-
-    return items
+    return checked

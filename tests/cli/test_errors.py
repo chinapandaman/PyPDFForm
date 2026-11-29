@@ -328,11 +328,18 @@ def test_create_grid_invalid_range(pdf_samples):
 
 @pytest.mark.cli_test
 @pytest.mark.parametrize(
-    ("margin", "shown"), [("0", "0"), ("-5", "-5"), ("-0.5", "-0.5")]
+    ("margin", "message"),
+    [
+        # a margin of 0 drew lines without end
+        ("0", "greater than 0, not 0."),
+        ("-5", "greater than 0, not -5."),
+        ("-0.5", "greater than 0, not -0.5."),
+        # too many labels to hold in memory
+        ("0.125", "not 32,051,865."),
+    ],
 )
-def test_create_grid_invalid_margin(pdf_samples, tmp_path, margin, shown):
+def test_create_grid_invalid_margin(pdf_samples, tmp_path, margin, message):
     output_path = os.path.join(tmp_path, "output.pdf")
-    # a margin of 0 drew lines without end
     result = runner.invoke(
         cli_app,
         [
@@ -349,7 +356,7 @@ def test_create_grid_invalid_margin(pdf_samples, tmp_path, margin, shown):
     assert_cli_error(
         result,
         "Invalid value for --margin",
-        f"greater than 0, not {shown}.",
+        message,
         output_path=output_path,
     )
 

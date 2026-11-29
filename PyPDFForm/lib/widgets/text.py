@@ -13,6 +13,7 @@ functionality for interacting with text form fields in PDFs.
 from dataclasses import dataclass
 from typing import Optional, Tuple, Type
 
+from ..errors import InvalidInputValueError
 from ..middleware.rules import Color, Number
 from ..middleware.text import Text
 from .base import REQUIRED_FIELD_ARGUMENTS, Field, Widget
@@ -69,7 +70,8 @@ class TextField(Field):
         height (Optional[float]): The height of the text field.
         max_length (Optional[int]): The maximum number of characters allowed in the text field.
         comb (Optional[bool]): If True, the text field will display characters
-            individually in a row of boxes.
+            individually in a row of boxes, one for each of `max_length`
+            characters, which must then be set.
         font (Optional[str]): The font to use for the text field.
         font_size (Optional[float]): The font size for the text.
         font_color (Optional[Tuple[float, ...]]): The color of the font as an RGB or RGBA tuple.
@@ -117,3 +119,18 @@ class TextField(Field):
     border_width: Optional[float] = None
     alignment: Optional[int] = None
     multiline: Optional[bool] = None
+
+    def check_combination(self, subject: str) -> None:
+        """
+        Checks that a comb field has a maximum length, which sets its boxes.
+
+        Args:
+            subject (str): What the field is, for errors.
+
+        Raises:
+            InvalidInputError: If `comb` is True and `max_length` isn't set.
+                It is also a `ValueError`.
+        """
+        if self.comb and self.max_length is None:
+            msg = f"{subject} argument 'comb' requires 'max_length' to be set."
+            raise InvalidInputValueError(msg)

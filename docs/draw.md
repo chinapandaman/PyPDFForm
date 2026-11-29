@@ -107,7 +107,7 @@ Text can be drawn by specifying its content, coordinates, and optionally its fon
 
 ## Draw image
 
-For the `rotation` parameter, positive values rotate images counterclockwise, and negative values rotate them clockwise.
+For the `rotation` parameter, positive values rotate images counterclockwise, and negative values rotate them clockwise. An image given as a file object must be opened in binary mode.
 
 === "Library"
     === "File Path"

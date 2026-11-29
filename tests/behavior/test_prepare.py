@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+from collections import UserList
 from io import BytesIO
 
 import pytest
@@ -429,6 +430,21 @@ def test_bulk_create_fields_failure_creates_nothing(
             "Text field 'new' argument 'tooltip' must be a string, not int",
         ),
         (
+            Fields.TextField("new", 1, 100, 100, comb=True),
+            ValueError,
+            "Text field 'new' argument 'comb' requires 'max_length' to be set",
+        ),
+        (
+            # checked once the field is created, inside the rollback
+            Fields.TextField("new", 1, 100, 100, font="/NoSuchFont"),
+            ValueError,
+            (
+                "Text field 'new' argument 'font' must be a registered font, a "
+                "font of the PDF, or the resource name of a font of the PDF, not "
+                "'/NoSuchFont'"
+            ),
+        ),
+        (
             Fields.CheckBoxField("new", 1, 100, 100, button_style="square"),
             ValueError,
             (
@@ -627,6 +643,11 @@ def test_create_field_argument_boundaries(template_stream):
         ),
         Fields.RadioGroup("radio", 2, (10, 50), [10, 10], shape="square"),
         Fields.DropdownField("dropdown", 1, 100, 100, options=[("A", "a")]),
+        # passed on as the rule gives it, a tuple
+        Fields.DropdownField(
+            "user_list", 1, 300, 100, options=[UserList(["Label", "value"])]
+        ),
+        Fields.TextField("resource", 1, 400, 400, font="/Arial"),
         Fields.SignatureField("signature", 1, 200, 200, width=0, height=0),
     ]
     # any iterable of fields
@@ -637,3 +658,25 @@ def test_create_field_argument_boundaries(template_stream):
     assert reopened.widgets["text"].max_length == 1
     assert reopened.widgets["text"].alignment == 2
     assert reopened.widgets["dropdown"].choices == (("A", "a"),)
+    assert reopened.widgets["user_list"].choices == (("Label", "value"),)
+    assert reopened.widgets["resource"].font == "/Arial"
+
+
+def test_create_field_font_it_uses():
+    # a blank PDF has no font resources; the created field's own appearance
+    # provides the font it uses
+    obj = PdfWrapper(BlankPage()).bulk_create_fields(
+        [Fields.TextField("new", 1, 100, 100, font="/Helv")]
+    )
+
+    assert PdfWrapper(obj.read()).widgets["new"].font == "/Helv"
+
+
+def test_create_fields_iterable_by_index(template_stream):
+    fields = [Fields.TextField("by_index", 1, 100, 100)]
+    # iterable through __getitem__ only, as iter() accepts
+    by_index = type("ByIndex", (), {"__getitem__": lambda _, i: fields[i]})()
+
+    obj = PdfWrapper(template_stream).bulk_create_fields(by_index)
+
+    assert "by_index" in PdfWrapper(obj.read()).widgets

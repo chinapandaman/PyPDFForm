@@ -47,24 +47,30 @@ from .adapter import (
 from .annotations import AnnotationTypes
 from .constants import (
     CHOICES_HOOK,
+    COORDINATE_GRID_MAX_LABELS,
     FEATURE_HOOKS,
     FONT_HOOK,
     FULL_NAME_RENAME_MESSAGE,
     JAVASCRIPT_HOOKS,
 )
-from .coordinate import generate_coordinate_grid
+from .coordinate import count_coordinate_labels, generate_coordinate_grid
 from .deprecation import reject_unsupported_kwargs
 from .egress import (
     appearance_streams_handler,
     sync_acroform_fields,
     write_path,
 )
-from .errors import InvalidOperationNotImplementedError
+from .errors import (
+    InvalidInputValueError,
+    InvalidOperationNotImplementedError,
+    field_label,
+)
 from .field_tree import remove_widgets_by_keys, share_inline_fields
 from .filler import fill
 from .font import (
     add_font_metrics,
     get_all_available_fonts,
+    get_font_resource_names,
     register_font_acroform,
     temporary_font_registration,
     validate_font,
@@ -1113,16 +1119,23 @@ class PdfWrapper:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
 
         Raises:
-            InvalidInputError: If the color isn't three numbers from 0 to 1, or
-                the margin isn't a number greater than 0. The error is also a
-                `TypeError` for a value of the wrong type and a `ValueError`
-                otherwise.
+            InvalidInputError: If the color isn't three numbers from 0 to 1,
+                the margin isn't a number greater than 0, or the margin is so
+                small that the grid would have more than 100,000 coordinate
+                labels on the PDF. The error is also a `TypeError` for a value
+                of the wrong type and a `ValueError` otherwise.
         """
 
         color = Color().check(color, "generate_coordinate_grid argument 'color'")
-        Number(exclusive_minimum=0).check(
-            margin, "generate_coordinate_grid argument 'margin'"
-        )
+        subject = "generate_coordinate_grid argument 'margin'"
+        Number(exclusive_minimum=0).check(margin, subject)
+        labels = count_coordinate_labels(self._stream, margin)
+        if labels > COORDINATE_GRID_MAX_LABELS:
+            msg = (
+                f"{subject} must give at most {COORDINATE_GRID_MAX_LABELS:,} "
+                f"coordinate labels on this PDF, not {labels:,}."
+            )
+            raise InvalidInputValueError(msg)
         self._stream = generate_coordinate_grid(self._read(), color, margin)
 
         return self
@@ -1289,9 +1302,10 @@ class PdfWrapper:
             InvalidInputError: If an item isn't a field, an argument is of the
                 wrong type or out of range, a page isn't a page of the PDF, a
                 radio group's `x` and `y` have different lengths, or a font
-                isn't a registered font, a font of the PDF, or a font resource
-                name. The error names the field and is also a `TypeError` for
-                a value of the wrong type and a `ValueError` otherwise.
+                isn't a registered font, a font of the PDF, or the resource name
+                of a font of the PDF. The error names the field and is also a
+                `TypeError` for a value of the wrong type and a `ValueError`
+                otherwise.
         """
 
         fields = check_placements(
@@ -1339,6 +1353,43 @@ class PdfWrapper:
 
         return self
 
+    def _check_font_resources(self, widgets: list) -> None:
+        """
+        Checks that each font resource name given to a created field exists.
+
+        A font starting with a slash is used as the resource name in the
+        field's default appearance, so it must be a font resource of the
+        PDF's AcroForm, or the font the created field already uses, which its
+        own appearance provides. Other fonts are looked up by name when the
+        font change is applied. This runs after the fields are created and
+        before their changes are queued.
+
+        Args:
+            widgets (list): The creation widgets of the created fields.
+
+        Raises:
+            InvalidInputError: If such a font is neither. It is also a
+                `ValueError`.
+        """
+
+        resources = None
+        for widget in widgets:
+            for name, font in widget.hook_params:
+                if name != "font" or not font.startswith("/"):
+                    continue
+                created = self.widgets[widget.name]
+                if font == created.font:
+                    continue
+                if resources is None:
+                    resources = get_font_resource_names(self._stream)
+                if font not in resources:
+                    msg = (
+                        f"{field_label(widget.name, created)} argument 'font' must "
+                        "be a registered font, a font of the PDF, or the resource "
+                        f"name of a font of the PDF, not {font!r}."
+                    )
+                    raise InvalidInputValueError(msg)
+
     def _bulk_create_fields(self, fields: Sequence[FieldTypes]) -> PdfWrapper:
         """
         Internal method to create multiple new form fields (widgets) on the PDF in a single operation.
@@ -1385,6 +1436,7 @@ class PdfWrapper:
         )
 
         self._init_helper()
+        self._check_font_resources(widgets)
 
         for widget in widgets:
             for k, v in widget.hook_params:
@@ -1515,9 +1567,11 @@ class PdfWrapper:
         unchanged. Registered fonts stay in the AcroForm resources and are not
         embedded again.
 
-        Every argument of every element, including its page and the font of
-        text, is checked before anything is drawn, so an element that can't be
-        drawn draws none.
+        Every argument of every element, including its page, the font of text,
+        and the data of an image, is checked before anything is drawn, so an
+        element that can't be drawn draws none. If drawing still fails, such as
+        for image data that isn't an image, the PDF and the widgets' pending
+        changes are restored before the error is raised.
 
         Args:
             elements (Sequence[RawTypes]): A list of raw elements to draw (e.g., [RawText(...), RawImage(...)]).
@@ -1528,10 +1582,10 @@ class PdfWrapper:
         Raises:
             InvalidInputError: If an item isn't a raw element, an argument is of
                 the wrong type or out of range, a page isn't a page of the PDF,
-                or the font of text is neither a registered font nor a standard
-                PDF font. The error names the element by its position and is
-                also a `TypeError` for a value of the wrong type and a
-                `ValueError` otherwise.
+                the font of text is neither a registered font nor a standard
+                PDF font, or reading an image doesn't give bytes. The error
+                names the element by its position and is also a `TypeError`
+                for a value of the wrong type and a `ValueError` otherwise.
             OSError: If an image path can't be opened, such as
                 `FileNotFoundError`.
         """
@@ -1543,15 +1597,18 @@ class PdfWrapper:
             "a raw element, such as RawElements.RawText",
             lambda: get_page_count(self._stream),
         )
-        with temporary_font_registration(self._font_register_events) as font_mapping:
-            for i, each in enumerate(elements):
-                if isinstance(each, RawText):
-                    each.check_font(i, font_mapping)
-            watermarks = create_watermarks_and_draw(
-                self._read(), [each.to_draw for each in elements], font_mapping
-            )
+        with self._restore_on_failure():
+            with temporary_font_registration(
+                self._font_register_events
+            ) as font_mapping:
+                for i, each in enumerate(elements):
+                    if isinstance(each, RawText):
+                        each.check_font(i, font_mapping)
+                watermarks = create_watermarks_and_draw(
+                    self._read(), [each.to_draw for each in elements], font_mapping
+                )
 
-        self._stream = merge_watermarks_with_pdf(self._read(), watermarks)
+            self._stream = merge_watermarks_with_pdf(self._read(), watermarks)
 
         return self
 
