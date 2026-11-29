@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import re
 from collections import Counter
 from io import BytesIO
 
@@ -561,12 +562,17 @@ def font_of_widget(reader, key):
     return reader.root_object[AcroForm][DR][Font][annotation["/DA"].split()[0]]
 
 
+# Typer colors its output in GitHub Actions, which splits the text matched
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+
+
 def assert_cli_error(result, *expected_messages, output_path=None, exit_code=2):
     assert result.exit_code == exit_code
     # reported by the CLI, not raised from it
     assert isinstance(result.exception, SystemExit)
+    output = ANSI_ESCAPE.sub("", result.output)
     for message in expected_messages:
-        assert message in result.output
+        assert message in output
     if output_path is not None:
         assert not os.path.exists(output_path)
 
