@@ -9,7 +9,7 @@ document, allowing users to select one option from a group of choices.
 
 from typing import Any
 
-from ..errors import InvalidInputValueError
+from ..errors import InvalidInputValueError, field_label
 from .base import PreparedValue
 from .checkbox import Checkbox
 
@@ -122,7 +122,10 @@ class Radio(Checkbox):
                 options. It is also a `ValueError`.
         """
         if isinstance(value, int) and not 0 <= value < self.number_of_options:
-            msg = f"Choice index {value} must satisfy 0 <= index < {self.number_of_options}."
+            msg = (
+                f"{field_label(self.name, self)}: Choice index {value} must "
+                f"satisfy 0 <= index < {self.number_of_options}."
+            )
             raise InvalidInputValueError(msg)
 
     @property

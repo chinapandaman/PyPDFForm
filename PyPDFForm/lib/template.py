@@ -37,7 +37,7 @@ from .constants import (
     S,
     Title,
 )
-from .errors import field_label, naming_field
+from .errors import PyPDFFormError, field_label, name_field, naming_field
 from .middleware import WIDGET_TYPES
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
@@ -236,7 +236,9 @@ def _build_widget_cache(
     acroform = get_dictionary(reader.root_object, AcroForm)
 
     for page_num, page in enumerate(reader.pages, start=1):
-        for index, (widget, annot) in enumerate(_get_widget_annotations(page)):
+        for index, (widget, annot) in enumerate(
+            _get_widget_annotations(page, use_full_widget_name)
+        ):
             key = get_widget_key(annot, use_full_widget_name)
             # the type isn't known until the widget is read
             with naming_field(field_label(key)):
@@ -498,16 +500,22 @@ def _get_widgets_on_page(page) -> List[dict]:
     return [widget for widget, _ in _get_widget_annotations(page)]
 
 
-def _get_widget_annotations(page) -> List[Tuple[dict, DictionaryObject]]:
+def _get_widget_annotations(
+    page, use_full_widget_name: bool = False
+) -> List[Tuple[dict, DictionaryObject]]:
     """
     Retrieves the widgets of a single PDF page with their annotations.
 
     Each widget is a plain dictionary copied from the page annotation, as
     `_get_widgets_on_page` returns it, and is paired with the annotation
-    itself, which is the PDF's own object that `get_widget_key` requires.
+    itself, which is the PDF's own object that `get_widget_key` requires. An
+    error raised while reading an annotation's type, such as for flags (`/Ff`)
+    that aren't a number, names its field by its key.
 
     Args:
         page: The PDF page object.
+        use_full_widget_name (bool): Whether a field is named by its full key
+            in errors. Defaults to False.
 
     Returns:
         List[Tuple[dict, DictionaryObject]]: The widget dictionaries found on
@@ -519,7 +527,13 @@ def _get_widget_annotations(page) -> List[Tuple[dict, DictionaryObject]]:
         for reference in annotations:
             annot = reference.get_object()
             widget = dict(annot)
-            if _is_widget(widget):
+            try:
+                found = _is_widget(widget)
+            except PyPDFFormError as error:
+                key = get_widget_key(annot, use_full_widget_name)
+                name_field(error, field_label(key))
+                raise
+            if found:
                 result.append((widget, annot))
     return result
 

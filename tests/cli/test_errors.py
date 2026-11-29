@@ -19,9 +19,12 @@ from PyPDFForm.lib.errors import (
     UnsupportedFeatureValueError,
 )
 from tests.support.builders import (
+    change_widgets,
+    group_fields,
     nest_fields,
     with_parent_cycle,
     with_value_above,
+    without_default_appearance,
     write_invalid_json,
     write_invalid_yaml,
 )
@@ -535,15 +538,23 @@ def test_update_field_invalid_operation(sample_template_with_dropdown, tmp_path)
 
 
 @pytest.mark.cli_test
-def test_inspect_unsupported_feature(template_stream, tmp_path):
+@pytest.mark.parametrize(
+    ("build", "key"),
+    [
+        (lambda s: nest_fields(s, {"test": String("")}, "/Ff"), "test"),
+        (lambda s: group_fields(s, ("check",), "/Ff", String("")), "check"),
+    ],
+    ids=["text", "checkbox"],
+)
+def test_inspect_unsupported_feature(template_stream, tmp_path, build, key):
     pdf_path = tmp_path / "input.pdf"
-    pdf_path.write_bytes(nest_fields(template_stream, {"test": String("")}, "/Ff"))
+    pdf_path.write_bytes(build(template_stream))
 
     result = runner.invoke(cli_app, ["inspect", "data", str(pdf_path)])
 
     assert_cli_error(
         result,
-        "Error: Field 'test': Cannot read the field flags: /Ff '' is not a number.",
+        f"Error: Field '{key}': Cannot read the field flags: /Ff '' is not a number.",
         exit_code=1,
     )
 
@@ -616,6 +627,45 @@ def test_library_errors_keep_cause(error, reported, param_hint):
         assert raised.value.message == str(error)
     else:
         assert raised.value.exit_code == 1
+
+
+@pytest.mark.cli_test
+def test_cli_error_with_line_break_in_field_name(template_stream, tmp_path):
+    # "Billing\naddress" has no /DA, so its font size can't change
+    original = change_widgets(
+        without_default_appearance(template_stream, "test"),
+        {"test": lambda annot: setattr(annot, "T", String("Billing\naddress"))},
+    )
+    pdf_path = tmp_path / "input.pdf"
+    pdf_path.write_bytes(original)
+    data_path = tmp_path / "data.json"
+    data_path.write_text(json.dumps({"Billing\naddress": {"font_size": 20}}))
+
+    result = runner.invoke(
+        cli_app, ["update", "field", str(pdf_path), "-f", str(data_path)]
+    )
+
+    assert result.exit_code == 1
+    assert result.output == (
+        "Error: Text field 'Billing\\naddress': Cannot change /DA: neither the "
+        "field nor the form sets one.\n"
+    )
+    assert pdf_path.read_bytes() == original
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize("line_break", list("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"))
+def test_library_errors_escape_line_breaks(line_break, capsys):
+    message = f"a{line_break}b"
+    escaped = line_break.encode("unicode_escape").decode("ascii")
+
+    with pytest.raises(typer.BadParameter) as raised, library_errors("--file"):
+        raise InvalidInputValueError(message)
+    assert raised.value.message == f"a{escaped}b"
+
+    with pytest.raises(typer.Exit), library_errors():
+        raise UnsupportedFeatureValueError(message)
+    assert capsys.readouterr().err == f"Error: a{escaped}b\n"
 
 
 @pytest.mark.cli_test

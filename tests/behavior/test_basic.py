@@ -383,16 +383,26 @@ def test_unsupported_feature_error_names_field(template_stream):
     assert obj.read() == original
 
 
-def test_unsupported_feature_error_on_open_names_field(template_stream):
-    # the flags are on a field above "test", which names the widget's field
-    stream = nest_fields(template_stream, {"outer": String("")}, "/Ff")
-
+@pytest.mark.parametrize(
+    ("build", "use_full_widget_name", "key"),
+    [
+        # the flags are on a field above "test", which names the widget's field
+        (lambda s: nest_fields(s, {"outer": String("")}, "/Ff"), False, "test"),
+        # a checkbox's flags are read to find its type, before it is built
+        (lambda s: group_fields(s, ("check",), "/Ff", String("")), False, "check"),
+        (lambda s: group_fields(s, ("check",), "/Ff", String("")), True, "group.check"),
+    ],
+    ids=["text", "checkbox", "checkbox-full-name"],
+)
+def test_unsupported_feature_error_on_open_names_field(
+    template_stream, build, use_full_widget_name, key
+):
     with pytest.raises(UnsupportedFeatureError) as error:
-        PdfWrapper(stream)
+        PdfWrapper(build(template_stream), use_full_widget_name=use_full_widget_name)
 
     assert_error_category(error.value, UnsupportedFeatureError, ValueError)
     assert str(error.value) == (
-        "Field 'test': Cannot read the field flags: /Ff '' is not a number."
+        f"Field '{key}': Cannot read the field flags: /Ff '' is not a number."
     )
 
 
@@ -409,6 +419,51 @@ def test_unsupported_feature_error_on_remove_names_field(template_stream):
         "has a cycle."
     )
     assert obj.read() == original
+
+
+@pytest.mark.parametrize(
+    ("template", "key", "count"),
+    [
+        ("sample_template_with_dropdown", "dropdown_1", 4),
+        ("template_with_radiobutton_stream", "radio_1", 2),
+    ],
+)
+@pytest.mark.parametrize(
+    "assign",
+    [
+        lambda obj, key, value: obj.fill({key: value}),
+        lambda obj, key, value: setattr(obj.widgets[key], "value", value),
+    ],
+    ids=["fill", "value"],
+)
+def test_invalid_choice_names_field(request, template, key, count, assign):
+    obj = PdfWrapper(request.getfixturevalue(template))
+    original = obj.read()
+    widget = obj.widgets[key]
+
+    with pytest.raises(InvalidInputError) as error:
+        assign(obj, key, count)
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == (
+        f"{type(widget).__name__} field '{key}': Choice index {count} must "
+        f"satisfy 0 <= index < {count}."
+    )
+    assert obj.read() == original
+
+
+def test_ambiguous_dropdown_value_names_field(sample_template_with_dropdown):
+    widget = PdfWrapper(sample_template_with_dropdown).widgets["dropdown_1"]
+    widget.choices = [("Pear", "P"), ("Grape", "G"), ("Grape", "R")]
+
+    with pytest.raises(InvalidInputError) as error:
+        widget.value = "Grape"
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == (
+        "Dropdown field 'dropdown_1': Value 'Grape' matches the options at "
+        "indices [1, 2]; use an option index instead."
+    )
 
 
 def test_error_keeps_its_cause(template_stream):

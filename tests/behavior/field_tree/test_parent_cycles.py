@@ -189,10 +189,12 @@ def test_pages_in_parent_cycle(template_stream, shape, use_full_widget_name):
     keys = list(obj.widgets)
 
     # page 1 keeps only part of a field in the cycle, and the cycle is reached
-    # before the field's /Opt is found
+    # before the field's /Opt is found; the error names that field
+    name = "group" if shape == "group" else "test"
     with pytest.raises(
         ValueError,
-        match="Cannot copy page 1: the /Parent chain of the field has a cycle",
+        match=f"^Field '{name}': Cannot copy page 1: the /Parent chain of the "
+        "field has a cycle",
     ):
         obj.pages  # noqa: B018 # pylint: disable=W0104
 
@@ -229,7 +231,8 @@ def test_pages_with_radio_group_in_parent_cycle(
     if expected is None:
         with pytest.raises(
             ValueError,
-            match="Cannot copy page 1: the /Parent chain of the field has a cycle",
+            match="^Field 'a': Cannot copy page 1: the /Parent chain of the field "
+            "has a cycle",
         ):
             obj.pages  # noqa: B018 # pylint: disable=W0104
         assert obj.read() == original

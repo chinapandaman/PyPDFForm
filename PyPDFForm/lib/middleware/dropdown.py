@@ -16,7 +16,7 @@ from typing import Any, Optional, Sequence
 
 from pypdf.generic import ArrayObject, TextStringObject
 
-from ..errors import InvalidInputValueError
+from ..errors import InvalidInputValueError, field_label
 from .base import PreparedValue, Widget
 
 
@@ -372,7 +372,10 @@ class Dropdown(Widget):
         """
         number_of_options = len(self.choices or [])
         if isinstance(value, int) and not 0 <= value < number_of_options:
-            msg = f"Choice index {value} must satisfy 0 <= index < {number_of_options}."
+            msg = (
+                f"{field_label(self.name, self)}: Choice index {value} must "
+                f"satisfy 0 <= index < {number_of_options}."
+            )
             raise InvalidInputValueError(msg)
 
     def _get_option_index(self, value: str) -> int | None:
@@ -398,8 +401,8 @@ class Dropdown(Widget):
         ]
         if len({options[i] for i in matches}) > 1:
             msg = (
-                f"Dropdown value {value!r} matches the options at indices {matches}; "
-                "use an option index instead."
+                f"{field_label(self.name, self)}: Value {value!r} matches the "
+                f"options at indices {matches}; use an option index instead."
             )
             raise InvalidInputValueError(msg)
 

@@ -116,6 +116,16 @@ def cli_bad_parameter(
     raise typer.BadParameter(message, param_hint=param_hint) from cause
 
 
+# the characters str.splitlines() breaks lines at, written as escapes such
+# as "\n", so that a field name with one keeps a CLI message on one line
+LINE_BREAK_ESCAPES = str.maketrans(
+    {
+        each: each.encode("unicode_escape").decode("ascii")
+        for each in "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+    }
+)
+
+
 @contextmanager
 def library_errors(
     input_hint: str | None = None, operation_hint: str | None = None
@@ -127,8 +137,10 @@ def library_errors(
     command, so they are reported as parameter errors, which exit with status
     2. A PDF with content PyPDFForm can't process, or output that can't be
     written, is reported as one line starting with `Error:`, which exits with
-    status 1. Each keeps the library error as its cause. Other errors, such as
-    programming errors, are not caught, so their traceback is shown.
+    status 1. Line breaks in a message, such as in a field name, are written
+    as escapes like `\\n`, so each message is one line. Each keeps the library
+    error as its cause. Other errors, such as programming errors, are not
+    caught, so their traceback is shown.
 
     Args:
         input_hint (str, optional): CLI parameter that supplied the input,
@@ -149,11 +161,13 @@ def library_errors(
     try:
         yield
     except InvalidInputError as exc:
-        cli_bad_parameter(str(exc), param_hint=input_hint, cause=exc)
+        message = str(exc).translate(LINE_BREAK_ESCAPES)
+        cli_bad_parameter(message, param_hint=input_hint, cause=exc)
     except InvalidOperationError as exc:
-        cli_bad_parameter(str(exc), param_hint=operation_hint or input_hint, cause=exc)
+        message = str(exc).translate(LINE_BREAK_ESCAPES)
+        cli_bad_parameter(message, param_hint=operation_hint or input_hint, cause=exc)
     except (UnsupportedFeatureError, OutputError) as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        typer.echo(f"Error: {str(exc).translate(LINE_BREAK_ESCAPES)}", err=True)
         raise typer.Exit(code=1) from exc
 
 
