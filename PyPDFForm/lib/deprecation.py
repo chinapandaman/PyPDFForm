@@ -20,6 +20,7 @@ from .constants import (
     SUPPORTED_KWARGS_NOTICE,
     UNEXPECTED_KWARG_NOTICE,
 )
+from .errors import InvalidInputTypeError
 
 
 def deprecation_notice(to_replace: str, param: str = "") -> callable:
@@ -101,7 +102,8 @@ def reject_unsupported_kwargs(
         supported (Sequence[str]): The keyword arguments the method supports.
 
     Raises:
-        TypeError: If any keyword argument is not supported.
+        InvalidInputError: If any keyword argument is not supported. It is
+            also a `TypeError`.
     """
 
     name = obj.__class__.__name__
@@ -116,4 +118,4 @@ def reject_unsupported_kwargs(
                 msg = f"{msg} {REMOVED_KWARG_NOTICE.format(*removed[key])}"
             else:
                 msg = f"{msg} {SUPPORTED_KWARGS_NOTICE.format(', '.join(supported))}"
-            raise TypeError(msg)
+            raise InvalidInputTypeError(msg)

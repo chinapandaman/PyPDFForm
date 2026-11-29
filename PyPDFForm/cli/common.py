@@ -8,14 +8,21 @@ into the objects expected by `PdfWrapper` methods.
 """
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, Any, Iterator, NoReturn
 
 import typer
 import yaml
 from jsonschema import ValidationError, validate
 
-from .. import PdfWrapper
+from .. import (
+    InvalidInputError,
+    InvalidOperationError,
+    OutputError,
+    PdfWrapper,
+    UnsupportedFeatureError,
+)
 from ..lib.middleware.base import Widget
 
 INPUT_PDF = Annotated[
@@ -87,7 +94,7 @@ def data_file_option(help_text: str):
 
 def cli_bad_parameter(
     message: str,
-    param_hint: str,
+    param_hint: str | None,
     cause: BaseException | None = None,
 ) -> NoReturn:
     """
@@ -95,7 +102,8 @@ def cli_bad_parameter(
 
     Args:
         message (str): Error message to display to the CLI user.
-        param_hint (str): CLI parameter associated with the error.
+        param_hint (str | None): CLI parameter associated with the error, or
+            None when no parameter is.
         cause (BaseException, optional): Original exception that caused the CLI
             error. Defaults to None.
 
@@ -106,6 +114,74 @@ def cli_bad_parameter(
         raise typer.BadParameter(message, param_hint=param_hint)
 
     raise typer.BadParameter(message, param_hint=param_hint) from cause
+
+
+# the characters str.splitlines() breaks lines at, written as escapes such
+# as "\n", so that a field name with one keeps a CLI message on one line
+LINE_BREAK_ESCAPES = str.maketrans(
+    {
+        each: each.encode("unicode_escape").decode("ascii")
+        for each in "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+    }
+)
+
+
+def _one_line(exc: Exception) -> str:
+    """
+    Gets the message of an error with its line breaks written as escapes.
+
+    Args:
+        exc (Exception): The error.
+
+    Returns:
+        str: The message, as `LINE_BREAK_ESCAPES` writes it.
+    """
+    return str(exc).translate(LINE_BREAK_ESCAPES)
+
+
+@contextmanager
+def library_errors(
+    input_hint: str | None = None, operation_hint: str | None = None
+) -> Iterator[None]:
+    """
+    Reports the errors PyPDFForm raises on purpose as concise CLI errors.
+
+    Invalid input and invalid operations can be fixed by changing the
+    command, so they are reported as parameter errors, which exit with status
+    2. A PDF with content PyPDFForm can't process, or output that can't be
+    written, is reported as one line starting with `Error:`, which exits with
+    status 1. Line breaks in a message, such as in a field name, are written
+    as escapes like `\\n`, so each message is one line. Each keeps the library
+    error as its cause. Other errors, such as programming errors, are not
+    caught, so their traceback is shown.
+
+    Args:
+        input_hint (str, optional): CLI parameter that supplied the input,
+            such as `--file`. Defaults to None.
+        operation_hint (str, optional): CLI parameter that requested the
+            operation, such as `--use-full-widget-name`. Defaults to
+            `input_hint`.
+
+    Yields:
+        None: Control returns to the block.
+
+    Raises:
+        typer.BadParameter: Raised for an `InvalidInputError` or
+            `InvalidOperationError`.
+        typer.Exit: Raised with exit code 1 for an `UnsupportedFeatureError`
+            or `OutputError`.
+    """
+    try:
+        yield
+    except InvalidInputError as exc:
+        cli_bad_parameter(_one_line(exc), param_hint=input_hint, cause=exc)
+    except InvalidOperationError as exc:
+        cli_bad_parameter(
+            _one_line(exc), param_hint=operation_hint or input_hint, cause=exc
+        )
+    except (UnsupportedFeatureError, OutputError) as exc:
+        typer.echo(f"Error: {_one_line(exc)}", err=True)
+        raise typer.Exit(code=1) from exc
 
 
 def _validation_error_path(exc: ValidationError) -> str:
@@ -332,7 +408,6 @@ def create_elements_from_file(
     options_param_hint: str,
     output: Path | None = None,
     element_type: str | None = None,
-    input_errors: tuple[type[Exception], ...] = (),
 ) -> None:
     """
     Creates PDF elements from a data file or command-line options.
@@ -342,8 +417,9 @@ def create_elements_from_file(
     from the additional command-line options stored in ``ctx.args``. The data
     file takes precedence when both input forms are supplied. Each definition
     is constructed after optional font registration and passed to `method_name`
-    on `PdfWrapper`. Errors of the `input_errors` types raised by that method
-    are reported against the input form that was used, without writing output.
+    on `PdfWrapper`. Errors PyPDFForm raises on purpose are reported as
+    `library_errors` describes, invalid input against the input form that was
+    used, without writing output.
 
     Args:
         pdf (Path): The path to the input PDF file.
@@ -364,9 +440,6 @@ def create_elements_from_file(
             omitted, the input PDF is overwritten. Defaults to None.
         element_type (str, optional): Element type selected for command-line
             input. Defaults to None.
-        input_errors (tuple[type[Exception], ...], optional): Exception types
-            raised by `method_name` for invalid element definitions. Defaults to
-            an empty tuple.
     """
     if data is not None:
         input_data = load_data_file(data, schema, file_param_hint)
@@ -387,21 +460,13 @@ def create_elements_from_file(
             ]
         }
 
-    obj = PdfWrapper(str(pdf), **ctx.obj)
-    ungrouped_input = []
-    registered_font = {}
-    for k, v in input_data.items():
-        for each in v:
-            handle_font_registration(obj, each, registered_font)
-            ungrouped_input.append(element_map[k](**each))
+    with library_errors(file_param_hint if data is not None else options_param_hint):
+        obj = PdfWrapper(str(pdf), **ctx.obj)
+        ungrouped_input = []
+        registered_font = {}
+        for k, v in input_data.items():
+            for each in v:
+                handle_font_registration(obj, each, registered_font)
+                ungrouped_input.append(element_map[k](**each))
 
-    try:
-        result = getattr(obj, method_name)(ungrouped_input)
-    except input_errors as exc:
-        cli_bad_parameter(
-            str(exc),
-            param_hint=file_param_hint if data is not None else options_param_hint,
-            cause=exc,
-        )
-
-    result.write(output or pdf)
+        getattr(obj, method_name)(ungrouped_input).write(output or pdf)

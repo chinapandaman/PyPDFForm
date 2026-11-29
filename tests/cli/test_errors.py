@@ -5,11 +5,29 @@ import os
 import shutil
 
 import pytest
+import typer
+from pikepdf import String
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
+from PyPDFForm.cli.common import library_errors
 from PyPDFForm.cli.root import cli_app
-from tests.support.builders import write_invalid_json, write_invalid_yaml
+from PyPDFForm.lib.errors import (
+    InvalidInputValueError,
+    InvalidOperationValueError,
+    OutputOSError,
+    UnsupportedFeatureValueError,
+)
+from tests.support.builders import (
+    change_widgets,
+    group_fields,
+    nest_fields,
+    with_parent_cycle,
+    with_value_above,
+    without_default_appearance,
+    write_invalid_json,
+    write_invalid_yaml,
+)
 from tests.support.checks import assert_cli_error
 
 runner = CliRunner()
@@ -494,3 +512,167 @@ def test_update_script_invalid_event(pdf_samples, js_samples):
     )
 
     assert_cli_error(result)
+
+
+@pytest.mark.cli_test
+def test_update_field_invalid_operation(sample_template_with_dropdown, tmp_path):
+    # the new choices clear the selection, which "outer", shared with other
+    # fields, would still give "dropdown_1"
+    pdf_path = tmp_path / "input.pdf"
+    original = with_value_above(
+        sample_template_with_dropdown, ("dropdown_1",), "foo", "bar"
+    )
+    pdf_path.write_bytes(original)
+    data_path = tmp_path / "data.json"
+    data_path.write_text(json.dumps({"dropdown_1": {"choices": ["foo", "x"]}}))
+
+    result = runner.invoke(
+        cli_app, ["update", "field", str(pdf_path), "-f", str(data_path)]
+    )
+
+    assert_cli_error(
+        result,
+        "Invalid value for --file: Dropdown field 'dropdown_1': Cannot remove /V:",
+    )
+    assert pdf_path.read_bytes() == original
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize(
+    ("build", "key"),
+    [
+        (lambda s: nest_fields(s, {"test": String("")}, "/Ff"), "test"),
+        (lambda s: group_fields(s, ("check",), "/Ff", String("")), "check"),
+    ],
+    ids=["text", "checkbox"],
+)
+def test_inspect_unsupported_feature(template_stream, tmp_path, build, key):
+    pdf_path = tmp_path / "input.pdf"
+    pdf_path.write_bytes(build(template_stream))
+
+    result = runner.invoke(cli_app, ["inspect", "data", str(pdf_path)])
+
+    assert_cli_error(
+        result,
+        f"Error: Field '{key}': Cannot read the field flags: /Ff '' is not a number.",
+        exit_code=1,
+    )
+
+
+@pytest.mark.cli_test
+def test_remove_field_unsupported_feature(template_stream, tmp_path):
+    pdf_path = tmp_path / "input.pdf"
+    original = with_parent_cycle(template_stream, "test")
+    pdf_path.write_bytes(original)
+
+    result = runner.invoke(
+        cli_app, ["remove", "field", str(pdf_path), "--field", "test"]
+    )
+
+    assert_cli_error(
+        result,
+        "Error: Field 'test': Cannot remove the field: the /Parent chain",
+        exit_code=1,
+    )
+    assert pdf_path.read_bytes() == original
+
+
+@pytest.mark.cli_test
+def test_unexpected_error_is_not_reported(pdf_samples, tmp_path, monkeypatch):
+    error = RuntimeError("injected")
+
+    def fail(*_args):
+        raise error
+
+    monkeypatch.setattr("PyPDFForm.lib.hooks.update_text_field_font_size", fail)
+    output_path = tmp_path / "output.pdf"
+
+    result = runner.invoke(
+        cli_app,
+        [
+            "update",
+            "field",
+            os.path.join(pdf_samples, "sample_template.pdf"),
+            "--field",
+            "test",
+            "--font_size",
+            "14",
+            "-o",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert result.exception is error
+    assert not output_path.exists()
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize(
+    ("error", "reported", "param_hint"),
+    [
+        (InvalidInputValueError("input"), typer.BadParameter, "--file"),
+        (InvalidOperationValueError("operation"), typer.BadParameter, "--operation"),
+        (UnsupportedFeatureValueError("feature"), typer.Exit, None),
+        (OutputOSError("output"), typer.Exit, None),
+    ],
+)
+def test_library_errors_keep_cause(error, reported, param_hint):
+    with pytest.raises(reported) as raised, library_errors("--file", "--operation"):
+        raise error
+
+    assert raised.value.__cause__ is error
+    if reported is typer.BadParameter:
+        assert raised.value.param_hint == param_hint
+        assert raised.value.message == str(error)
+    else:
+        assert raised.value.exit_code == 1
+
+
+@pytest.mark.cli_test
+def test_cli_error_with_line_break_in_field_name(template_stream, tmp_path):
+    # "Billing\naddress" has no /DA, so its font size can't change
+    original = change_widgets(
+        without_default_appearance(template_stream, "test"),
+        {"test": lambda annot: setattr(annot, "T", String("Billing\naddress"))},
+    )
+    pdf_path = tmp_path / "input.pdf"
+    pdf_path.write_bytes(original)
+    data_path = tmp_path / "data.json"
+    data_path.write_text(json.dumps({"Billing\naddress": {"font_size": 20}}))
+
+    result = runner.invoke(
+        cli_app, ["update", "field", str(pdf_path), "-f", str(data_path)]
+    )
+
+    assert result.exit_code == 1
+    assert result.output == (
+        "Error: Text field 'Billing\\naddress': Cannot change /DA: neither the "
+        "field nor the form sets one.\n"
+    )
+    assert pdf_path.read_bytes() == original
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize("line_break", list("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"))
+def test_library_errors_escape_line_breaks(line_break, capsys):
+    message = f"a{line_break}b"
+    escaped = line_break.encode("unicode_escape").decode("ascii")
+
+    with pytest.raises(typer.BadParameter) as raised, library_errors("--file"):
+        raise InvalidInputValueError(message)
+    assert raised.value.message == f"a{escaped}b"
+
+    with pytest.raises(typer.Exit), library_errors():
+        raise UnsupportedFeatureValueError(message)
+    assert capsys.readouterr().err == f"Error: a{escaped}b\n"
+
+
+@pytest.mark.cli_test
+def test_library_errors_invalid_operation_defaults_to_input_hint():
+    error = InvalidOperationValueError("operation")
+
+    with pytest.raises(typer.BadParameter) as raised, library_errors("--file"):
+        raise error
+
+    assert raised.value.param_hint == "--file"

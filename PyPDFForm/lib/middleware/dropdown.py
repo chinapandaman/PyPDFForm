@@ -16,6 +16,7 @@ from typing import Any, Optional, Sequence
 
 from pypdf.generic import ArrayObject, TextStringObject
 
+from ..errors import InvalidInputValueError, field_label
 from .base import PreparedValue, Widget
 
 
@@ -278,8 +279,9 @@ class Dropdown(Widget):
                 (displayed text or export value) or an integer (index).
 
         Raises:
-            ValueError: If an integer index is outside the current choices, or
-                a string matches options that differ.
+            InvalidInputError: If an integer index is outside the current
+                choices, or a string matches options that differ. It is also a
+                `ValueError`.
         """
         self.apply_value(self.prepare_value(value))
 
@@ -310,8 +312,9 @@ class Dropdown(Widget):
             PreparedValue: The selected index and any replacement choices.
 
         Raises:
-            ValueError: If an integer index is outside the current choices, or
-                a string matches options that differ.
+            InvalidInputError: If an integer index is outside the current
+                choices, or a string matches options that differ. It is also a
+                `ValueError`.
         """
         self.validate_choice_index(value)
         if isinstance(value, str):
@@ -364,12 +367,16 @@ class Dropdown(Widget):
             value (object): The proposed value of the dropdown.
 
         Raises:
-            ValueError: If an integer index is outside the current choices.
+            InvalidInputError: If an integer index is outside the current
+                choices. It is also a `ValueError`.
         """
         number_of_options = len(self.choices or [])
         if isinstance(value, int) and not 0 <= value < number_of_options:
-            msg = f"Choice index {value} must satisfy 0 <= index < {number_of_options}."
-            raise ValueError(msg)
+            msg = (
+                f"{field_label(self.name, self)}: Choice index {value} must "
+                f"satisfy 0 <= index < {number_of_options}."
+            )
+            raise InvalidInputValueError(msg)
 
     def _get_option_index(self, value: str) -> int | None:
         """
@@ -385,7 +392,8 @@ class Dropdown(Widget):
             int | None: The index of the option if found, otherwise None.
 
         Raises:
-            ValueError: If the value matches options that differ.
+            InvalidInputError: If the value matches options that differ. It is
+                also a `ValueError`.
         """
         options = self.options
         matches = [
@@ -393,10 +401,10 @@ class Dropdown(Widget):
         ]
         if len({options[i] for i in matches}) > 1:
             msg = (
-                f"Dropdown value {value!r} matches the options at indices {matches}; "
-                "use an option index instead."
+                f"{field_label(self.name, self)}: Value {value!r} matches the "
+                f"options at indices {matches}; use an option index instead."
             )
-            raise ValueError(msg)
+            raise InvalidInputValueError(msg)
 
         return matches[0] if matches else None
 

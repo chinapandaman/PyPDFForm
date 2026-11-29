@@ -7,15 +7,28 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from pikepdf import Pdf
+from pikepdf import Pdf, String
 from pypdf import PdfReader
 from typer.testing import CliRunner
 
-from PyPDFForm import PdfWrapper
+from PyPDFForm import (
+    InvalidInputError,
+    InvalidOperationError,
+    OutputError,
+    PdfWrapper,
+    UnsupportedFeatureError,
+)
 from PyPDFForm.cli.root import cli_app
 from PyPDFForm.lib import egress
 from PyPDFForm.lib.constants import V
 from PyPDFForm.lib.deprecation import deprecation_notice
+from tests.support.builders import (
+    group_fields,
+    nest_fields,
+    with_parent_cycle,
+    without_default_appearance,
+)
+from tests.support.checks import assert_cli_error, assert_error_category
 
 
 def test_deprecation_warning():
@@ -195,8 +208,17 @@ def test_write_failure_preserves_destination(
         if operation == "cli_output":
             args.extend(["-o", str(destination)])
         result = CliRunner().invoke(cli_app, args)
-        assert result.exit_code == 1
-        assert isinstance(result.exception, OSError)
+        if failure == "write":
+            # an OutputError, reported in one line
+            assert_cli_error(
+                result,
+                "Error: The temporary PDF write was incomplete.",
+                exit_code=1,
+            )
+        else:
+            # an error PyPDFForm doesn't raise, shown as it is
+            assert result.exit_code == 1
+            assert isinstance(result.exception, OSError)
 
     assert destination.read_bytes() == original
     assert source.read_bytes() == template_stream
@@ -312,3 +334,207 @@ def test_register_bad_fonts(tmp_path):
 
     obj = PdfWrapper().register_font("foo", b"foo")
     assert "foo" not in obj.fonts
+
+
+@pytest.mark.parametrize(
+    ("key", "name", "value", "builtin", "message"),
+    [
+        ("test", "x", "1", TypeError, "Text field 'test': Geometry values must"),
+        ("test", "readonly", None, TypeError, "Text field 'test' property"),
+        ("test", "alignment", 3, ValueError, "Text field 'test' alignment"),
+        ("check", "max_length", 5, AttributeError, "Checkbox field 'check' does"),
+    ],
+)
+def test_invalid_input_error(template_stream, key, name, value, builtin, message):
+    obj = PdfWrapper(template_stream)
+    original = obj.read()
+
+    with pytest.raises(InvalidInputError) as error:
+        setattr(obj.widgets[key], name, value)
+
+    assert_error_category(error.value, InvalidInputError, builtin)
+    assert str(error.value).startswith(message)
+    assert not obj.widgets[key].hooks_to_trigger
+    assert obj.read() == original
+
+
+def test_invalid_input_error_for_argument(template_stream):
+    with pytest.raises(InvalidInputError) as error:
+        PdfWrapper(template_stream, foo=True)
+
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value).startswith(
+        "PdfWrapper() got an unexpected keyword argument 'foo'."
+    )
+
+
+def test_unsupported_feature_error_names_field(template_stream):
+    obj = PdfWrapper(without_default_appearance(template_stream, "test"))
+    original = obj.read()
+    obj.widgets["test"].font_size = 20
+
+    with pytest.raises(UnsupportedFeatureError) as error:
+        obj.read()
+
+    assert_error_category(error.value, UnsupportedFeatureError, ValueError)
+    assert str(error.value) == (
+        "Text field 'test': Cannot change /DA: neither the field nor the form sets one."
+    )
+    assert obj.read() == original
+
+
+@pytest.mark.parametrize(
+    ("build", "use_full_widget_name", "key"),
+    [
+        # the flags are on a field above "test", which names the widget's field
+        (lambda s: nest_fields(s, {"outer": String("")}, "/Ff"), False, "test"),
+        # a checkbox's flags are read to find its type, before it is built
+        (lambda s: group_fields(s, ("check",), "/Ff", String("")), False, "check"),
+        (lambda s: group_fields(s, ("check",), "/Ff", String("")), True, "group.check"),
+    ],
+    ids=["text", "checkbox", "checkbox-full-name"],
+)
+def test_unsupported_feature_error_on_open_names_field(
+    template_stream, build, use_full_widget_name, key
+):
+    with pytest.raises(UnsupportedFeatureError) as error:
+        PdfWrapper(build(template_stream), use_full_widget_name=use_full_widget_name)
+
+    assert_error_category(error.value, UnsupportedFeatureError, ValueError)
+    assert str(error.value) == (
+        f"Field '{key}': Cannot read the field flags: /Ff '' is not a number."
+    )
+
+
+def test_unsupported_feature_error_on_remove_names_field(template_stream):
+    obj = PdfWrapper(with_parent_cycle(template_stream, "test"))
+    original = obj.read()
+
+    with pytest.raises(UnsupportedFeatureError) as error:
+        obj.remove_fields(["test"])
+
+    assert_error_category(error.value, UnsupportedFeatureError, ValueError)
+    assert str(error.value) == (
+        "Field 'test': Cannot remove the field: the /Parent chain of the field "
+        "has a cycle."
+    )
+    assert obj.read() == original
+
+
+@pytest.mark.parametrize(
+    ("template", "key", "count"),
+    [
+        ("sample_template_with_dropdown", "dropdown_1", 4),
+        ("template_with_radiobutton_stream", "radio_1", 2),
+    ],
+)
+@pytest.mark.parametrize(
+    "assign",
+    [
+        lambda obj, key, value: obj.fill({key: value}),
+        lambda obj, key, value: setattr(obj.widgets[key], "value", value),
+    ],
+    ids=["fill", "value"],
+)
+def test_invalid_choice_names_field(request, template, key, count, assign):
+    obj = PdfWrapper(request.getfixturevalue(template))
+    original = obj.read()
+    widget = obj.widgets[key]
+
+    with pytest.raises(InvalidInputError) as error:
+        assign(obj, key, count)
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == (
+        f"{type(widget).__name__} field '{key}': Choice index {count} must "
+        f"satisfy 0 <= index < {count}."
+    )
+    assert obj.read() == original
+
+
+def test_ambiguous_dropdown_value_names_field(sample_template_with_dropdown):
+    widget = PdfWrapper(sample_template_with_dropdown).widgets["dropdown_1"]
+    widget.choices = [("Pear", "P"), ("Grape", "G"), ("Grape", "R")]
+
+    with pytest.raises(InvalidInputError) as error:
+        widget.value = "Grape"
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == (
+        "Dropdown field 'dropdown_1': Value 'Grape' matches the options at "
+        "indices [1, 2]; use an option index instead."
+    )
+
+
+def test_error_keeps_its_cause(template_stream):
+    obj = PdfWrapper(with_parent_cycle(template_stream, "test"))
+    obj.widgets["test"].alignment = None
+
+    with pytest.raises(UnsupportedFeatureError) as error:
+        obj.read()
+
+    assert str(error.value) == (
+        "Text field 'test': Cannot remove /Q: the /Parent chain of the field has "
+        "a cycle."
+    )
+    cause = error.value.__cause__
+    assert_error_category(cause, UnsupportedFeatureError, ValueError)
+    assert (
+        str(cause) == "Cannot resolve /Q: the /Parent chain of the field has a cycle."
+    )
+
+
+@pytest.mark.parametrize("method", ["update_widget_key", "commit_widget_key_updates"])
+def test_invalid_operation_error_for_full_names(template_stream, method):
+    obj = PdfWrapper(template_stream, use_full_widget_name=True)
+    args = ("test", "new_test") if method == "update_widget_key" else ()
+
+    with pytest.raises(InvalidOperationError) as error:
+        getattr(obj, method)(*args)
+
+    assert_error_category(error.value, InvalidOperationError, NotImplementedError)
+    assert str(error.value) == (
+        "Renaming form fields is not supported when use_full_widget_name is True."
+    )
+
+
+def test_invalid_operation_error_names_field(template_stream):
+    # "group", which "test_2" shares, sets the alignment of "test"
+    obj = PdfWrapper(group_fields(template_stream, ("test", "test_2"), "/Q", 1))
+    original = obj.read()
+    obj.widgets["test"].alignment = None
+
+    with pytest.raises(InvalidOperationError) as error:
+        obj.read()
+
+    assert_error_category(error.value, InvalidOperationError, ValueError)
+    assert str(error.value) == (
+        "Text field 'test': Cannot remove /Q: a parent field shared with other "
+        "fields sets it."
+    )
+    assert obj.read() == original
+
+
+def test_output_error(template_stream, tmp_path):
+    with pytest.raises(OutputError) as error:
+        PdfWrapper(template_stream).write(tmp_path)
+
+    assert_error_category(error.value, OutputError, OSError)
+    assert str(error.value) == "The output destination must be a regular file."
+
+
+def test_unexpected_error_is_not_changed(template_stream, monkeypatch):
+    error = RuntimeError("injected")
+
+    def fail(*_args):
+        raise error
+
+    monkeypatch.setattr("PyPDFForm.lib.hooks.update_text_field_font_size", fail)
+    obj = PdfWrapper(template_stream)
+    obj.widgets["test"].font_size = 20
+
+    with pytest.raises(RuntimeError) as raised:
+        obj.read()
+
+    assert raised.value is error
+    assert str(error) == "injected"

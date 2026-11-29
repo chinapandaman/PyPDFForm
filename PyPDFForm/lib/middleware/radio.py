@@ -9,6 +9,7 @@ document, allowing users to select one option from a group of choices.
 
 from typing import Any
 
+from ..errors import InvalidInputValueError, field_label
 from .base import PreparedValue
 from .checkbox import Checkbox
 
@@ -58,8 +59,9 @@ class Radio(Checkbox):
                 pass to the property's hook.
 
         Raises:
-            TypeError: Raised when a property read back from the PDF is set to
-                None, or geometry is not a number.
+            InvalidInputError: Raised when a property read back from the PDF
+                is set to None, or geometry is not a number. It is also a
+                `TypeError`.
         """
         value, hook_value = super().prepare_property(name, value)
         if name in self.GEOMETRY_PROPERTIES & self.READ_PROPERTIES:
@@ -81,7 +83,8 @@ class Radio(Checkbox):
             PreparedValue: The selection to apply after validation succeeds.
 
         Raises:
-            ValueError: If an integer index is outside the current options.
+            InvalidInputError: If an integer index is outside the current
+                options. It is also a `ValueError`.
         """
         self.validate_choice_index(value)
         return super().prepare_value(value)
@@ -115,11 +118,15 @@ class Radio(Checkbox):
             value (object): The proposed value of the radio button group.
 
         Raises:
-            ValueError: If an integer index is outside the current options.
+            InvalidInputError: If an integer index is outside the current
+                options. It is also a `ValueError`.
         """
         if isinstance(value, int) and not 0 <= value < self.number_of_options:
-            msg = f"Choice index {value} must satisfy 0 <= index < {self.number_of_options}."
-            raise ValueError(msg)
+            msg = (
+                f"{field_label(self.name, self)}: Choice index {value} must "
+                f"satisfy 0 <= index < {self.number_of_options}."
+            )
+            raise InvalidInputValueError(msg)
 
     @property
     def schema_definition(self) -> dict:

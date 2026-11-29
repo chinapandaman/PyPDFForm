@@ -23,6 +23,8 @@ from typing import List, NamedTuple, Optional
 
 from pypdf.generic import NameObject
 
+from .errors import InvalidInputValueError, UnsupportedFeatureValueError
+
 # PDF whitespace, a comment, a name, a run of other characters that aren't
 # delimiters, such as a number or an operator, an array or dictionary
 # bracket, a hexadecimal string, or the start of a literal string
@@ -129,7 +131,7 @@ def _tokenize(default_appearance: str, change: str) -> Iterator[_Token]:
                 f"Cannot change the {change}: /DA {default_appearance!r} has an "
                 f"unexpected {default_appearance[position]!r}."
             )
-            raise ValueError(msg)
+            raise UnsupportedFeatureValueError(msg)
 
         start = match.start()
         position = (
@@ -157,7 +159,7 @@ def _tokenize(default_appearance: str, change: str) -> Iterator[_Token]:
             f"Cannot change the {change}: /DA {default_appearance!r} has an "
             f"unclosed {containers[-1]!r}."
         )
-        raise ValueError(msg)
+        raise UnsupportedFeatureValueError(msg)
 
 
 def _skip_literal_string(default_appearance: str, position: int, change: str) -> int:
@@ -192,7 +194,7 @@ def _skip_literal_string(default_appearance: str, position: int, change: str) ->
         position += 1
 
     msg = f"Cannot change the {change}: /DA {default_appearance!r} has an unclosed '('."
-    raise ValueError(msg)
+    raise UnsupportedFeatureValueError(msg)
 
 
 def _get_word_kind(text: str) -> str:
@@ -244,7 +246,7 @@ def _parse(default_appearance: str, change: str) -> List[_Operation]:
             f"Cannot change the {change}: /DA {default_appearance!r} ends with "
             "operands that no operator uses."
         )
-        raise ValueError(msg)
+        raise UnsupportedFeatureValueError(msg)
 
     return operations
 
@@ -275,7 +277,7 @@ def _format_number(value: object, change: str) -> str:
 
     if not _NUMBER_PATTERN.fullmatch(text):
         msg = f"Cannot change the {change}: {value!r} is not a number a PDF can store."
-        raise ValueError(msg)
+        raise InvalidInputValueError(msg)
 
     return text
 
@@ -337,7 +339,7 @@ def _get_font_operations(
             f"Cannot change the {change}: /DA {default_appearance!r} has no "
             f"{_FONT_OPERATOR} operator."
         )
-        raise ValueError(msg)
+        raise UnsupportedFeatureValueError(msg)
 
     for each in result:
         if not _has_font_and_size(each):
@@ -345,7 +347,7 @@ def _get_font_operations(
                 f"Cannot change the {change}: the {_FONT_OPERATOR} operator of "
                 f"/DA {default_appearance!r} needs a font and a font size."
             )
-            raise ValueError(msg)
+            raise UnsupportedFeatureValueError(msg)
 
     return result
 
@@ -422,7 +424,7 @@ def _rewrite(
     if text is None:
         msg = f"Cannot change the {change}: the field's /DA is not a string."
         # malformed PDF data, raised like every other /DA error
-        raise ValueError(msg)
+        raise UnsupportedFeatureValueError(msg)
 
     result = _replace(text, get_replacements(text, _parse(text, change)))
     return result.encode("latin-1") if isinstance(default_appearance, bytes) else result
@@ -488,7 +490,7 @@ def change_font(default_appearance: object, font: str) -> str | bytes:
             "ASCII, with each # followed by two hex digits other than 00, such "
             "as #20 for a space."
         )
-        raise ValueError(msg)
+        raise InvalidInputValueError(msg)
 
     return _replace_font_operands(default_appearance, "font", 0, font)
 
@@ -546,7 +548,7 @@ def _get_color_replacements(
                 f"/DA {default_appearance!r} needs {count} "
                 f"{'number' if count == 1 else 'numbers'}."
             )
-            raise ValueError(msg)
+            raise UnsupportedFeatureValueError(msg)
         replacements.append((each.operands[0].start, each.end, color))
 
     # without a fill color operation, the color goes after the last operation
@@ -590,7 +592,7 @@ def change_font_color(default_appearance: object, font_color: tuple) -> str | by
             f"Cannot change the font color: {font_color!r} is not an RGB color "
             "with three components."
         )
-        raise ValueError(msg)
+        raise InvalidInputValueError(msg)
     color = (
         " ".join(_format_number(each, "font color") for each in font_color)
         + f" {_RGB_OPERATOR}"

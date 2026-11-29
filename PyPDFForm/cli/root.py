@@ -25,6 +25,7 @@ from .common import (
     INPUT_PDF,
     OPTIONAL_OUTPUT_PDF,
     data_file_option,
+    library_errors,
     load_data_file,
     load_data_options,
     without_unnamed,
@@ -181,9 +182,9 @@ def fill(
         readonly (bool): Whether to make form fields read-only when filling.
             Defaults to False.
     """
-    obj = PdfWrapper(str(pdf), **ctx.obj)
-
-    schema = obj.schema
+    with library_errors():
+        obj = PdfWrapper(str(pdf), **ctx.obj)
+        schema = obj.schema
     schema["properties"] = without_unnamed(schema["properties"])
     for key, widget in without_unnamed(obj.widgets).items():
         if isinstance(widget, (Widgets.Image, Widgets.Signature)):
@@ -218,4 +219,5 @@ def fill(
             )
             input_data[k] = input_data[k]["path"]
 
-    obj.fill(input_data, readonly=readonly).write(output or pdf)
+    with library_errors("--file" if data is not None else "form field options"):
+        obj.fill(input_data, readonly=readonly).write(output or pdf)

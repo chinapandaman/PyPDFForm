@@ -44,6 +44,9 @@ DEPRECATION_REPLACE_NOTICE = "Use {} instead."
 UNEXPECTED_KWARG_NOTICE = "{}() got an unexpected keyword argument '{}'."
 REMOVED_KWARG_NOTICE = "It was removed in PyPDFForm {}. {}"
 SUPPORTED_KWARGS_NOTICE = "Supported keyword arguments: {}."
+FULL_NAME_RENAME_MESSAGE = (
+    "Renaming form fields is not supported when use_full_widget_name is True."
+)
 # method name -> removed keyword -> (version removed, migration guidance)
 REMOVED_KWARGS = {
     "__init__": {

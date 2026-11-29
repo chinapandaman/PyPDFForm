@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import re
 from collections import Counter
 from io import BytesIO
 
@@ -9,7 +10,8 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, Stream
 from pypdf import PdfReader
 
-from PyPDFForm import PdfWrapper
+import PyPDFForm
+from PyPDFForm import PdfWrapper, PyPDFFormError
 from PyPDFForm.lib.constants import DR, AcroForm, Font
 from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.patterns import get_widget_key
@@ -560,9 +562,28 @@ def font_of_widget(reader, key):
     return reader.root_object[AcroForm][DR][Font][annotation["/DA"].split()[0]]
 
 
-def assert_cli_error(result, *expected_messages, output_path=None):
-    assert result.exit_code == 2
+# Typer colors its output in GitHub Actions, which splits the text matched
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def assert_cli_error(result, *expected_messages, output_path=None, exit_code=2):
+    assert result.exit_code == exit_code
+    # reported by the CLI, not raised from it
+    assert isinstance(result.exception, SystemExit)
+    output = ANSI_ESCAPE.sub("", result.output)
     for message in expected_messages:
-        assert message in result.output
+        assert message in output
     if output_path is not None:
         assert not os.path.exists(output_path)
+
+
+BUILTIN_ERRORS = (ValueError, TypeError, AttributeError, NotImplementedError, OSError)
+
+
+def assert_error_category(error, category, builtin):
+    # one of the documented categories, and exactly the built-in exception
+    # raised before they existed, so no other `except` clause catches it now
+    assert isinstance(error, PyPDFFormError)
+    assert isinstance(error, category)
+    assert getattr(PyPDFForm, category.__name__) is category
+    assert [each for each in BUILTIN_ERRORS if isinstance(error, each)] == [builtin]

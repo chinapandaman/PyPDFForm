@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import shutil
 
 import pytest
 from pypdf import PdfReader
@@ -8,6 +9,7 @@ from typer.testing import CliRunner
 
 from PyPDFForm.cli.root import cli_app
 from PyPDFForm.lib.constants import AcroForm
+from tests.support.checks import assert_cli_error
 
 runner = CliRunner()
 
@@ -98,3 +100,22 @@ def test_use_full_widget_name_option(static_pdfs):
         ],
     )
     assert result.exit_code == 0
+
+
+@pytest.mark.cli_test
+def test_handle_errors(static_pdfs, tmp_path):
+    pdf_path = tmp_path / "sample_template.pdf"
+    shutil.copyfile(os.path.join(static_pdfs, "sample_template.pdf"), pdf_path)
+    original = pdf_path.read_bytes()
+
+    result = runner.invoke(
+        cli_app,
+        ["update", "field", str(pdf_path), "--field", "check", "--max_length", "5"],
+    )
+
+    assert_cli_error(
+        result,
+        "Invalid value for --field: Checkbox field 'check' does not support property",
+        "'max_length'.",
+    )
+    assert pdf_path.read_bytes() == original
