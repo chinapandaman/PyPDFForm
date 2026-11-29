@@ -17,8 +17,6 @@ from tests.support.checks import (
     get_normal_appearance,
 )
 
-DROPDOWN_TEMPLATE = os.path.join("dropdown", "sample_template_with_dropdown.pdf")
-
 
 @pytest.mark.parametrize("field_name", ["test", "check", "radio_1"])
 def test_scalar_geometry(template_stream, template_with_radiobutton_stream, field_name):
@@ -682,9 +680,15 @@ def test_commit_widget_key_updates_without_pdf():
     ],
 )
 def test_reject_property_value(
-    pdf_samples, key, name, value, builtin, message, assert_widgets_match_output
+    sample_template_with_dropdown,
+    key,
+    name,
+    value,
+    builtin,
+    message,
+    assert_widgets_match_output,
 ):
-    obj = PdfWrapper(os.path.join(pdf_samples, DROPDOWN_TEMPLATE))
+    obj = PdfWrapper(sample_template_with_dropdown)
     original = obj.read()
     widget = obj.widgets[key]
     state = dict(vars(widget))
@@ -730,9 +734,14 @@ def test_reject_property_value(
     ],
 )
 def test_property_value_matches_pdf(
-    pdf_samples, key, name, value, expected, assert_widgets_match_output
+    sample_template_with_dropdown,
+    key,
+    name,
+    value,
+    expected,
+    assert_widgets_match_output,
 ):
-    obj = PdfWrapper(os.path.join(pdf_samples, DROPDOWN_TEMPLATE))
+    obj = PdfWrapper(sample_template_with_dropdown)
     widget = obj.widgets[key]
     setattr(widget, name, value)
     # a list is stored as a tuple, so changing it afterwards changes nothing

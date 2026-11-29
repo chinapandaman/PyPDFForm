@@ -47,8 +47,9 @@ class Widget:
     Attributes:
         TYPE_SPECIFIC_PROPERTIES (frozenset): Properties supported only by this
             widget type and its subclasses. Subclasses declare their own.
-        GEOMETRY_PROPERTIES (frozenset): Coordinates and dimensions, which
-            can't be None. Subclasses add their own, such as `size`.
+        GEOMETRY_PROPERTIES (frozenset): Coordinates and dimensions.
+            Subclasses add their own, such as `size`. A radio group stores
+            the ones read back from the PDF as one value per option.
         PROPERTY_RULES (dict): The rule that checks the values of each hooked
             property, from `rules.py`, such as `Boolean()` for `readonly`.
             Subclasses add rules for their own properties.
