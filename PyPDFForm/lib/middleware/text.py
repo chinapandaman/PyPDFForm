@@ -9,7 +9,7 @@ allowing users to enter text.
 
 from typing import Any, Optional
 
-from ..errors import InvalidInputValueError
+from ..errors import InvalidInputValueError, field_label
 from .base import Widget
 
 
@@ -116,10 +116,10 @@ class Text(Widget):
                 `ValueError`.
         """
         if name == "max_length" and isinstance(value, int) and value < 1:
-            msg = f"Text field '{self.name}' max_length must be at least 1."
+            msg = f"{field_label(self.name, self)} max_length must be at least 1."
             raise InvalidInputValueError(msg)
         if name == "alignment" and isinstance(value, int) and value not in (0, 1, 2):
-            msg = f"Text field '{self.name}' alignment must be 0, 1, or 2."
+            msg = f"{field_label(self.name, self)} alignment must be 0, 1, or 2."
             raise InvalidInputValueError(msg)
 
         return super().prepare_property(name, value)

@@ -215,8 +215,7 @@ class Widget:
                 and name not in self.CLEARABLE_PROPERTIES
             ):
                 msg = (
-                    f"{type(self).__name__} field '{self.name}' property "
-                    f"'{name}' cannot be None."
+                    f"{field_label(self.name, self)} property '{name}' cannot be None."
                 )
                 raise InvalidInputTypeError(msg)
         elif name in self.GEOMETRY_PROPERTIES:
@@ -327,10 +326,7 @@ class Widget:
             name in Widget._ALL_TYPE_SPECIFIC_PROPERTIES
             and name not in self.TYPE_SPECIFIC_PROPERTIES
         ):
-            msg = (
-                f"{type(self).__name__} field '{self.name}' does not support "
-                f"property '{name}'."
-            )
+            msg = f"{field_label(self.name, self)} does not support property '{name}'."
             raise InvalidInputAttributeError(msg)
 
     @property

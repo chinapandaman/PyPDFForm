@@ -126,6 +126,19 @@ LINE_BREAK_ESCAPES = str.maketrans(
 )
 
 
+def _one_line(exc: Exception) -> str:
+    """
+    Gets the message of an error with its line breaks written as escapes.
+
+    Args:
+        exc (Exception): The error.
+
+    Returns:
+        str: The message, as `LINE_BREAK_ESCAPES` writes it.
+    """
+    return str(exc).translate(LINE_BREAK_ESCAPES)
+
+
 @contextmanager
 def library_errors(
     input_hint: str | None = None, operation_hint: str | None = None
@@ -161,13 +174,13 @@ def library_errors(
     try:
         yield
     except InvalidInputError as exc:
-        message = str(exc).translate(LINE_BREAK_ESCAPES)
-        cli_bad_parameter(message, param_hint=input_hint, cause=exc)
+        cli_bad_parameter(_one_line(exc), param_hint=input_hint, cause=exc)
     except InvalidOperationError as exc:
-        message = str(exc).translate(LINE_BREAK_ESCAPES)
-        cli_bad_parameter(message, param_hint=operation_hint or input_hint, cause=exc)
+        cli_bad_parameter(
+            _one_line(exc), param_hint=operation_hint or input_hint, cause=exc
+        )
     except (UnsupportedFeatureError, OutputError) as exc:
-        typer.echo(f"Error: {str(exc).translate(LINE_BREAK_ESCAPES)}", err=True)
+        typer.echo(f"Error: {_one_line(exc)}", err=True)
         raise typer.Exit(code=1) from exc
 
 
