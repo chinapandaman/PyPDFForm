@@ -3,12 +3,12 @@
 from io import BytesIO
 
 import pytest
-from pypdf import PdfReader, apply_configuration, get_configuration
+from pypdf import PdfReader, apply_configuration
 
 from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfWrapper
 from PyPDFForm.lib.coordinate import check_coordinate_grid
 from tests.support.builders import blank_pdf, page_with_content
-from tests.support.checks import assert_error_category
+from tests.support.checks import assert_error_category, requires_parsing_limit
 
 
 def test_widget_coord_resolution():
@@ -234,10 +234,7 @@ def test_grid_dense_enough_to_parse():
     )
 
 
-@pytest.mark.skipif(
-    not hasattr(get_configuration(), "stream_parsing_work_maximum_count"),
-    reason="pypdf has no limit of tokens per content stream",
-)
+@requires_parsing_limit
 @pytest.mark.parametrize(("budget", "drawn"), [(28_123, True), (28_122, False)])
 def test_grid_tokens_follow_pypdf_configuration(budget, drawn):
     # a US Letter page with 360 tokens of content, and a grid with a margin of
@@ -270,10 +267,7 @@ def test_grid_tokens_follow_pypdf_configuration(budget, drawn):
         None,
         pytest.param(
             664,
-            marks=pytest.mark.skipif(
-                not hasattr(get_configuration(), "stream_parsing_work_maximum_count"),
-                reason="pypdf has no limit of tokens per content stream",
-            ),
+            marks=requires_parsing_limit,
         ),
     ],
 )

@@ -631,7 +631,9 @@ def create_annotations(
     their PDF dictionaries, and appends them to the `/Annots` array for each
     target page. Existing annotations are preserved, and annotation page numbers
     are 1-based. Links to internal pages refer to the target page objects, and
-    every annotation is built before any page changes.
+    every annotation is built before any page changes. The annotations' pages,
+    including the pages links point to, are pages of the PDF, which `annotate`
+    checks before calling this.
 
     Args:
         template (bytes): The PDF template to add annotations to.
@@ -640,9 +642,6 @@ def create_annotations(
 
     Returns:
         bytes: The updated PDF stream with the added annotations.
-
-    Raises:
-        ValueError: If a link points to a page outside the PDF.
     """
     writer = PdfWriter(BytesIO(template))
     page_references = [page.indirect_reference for page in writer.pages]

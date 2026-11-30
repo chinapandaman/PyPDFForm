@@ -28,7 +28,7 @@ from .middleware.text import Text
 from .watermark import create_watermarks_and_draw, merge_watermarks_with_pdf
 
 
-def _grid_steps(length: float, margin: float) -> float:
+def _grid_steps(length: float, margin: float) -> int | float:
     """
     Counts the grid lines across one side of a page.
 
@@ -43,8 +43,8 @@ def _grid_steps(length: float, margin: float) -> float:
         margin (float): The grid margin, in points, greater than 0.
 
     Returns:
-        float: The number of lines, or infinity when the margin is too small
-            for the count to be computed.
+        int | float: The number of lines, or infinity when the margin is too
+            small for the count to be computed.
     """
     ratio = length / margin
     if not isfinite(ratio):

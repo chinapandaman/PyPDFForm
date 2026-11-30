@@ -968,6 +968,16 @@ class PdfWrapper:
 
         return font_widgets
 
+    def _page_count(self) -> int:
+        """
+        Counts the pages of the PDF, for the operations that check pages.
+
+        Returns:
+            int: The number of pages, 0 for a wrapper without a PDF.
+        """
+
+        return get_page_count(self._stream)
+
     def _font_resource(self, name: str) -> str | None:
         """
         Looks up the resource name of the registered font or font of the PDF
@@ -1275,7 +1285,7 @@ class PdfWrapper:
             AnnotationTypes,
             "annotate argument 'annotations'",
             "an annotation, such as Annotations.TextAnnotation",
-            lambda: get_page_count(self._stream),
+            self._page_count,
         )
         self._stream = create_annotations(self._read(), annotations)
 
@@ -1320,7 +1330,7 @@ class PdfWrapper:
             FieldTypes,
             "bulk_create_fields argument 'fields'",
             "a field, such as Fields.TextField",
-            lambda: get_page_count(self._stream),
+            self._page_count,
         )
 
         needs_separate_creation = [
@@ -1604,7 +1614,7 @@ class PdfWrapper:
             RawTypes,
             "draw argument 'elements'",
             "a raw element, such as RawElements.RawText",
-            lambda: get_page_count(self._stream),
+            self._page_count,
         )
         with self._restore_on_failure():
             with temporary_font_registration(

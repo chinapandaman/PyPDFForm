@@ -8,7 +8,7 @@ from io import BytesIO
 import pikepdf
 import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, Stream
-from pypdf import PdfReader
+from pypdf import PdfReader, get_configuration
 
 import PyPDFForm
 from PyPDFForm import PdfWrapper, PyPDFFormError
@@ -587,3 +587,11 @@ def assert_error_category(error, category, builtin):
     assert isinstance(error, category)
     assert getattr(PyPDFForm, category.__name__) is category
     assert [each for each in BUILTIN_ERRORS if isinstance(error, each)] == [builtin]
+
+
+# pypdf 7 limits the tokens it parses in a content stream; earlier versions,
+# such as the lowest supported, don't, so their limit can't be lowered
+requires_parsing_limit = pytest.mark.skipif(
+    not hasattr(get_configuration(), "stream_parsing_work_maximum_count"),
+    reason="pypdf has no limit of tokens per content stream",
+)
