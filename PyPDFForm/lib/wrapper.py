@@ -1173,7 +1173,7 @@ class PdfWrapper:
             if unselected:
                 widget.__dict__["_value"] = read["value"]
             record_pdf_value(widget, read["value"])
-            widget.remember_pdf_value(read["value"])
+            widget.held_value = read["value"]
 
     def write(self, dest: str | bytes | PathLike | BinaryIO) -> PdfWrapper:
         """
@@ -1396,7 +1396,7 @@ class PdfWrapper:
                 if widget.value is not None:
                     # the PDF now holds it, so the next fill doesn't write it again
                     record_pdf_value(widget)
-                    widget.remember_pdf_value(widget.__dict__["_value"])
+                    widget.held_value = widget.__dict__["_value"]
             if image_drawn_stream is not None:
                 self._init_helper()
 

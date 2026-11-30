@@ -399,7 +399,7 @@ class Widget:
         Assigns a value from the caller, as the `value` setter does.
 
         A value other than None is checked by `check_value`. None puts back
-        the value the PDF holds, as `remember_pdf_value` records it, which
+        the value the PDF holds, `held_value`, which
         cancels a value assigned but not filled yet, such as an image, so the
         widget again reads what reopening the PDF reads.
 
@@ -411,7 +411,7 @@ class Widget:
                 the field.
         """
         if value is None:
-            self.read_value(self.__dict__.get("_pdf_held"))
+            self.read_value(self.held_value)
         else:
             self.apply_value(self.prepare_value(self.check_value(value)))
 
@@ -456,22 +456,34 @@ class Widget:
 
         It isn't checked by `value_rule`, since a PDF can hold values that
         filling doesn't accept, such as a text value longer than its field's
-        maximum length, and opening it must not fail. It is remembered as
-        the value the PDF holds, as `remember_pdf_value` describes.
+        maximum length, and opening it must not fail. It is recorded as the
+        value the PDF holds, `held_value`.
 
         Args:
             value (Any): The value read from the PDF.
         """
         self.apply_value(self.prepare_value(value))
-        self.remember_pdf_value(self.__dict__["_value"])
+        self.held_value = self.__dict__["_value"]
 
-    def remember_pdf_value(self, value: Any) -> None:
+    @property
+    def held_value(self) -> Any:
         """
-        Records the value the PDF holds, which assigning None puts back.
+        Get the value the PDF holds, which assigning None puts back.
 
         It is the value read from the PDF, or the one `fill()` wrote, or a
-        dropdown's selection read back after new choices. A widget without
-        one holds None, such as an image field or a field without a value.
+        dropdown's selection read back after new choices, which they record
+        through the setter. A widget without one holds None, such as an image
+        field or a field without a value.
+
+        Returns:
+            Any: The value the PDF holds.
+        """
+        return self.__dict__.get("_pdf_held")
+
+    @held_value.setter
+    def held_value(self, value: Any) -> None:
+        """
+        Records the value the PDF holds.
 
         Args:
             value (Any): The value the PDF holds.
