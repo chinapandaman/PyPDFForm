@@ -262,3 +262,38 @@ def test_grid_tokens_follow_pypdf_configuration(budget, drawn):
         contents = page.get_contents()
         assert contents is not None
         assert contents.get_data().count(b" Tj") == (1171 if drawn else 1)
+
+
+@pytest.mark.parametrize(
+    "budget",
+    [
+        None,
+        pytest.param(
+            664,
+            marks=pytest.mark.skipif(
+                not hasattr(get_configuration(), "stream_parsing_work_maximum_count"),
+                reason="pypdf has no limit of tokens per content stream",
+            ),
+        ),
+    ],
+)
+def test_grid_leaves_out_pages_without_grid(budget):
+    # a 100 by 100 point page with 640 tokens of content gets no grid with a
+    # margin of 150, so only its content counts against the limit
+    obj = PdfWrapper(page_with_content(b"1 w\n" * 320, 100, 100)) + PdfWrapper(
+        BlankPage()
+    )
+    original = PdfReader(BytesIO(obj.read())).pages[0].get_contents()
+    assert original is not None
+
+    with apply_configuration(
+        **({} if budget is None else {"stream_parsing_work_maximum_count": budget})
+    ):
+        obj.generate_coordinate_grid(margin=150)
+
+        pages = PdfReader(BytesIO(obj.read())).pages
+        first, second = pages[0].get_contents(), pages[1].get_contents()
+        assert first is not None
+        assert first.get_data() == original.get_data()
+        assert second is not None
+        assert second.get_data().count(b" Tj") == 20

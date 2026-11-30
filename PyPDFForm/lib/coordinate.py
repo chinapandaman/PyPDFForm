@@ -155,7 +155,9 @@ def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
     content, which pypdf parses when it reads the page, so each page's
     content with its grid may have at most as many content stream tokens as
     `get_parsing_budget` gives: the page's content as `count_content_tokens`
-    counts it, and the grid counted from its labels and lines.
+    counts it, and the grid counted from its labels and lines. A page that
+    gets no grid, narrower and shorter than the margin, isn't changed, so it
+    isn't checked.
 
     Args:
         pdf (bytes): The PDF as bytes.
@@ -188,6 +190,10 @@ def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
     for page_number, (page, (columns, rows)) in enumerate(
         zip(pages, steps, strict=True), 1
     ):
+        # a page narrower and shorter than the margin gets no grid, so it is
+        # left as it is
+        if not columns and not rows:
+            continue
         tokens = (
             count_content_tokens(page)
             + COORDINATE_GRID_TOKENS_PER_LABEL * columns * rows
