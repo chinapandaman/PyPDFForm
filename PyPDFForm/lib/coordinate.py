@@ -11,10 +11,19 @@ from io import BytesIO
 from math import ceil, isfinite
 from typing import Tuple
 
-from pypdf import PdfReader
+from pypdf import PdfReader, get_configuration
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
-from .constants import COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO, DEFAULT_FONT
+from .constants import (
+    COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO,
+    COORDINATE_GRID_MAX_LABELS,
+    COORDINATE_GRID_TOKENS_PER_LABEL,
+    COORDINATE_GRID_TOKENS_PER_LINE,
+    COORDINATE_GRID_TOKENS_PER_PAGE,
+    DEFAULT_FONT,
+    DEFAULT_STREAM_PARSING_BUDGET,
+)
+from .errors import InvalidInputValueError
 from .middleware.text import Text
 from .watermark import create_watermarks_and_draw, merge_watermarks_with_pdf
 
@@ -25,9 +34,9 @@ def _grid_steps(length: float, margin: float) -> float:
 
     A line is drawn at each whole multiple of the margin that is less than
     the side's length, as computed: a multiple that rounds onto the edge,
-    such as 240 times 2.55 on a side of 612, isn't drawn. Both `count_coordinate_labels` and
-    `generate_coordinate_grid` count the lines here, so the grid drawn has
-    the lines and labels that were counted.
+    such as 240 times 2.55 on a side of 612, isn't drawn. Both
+    `check_coordinate_grid` and `generate_coordinate_grid` count the lines
+    here, so the grid drawn has the lines and labels that were checked.
 
     Args:
         length (float): The length of the side, in points.
@@ -59,7 +68,7 @@ def _grid_positions(length: float, margin: float) -> list:
     Args:
         length (float): The length of the side, in points.
         margin (float): The grid margin, in points, small enough that
-            `count_coordinate_labels` accepted it.
+            `check_coordinate_grid` accepted it.
 
     Returns:
         list: The positions, as many as `_grid_steps` counts.
@@ -67,27 +76,77 @@ def _grid_positions(length: float, margin: float) -> list:
     return [step * margin for step in range(1, int(_grid_steps(length, margin)) + 1)]
 
 
-def count_coordinate_labels(pdf: bytes, margin: float) -> float:
+def get_parsing_budget() -> int:
     """
-    Counts the coordinate labels a grid with a margin draws on a PDF.
+    Gets the most tokens pypdf parses in a content stream.
+
+    Callers can change it through pypdf's configuration. pypdf versions
+    without such a limit get the default of pypdf 7, so every supported
+    version accepts the same grids.
+
+    Returns:
+        int: The budget, such as 2,000,000.
+    """
+    return getattr(
+        get_configuration(),
+        "stream_parsing_work_maximum_count",
+        DEFAULT_STREAM_PARSING_BUDGET,
+    )
+
+
+def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
+    """
+    Checks that a grid with a margin can be drawn on a PDF, before it is built.
 
     A label is drawn where each vertical line crosses each horizontal line.
-    A page narrower or shorter than the margin counts as one column or row,
-    so the count also bounds the lines drawn on such a page.
+    The grid may have at most `COORDINATE_GRID_MAX_LABELS` labels on the PDF,
+    which bounds its time and memory; for this count, a page narrower or
+    shorter than the margin counts as one column or row, so it also bounds
+    the lines drawn on such a page. Merging a page's grid into the page makes
+    pypdf parse it, so the grid of each page may have at most as many content
+    stream tokens as `get_parsing_budget` gives, counted from its labels and
+    lines.
 
     Args:
         pdf (bytes): The PDF as bytes.
         margin (float): The grid margin, in points, greater than 0.
+        subject (str): What the margin is, for errors.
 
-    Returns:
-        float: The number of labels, or infinity when the margin is too small
-            for the count to be computed.
+    Raises:
+        InvalidInputError: If the grid has too many labels, or a page's grid
+            too many tokens. It is also a `ValueError`.
     """
-    return sum(
-        max(_grid_steps(float(page.mediabox[2]), margin), 1)
-        * max(_grid_steps(float(page.mediabox[3]), margin), 1)
+    steps = [
+        (
+            _grid_steps(float(page.mediabox[2]), margin),
+            _grid_steps(float(page.mediabox[3]), margin),
+        )
         for page in PdfReader(BytesIO(pdf)).pages
-    )
+    ]
+
+    labels = sum(max(columns, 1) * max(rows, 1) for columns, rows in steps)
+    if labels > COORDINATE_GRID_MAX_LABELS:
+        msg = (
+            f"{subject} must give at most {COORDINATE_GRID_MAX_LABELS:,} "
+            f"coordinate labels on this PDF, not {labels:,}."
+        )
+        raise InvalidInputValueError(msg)
+
+    # every count is finite here, since the labels are
+    budget = get_parsing_budget()
+    for page_number, (columns, rows) in enumerate(steps, 1):
+        tokens = (
+            COORDINATE_GRID_TOKENS_PER_LABEL * columns * rows
+            + COORDINATE_GRID_TOKENS_PER_LINE * (columns + rows)
+            + COORDINATE_GRID_TOKENS_PER_PAGE
+        )
+        if tokens > budget:
+            msg = (
+                f"{subject} must give at most {budget:,} content stream tokens "
+                f"on each page, the most pypdf parses, not {tokens:,} on page "
+                f"{page_number}."
+            )
+            raise InvalidInputValueError(msg)
 
 
 def generate_coordinate_grid(

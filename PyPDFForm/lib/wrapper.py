@@ -47,13 +47,12 @@ from .adapter import (
 from .annotations import AnnotationTypes
 from .constants import (
     CHOICES_HOOK,
-    COORDINATE_GRID_MAX_LABELS,
     FEATURE_HOOKS,
     FONT_HOOK,
     FULL_NAME_RENAME_MESSAGE,
     JAVASCRIPT_HOOKS,
 )
-from .coordinate import count_coordinate_labels, generate_coordinate_grid
+from .coordinate import check_coordinate_grid, generate_coordinate_grid
 from .deprecation import reject_unsupported_kwargs
 from .egress import (
     appearance_streams_handler,
@@ -1135,20 +1134,15 @@ class PdfWrapper:
             InvalidInputError: If the color isn't three numbers from 0 to 1,
                 the margin isn't a number greater than 0, or the margin is so
                 small that the grid would have more than 100,000 coordinate
-                labels on the PDF. The error is also a `TypeError` for a value
+                labels on the PDF, or more content stream tokens on a page
+                than pypdf parses. The error is also a `TypeError` for a value
                 of the wrong type and a `ValueError` otherwise.
         """
 
         color = Color().check(color, "generate_coordinate_grid argument 'color'")
         subject = "generate_coordinate_grid argument 'margin'"
         Number(exclusive_minimum=0).check(margin, subject)
-        labels = count_coordinate_labels(self._stream, margin)
-        if labels > COORDINATE_GRID_MAX_LABELS:
-            msg = (
-                f"{subject} must give at most {COORDINATE_GRID_MAX_LABELS:,} "
-                f"coordinate labels on this PDF, not {labels:,}."
-            )
-            raise InvalidInputValueError(msg)
+        check_coordinate_grid(self._stream, margin, subject)
         self._stream = generate_coordinate_grid(self._read(), color, margin)
 
         return self

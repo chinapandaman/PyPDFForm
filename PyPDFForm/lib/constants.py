@@ -298,6 +298,13 @@ IMAGE_IMPORT_JAVASCRIPT = "event.target.buttonImportIcon();"
 COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO = DEFAULT_FONT_SIZE / 100
 COORDINATE_GRID_MAX_LABELS = 100_000
 """The most coordinate labels a grid may draw on a PDF, which bounds its time and memory."""
+COORDINATE_GRID_TOKENS_PER_LABEL = 23
+COORDINATE_GRID_TOKENS_PER_LINE = 12
+# with the 7 tokens of the clipping path pypdf adds before it parses a merged page
+COORDINATE_GRID_TOKENS_PER_PAGE = 21
+"""The content stream tokens pypdf counts for each label, each line, and each page of a grid, as ReportLab writes them and pypdf merges them."""
+DEFAULT_STREAM_PARSING_BUDGET = 2_000_000
+"""The most tokens pypdf 7 parses in a content stream, for pypdf versions without such a limit."""
 UNIQUE_SUFFIX_LENGTH = 20
 
 # blank page
