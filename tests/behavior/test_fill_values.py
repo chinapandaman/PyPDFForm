@@ -573,3 +573,34 @@ def test_failed_write_after_written_none(sample_template_with_dropdown):
         obj.read()
 
     assert widget.value == 1
+
+
+@pytest.mark.parametrize(
+    ("explicit", "expected"),
+    [
+        # the cancelled option's choices change kept the selection before it,
+        # 2, which the failed read restored over the 1 assigned since
+        (False, 1),
+        # explicit new choices are still queued, so the rollback discards them
+        # and the 1 assigned since, which referred to them
+        (True, 2),
+    ],
+    ids=["only_cancelled", "explicit_queued"],
+)
+def test_failed_write_after_cancelled_option(
+    sample_template_with_dropdown, explicit, expected
+):
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    if explicit:
+        widget.choices = [*ORIGINAL_CHOICES, "x"]
+    widget.value = "temporary option"
+    widget.value = None
+    widget.value = 1
+    widget.font = "/NoSuchFont"
+    with pytest.raises(InvalidInputError):
+        obj.read()
+
+    assert widget.choices == ORIGINAL_CHOICES
+    assert widget.value == expected
+    assert PdfWrapper(obj.fill({}).read()).data["dropdown_1"] == expected

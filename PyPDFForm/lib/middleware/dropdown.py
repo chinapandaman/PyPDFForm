@@ -401,7 +401,9 @@ class Dropdown(Widget):
         the choices were last assigned or written, newest first, so choices
         assigned explicitly are kept, even the list a value left. Cancelling
         removes the queued change, rather than queuing another, so the PDF's
-        options are left as they are. While new choices are queued, whether
+        options are left as they are, and when no other new choices are
+        queued, what the change kept to restore on a failed read, so a value
+        assigned later is kept. While new choices are queued, whether
         the last value assigned is None decides what a failed read restores,
         as `revert_property_updates` describes.
 
@@ -409,10 +411,18 @@ class Dropdown(Widget):
             value (Any): The value from the caller.
         """
         if value is None:
-            for record in reversed(self.__dict__.get("_added_options", ())):
+            records = self.__dict__.get("_added_options", ())
+            for record in reversed(records):
                 del self.hooks_to_trigger[record.position]
                 self.__dict__["choices"] = record.choices
             self.__dict__["_added_options"] = ()
+            choices_hook = self.SET_ATTR_TRIGGER_HOOK_MAP["choices"]
+            if records and all(
+                hook != choices_hook for hook, _ in self.hooks_to_trigger
+            ):
+                # no new choices are queued, so a failed read restores nothing
+                for name in ("choices", "_value", "_pdf_held"):
+                    self._committed_values.pop(name, None)
         super().assign_value(value)
         if "choices" in self._committed_values:
             self.__dict__["_selects_pdf"] = value is None
