@@ -438,16 +438,16 @@ def test_assigning_none_after_choices_select_pdf_value(sample_template_with_drop
 @pytest.mark.parametrize(
     ("assigned", "expected"),
     [
-        # put back after the new choices, where the PDF's "foobar" moved to 4
+        # None, the PDF's "foobar", which the new choices moved to 4
         (None, 2),
-        # an index of the new choices, as on 6411dc95
-        (4, 2),
-        # an option only the new choices have, so the PDF's selection
-        (1, 2),
+        # an index of the new choices, as on 6411dc95, is dropped, so the
+        # pending selection from before them stays
+        (4, 0),
+        (1, 0),
     ],
     ids=["none", "moved", "new_option"],
 )
-def test_failed_write_moves_selection_back(
+def test_failed_write_restores_selection(
     sample_template_with_dropdown, assigned, expected
 ):
     # the selection stayed an index of the new choices, outside the restored
@@ -462,8 +462,42 @@ def test_failed_write_moves_selection_back(
         obj.read()
 
     assert widget.choices == ("foo", "bar", "foobar", " ")
-    assert widget.value == PdfWrapper(obj.read()).data["dropdown_1"] == expected
+    assert widget.value == expected
+    assert PdfWrapper(obj.read()).data["dropdown_1"] == 2
     obj.fill({})
+
+
+def test_failed_write_restores_selection_sharing_export(
+    sample_template_with_dropdown,
+):
+    # matching by export value selected "A" for "B", which the next fill wrote
+    obj = PdfWrapper(sample_template_with_dropdown)
+    widget = obj.widgets["dropdown_1"]
+    widget.choices = [("A", "shared"), ("B", "shared"), "unrelated"]
+    obj.fill({"dropdown_1": 1})
+    widget.choices = [("A", "shared"), "unrelated"]
+    widget.value = None
+    widget.font = "/NoSuchFont"
+    with pytest.raises(InvalidInputError):
+        obj.read()
+
+    assert widget.value == PdfWrapper(obj.read()).data["dropdown_1"] == 1
+    obj.fill({})
+    assert PdfWrapper(obj.read()).data["dropdown_1"] == 1
+
+
+def test_failed_write_keeps_pending_selection(sample_template_with_dropdown):
+    # the new choices cleared the pending "bar", which came back as the PDF's
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    widget.value = 1
+    widget.choices = ["foobar", "x"]
+    widget.font = "/NoSuchFont"
+    with pytest.raises(InvalidInputError):
+        obj.read()
+
+    assert widget.value == 1
+    assert PdfWrapper(obj.fill({}).read()).data["dropdown_1"] == 1
 
 
 ORIGINAL_CHOICES = ("foo", "bar", "foobar", " ")
@@ -477,10 +511,24 @@ ORIGINAL_CHOICES = ("foo", "bar", "foobar", " ")
         # choices assigned before or after the option was added are kept
         ([("choices", ["foobar", "x"]), ("value", "a")], ("foobar", "x"), 0, False),
         ([("value", "a"), ("choices", ["foobar", "a"])], ("foobar", "a"), 0, False),
+        # even the list the value left, which was dropped
+        (
+            [("value", "a"), ("choices", [*ORIGINAL_CHOICES, "a"])],
+            (*ORIGINAL_CHOICES, "a"),
+            2,
+            False,
+        ),
         # other changes stay queued
         ([("value", "a"), ("font_size", 9)], ORIGINAL_CHOICES, 2, False),
     ],
-    ids=["one", "two", "choices_before", "choices_after", "other_change"],
+    ids=[
+        "one",
+        "two",
+        "choices_before",
+        "choices_after",
+        "same_choices_after",
+        "other_change",
+    ],
 )
 def test_assigning_none_cancels_added_options(
     sample_template_with_dropdown, steps, choices, value, unchanged
@@ -509,3 +557,19 @@ def test_added_options_written_are_kept(sample_template_with_dropdown):
 
     assert widget.choices == (*ORIGINAL_CHOICES, "added")
     assert widget.value == PdfWrapper(obj.read()).data["dropdown_1"] == 2
+
+
+def test_failed_write_after_written_none(sample_template_with_dropdown):
+    # None with new choices was written, so it doesn't decide a later rollback
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    widget.choices = ["foo", "bar", "foobar", " ", "x"]
+    widget.value = None
+    obj.read()
+    widget.value = 1
+    widget.choices = ["foobar", "x"]
+    widget.font = "/NoSuchFont"
+    with pytest.raises(InvalidInputError):
+        obj.read()
+
+    assert widget.value == 1
