@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 
 import os
+from io import BytesIO
 from unittest.mock import patch
 
 import pytest
+from pikepdf import Pdf, String
 
-from PyPDFForm import PdfWrapper
-from tests.support.builders import without_default_appearance
+from PyPDFForm import InvalidInputError, PdfWrapper
+from tests.support.builders import save, without_default_appearance
 
 
 @pytest.mark.parametrize(
@@ -250,3 +252,274 @@ def test_failed_operation_restores_wrapper(
     assert "renamed" in obj.widgets
     assert "test" not in obj.widgets
     assert_widgets_match_output(obj)
+
+
+def _fail_writing(obj, widget):
+    # a font the PDF doesn't have makes writing the queued changes fail, which
+    # reverts them
+    widget.font = "/NoSuchFont"
+    with pytest.raises(InvalidInputError):
+        obj.read()
+
+
+@pytest.mark.parametrize("reopen", [False, True], ids=["filled", "read"])
+@pytest.mark.parametrize(
+    ("template", "key", "filled", "assigned"),
+    [
+        ("template_stream", "test", "kept", "pending"),
+        ("template_stream", "check", True, False),
+        ("template_with_radiobutton_stream", "radio_1", 1, 0),
+        ("sample_template_with_dropdown", "dropdown_1", 2, 0),
+    ],
+)
+def test_assigning_none_puts_back_pdf_value(
+    request, template, key, filled, assigned, reopen, assert_widgets_match_output
+):
+    # the wrapper read None, while the PDF kept its value, which this wrapper
+    # filled, or which it read when it was opened
+    obj = PdfWrapper(request.getfixturevalue(template)).fill({key: filled})
+    if reopen:
+        obj = PdfWrapper(obj.read())
+    obj.widgets[key].value = assigned
+    obj.widgets[key].value = None
+
+    assert obj.data[key] == filled
+    obj.fill({})
+    assert obj.data[key] == PdfWrapper(obj.read()).data[key] == filled
+    assert_widgets_match_output(obj)
+
+
+def test_assigning_none_to_field_without_value(template_stream):
+    obj = PdfWrapper(template_stream)
+    obj.widgets["test"].value = "pending"
+    obj.widgets["test"].value = None
+    obj.fill({})
+
+    assert obj.data["test"] is PdfWrapper(obj.read()).data["test"] is None
+
+
+def test_assigning_none_cancels_pending_image(
+    sample_template_with_image_field, image_samples
+):
+    obj = PdfWrapper(sample_template_with_image_field)
+    obj.widgets["image_1"].value = os.path.join(image_samples, "sample_image.jpg")
+    obj.widgets["image_1"].value = None
+    obj.fill({})
+
+    # not drawn, so the field is still there
+    assert "image_1" in PdfWrapper(obj.read()).widgets
+
+
+def test_failed_choices_keep_pdf_selection(sample_template_with_dropdown, monkeypatch):
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    error = RuntimeError("injected")
+
+    def fail(*_args):
+        raise error
+
+    monkeypatch.setattr("PyPDFForm.lib.hooks.update_dropdown_choices", fail)
+    widget = obj.widgets["dropdown_1"]
+    # moves the selection, and the one the PDF holds, which a failed write reverts
+    widget.choices = ["foobar", "x"]
+    with pytest.raises(RuntimeError):
+        obj.read()
+    monkeypatch.undo()
+    widget.value = None
+
+    assert widget.choices == ("foo", "bar", "foobar", " ")
+    assert obj.data["dropdown_1"] == PdfWrapper(obj.read()).data["dropdown_1"] == 2
+
+
+def test_assigning_none_after_new_choices(
+    sample_template_with_dropdown, assert_widgets_match_output
+):
+    # the PDF's selection, "foobar", moves with the choices before they're written
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    widget.choices = ["foobar", "x"]
+    widget.value = 1
+    widget.value = None
+
+    assert widget.value == 0
+    assert PdfWrapper(obj.read()).data["dropdown_1"] == 0
+    assert_widgets_match_output(obj)
+
+
+def test_assigning_none_after_choices_select_pdf_value(sample_template_with_dropdown):
+    # the PDF's value matches no option, so nothing is selected, until new
+    # choices have it, which reading the PDF back finds
+    with Pdf.open(BytesIO(sample_template_with_dropdown)) as pdf:
+        for field in pdf.Root.AcroForm.Fields:
+            if str(field.get("/T")) == "dropdown_1":
+                field.V = String("zzz")
+        stream = save(pdf)
+    obj = PdfWrapper(stream)
+    widget = obj.widgets["dropdown_1"]
+    assert widget.value is None
+    widget.choices = ["a", "zzz"]
+    obj.read()
+    widget.value = 0
+    widget.value = None
+
+    assert widget.value == PdfWrapper(obj.read()).data["dropdown_1"] == 1
+
+
+@pytest.mark.parametrize(
+    ("assigned", "expected"),
+    [
+        # None, the PDF's "foobar", which the new choices moved to 4
+        (None, 2),
+        # an index of the new choices, as on 6411dc95, is dropped, so the
+        # pending selection from before them stays
+        (4, 0),
+        (1, 0),
+    ],
+    ids=["none", "moved", "new_option"],
+)
+def test_failed_write_restores_selection(
+    sample_template_with_dropdown, assigned, expected
+):
+    # the selection stayed an index of the new choices, outside the restored
+    # ones, so filling again raised
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    widget.value = 0
+    widget.choices = ["foo", "a", "b", "c", "foobar"]
+    widget.value = assigned
+    _fail_writing(obj, widget)
+
+    assert widget.choices == ("foo", "bar", "foobar", " ")
+    assert widget.value == expected
+    assert PdfWrapper(obj.read()).data["dropdown_1"] == 2
+    obj.fill({})
+
+
+def test_failed_write_restores_selection_sharing_export(
+    sample_template_with_dropdown,
+):
+    # matching by export value selected "A" for "B", which the next fill wrote
+    obj = PdfWrapper(sample_template_with_dropdown)
+    widget = obj.widgets["dropdown_1"]
+    widget.choices = [("A", "shared"), ("B", "shared"), "unrelated"]
+    obj.fill({"dropdown_1": 1})
+    widget.choices = [("A", "shared"), "unrelated"]
+    widget.value = None
+    _fail_writing(obj, widget)
+
+    assert widget.value == PdfWrapper(obj.read()).data["dropdown_1"] == 1
+    obj.fill({})
+    assert PdfWrapper(obj.read()).data["dropdown_1"] == 1
+
+
+def test_failed_write_keeps_pending_selection(sample_template_with_dropdown):
+    # the new choices cleared the pending "bar", which came back as the PDF's
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    widget.value = 1
+    widget.choices = ["foobar", "x"]
+    _fail_writing(obj, widget)
+
+    assert widget.value == 1
+    assert PdfWrapper(obj.fill({}).read()).data["dropdown_1"] == 1
+
+
+ORIGINAL_CHOICES = ("foo", "bar", "foobar", " ")
+
+
+@pytest.mark.parametrize(
+    ("steps", "choices", "value", "unchanged"),
+    [
+        ([("value", "temporary option")], ORIGINAL_CHOICES, 2, True),
+        ([("value", "a"), ("value", "b")], ORIGINAL_CHOICES, 2, True),
+        # choices assigned before or after the option was added are kept
+        ([("choices", ["foobar", "x"]), ("value", "a")], ("foobar", "x"), 0, False),
+        ([("value", "a"), ("choices", ["foobar", "a"])], ("foobar", "a"), 0, False),
+        # even the list the value left, which was dropped
+        (
+            [("value", "a"), ("choices", [*ORIGINAL_CHOICES, "a"])],
+            (*ORIGINAL_CHOICES, "a"),
+            2,
+            False,
+        ),
+        # other changes stay queued
+        ([("value", "a"), ("font_size", 9)], ORIGINAL_CHOICES, 2, False),
+    ],
+    ids=[
+        "one",
+        "two",
+        "choices_before",
+        "choices_after",
+        "same_choices_after",
+        "other_change",
+    ],
+)
+def test_assigning_none_cancels_added_options(
+    sample_template_with_dropdown, steps, choices, value, unchanged
+):
+    # the option that a string value added was still written
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    output = obj.read()
+    widget = obj.widgets["dropdown_1"]
+    for name, assigned in steps:
+        setattr(widget, name, assigned)
+    widget.value = None
+    reopened = PdfWrapper(obj.read()).widgets["dropdown_1"]
+
+    assert (widget.choices, widget.value) == (reopened.choices, reopened.value)
+    assert (widget.choices, widget.value) == (choices, value)
+    assert (obj.read() == output) is unchanged
+
+
+def test_added_options_written_are_kept(sample_template_with_dropdown):
+    # once written, the PDF holds the added option, which None doesn't remove
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    widget.value = "added"
+    obj.read()
+    widget.value = None
+
+    assert widget.choices == (*ORIGINAL_CHOICES, "added")
+    assert widget.value == PdfWrapper(obj.read()).data["dropdown_1"] == 2
+
+
+def test_failed_write_after_written_none(sample_template_with_dropdown):
+    # None with new choices was written, so it doesn't decide a later rollback
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    widget.choices = ["foo", "bar", "foobar", " ", "x"]
+    widget.value = None
+    obj.read()
+    widget.value = 1
+    widget.choices = ["foobar", "x"]
+    _fail_writing(obj, widget)
+
+    assert widget.value == 1
+
+
+@pytest.mark.parametrize(
+    ("explicit", "expected"),
+    [
+        # the cancelled option's choices change kept the selection before it,
+        # 2, which the failed read restored over the 1 assigned since
+        (False, 1),
+        # explicit new choices are still queued, so the rollback discards them
+        # and the 1 assigned since, which referred to them
+        (True, 2),
+    ],
+    ids=["only_cancelled", "explicit_queued"],
+)
+def test_failed_write_after_cancelled_option(
+    sample_template_with_dropdown, explicit, expected
+):
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    if explicit:
+        widget.choices = [*ORIGINAL_CHOICES, "x"]
+    widget.value = "temporary option"
+    widget.value = None
+    widget.value = 1
+    _fail_writing(obj, widget)
+
+    assert widget.choices == ORIGINAL_CHOICES
+    assert widget.value == expected
+    assert PdfWrapper(obj.fill({}).read()).data["dropdown_1"] == expected
