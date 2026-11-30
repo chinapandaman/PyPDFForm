@@ -12,13 +12,31 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence
+from typing import Any, NamedTuple, Optional, Sequence
 
 from pypdf.generic import ArrayObject, TextStringObject
 
 from ..errors import InvalidInputValueError, field_label
 from .base import PreparedValue, Widget
 from .rules import FONT_RULES, Choices, Selection, nullable
+
+
+class AddedOption(NamedTuple):
+    """
+    What a string value that added an option to a dropdown changed.
+
+    An added option is appended, so the selection the PDF holds doesn't move.
+
+    Attributes:
+        position (int): The position of the choices change it queued among
+            the widget's queued hooks.
+        choices (Any): The choices before it.
+        added (Any): The choices it left.
+    """
+
+    position: int
+    choices: Any
+    added: Any
 
 
 @dataclass(frozen=True)
@@ -184,8 +202,9 @@ class Dropdown(Widget):
         Replacing the choices moves the selection to the option that
         `follow_selection` finds, or clears it, as `_move_dropdown_selection`
         does in the PDF, and so does the selection the PDF holds, which
-        assigning None puts back. The previous values are kept as committed
-        values, so a failed read restores them with the choices.
+        assigning None puts back. That selection is kept as a committed value,
+        so a failed read restores it with the choices, and the selection
+        moves back, as `revert_property_updates` describes.
 
         Args:
             name (str): The name of the attribute.
@@ -195,10 +214,9 @@ class Dropdown(Widget):
         options = self.options if name == "choices" and name in self.__dict__ else None
         super().__setattr__(name, value)
         if options is not None:
-            index = self.follow_selection(self.value, options, self.options)
-            if index != self.value:
-                self._committed_values.setdefault("_value", self.value)
-                self.__dict__["_value"] = index
+            self.__dict__["_value"] = self.follow_selection(
+                self.value, options, self.options
+            )
             # the PDF's selection moves the same way when the choices are written
             held = self.__dict__.get("_pdf_held")
             moved = self.follow_selection(held, options, self.options)
@@ -358,13 +376,74 @@ class Dropdown(Widget):
         Replacement choices are stored through the existing attribute setter
         so their PDF update hook is queued before the selected index is stored.
         Validation and option lookup are not repeated during application.
+        Choices that a string value adds are recorded as an `AddedOption`, so
+        assigning None can cancel them, as `assign_value` describes.
 
         Args:
             update (PreparedValue): The prepared selection and optional choices.
         """
         if update.choices is not None:
+            record = AddedOption(
+                len(self.hooks_to_trigger), self.__dict__["choices"], ()
+            )
             self.choices = update.choices
+            self.__dict__["_added_options"] = (
+                *self.__dict__.get("_added_options", ()),
+                record._replace(added=self.choices),
+            )
         super().apply_value(update)
+
+    def assign_value(self, value: Any) -> None:
+        """
+        Assigns a value from the caller, cancelling the options values added.
+
+        None puts back the selection the PDF holds, as `Widget.assign_value`
+        describes. It also cancels the options that string values added since
+        the choices were last written, newest first, while the choices are
+        still the ones each value left, so choices assigned since are kept.
+        Cancelling removes the queued change, rather than queuing another, so
+        the PDF's options are left as they are.
+
+        Args:
+            value (Any): The value from the caller.
+        """
+        if value is None:
+            records = self.__dict__.get("_added_options", ())
+            while records and self.__dict__["choices"] == records[-1].added:
+                del self.hooks_to_trigger[records[-1].position]
+                self.__dict__["choices"] = records[-1].choices
+                records = records[:-1]
+            self.__dict__["_added_options"] = records
+        super().assign_value(value)
+
+    def clear_property_updates(self) -> None:
+        """
+        Clears queued hooks and committed values, and the options values added.
+
+        Once the hooks are applied, the PDF holds the added options, and once
+        they are reverted, the options are gone, so neither can be cancelled.
+        """
+        super().clear_property_updates()
+        self.__dict__["_added_options"] = ()
+
+    def revert_property_updates(self) -> None:
+        """
+        Discards queued hooks and restores their properties' committed values.
+
+        When new choices are discarded, the selection moves back to the
+        restored choices, to the option with the export value of the one it
+        selects, as `follow_selection` finds it, or otherwise to the selection
+        the PDF holds, so it is an index of the choices, also when it was
+        assigned after the new choices.
+        """
+        options = self.options if "choices" in self._committed_values else None
+        value = self.__dict__.get("_value")
+        super().revert_property_updates()
+        if options is not None:
+            index = self.follow_selection(value, options, self.options)
+            self.__dict__["_value"] = (
+                index if index is not None else self.__dict__.get("_pdf_held")
+            )
 
     @property
     def value_rule(self) -> Selection:

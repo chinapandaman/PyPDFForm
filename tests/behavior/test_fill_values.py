@@ -433,3 +433,79 @@ def test_assigning_none_after_choices_select_pdf_value(sample_template_with_drop
     widget.value = None
 
     assert widget.value == PdfWrapper(obj.read()).data["dropdown_1"] == 1
+
+
+@pytest.mark.parametrize(
+    ("assigned", "expected"),
+    [
+        # put back after the new choices, where the PDF's "foobar" moved to 4
+        (None, 2),
+        # an index of the new choices, as on 6411dc95
+        (4, 2),
+        # an option only the new choices have, so the PDF's selection
+        (1, 2),
+    ],
+    ids=["none", "moved", "new_option"],
+)
+def test_failed_write_moves_selection_back(
+    sample_template_with_dropdown, assigned, expected
+):
+    # the selection stayed an index of the new choices, outside the restored
+    # ones, so filling again raised
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    widget.value = 0
+    widget.choices = ["foo", "a", "b", "c", "foobar"]
+    widget.value = assigned
+    widget.font = "/NoSuchFont"
+    with pytest.raises(InvalidInputError):
+        obj.read()
+
+    assert widget.choices == ("foo", "bar", "foobar", " ")
+    assert widget.value == PdfWrapper(obj.read()).data["dropdown_1"] == expected
+    obj.fill({})
+
+
+ORIGINAL_CHOICES = ("foo", "bar", "foobar", " ")
+
+
+@pytest.mark.parametrize(
+    ("steps", "choices", "value", "unchanged"),
+    [
+        ([("value", "temporary option")], ORIGINAL_CHOICES, 2, True),
+        ([("value", "a"), ("value", "b")], ORIGINAL_CHOICES, 2, True),
+        # choices assigned before or after the option was added are kept
+        ([("choices", ["foobar", "x"]), ("value", "a")], ("foobar", "x"), 0, False),
+        ([("value", "a"), ("choices", ["foobar", "a"])], ("foobar", "a"), 0, False),
+        # other changes stay queued
+        ([("value", "a"), ("font_size", 9)], ORIGINAL_CHOICES, 2, False),
+    ],
+    ids=["one", "two", "choices_before", "choices_after", "other_change"],
+)
+def test_assigning_none_cancels_added_options(
+    sample_template_with_dropdown, steps, choices, value, unchanged
+):
+    # the option that a string value added was still written
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    output = obj.read()
+    widget = obj.widgets["dropdown_1"]
+    for name, assigned in steps:
+        setattr(widget, name, assigned)
+    widget.value = None
+    reopened = PdfWrapper(obj.read()).widgets["dropdown_1"]
+
+    assert (widget.choices, widget.value) == (reopened.choices, reopened.value)
+    assert (widget.choices, widget.value) == (choices, value)
+    assert (obj.read() == output) is unchanged
+
+
+def test_added_options_written_are_kept(sample_template_with_dropdown):
+    # once written, the PDF holds the added option, which None doesn't remove
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    widget.value = "added"
+    obj.read()
+    widget.value = None
+
+    assert widget.choices == (*ORIGINAL_CHOICES, "added")
+    assert widget.value == PdfWrapper(obj.read()).data["dropdown_1"] == 2
