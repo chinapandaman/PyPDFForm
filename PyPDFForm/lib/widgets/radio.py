@@ -121,6 +121,10 @@ class RadioGroup(CheckBoxField):
         """
         Checks that the radio group has one `y` for each `x`.
 
+        JSON Schema can't compare the lengths of two arrays, so the CLI's
+        schema doesn't check this, and the CLI reports this error after
+        validating its input.
+
         Args:
             subject (str): What the radio group is, for errors.
 

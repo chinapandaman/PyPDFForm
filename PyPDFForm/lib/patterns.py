@@ -415,7 +415,7 @@ def get_dropdown_value(annot: DictionaryObject, widget: Dropdown) -> None:
     indices = get_entry(field, I)
     index = widget.get_selected_index(value, indices)
     if index is not None:
-        widget.value = index
+        widget.read_value(index)
 
 
 def get_field_value(field: DictionaryObject) -> Any:
@@ -591,7 +591,7 @@ def get_text_value(annot: DictionaryObject, widget: Text) -> None:
         annot (DictionaryObject): The text annotation dictionary.
         widget (Text): The Text widget object to update with the retrieved value.
     """
-    widget.value = _get_inherited_value(get_widget_field(annot), V)
+    widget.read_value(_get_inherited_value(get_widget_field(annot), V))
 
 
 def get_text_field_max_length(widget: dict) -> int | None:

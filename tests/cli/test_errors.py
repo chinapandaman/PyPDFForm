@@ -307,10 +307,12 @@ def test_create_annotation_link_page_out_of_range(pdf_samples, tmp_path, use_fil
         ],
     )
 
+    # the schema is made for the PDF, so it has its pages
     assert_cli_error(
         result,
         "Invalid value",
-        "a page of the PDF, from 1 to 1, not 2.",
+        "page: 2 is",
+        "than the maximum of 1",
         output_path=output_path,
     )
 
@@ -388,7 +390,8 @@ def test_create_field_page_out_of_range(pdf_samples, tmp_path):
     assert_cli_error(
         result,
         "Invalid value for field options",
-        "a page of the PDF, from 1 to 1, not 2.",
+        "Invalid CLI options at page_number: 2 is",
+        "greater than the maximum of 1",
         output_path=output_path,
     )
 
@@ -645,12 +648,13 @@ def test_fill_radio_option_without_on_state(template_with_radiobutton_stream, tm
         cli_app, ["fill", str(pdf_path), "--radio_1", "1", "-o", str(output_path)]
     )
 
+    # the schema leaves the option out, so it is rejected as invalid input
     assert_cli_error(
         result,
-        "Error: Radio field 'radio_1': Cannot select option 1: its normal "
-        "appearance (/N) has no on state.",
+        "Invalid value for form field options",
+        "Invalid CLI options at radio_1: 1 is",
+        "not one of [0, None]",
         output_path=output_path,
-        exit_code=1,
     )
 
 

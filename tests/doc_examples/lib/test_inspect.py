@@ -13,12 +13,12 @@ def test_schema(static_pdfs):
     assert pdf_form_schema == {
         "type": "object",
         "properties": {
-            "test": {"type": "string"},
-            "check": {"type": "boolean"},
-            "test_2": {"type": "string"},
-            "check_2": {"type": "boolean"},
-            "test_3": {"type": "string"},
-            "check_3": {"type": "boolean"},
+            "test": {"type": ["string", "number", "null"]},
+            "check": {"type": ["boolean", "null"]},
+            "test_2": {"type": ["string", "number", "null"]},
+            "check_2": {"type": ["boolean", "null"]},
+            "test_3": {"type": ["string", "number", "null"]},
+            "check_3": {"type": ["boolean", "null"]},
         },
         "additionalProperties": False,
     }

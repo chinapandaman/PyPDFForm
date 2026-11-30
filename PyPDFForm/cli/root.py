@@ -163,7 +163,8 @@ def fill(
     Fill an existing PDF form from a data file or command-line options.
 
     The command loads the input PDF with the global options stored by the root
-    callback, expands the generated schema so image and signature widgets can
+    callback, expands the generated schema, which `PdfWrapper.schema` makes
+    from each field's value rule, so image and signature widgets can
     accept path objects, validates the input data, normalizes image and
     signature values, and writes the filled PDF to the requested output path or
     back to the input file. When both a data file and field options are supplied,
@@ -194,8 +195,10 @@ def fill(
                     {
                         "type": "object",
                         "properties": {
-                            "path": {"type": "string"},
-                            "preserve_aspect_ratio": {"type": "boolean"},
+                            "path": widget.value_rule.json_schema(),
+                            "preserve_aspect_ratio": widget.SETTING_RULES[
+                                "preserve_aspect_ratio"
+                            ].json_schema(),
                         },
                         "required": ["path"],
                         "additionalProperties": False,

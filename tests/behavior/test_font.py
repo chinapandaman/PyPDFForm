@@ -16,7 +16,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 
-from PyPDFForm import Fields, PdfWrapper, RawElements
+from PyPDFForm import Fields, InvalidInputError, PdfWrapper, RawElements
 from PyPDFForm.lib.constants import (
     DEFAULT_ASSUMED_GLYPH_WIDTH,
     DR,
@@ -26,8 +26,13 @@ from PyPDFForm.lib.constants import (
     FontDescriptor,
     Widths,
 )
-from PyPDFForm.lib.font import compute_font_glyph_widths, temporary_font_registration
-from tests.support.checks import font_of_widget
+from PyPDFForm.lib.font import (
+    compute_font_glyph_widths,
+    get_font_resource_names,
+    temporary_font_registration,
+)
+from tests.support.builders import set_default_appearance
+from tests.support.checks import assert_error_category, font_of_widget
 
 draw_grid_or_none = pytest.mark.parametrize(
     "operation",
@@ -394,3 +399,93 @@ def test_font_metrics_for_font_named_like_builtin_font(
     assert font[FontDescriptor]["/FontFile2"].get_data() == helvetica
     assert set(font[FontDescriptor]) == set(expected_font[FontDescriptor])
     assert font[Widths] == expected_font[Widths]
+
+
+FONT_MESSAGE = (
+    "{field} property 'font' must be a registered font, a font of the PDF, or "
+    "the resource name of a font of the PDF, not {font!r}."
+)
+
+
+@pytest.mark.parametrize(
+    ("template", "key", "font"),
+    [
+        ("template_stream", "test", "/NoSuchFont"),
+        ("template_stream", "test", "/My#20Font"),
+        ("sample_template_with_dropdown", "dropdown_1", "/Arial"),
+    ],
+)
+def test_reject_font_resource_not_in_pdf(request, template, key, font):
+    # a font resource name that the PDF doesn't have, which was written
+    obj = PdfWrapper(request.getfixturevalue(template))
+    original = obj.widgets[key].font
+    output = obj.read()
+    obj.widgets[key].font = font
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.read()
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    field = f"{type(obj.widgets[key]).__name__} field '{key}'"
+    assert str(error.value) == FONT_MESSAGE.format(field=field, font=font)
+    # the change is reverted, as for other changes that can't be applied
+    assert obj.widgets[key].font == original
+    assert obj.read() == output
+
+
+@pytest.mark.parametrize("font", ["/Helv", "/ZaDb", "/Arial"])
+def test_accept_font_resource_of_pdf(template_stream, font):
+    obj = PdfWrapper(template_stream)
+    obj.widgets["test"].font = font
+
+    assert PdfWrapper(obj.read()).widgets["test"].font == font
+
+
+def test_accept_font_field_uses(template_stream):
+    # a field's own font, which the AcroForm's resources don't have
+    obj = PdfWrapper(set_default_appearance(template_stream, "test", "/Own 12 Tf 0 g"))
+    obj.widgets["test"].font = "/Own"
+    obj.read()
+    obj.widgets["test_2"].font = "/Own"
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.read()
+
+    assert str(error.value) == FONT_MESSAGE.format(
+        field="Text field 'test_2'", font="/Own"
+    )
+
+
+def test_accept_registered_font_with_slash(template_stream, sample_font_stream):
+    # found by its name, as the font change finds it
+    obj = PdfWrapper(template_stream).register_font("/Alias", sample_font_stream)
+    obj.widgets["test"].font = "/Alias"
+    font = PdfWrapper(obj.read()).widgets["test"].font
+
+    assert font not in ("/Alias", "/Arial")
+    assert font in get_font_resource_names(obj.read())
+
+
+def test_reject_register_font_arguments(tmp_path, sample_font_stream):
+    obj = PdfWrapper()
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.register_font(5, sample_font_stream)  # type: ignore[arg-type]
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value) == (
+        "register_font argument 'font_name' must be a string, not int."
+    )
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.register_font("foo", 5)  # type: ignore[arg-type]
+    assert_error_category(error.value, InvalidInputError, TypeError)
+
+    # a path that can't be opened is the error opening it raised, its cause
+    path = str(tmp_path / "missing.ttf")
+    with pytest.raises(InvalidInputError) as error:
+        obj.register_font("foo", path)
+    assert_error_category(error.value, InvalidInputError, OSError)
+    assert isinstance(error.value, FileNotFoundError)
+    assert isinstance(error.value.__cause__, FileNotFoundError)
+    assert str(error.value).startswith("register_font argument 'ttf_file': [Errno 2]")
+    assert obj.fonts == []

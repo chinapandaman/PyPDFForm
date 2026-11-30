@@ -2,7 +2,7 @@
 
 PyPDFForm enables you to draw elements on a PDF, which is useful when a field is missing from your PDF form or when you need to add text, images, lines, or shapes.
 
-Every element is checked before anything is drawn. A page the PDF doesn't have, or a value of the wrong type or out of range, raises an `InvalidInputError` that names the element by its position in the list, and nothing is drawn.
+Every element is checked before anything is drawn. A page the PDF doesn't have, or a value of the wrong type or out of range, raises an `InvalidInputError` that names the element by its position in the list, and nothing is drawn. So does an image that can't be read, such as data that isn't an image. The CLI accepts the same arguments and values.
 
 This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as an example.
 

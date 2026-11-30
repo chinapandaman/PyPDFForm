@@ -15,9 +15,16 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from PyPDFForm import Annotations, Fields, PdfArray, PdfWrapper, RawElements
+from PyPDFForm import (
+    Annotations,
+    Fields,
+    InvalidInputError,
+    PdfArray,
+    PdfWrapper,
+    RawElements,
+)
 from PyPDFForm.lib import hooks
-from PyPDFForm.lib.constants import FEATURE_HOOKS
+from PyPDFForm.lib.constants import FEATURE_HOOKS, PdfVersion
 from PyPDFForm.lib.middleware.text import Text
 from PyPDFForm.lib.utils import (
     get_catalog_version,
@@ -32,6 +39,7 @@ from tests.support.builders import (
     with_parent_cycle,
     without_default_appearance,
 )
+from tests.support.checks import assert_error_category
 
 
 def test_version(pdf_samples):
@@ -562,3 +570,31 @@ def test_version_leaves_failing_comb_change_to_read(template_stream):
     with pytest.raises(ValueError, match="the /Parent chain of the field has a cycle"):
         obj.read()
     assert widget.comb is False
+
+
+@pytest.mark.parametrize(
+    ("version", "builtin", "message"),
+    [
+        # was written as the header
+        ("9.9", ValueError, "must be one of '1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', or '2.0', not '9.9'."),
+        # failed with an internal AttributeError
+        (1.7, TypeError, "must be a string, not float."),
+    ],
+)  # fmt: skip
+def test_reject_change_version(template_stream, version, builtin, message):
+    obj = PdfWrapper(template_stream)
+    output = obj.read()
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.change_version(version)
+
+    assert_error_category(error.value, InvalidInputError, builtin)
+    assert str(error.value) == f"change_version argument 'version' {message}"
+    assert obj.read() == output
+
+
+def test_change_version_takes_pdf_version(template_stream):
+    # what the CLI's --version option gives
+    output = PdfWrapper(template_stream).change_version(PdfVersion.pdf_2_0).read()
+
+    assert output.startswith(b"%PDF-2.0")

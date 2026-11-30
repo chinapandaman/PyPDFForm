@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, List, Optional, TextIO
 
 from ..errors import InvalidInputAttributeError, InvalidInputTypeError, field_label
-from .rules import Boolean, Number, Script, String
+from .rules import Boolean, Number, Script, String, ValueRule, nullable
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,8 @@ class Widget:
         LOCAL_SETTINGS (frozenset): Settings without hooks that exist only on
             the widget, such as `preserve_aspect_ratio`. They are kept when the
             widget is rebuilt from the PDF.
+        SETTING_RULES (dict): The rule that checks the values of each local
+            setting, which can't be None.
     """
 
     TYPE_SPECIFIC_PROPERTIES = frozenset()
@@ -95,6 +97,7 @@ class Widget:
     }
     CLEARABLE_PROPERTIES = frozenset({"tooltip"})
     LOCAL_SETTINGS = frozenset()
+    SETTING_RULES = {}
     _ALL_TYPE_SPECIFIC_PROPERTIES = set()
 
     def __init_subclass__(cls, **kwargs) -> None:
@@ -178,7 +181,9 @@ class Widget:
         next read. The property's committed value is kept until the hook is
         applied or reverted. None is accepted only for clearable properties,
         whose hook then clears the property. Type-specific properties that the
-        widget does not support are rejected before any change.
+        widget does not support are rejected before any change. A local
+        setting, such as `preserve_aspect_ratio`, is checked by its rule in
+        `SETTING_RULES`.
 
         Args:
             name (str): The name of the attribute.
@@ -202,6 +207,12 @@ class Widget:
             value, hook_value = self.prepare_property(name, value)
             self._committed_values.setdefault(name, self.__dict__[name])
             self.hooks_to_trigger.append((hook, hook_value))
+        elif name in self.SETTING_RULES:
+            subject = f"{field_label(self.name, self)} property '{name}'"
+            if value is None:
+                msg = f"{subject} cannot be None."
+                raise InvalidInputTypeError(msg)
+            value = self.SETTING_RULES[name].check(value, subject)
 
         super().__setattr__(name, value)
 
@@ -269,6 +280,19 @@ class Widget:
         self.__dict__.clear()
         self.__dict__.update(state)
 
+    def committed_value(self, name: str) -> Any:
+        """
+        Gets the value a property has in the PDF, before its queued changes.
+
+        Args:
+            name (str): The name of the property.
+
+        Returns:
+            Any: The value kept when the property was first assigned, or its
+                current value when no change is queued.
+        """
+        return self._committed_values.get(name, self.__dict__.get(name))
+
     def clear_property_updates(self) -> None:
         """
         Clears queued hooks and committed values after hooks are applied.
@@ -281,8 +305,8 @@ class Widget:
         Discards queued hooks and restores their properties' committed values.
 
         Values are restored without queuing hooks, so the widget again matches
-        the PDF the hooks were not applied to. This includes the value of a
-        dropdown whose new choices moved or cleared its selection.
+        the PDF the hooks were not applied to. A dropdown also moves its
+        selection back to its restored choices.
         """
         for name, value in self._committed_values.items():
             self.__dict__[name] = value
@@ -357,10 +381,114 @@ class Widget:
         """
         Set the value of the widget.
 
+        The value is checked by the widget's `value_rule`, as `check_value`
+        describes. None puts back the value the PDF holds, as
+        `assign_value` describes.
+
         Args:
             value (Any): The value to set.
+
+        Raises:
+            InvalidInputError: If the value isn't allowed. The error names
+                the field.
+        """
+        self.assign_value(value)
+
+    def assign_value(self, value: Any) -> None:
+        """
+        Assigns a value from the caller, as the `value` setter does.
+
+        A value other than None is checked by `check_value`. None puts back
+        the value the PDF holds, `held_value`, which
+        cancels a value assigned but not filled yet, such as an image, so the
+        widget again reads what reopening the PDF reads.
+
+        Args:
+            value (Any): The value from the caller.
+
+        Raises:
+            InvalidInputError: If the value isn't allowed. The error names
+                the field.
+        """
+        if value is None:
+            self.read_value(self.held_value)
+        else:
+            self.apply_value(self.prepare_value(self.check_value(value)))
+
+    @property
+    def value_rule(self) -> ValueRule:
+        """
+        Get the rule for the values the widget can be filled with.
+
+        It is made from the widget's current state, such as the options of a
+        radio group, and also gives the widget's part of `PdfWrapper.schema`.
+
+        Raises:
+            NotImplementedError: This property must be implemented by subclasses.
+        """
+        raise NotImplementedError
+
+    def check_value(self, value: Any) -> Any:
+        """
+        Checks a value from the caller before the widget is filled with it.
+
+        The value, which isn't None, is checked by `value_rule`. None, which
+        `fill()` skips and the `value` setter takes as the value the PDF
+        holds, isn't checked, and neither are values read from the PDF, as
+        `read_value` describes.
+
+        Args:
+            value (Any): The value from the caller, other than None.
+
+        Returns:
+            Any: The value.
+
+        Raises:
+            InvalidInputError: If the value isn't allowed, such as one of the
+                wrong type, which is also a `TypeError`, or one out of range,
+                which is also a `ValueError`. The error names the field.
+        """
+        return self.value_rule.check(value, field_label(self.name, self))
+
+    def read_value(self, value: Any) -> None:
+        """
+        Gives the widget a value read from the PDF.
+
+        It isn't checked by `value_rule`, since a PDF can hold values that
+        filling doesn't accept, such as a text value longer than its field's
+        maximum length, and opening it must not fail. It is recorded as the
+        value the PDF holds, `held_value`.
+
+        Args:
+            value (Any): The value read from the PDF.
         """
         self.apply_value(self.prepare_value(value))
+        self.held_value = self.__dict__["_value"]
+
+    @property
+    def held_value(self) -> Any:
+        """
+        Get the value the PDF holds, which assigning None puts back.
+
+        It is the value read from the PDF, or the one `fill()` wrote, or a
+        dropdown's selection read back after new choices, which they record
+        through the setter. A widget without one holds None, such as an image
+        field or a field without a value.
+
+        Returns:
+            Any: The value the PDF holds.
+        """
+        return self.__dict__.get("_pdf_held")
+
+    @held_value.setter
+    def held_value(self, value: Any) -> None:
+        """
+        Records the value the PDF holds.
+
+        Args:
+            value (Any): The value the PDF holds.
+        """
+        self.__dict__["_pdf_held"] = value
 
     def prepare_value(self, value: Any) -> PreparedValue:
         """
@@ -394,13 +522,26 @@ class Widget:
         """
         Get the schema definition of the widget.
 
-        This method returns the common schema fragment for the widget. Subclasses
-        merge their type-specific schema into this fragment. The base fragment
-        currently contributes the tooltip as a JSON Schema description when one
-        is available.
+        It is the JSON Schema of the widget's `value_rule`, which also
+        accepts null, since None leaves the value as it is, with the tooltip
+        as its description when the widget has one.
 
         Returns:
             dict: The schema definition of the widget.
+        """
+        return {
+            **nullable(self.value_rule.json_schema()),
+            **self.schema_description,
+        }
+
+    @property
+    def schema_description(self) -> dict:
+        """
+        Get the description that the widget's schema definition has.
+
+        Returns:
+            dict: The tooltip as a JSON Schema `description`, or nothing when
+                the widget has none.
         """
         result = {}
 

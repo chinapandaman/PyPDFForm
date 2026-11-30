@@ -7,9 +7,20 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, Stream, String
 from reportlab.pdfgen.canvas import Canvas
 
-from PyPDFForm import BlankPage, Fields, PdfArray, PdfWrapper, RawElements
+from PyPDFForm import (
+    BlankPage,
+    Fields,
+    InvalidInputError,
+    PdfArray,
+    PdfWrapper,
+    RawElements,
+)
 from tests.support.builders import build_cross_page_form, with_null_entry
-from tests.support.checks import get_retained_content, get_values
+from tests.support.checks import (
+    assert_error_category,
+    get_retained_content,
+    get_values,
+)
 
 
 def test_pages_inherit_attributes(template_stream):
@@ -532,3 +543,21 @@ def test_clone_paths_keep_page_ownership(
                 assert len(kid.Parent.Kids) == 2
             assert goto_next.A.D[0].objgen == page_2.objgen
             assert goto_last.AA.U.D[0].objgen == page_3.objgen
+
+
+@pytest.mark.parametrize(
+    ("create", "builtin", "message"),
+    [
+        (lambda: BlankPage(width="a"), TypeError, "BlankPage argument 'width' must be an integer or float, not str."),
+        (lambda: BlankPage(height=-1), ValueError, "BlankPage argument 'height' must be at least 0, not -1."),
+        (lambda: BlankPage(width=float("inf")), ValueError, "BlankPage argument 'width' must be finite, not inf."),
+        (lambda: BlankPage() * 0, ValueError, "BlankPage * argument 'count' must be at least 1, not 0."),
+        (lambda: BlankPage() * 1.5, TypeError, "BlankPage * argument 'count' must be an integer, not float."),
+    ],
+)  # fmt: skip
+def test_reject_blank_page_arguments(create, builtin, message):
+    with pytest.raises(InvalidInputError) as error:
+        create()
+
+    assert_error_category(error.value, InvalidInputError, builtin)
+    assert str(error.value) == message

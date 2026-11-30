@@ -31,7 +31,7 @@ def test_create_checkbox_complex_fill(template_stream):
     )
     obj.fill(obj.sample_data)
 
-    assert obj.schema["properties"]["foo"]["type"] == "boolean"
+    assert obj.schema["properties"]["foo"]["type"] == ["boolean", "null"]
 
 
 def test_create_text_alpha_bg_color(template_stream):
@@ -46,7 +46,7 @@ def test_create_text_alpha_bg_color(template_stream):
             )
         ]
     )
-    assert obj.schema["properties"]["foo"]["type"] == "string"
+    assert obj.schema["properties"]["foo"]["type"] == ["string", "number", "null"]
 
 
 def test_create_text_align_center(template_stream):
@@ -61,7 +61,7 @@ def test_create_text_align_center(template_stream):
             )
         ]
     )
-    assert obj.schema["properties"]["foo"]["type"] == "string"
+    assert obj.schema["properties"]["foo"]["type"] == ["string", "number", "null"]
 
 
 def test_create_text_multiline(template_stream):
@@ -76,7 +76,7 @@ def test_create_text_multiline(template_stream):
             )
         ]
     )
-    assert obj.schema["properties"]["foo"]["type"] == "string"
+    assert obj.schema["properties"]["foo"]["type"] == ["string", "number", "null"]
 
 
 def test_create_checkbox_persist_old_widgets_fill(template_stream):
@@ -93,7 +93,7 @@ def test_create_checkbox_persist_old_widgets_fill(template_stream):
             )
         ]
     ).fill(obj.sample_data)
-    assert obj.schema["properties"]["foo"]["type"] == "boolean"
+    assert obj.schema["properties"]["foo"]["type"] == ["boolean", "null"]
 
 
 def test_create_widget_sejda_fill_readonly_before(sejda_template):
@@ -114,7 +114,10 @@ def test_create_widget_sejda_fill_readonly_before(sejda_template):
             )
         ]
     ).fill(obj.sample_data)
-    assert obj.schema["properties"]["new_text_field_widget"]["type"] == "string"
+    assert obj.schema["properties"]["new_text_field_widget"]["anyOf"][0] == {
+        "type": "string",
+        "maxLength": 6,
+    }
 
 
 def test_create_widget_sejda_fill_readonly_after(sejda_template):
@@ -135,7 +138,10 @@ def test_create_widget_sejda_fill_readonly_after(sejda_template):
             )
         ]
     ).fill(obj.sample_data, readonly=True)
-    assert obj.schema["properties"]["new_text_field_widget"]["type"] == "string"
+    assert obj.schema["properties"]["new_text_field_widget"]["anyOf"][0] == {
+        "type": "string",
+        "maxLength": 6,
+    }
 
 
 def test_create_widget_sejda_schema(sejda_template):
@@ -184,7 +190,7 @@ def test_create_radio_complex(template_stream):
             )
         ]
     )
-    assert obj.schema["properties"]["radio"]["type"] == "integer"
+    assert obj.schema["properties"]["radio"]["type"] == ["integer", "null"]
 
 
 @pytest.mark.slow

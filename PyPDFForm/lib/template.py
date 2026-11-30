@@ -8,6 +8,7 @@ templates. It leverages the pypdf library for PDF manipulation and defines
 specific patterns for identifying and constructing different types of widgets.
 """
 
+from collections import defaultdict
 from copy import deepcopy
 from functools import lru_cache
 from io import BytesIO
@@ -51,6 +52,7 @@ from .patterns import (
     get_field_hidden,
     get_field_rect,
     get_field_tooltip,
+    get_on_state,
     get_radio_value,
     get_text_field_alignment,
     get_text_field_max_length,
@@ -313,7 +315,7 @@ def _process_widget(
             _populate_text_properties(widget, _widget)
 
         if type(_widget) is Checkbox:
-            _widget.value = get_checkbox_value(widget)
+            _widget.read_value(get_checkbox_value(widget))
 
         if isinstance(_widget, Dropdown):
             _populate_dropdown_properties(widget, _widget)
@@ -422,8 +424,10 @@ def _handle_radio_widget(
 
     Each radio annotation contributes one option to a shared `Radio` object. The
     method stores per-option rectangles as lists, increments the option count for
-    schema generation, and records the selected option index when the annotation
-    is currently selected. The group is kept by key apart from the other
+    schema generation, records the option as one that can't be selected when
+    its normal appearance has no on state, as `get_on_state` describes, and
+    records the selected option index when the annotation is currently
+    selected. The group is kept by key apart from the other
     widgets, so options separated by a widget of another type with the same
     key, such as a checkbox with the same short name, stay in one group.
 
@@ -445,6 +449,8 @@ def _handle_radio_widget(
     radio = radios[key]
     # for schema
     radio.number_of_options += 1
+    if get_on_state(widget) is None:
+        radio.unselectable_options.append(radio.number_of_options - 1)
 
     if isinstance(radio.x, list):
         radio.x.append(field_rect[0])
@@ -456,7 +462,7 @@ def _handle_radio_widget(
         radio.__dict__["height"].append(field_rect[3])
 
     if get_radio_value(widget):
-        radio.value = radio.number_of_options - 1
+        radio.read_value(radio.number_of_options - 1)
 
 
 def get_widgets_by_page(pdf: bytes) -> Dict[int, List[dict]]:
@@ -670,6 +676,30 @@ def create_annotations(
         writer.write(f)
         f.seek(0)
         return f.read()
+
+
+def count_widget_occurrences(template: bytes) -> Dict[str, int]:
+    """
+    Counts the widgets of each key, as renaming by index counts them.
+
+    The annotations are counted in page order by their short key, as
+    `_apply_widget_key_updates` does, so only annotations that
+    `get_widget_type` reads as widgets count.
+
+    Args:
+        template (bytes): The PDF.
+
+    Returns:
+        Dict[str, int]: The number of widgets with each key.
+    """
+    result: Dict[str, int] = defaultdict(int)
+    for page in PdfReader(BytesIO(template)).pages:
+        for annot in page.get(Annots, []):
+            annot = cast(DictionaryObject, annot.get_object())
+            if get_widget_type(annot) is not None:
+                result[get_widget_key(annot, False)] += 1
+
+    return dict(result)
 
 
 def update_widget_keys(

@@ -50,6 +50,15 @@ class LinkAnnotation(Annotation):
     }
     NULLABLE_ARGUMENTS = frozenset({"uri", "page"})
     PAGE_ARGUMENTS = Annotation.PAGE_ARGUMENTS | {"page"}
+    # check_combination: exactly one of uri and page
+    SCHEMA_CONDITIONS = (
+        {
+            "oneOf": [
+                {"properties": {"uri": {"type": "string"}}, "required": ["uri"]},
+                {"properties": {"page": {"type": "integer"}}, "required": ["page"]},
+            ]
+        },
+    )
 
     _annotation_type: str = Link
 

@@ -104,6 +104,16 @@ class TextField(Field):
         "border_width": Number(minimum=0),
     }
     NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
+    # check_combination: a comb field has a maximum length
+    SCHEMA_CONDITIONS = (
+        {
+            "if": {"properties": {"comb": {"const": True}}, "required": ["comb"]},
+            "then": {
+                "properties": {"max_length": {"type": "integer"}},
+                "required": ["max_length"],
+            },
+        },
+    )
 
     _widget_class: Type[Widget] = TextWidget
 

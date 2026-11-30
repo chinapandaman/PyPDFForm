@@ -31,8 +31,12 @@ def test_index_snippets(monkeypatch, expect_pdf):
     pdf = PdfWrapper(pdf.read())  # not in docs, to keep artifact consistent with CLI
 
     # Inspect the fields via JSON schema
-    assert pdf.schema["properties"]["my_textfield"]["type"] == "string"
-    assert pdf.schema["properties"]["my_checkbox"]["type"] == "boolean"
+    assert pdf.schema["properties"]["my_textfield"]["type"] == [
+        "string",
+        "number",
+        "null",
+    ]
+    assert pdf.schema["properties"]["my_checkbox"]["type"] == ["boolean", "null"]
 
     # Change the field styles
     pdf.widgets["my_textfield"].font_color = (1, 0, 0)

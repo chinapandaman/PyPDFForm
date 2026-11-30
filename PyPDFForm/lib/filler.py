@@ -15,7 +15,12 @@ from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject
 
 from .constants import Subtype, Widget
-from .errors import UnsupportedFeatureValueError, field_label
+from .errors import (
+    InvalidInputError,
+    UnsupportedFeatureValueError,
+    field_label,
+    translating,
+)
 from .field_tree import detach_field
 from .hooks import update_field_readonly
 from .image import get_draw_image_resolutions, get_image_dimensions
@@ -42,45 +47,47 @@ from .watermark import create_watermarks_and_draw, merge_watermarks_with_pdf
 
 def signature_image_handler(
     widget: dict, middleware: Signature | Image, images_to_draw: list
-) -> bool:
+) -> None:
     """Handles signature and image widgets by extracting image data and preparing it for drawing.
 
     This function processes signature and image widgets found in a PDF form. It extracts the
     image data from the widget's middleware and prepares it for drawing on the form. The
     function calculates the position and dimensions of the image based on the widget's
     properties and the `preserve_aspect_ratio` setting. The image data is then stored in a
-    list for later drawing. Widgets without image data are left unchanged and report that
-    no image needs to be drawn.
+    list for later drawing. Filling calls it only for a widget with a value, so it always
+    adds an image.
 
     Args:
         widget (dict): The widget dictionary representing the signature or image field.
         middleware (Signature | Image): The middleware object containing the image data and properties.
         images_to_draw (list): A list to store image data for drawing.
 
-    Returns:
-        bool: True if any image is to be drawn, False otherwise.
+    Raises:
+        InvalidInputError: If the image can't be read, such as a path that
+            doesn't exist, or data that isn't an image. It names the field,
+            is also the `OSError` that reading it raised, such as
+            `FileNotFoundError` or PIL's `UnidentifiedImageError`, and has
+            that error as its cause.
     """
-    stream = middleware.stream
-    any_image_to_draw = False
-    if stream is not None:
-        any_image_to_draw = True
-        image_width, image_height = (
-            get_image_dimensions(stream) if middleware.preserve_aspect_ratio else (0, 0)
-        )
-        x, y, width, height = get_draw_image_resolutions(
-            widget, middleware.preserve_aspect_ratio, image_width, image_height
-        )
-        images_to_draw.append(
-            {
-                "stream": stream,
-                "x": x,
-                "y": y,
-                "width": width,
-                "height": height,
-            }
-        )
-
-    return any_image_to_draw
+    # the image is decoded even when its size isn't used, so data that isn't
+    # an image fails here, naming the field, rather than when it is drawn
+    with translating(InvalidInputError, field_label(middleware.name, middleware)):
+        stream = cast(bytes, middleware.stream)  # the widget has a value
+        image_width, image_height = get_image_dimensions(stream)
+    if not middleware.preserve_aspect_ratio:
+        image_width, image_height = 0, 0
+    x, y, width, height = get_draw_image_resolutions(
+        widget, middleware.preserve_aspect_ratio, image_width, image_height
+    )
+    images_to_draw.append(
+        {
+            "stream": stream,
+            "x": x,
+            "y": y,
+            "width": width,
+            "height": height,
+        }
+    )
 
 
 def _is_filled_by(widget: WIDGET_TYPES, annot: DictionaryObject) -> bool:
@@ -157,7 +164,8 @@ def update_widget(
 
     any_image_to_draw = False
     if isinstance(widget, (Signature, Image)):
-        any_image_to_draw = signature_image_handler(annot, widget, images_to_draw_page)
+        signature_image_handler(annot, widget, images_to_draw_page)
+        any_image_to_draw = True
     elif type(widget) is Checkbox:
         update_checkbox_value(annot, widget.value)
     elif isinstance(widget, Radio):

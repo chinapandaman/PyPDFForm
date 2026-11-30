@@ -4,9 +4,10 @@ import os
 
 import pytest
 
-from PyPDFForm import PdfArray, PdfWrapper
+from PyPDFForm import InvalidInputError, PdfArray, PdfWrapper
 from PyPDFForm.lib.constants import DA, UNIQUE_SUFFIX_LENGTH, T, V
 from PyPDFForm.lib.template import get_widgets_by_page
+from tests.support.checks import assert_error_category
 
 
 def test_addition_operator_3_times(template_stream, data_dict):
@@ -169,3 +170,31 @@ def test_merge_copy_preserves_widget_settings(pdf_samples, image_samples, tmp_pa
         source.widgets["signature"].on_hovered_over_javascript = f
         result = PdfArray([source]).merge()
     assert result.widgets["signature"].on_hovered_over_javascript is f
+
+
+@pytest.mark.parametrize(
+    ("merge", "message"),
+    [
+        (
+            lambda obj: obj + 5,
+            (
+                "PdfWrapper + argument 'other' must be a PdfWrapper or a "
+                "sequence of them, not int."
+            ),
+        ),
+        (
+            lambda obj: obj + [obj, "b"],
+            "PdfWrapper + argument 'other' item 1 must be a PdfWrapper, not str.",
+        ),
+        (
+            lambda obj: PdfArray([obj, 5]).merge(),
+            "PdfArray item 1 must be a PdfWrapper, not int.",
+        ),
+    ],
+)
+def test_reject_merge_of_other_objects(template_stream, merge, message):
+    with pytest.raises(InvalidInputError) as error:
+        merge(PdfWrapper(template_stream))
+
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value) == message

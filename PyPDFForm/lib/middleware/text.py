@@ -10,7 +10,7 @@ allowing users to enter text.
 from typing import Optional
 
 from .base import Widget
-from .rules import FONT_RULES, Boolean, Integer
+from .rules import FONT_RULES, Boolean, Integer, TextValue, ValueRule
 
 
 class Text(Widget):
@@ -19,7 +19,7 @@ class Text(Widget):
 
     The Text class provides a concrete implementation for text field
     form fields. It inherits from the Widget class and implements
-    the value, schema_definition, and sample_value properties. It
+    the value, value_rule, and sample_value properties. It
     also defines a number of attributes that can be used to customize
     the appearance and behavior of the text field, such as font,
     font_size, font_color, comb, alignment, and multiline.
@@ -118,32 +118,33 @@ class Text(Widget):
         return self._value
 
     @value.setter
-    def value(self, value: str) -> None:
+    def value(self, value: str | int | float) -> None:
         """
         Sets the value of the text field.
 
         Args:
-            value (str): The value to set.
+            value (str | int | float): The value to set, as `value_rule`
+                describes, or None for the value the PDF holds, as
+                `assign_value` describes.
+
+        Raises:
+            InvalidInputError: If the value isn't allowed. The error names
+                the field.
         """
-        self.apply_value(self.prepare_value(value))
+        self.assign_value(value)
 
     @property
-    def schema_definition(self) -> dict:
+    def value_rule(self) -> ValueRule:
         """
-        Returns the schema definition for the text field.
+        Returns the rule for the text field's values.
 
-        The schema definition is a dictionary that describes the
-        data type and other constraints for the text field value.
+        A value is a string, or a finite integer or float. With a maximum
+        length, its text can't be longer, and a number must be an integer.
 
         Returns:
-            dict: A dictionary representing the schema definition.
+            ValueRule: The rule, which also gives the field's schema.
         """
-        result = {"type": "string"}
-
-        if self.max_length is not None:
-            result["maxLength"] = self.max_length
-
-        return {**result, **super().schema_definition}
+        return TextValue(self.max_length)
 
     @property
     def sample_value(self) -> str:

@@ -374,6 +374,16 @@ def set_default_appearance(stream, name, default_appearance):
         return save(pdf)
 
 
+def add_font_resource(stream, name):
+    # adds a font resource with a decoded name, such as "/My Font", to the
+    # AcroForm's /DR, as a copy of its first font
+    with Pdf.open(BytesIO(stream)) as pdf:
+        fonts = pdf.Root.AcroForm.DR.Font
+        fonts[Name(name)] = fonts[next(iter(fonts.keys()))]
+
+        return save(pdf)
+
+
 def with_null_default_appearance(stream, acroform_null):
     # the field's /DA is null, and the AcroForm's too if acroform_null
     writer = PdfWriter(BytesIO(stream))

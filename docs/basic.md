@@ -218,7 +218,7 @@ This enables accessing fields by their full names. For instance, you can access 
     | `InvalidInputError` | A value or argument you passed is wrong. | A dropdown index that is out of range |
     | `UnsupportedFeatureError` | The PDF has content PyPDFForm can't process, because it is damaged or uses a feature PyPDFForm doesn't support. Changing the arguments doesn't help. | Parent fields that loop back on themselves |
     | `InvalidOperationError` | The arguments and the PDF are valid, but the operation isn't allowed. | Renaming fields when using full names |
-    | `OutputError` | Writing the PDF failed. | Writing to a path that isn't a regular file |
+    | `OutputError` | Writing the PDF failed. | Writing to a directory you don't have permission to write to |
 
     They are all subclasses of `PyPDFFormError`. Each one is also a built-in exception, such as `ValueError` or `TypeError`, so code that catches those keeps working. An error about a field starts with the field's type and name:
 
@@ -233,7 +233,23 @@ This enables accessing fields by their full names. For instance, you can access 
         print(error)  # Checkbox field 'check' does not support property 'max_length'.
     ```
 
-    Other errors, such as those raised by the libraries PyPDFForm uses, are raised unchanged.
+    A file that can't be read, such as an image path that doesn't exist or data that isn't an image, is an `InvalidInputError`, and a file that can't be written is an `OutputError`. Such an error is also the error that reading or writing raised, such as `FileNotFoundError`, `PermissionError`, or PIL's `UnidentifiedImageError`, and that error is its cause:
+
+    ```python
+    from PyPDFForm import InvalidInputError, PdfWrapper
+
+    pdf = PdfWrapper("sample_template_with_image_field.pdf")
+
+    try:
+        pdf.fill({"image_1": "missing.png"})
+    except InvalidInputError as error:
+        print(
+            error
+        )  # Image field 'image_1': [Errno 2] No such file or directory: 'missing.png'
+        print(isinstance(error, FileNotFoundError))  # True
+    ```
+
+    Other errors, such as those raised by the libraries PyPDFForm uses while processing a PDF, are raised unchanged.
 === "CLI"
     When the input or the requested operation is the problem, a command exits with status 2 and names the option or file to change:
 

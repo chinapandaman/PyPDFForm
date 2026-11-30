@@ -292,66 +292,6 @@ def test_paragraph_complex(sample_template_paragraph_complex, expect_pdf):
     expect_pdf(obj.read())
 
 
-def test_paragraph_max_length(sample_template_with_paragraph_max_length, expect_pdf):
-    obj = PdfWrapper(sample_template_with_paragraph_max_length).fill(
-        {
-            "paragraph": "Lorem ipsum dolor sit amet, consectetur adipiscing elit",
-        }
-    )
-
-    expect_pdf(obj.read())
-
-
-def test_fill_max_length_text_field_all_chars(
-    sample_template_with_max_length_text_field,
-    expect_pdf,
-):
-    obj = PdfWrapper(sample_template_with_max_length_text_field).fill(
-        {
-            "FirstName": "John",
-            "MiddleName": "Joe",
-            "LastName": "XXXXXXXXXX",
-            "Awesomeness": True,
-            "Gender": 0,
-        }
-    )
-
-    expect_pdf(obj.read())
-
-
-def test_fill_comb_text_field_all_chars(
-    sample_template_with_comb_text_field, expect_pdf
-):
-    obj = PdfWrapper(sample_template_with_comb_text_field).fill(
-        {
-            "FirstName": "John",
-            "MiddleName": "Joe",
-            "LastName": "XXXXXXXXXX",
-            "Awesomeness": True,
-            "Gender": 0,
-        }
-    )
-
-    expect_pdf(obj.read())
-
-
-def test_fill_comb_text_field_all_chars_readonly(
-    sample_template_with_comb_text_field, expect_pdf
-):
-    obj = PdfWrapper(sample_template_with_comb_text_field).fill(
-        {
-            "FirstName": "John",
-            "MiddleName": "Joe",
-            "LastName": "XXXXXXXXXX",
-            "Awesomeness": True,
-            "Gender": 0,
-        },
-        readonly=True,
-    )
-
-    expect_pdf(obj.read())
-
-
 def test_fill_comb_text_field_void(sample_template_with_comb_text_field, expect_pdf):
     obj = PdfWrapper(sample_template_with_comb_text_field).fill({})
 

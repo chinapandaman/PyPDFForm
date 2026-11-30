@@ -20,7 +20,7 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
         blank_pdf.write("output.pdf")
         ```
     === "Custom Page Size"
-        By default, `BlankPage` creates a letter-size blank page (612 x 792 points, or 8.5 x 11 inches). To change the dimensions, specify `width` and `height` in points:
+        By default, `BlankPage` creates a letter-size blank page (612 x 792 points, or 8.5 x 11 inches). To change the dimensions, specify `width` and `height` in points, as numbers of at least 0:
 
         ```python
         from PyPDFForm import BlankPage, PdfWrapper
@@ -157,7 +157,7 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 
 ## Change PDF version
 
-PyPDFForm allows you to set the PDF version to any supported value up to 2.0:
+PyPDFForm allows you to set the PDF version to any supported value up to 2.0: one of `"1.0"` to `"1.7"`, or `"2.0"`. Another value, such as `"9.9"` or the number `1.7`, raises an [`InvalidInputError`](basic.md#handle-errors):
 
 === "Library"
     ```python

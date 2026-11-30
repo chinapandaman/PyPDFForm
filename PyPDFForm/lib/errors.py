@@ -19,10 +19,17 @@ for it before these categories existed, such as `ValueError`, so existing
 `except` clauses keep working. The classes that combine a category with a
 built-in exception, such as `InvalidInputValueError`, are what PyPDFForm
 raises; catch the category or the built-in exception instead of them.
+
+An `OSError` that reading the caller's input or writing the output raises,
+such as `FileNotFoundError` for an image path or PIL's `UnidentifiedImageError`
+for data that isn't an image, is raised again as an error of a category that
+is also an instance of the original error's class, as `translating` describes,
+with the original as its cause.
 """
 
 from contextlib import contextmanager
-from typing import Any, Iterator
+from functools import lru_cache
+from typing import Any, Iterator, Type
 
 
 class PyPDFFormError(Exception):
@@ -109,6 +116,148 @@ class OutputOSError(OutputError, OSError):
     """
     An `OutputError` that is an `OSError`.
     """
+
+
+_OS_ERROR_ATTRIBUTES = ("errno", "strerror", "filename", "filename2")
+
+
+class _TranslatedError:
+    """
+    The base of the classes `translated_class` creates.
+
+    Such a class combines a category with the class of an error that another
+    library or the operating system raised, such as `FileNotFoundError`. Its
+    message is its first argument, also for an `OSError`, whose `errno`,
+    `strerror`, and `filename` are copied from the original error but would
+    otherwise make up its message. It can be pickled, although the class is
+    created at run time.
+
+    Attributes:
+        CATEGORY (type): The category, such as `InvalidInputError`.
+        ORIGINAL (type): The class of the original error.
+    """
+
+    CATEGORY: Type[Exception] = Exception
+    ORIGINAL: Type[Exception] = Exception
+
+    def __str__(self) -> str:
+        """
+        Gives the message of the error.
+
+        Returns:
+            str: The first argument of the error.
+        """
+        args = getattr(self, "args", ())
+        return str(args[0]) if args else ""
+
+    def __reduce__(self) -> tuple:
+        """
+        Describes how to pickle the error.
+
+        Returns:
+            tuple: The function that creates the error again, its arguments,
+                and the error's attributes.
+        """
+        state = dict(getattr(self, "__dict__", {}))
+        if isinstance(self, OSError):
+            for name in _OS_ERROR_ATTRIBUTES:
+                state[name] = getattr(self, name)
+        return (
+            _create_translated,
+            (self.CATEGORY, self.ORIGINAL, getattr(self, "args", ())),
+            state,
+        )
+
+
+@lru_cache(maxsize=None)
+def translated_class(category: type, original: type) -> type:
+    """
+    Gives the class of a category that is also a class of another library's error.
+
+    Args:
+        category (type): The category, such as `InvalidInputError`.
+        original (type): The class of the original error, such as
+            `FileNotFoundError`.
+
+    Returns:
+        type: A subclass of both, which is the same class for the same two.
+    """
+    return type(
+        f"{category.__name__}{original.__name__}",
+        (_TranslatedError, category, original),
+        {"CATEGORY": category, "ORIGINAL": original, "__module__": __name__},
+    )
+
+
+def _create_translated(category: type, original: type, args: tuple) -> Exception:
+    """
+    Creates an error of the class that `translated_class` gives, when unpickling.
+
+    Args:
+        category (type): The category.
+        original (type): The class of the original error.
+        args (tuple): The arguments of the error.
+
+    Returns:
+        Exception: The error, whose attributes pickling then restores.
+    """
+    return translated_class(category, original)(*args)
+
+
+def translate(category: type, error: Exception, message: str) -> Exception:
+    """
+    Gives an error of a category for an error another library raised.
+
+    The new error is an instance of the category and of the original error's
+    class, so `except` clauses for either keep working. An `OSError` keeps its
+    `errno`, `strerror`, and `filename`. Raise it from the original error, so
+    that error is its cause.
+
+    Args:
+        category (type): The category, such as `InvalidInputError`.
+        error (Exception): The original error.
+        message (str): The new error's message.
+
+    Returns:
+        Exception: The new error.
+    """
+    result = translated_class(category, type(error))(message)
+    if isinstance(error, OSError):
+        for name in _OS_ERROR_ATTRIBUTES:
+            setattr(result, name, getattr(error, name))
+    return result
+
+
+@contextmanager
+def translating(category: type, subject: str) -> Iterator[None]:
+    """
+    Raises an `OSError` from the block again as an error of a category.
+
+    The new error is described by `translate`, its message is the subject
+    followed by the original message, as in
+    `Image field 'image': [Errno 2] No such file or directory: 'a.png'`, and
+    its cause is the original error. An error PyPDFForm raised on purpose, or
+    of another type, is left as it is.
+
+    Args:
+        category (type): The category, such as `InvalidInputError` for
+            reading the caller's input or `OutputError` for writing the
+            output.
+        subject (str): What failed, such as a field's description.
+
+    Yields:
+        None: Control returns to the block.
+
+    Raises:
+        PyPDFFormError: The new error.
+    """
+    try:
+        yield
+    except OSError as error:
+        # such as an OutputError, which is also an OSError
+        if isinstance(error, PyPDFFormError):
+            raise
+        raise translate(category, error, f"{subject}: {error}") from error
 
 
 def field_label(key: Any, widget: Any = None) -> str:
