@@ -52,6 +52,12 @@ WITHOUT_ON_STATE = {
     ),
 }
 
+APPEARANCE_MODES = {
+    "default": {},
+    "need-appearances": {"need_appearances": True},
+    "generated": {"generate_appearance_streams": True},
+}
+
 
 def test_fill_readonly_then_editable(template_stream, data_dict):
     obj = PdfWrapper(template_stream).fill(data_dict, readonly=True)
@@ -155,9 +161,7 @@ def test_fill_checkbox_without_on_state_keeps_its_value(template_filled_stream):
 
 
 @pytest.mark.parametrize(
-    "options",
-    [{}, {"need_appearances": True}, {"generate_appearance_streams": True}],
-    ids=["default", "need-appearances", "generated"],
+    "options", APPEARANCE_MODES.values(), ids=APPEARANCE_MODES.keys()
 )
 @pytest.mark.parametrize(
     ("before", "value", "state"),
@@ -204,6 +208,36 @@ def test_uncheck_checkbox_without_off_state(
     widget = find_widget(output, "check_2")
     assert (widget["/AS"], widget["/V"]) == ("/Off", "/Off")
     assert list(widget["/AP"]["/N"]) == ["/Yes"]
+    assert_valid_appearances(output)
+    assert_widgets_match_output(form)
+
+
+@pytest.mark.parametrize(
+    "options", APPEARANCE_MODES.values(), ids=APPEARANCE_MODES.keys()
+)
+def test_uncheck_separate_checkbox_widget_without_off_state(
+    template_stream, options, assert_valid_appearances, assert_widgets_match_output
+):
+    # the widget draws no /Off state, so viewers and other libraries read the
+    # value of its field
+    template = change_widgets(
+        checkbox_field(template_stream, ["/Custom"], "/Custom"),
+        {
+            "check": lambda annot: setattr(
+                annot.AP, "N", Dictionary(Custom=annot.AP.N.Custom)
+            )
+        },
+    )
+    form = PdfWrapper(template, **options)
+    output = form.fill({"check": False}).read()
+
+    widget = find_widget(output, "check")
+    assert (widget["/AS"], widget["/V"]) == ("/Off", "/Off")
+    assert widget["/Parent"]["/V"] == "/Off"
+    fields = PdfReader(BytesIO(output)).get_fields()
+    assert fields is not None
+    assert fields["check"]["/V"] == "/Off"
+    assert list(widget["/AP"]["/N"]) == ["/Custom"]
     assert_valid_appearances(output)
     assert_widgets_match_output(form)
 
