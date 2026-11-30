@@ -326,7 +326,7 @@ def test_read_max_length_of_kid_widget(sample_template_with_full_key):
     obj = PdfWrapper(sample_template_with_full_key)
 
     assert obj.widgets["Date mois"].max_length == 2
-    assert obj.schema["properties"]["Date mois"]["maxLength"] == 2
+    assert obj.schema["properties"]["Date mois"]["anyOf"][0]["maxLength"] == 2
     assert obj.sample_data["Date mois"] == "Da"
 
 

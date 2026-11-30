@@ -48,7 +48,7 @@ def test_index_snippets(expected_pdfs, yaml_samples, tmp_path, monkeypatch, expe
     inspect_result = runner.invoke(cli_app, ["inspect", "schema", output_path])
     assert inspect_result.exit_code == 0
     inspect_result = json.loads(inspect_result.output)
-    assert inspect_result["properties"]["my_textfield"]["type"] == "string"
+    assert inspect_result["properties"]["my_textfield"]["type"] == ["string", "number"]
     assert inspect_result["properties"]["my_checkbox"]["type"] == "boolean"
 
     runner.invoke(

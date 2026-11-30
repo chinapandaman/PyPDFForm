@@ -9,7 +9,7 @@ Widget class. It represents a checkbox form field in a PDF document.
 from typing import Any, Optional
 
 from .base import Widget
-from .rules import Number
+from .rules import CheckboxValue, Number, ValueRule
 
 
 class Checkbox(Widget):
@@ -18,7 +18,7 @@ class Checkbox(Widget):
 
     The Checkbox class provides a concrete implementation for
     checkbox form fields. It inherits from the Widget class and
-    implements the schema_definition and sample_value properties.
+    implements the value_rule and sample_value properties.
     """
 
     TYPE_SPECIFIC_PROPERTIES = frozenset({"size"})
@@ -74,17 +74,14 @@ class Checkbox(Widget):
             super().__setattr__("height", value)
 
     @property
-    def schema_definition(self) -> dict:
+    def value_rule(self) -> ValueRule:
         """
-        Returns the schema definition for the checkbox.
-
-        The schema definition is a dictionary that describes the
-        data type and other constraints for the checkbox value.
+        Returns the rule for the checkbox's values: True or False.
 
         Returns:
-            dict: A dictionary representing the schema definition.
+            ValueRule: The rule, which also gives the checkbox's schema.
         """
-        return {"type": "boolean", **super().schema_definition}
+        return CheckboxValue()
 
     @property
     def sample_value(self) -> bool | int | None:

@@ -39,6 +39,8 @@ pypdfform update field sample_template.pdf \
 
 When `--file` is supplied, it takes precedence over `--field` and the field property options.
 
+The CLI accepts the same values as the library. A property that can be cleared, such as `tooltip`, is cleared with `null`, as in `--tooltip null`, so write a tooltip of `null` as `--tooltip "'null'"`.
+
 ## Change PDF title
 
 === "Library"
@@ -110,7 +112,7 @@ When `--file` is supplied, it takes precedence over `--field` and the field prop
     form.write("output.pdf")
     ```
 
-    Reading `font` gives the name the PDF uses for the text field's font, such as `/Helv`. Assigning a name the PDF already uses for one of its fonts selects that font, even when a registered font has the same name. Otherwise, the name of a registered font or a font in the PDF, as [`fonts`](font.md#get-registered-fonts) lists them, selects that font. Any other name starting with `/` is written as it is, without checking that the PDF has a font with that name. Assigning the font the field already uses keeps it, even when the PDF writes it without a `/`, such as `Courier`, or a registered font has the same name. Any other name raises an error when the changes are written.
+    Reading `font` gives the name the PDF uses for the text field's font, such as `/Helv`. Assigning a name the PDF already uses for one of its fonts selects that font, even when a registered font has the same name. Otherwise, the name of a registered font or a font in the PDF, as [`fonts`](font.md#get-registered-fonts) lists them, selects that font. Any other name starting with `/` is written as it is, and must be the name of a font resource of the PDF, such as `/Helv`. Assigning the font the field already uses keeps it, even when the PDF writes it without a `/`, such as `Courier`, or a registered font has the same name. Any other name raises an [`InvalidInputError`](basic.md#handle-errors) when the changes are written.
 
 === "CLI"
     In the CLI, provide a `.ttf` file path for each text field's `font` value:
@@ -539,7 +541,7 @@ A selected option stays selected if the new choices have an option with the same
     form.write("output.pdf")
     ```
 
-    Reading `font` gives the name the PDF uses for the dropdown field's font, such as `/Helv`. Assigning a name the PDF already uses for one of its fonts selects that font, even when a registered font has the same name. Otherwise, the name of a registered font or a font in the PDF, as [`fonts`](font.md#get-registered-fonts) lists them, selects that font. Any other name starting with `/` is written as it is, without checking that the PDF has a font with that name. Assigning the font the field already uses keeps it, even when the PDF writes it without a `/`, such as `Courier`, or a registered font has the same name. Any other name raises an error when the changes are written.
+    Reading `font` gives the name the PDF uses for the dropdown field's font, such as `/Helv`. Assigning a name the PDF already uses for one of its fonts selects that font, even when a registered font has the same name. Otherwise, the name of a registered font or a font in the PDF, as [`fonts`](font.md#get-registered-fonts) lists them, selects that font. Any other name starting with `/` is written as it is, and must be the name of a font resource of the PDF, such as `/Helv`. Assigning the font the field already uses keeps it, even when the PDF writes it without a `/`, such as `Courier`, or a registered font has the same name. Any other name raises an [`InvalidInputError`](basic.md#handle-errors) when the changes are written.
 
 === "CLI"
     In the CLI, provide a `.ttf` file path for the dropdown field's `font` value:
@@ -647,6 +649,8 @@ PyPDFForm lets you rename existing fields by updating their keys.
 
         form.write("output.pdf")
         ```
+    Each key and index must name a widget of the PDF: committing raises an [`InvalidInputError`](basic.md#handle-errors), which is also a `ValueError`, for a key that isn't the key of a field, or an index past the field's widgets with that key, and nothing is renamed. A radio group renames all its options, whatever the index.
+
 === "CLI"
     Provide the old field keys and their `new_key` values to `update rename`:
 
@@ -777,7 +781,7 @@ You can also remove fields that aren't on any page, such as hidden fields. Remov
 In a damaged PDF, the parent fields of a field can loop back on themselves, for example when two fields are each other's parent. If that's the case for any field to remove, no fields are removed: `remove_fields()` raises an [`UnsupportedFeatureError`](basic.md#handle-errors), which is also a `ValueError`, and the CLI exits with an error without writing a PDF.
 
 === "Library"
-    Use `PdfWrapper.remove_fields()` to remove form fields by their keys:
+    Use `PdfWrapper.remove_fields()` to remove form fields by their keys, given as a list or another iterable of strings. A single string is rejected rather than read as its characters, and keys that match no field are ignored:
 
     ```python
     from PyPDFForm import PdfWrapper

@@ -11,6 +11,7 @@ from os.path import expanduser
 
 from ..adapter import fp_or_f_obj_or_stream_to_stream
 from .base import Widget
+from .rules import Boolean, ImageValue, ValueRule
 
 
 class Signature(Widget):
@@ -22,25 +23,26 @@ class Signature(Widget):
     aspect ratio by default, and adapts the field value into an image byte stream
     when the PDF is filled. The `preserve_aspect_ratio` setting exists only on
     the widget and is kept when the widget is rebuilt, such as after renaming.
+    It takes True or False.
     """
 
     LOCAL_SETTINGS = frozenset({"preserve_aspect_ratio"})
+    SETTING_RULES = {"preserve_aspect_ratio": Boolean()}
     preserve_aspect_ratio: bool = True
 
     @property
-    def schema_definition(self) -> dict:
+    def value_rule(self) -> ValueRule:
         """
-        Returns the schema definition for the signature.
+        Returns the rule for the field's values: the image as bytes, a path,
+        or a readable object.
 
-        The schema definition is a dictionary that describes the
-        data type and other constraints for the signature value,
-        which is expected to be a string representing the path to
-        the signature image.
+        Its schema is a string, the path to the image, which is what JSON
+        can hold.
 
         Returns:
-            dict: A dictionary representing the schema definition.
+            ValueRule: The rule, which also gives the field's schema.
         """
-        return {"type": "string", **super().schema_definition}
+        return ImageValue()
 
     @property
     def sample_value(self) -> str:

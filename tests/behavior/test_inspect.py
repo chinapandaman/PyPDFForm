@@ -7,10 +7,13 @@ from jsonschema import ValidationError, validate
 
 from PyPDFForm import PdfWrapper
 from PyPDFForm.lib.middleware.base import Widget
+from tests.support.builders import change_widgets
 
 
 def test_base_schema_definition():
-    assert Widget("foo").schema_definition == {}
+    # a widget's schema is its value rule's, which only its types have
+    with pytest.raises(NotImplementedError):
+        _ = Widget("foo").schema_definition
 
 
 def test_schema(sample_template_with_comb_text_field):
@@ -27,9 +30,15 @@ def test_schema(sample_template_with_comb_text_field):
     properties = schema["properties"]
     for key, value in data.items():
         if key == "LastName":
-            assert properties[key]["maxLength"] == 7
-        if isinstance(value, str):
-            assert properties[key]["type"] == "string"
+            # text of at most 7 characters, or an integer that has them
+            assert properties[key] == {
+                "anyOf": [
+                    {"type": "string", "maxLength": 7},
+                    {"type": "integer", "minimum": -999999, "maximum": 9999999},
+                ]
+            }
+        elif isinstance(value, str):
+            assert properties[key]["type"] == ["string", "number"]
         elif isinstance(value, bool):
             assert properties[key]["type"] == "boolean"
         elif isinstance(value, int):
@@ -283,15 +292,8 @@ def test_text_field_alignment_sejda(expected_pdfs):
     assert obj.widgets["buyer_name"].alignment == 2
 
 
-def test_text_field_comb(expected_pdfs):
-    obj = PdfWrapper(
-        os.path.join(
-            expected_pdfs,
-            "snapshots",
-            "test_fill",
-            "test_fill_comb_text_field_all_chars.pdf",
-        )
-    )
+def test_text_field_comb(sample_template_with_comb_text_field):
+    obj = PdfWrapper(sample_template_with_comb_text_field)
 
     assert obj.widgets["LastName"].comb
 
@@ -307,3 +309,33 @@ def test_text_field_comb_sejda(expected_pdfs):
     )
 
     assert obj.widgets["buyer_name"].comb
+
+
+@pytest.mark.parametrize(
+    ("states", "schema", "sample"),
+    [
+        (["/1"], {"type": "integer", "enum": [0]}, 0),
+        (["/0"], {"type": "integer", "enum": [1]}, 1),
+        (["/0", "/1"], {"type": "integer", "enum": []}, None),
+    ],
+)
+def test_schema_leaves_out_options_without_on_state(
+    template_with_radiobutton_stream, states, schema, sample
+):
+    # options whose normal appearance (/N) has no on state can't be selected
+    obj = PdfWrapper(
+        change_widgets(
+            template_with_radiobutton_stream,
+            {
+                "radio_1": lambda annot: (
+                    delattr(annot, "AP")
+                    if any(state in annot.AP.N for state in states)
+                    else None
+                )
+            },
+        )
+    )
+
+    assert obj.schema["properties"]["radio_1"] == schema
+    assert obj.sample_data.get("radio_1") == sample
+    validate(instance=obj.sample_data, schema=obj.schema)

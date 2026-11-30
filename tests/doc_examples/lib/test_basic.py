@@ -80,3 +80,16 @@ def test_handle_errors(static_pdfs):
     assert str(error.value) == (
         "Checkbox field 'check' does not support property 'max_length'."
     )
+
+
+def test_handle_errors_reading_files(static_pdfs, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    pdf = PdfWrapper(os.path.join(static_pdfs, "sample_template_with_image_field.pdf"))
+
+    with pytest.raises(InvalidInputError) as error:
+        pdf.fill({"image_1": "missing.png"})
+
+    assert str(error.value) == (
+        "Image field 'image_1': [Errno 2] No such file or directory: 'missing.png'"
+    )
+    assert isinstance(error.value, FileNotFoundError)

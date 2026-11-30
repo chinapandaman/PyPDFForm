@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import pickle
 import stat
 from contextlib import contextmanager
 from io import BytesIO
@@ -22,6 +23,7 @@ from PyPDFForm.cli.root import cli_app
 from PyPDFForm.lib import egress
 from PyPDFForm.lib.constants import V
 from PyPDFForm.lib.deprecation import deprecation_notice
+from PyPDFForm.lib.errors import name_field, translate
 from tests.support.builders import (
     group_fields,
     nest_fields,
@@ -213,6 +215,13 @@ def test_write_failure_preserves_destination(
             assert_cli_error(
                 result,
                 "Error: The temporary PDF write was incomplete.",
+                exit_code=1,
+            )
+        elif failure in ("close", "replace"):
+            # an OSError while writing is an OutputError too
+            assert_cli_error(
+                result,
+                f"Error: Cannot write the PDF: injected {failure} failure",
                 exit_code=1,
             )
         else:
@@ -538,3 +547,99 @@ def test_unexpected_error_is_not_changed(template_stream, monkeypatch):
 
     assert raised.value is error
     assert str(error) == "injected"
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        # "no" enabled appearances
+        ("need_appearances", "no", "must be True or False, not str."),
+        ("generate_appearance_streams", 1, "must be True or False, not int."),
+        ("use_full_widget_name", None, "must be True or False, not NoneType."),
+        ("title", 5, "must be a string, not int."),
+    ],
+)
+def test_reject_wrapper_options(template_stream, name, value, message):
+    expected = f"PdfWrapper option '{name}' {message}"
+    with pytest.raises(InvalidInputError) as error:
+        PdfWrapper(template_stream, **{name: value})
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value) == expected
+
+    # assigning the option later checks it too
+    obj = PdfWrapper(template_stream)
+    with pytest.raises(InvalidInputError) as error:
+        setattr(obj, name, value)
+    assert str(error.value) == expected
+    assert getattr(obj, name) in (False, None)
+
+
+def test_title_none_keeps_title(template_stream):
+    obj = PdfWrapper(template_stream, title="Title", need_appearances=True)
+    obj.title = None
+
+    assert PdfWrapper(obj.read(), title=None).title == "Title"
+
+
+def test_template_path_error_is_invalid_input(tmp_path):
+    path = tmp_path / "missing.pdf"
+
+    with pytest.raises(InvalidInputError) as error:
+        PdfWrapper(path)
+
+    assert_error_category(error.value, InvalidInputError, OSError)
+    assert isinstance(error.value, FileNotFoundError)
+    assert isinstance(error.value.__cause__, FileNotFoundError)
+    assert error.value.filename == str(path)
+    assert str(error.value) == (
+        f"PdfWrapper argument 'template': [Errno 2] No such file or directory: '{path}'"
+    )
+
+
+def test_reject_write_destination(template_stream):
+    with pytest.raises(InvalidInputError) as error:
+        PdfWrapper(template_stream).write(5)  # type: ignore[arg-type]
+
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value) == (
+        "write argument 'dest' must be a file path or a writable binary stream, "
+        "not int."
+    )
+
+
+@pytest.mark.parametrize("to_stream", [False, True])
+def test_write_os_error_is_output_error(
+    template_stream, tmp_path, monkeypatch, to_stream
+):
+    # such as writing to a directory without permission
+    error = PermissionError(13, "Permission denied", str(tmp_path / "x.pdf"))
+
+    def fail(*_args, **_kwargs):
+        raise error
+
+    if to_stream:
+        destination = BytesIO()
+        monkeypatch.setattr(destination, "write", fail)
+    else:
+        destination = tmp_path / "output.pdf"
+        monkeypatch.setattr(egress, "NamedTemporaryFile", fail)
+
+    with pytest.raises(OutputError) as raised:
+        PdfWrapper(template_stream).write(destination)
+
+    assert_error_category(raised.value, OutputError, OSError)
+    assert isinstance(raised.value, PermissionError)
+    assert raised.value.__cause__ is error
+    assert raised.value.errno == 13
+    assert str(raised.value) == f"Cannot write the PDF: {error}"
+
+
+def test_translated_error_can_be_pickled():
+    error = translate(InvalidInputError, FileNotFoundError(2, "Missing", "a.png"), "x")
+    name_field(error, "Image field 'image'")
+    copied = pickle.loads(pickle.dumps(error))
+
+    assert type(copied) is type(error)
+    assert isinstance(copied, (InvalidInputError, FileNotFoundError))
+    assert str(copied) == "Image field 'image': x"
+    assert (copied.errno, copied.filename) == (2, "a.png")

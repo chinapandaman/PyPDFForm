@@ -17,6 +17,7 @@ from io import BytesIO
 from reportlab.pdfgen.canvas import Canvas
 
 from ..constants import BLANK_PAGE_DEFAULT_HEIGHT, BLANK_PAGE_DEFAULT_WIDTH
+from ..middleware.rules import Integer, Number
 from ..utils import merge_pdfs
 
 
@@ -42,10 +43,15 @@ class BlankPage:
                            BLANK_PAGE_DEFAULT_WIDTH (612 points).
             height (float): The height of the blank page in points. Defaults to
                             BLANK_PAGE_DEFAULT_HEIGHT (792 points).
+
+        Raises:
+            InvalidInputError: If the width or height isn't a number, which is
+                also a `TypeError`, or is negative or not finite, which is
+                also a `ValueError`.
         """
         super().__init__()
-        self.width = width
-        self.height = height
+        self.width = Number(minimum=0).check(width, "BlankPage argument 'width'")
+        self.height = Number(minimum=0).check(height, "BlankPage argument 'height'")
 
     def __mul__(self, count: int) -> bytes:
         """
@@ -60,7 +66,12 @@ class BlankPage:
 
         Returns:
             bytes: The byte stream of the resulting PDF containing `count` blank pages.
+
+        Raises:
+            InvalidInputError: If the count isn't an integer, which is also a
+                `TypeError`, or is less than 1, which is also a `ValueError`.
         """
+        Integer(minimum=1).check(count, "BlankPage * argument 'count'")
         if count == 1:
             return self.read()
 

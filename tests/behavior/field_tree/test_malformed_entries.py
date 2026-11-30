@@ -77,7 +77,8 @@ def test_read_malformed_text_field_entry(
     # a malformed value means that the field has none
     obj = PdfWrapper(stream)
     assert getattr(obj.widgets["test"], name) == expected
-    assert obj.schema["properties"]["test"].get("maxLength") == (
+    schema = obj.schema["properties"]["test"]
+    assert (schema["anyOf"][0]["maxLength"] if "anyOf" in schema else None) == (
         expected if name == "max_length" else None
     )
     shared = getattr(obj.widgets["test_2"], name)

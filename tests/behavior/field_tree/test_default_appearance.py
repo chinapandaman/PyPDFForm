@@ -13,6 +13,7 @@ from PyPDFForm.lib import wrapper
 from tests.support.builders import (
     CHOSEN_DA,
     OTHER_DA,
+    add_font_resource,
     get_field,
     nest_fields,
     save,
@@ -244,9 +245,9 @@ def test_change_inherited_dropdown_default_appearance(
 def test_change_default_appearance_operands(
     template_stream, default_appearance, name, value, expected
 ):
-    obj = PdfWrapper(
-        set_default_appearance(template_stream, "test", default_appearance)
-    )
+    # a font resource name must be a font resource of the PDF
+    stream = add_font_resource(template_stream, "/My Font")
+    obj = PdfWrapper(set_default_appearance(stream, "test", default_appearance))
     setattr(obj.widgets["test"], name, value)
 
     assert find_widget(obj.read(), "test")["/DA"] == expected

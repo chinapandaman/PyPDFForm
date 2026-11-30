@@ -4,6 +4,7 @@ import os
 from io import BytesIO, StringIO
 
 import pytest
+from PIL import UnidentifiedImageError
 from pypdf import PdfReader
 
 from PyPDFForm import Fields, InvalidInputError, PdfWrapper, RawElements
@@ -203,13 +204,52 @@ def test_draw_iterable_by_index(template_stream):
     assert "by index" in PdfReader(BytesIO(obj.read())).pages[0].extract_text()
 
 
-def test_draw_failure_keeps_pending_changes(template_stream):
+def test_draw_failure_keeps_pending_changes(template_stream, monkeypatch):
     obj = PdfWrapper(template_stream)
     obj.widgets["test"].tooltip = "pending"
+    error = OSError("injected")
 
-    # PIL's error, raised while drawing, after the arguments were checked
-    with pytest.raises(OSError, match="cannot identify image file"):
-        obj.draw([RawElements.RawImage(b"not an image", 1, 100, 100, 10, 10)])
+    def fail(*_args):
+        raise error
 
+    # raised while drawing, after the arguments were checked
+    monkeypatch.setattr("PyPDFForm.lib.wrapper.create_watermarks_and_draw", fail)
+    with pytest.raises(OSError, match="injected") as raised:
+        obj.draw([RawElements.RawText("text", 1, 100, 100)])
+
+    assert raised.value is error
     assert obj.widgets["test"].hooks_to_trigger
     assert PdfWrapper(obj.read()).widgets["test"].tooltip == "pending"
+
+
+@pytest.mark.parametrize(
+    ("image", "original", "message"),
+    [
+        ("missing.png", FileNotFoundError, "[Errno 2] No such file or directory"),
+        # failed with PIL's error while drawing
+        (b"not an image", UnidentifiedImageError, "cannot identify image file"),
+    ],
+)
+def test_reject_unreadable_raw_image(
+    template_stream, image_samples, tmp_path, image, original, message
+):
+    obj = PdfWrapper(template_stream)
+    output = obj.read()
+    value = str(tmp_path / image) if isinstance(image, str) else image
+    valid = os.path.join(image_samples, "sample_image.jpg")
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.draw(
+            [
+                RawElements.RawImage(valid, 1, 10, 10, 10, 10),
+                RawElements.RawImage(value, 1, 100, 100, 10, 10),
+            ]
+        )
+
+    # checked before anything is drawn, and still the error reading raised
+    assert_error_category(error.value, InvalidInputError, OSError)
+    assert isinstance(error.value, original)
+    assert isinstance(error.value.__cause__, original)
+    assert str(error.value).startswith("RawImage at index 1 argument 'image': ")
+    assert message in str(error.value)
+    assert obj.read() == output

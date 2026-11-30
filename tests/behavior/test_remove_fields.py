@@ -7,7 +7,7 @@ import pytest
 from pikepdf import Array, Dictionary, Name, ObjectStreamMode, Pdf, String
 from pypdf import PdfReader, PdfWriter
 
-from PyPDFForm import PdfWrapper
+from PyPDFForm import InvalidInputError, PdfWrapper
 from tests.support.builders import (
     build_action,
     save,
@@ -15,6 +15,7 @@ from tests.support.builders import (
     with_catalog_extras,
 )
 from tests.support.checks import (
+    assert_error_category,
     describe_actions,
     describe_catalog,
     describe_removal,
@@ -716,3 +717,36 @@ def test_remove_fields_hide_widget_not_in_catalog(template_stream):
     with Pdf.open(BytesIO(obj.read())) as pdf:
         test = next(annot for annot in pdf.pages[0].Annots if annot.get("/T") == "test")
         assert describe_targets(test.A.T) == ["check"]
+
+
+@pytest.mark.parametrize(
+    ("keys", "message"),
+    [
+        # a string was read as its characters, and removed nothing
+        ("test", "must be a list, tuple, or other iterable of keys, not str."),
+        ({"test": 1}, "must be a list, tuple, or other iterable of keys, not dict."),
+        (5, "must be a list, tuple, or other iterable of keys, not int."),
+        (["test", 5], "item 1 must be a string, not int."),
+    ],
+)
+def test_reject_remove_fields_keys(template_stream, keys, message):
+    obj = PdfWrapper(template_stream)
+    output = obj.read()
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.remove_fields(keys)
+
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value) == f"remove_fields argument 'keys' {message}"
+    assert "test" in obj.widgets
+    assert obj.read() == output
+
+
+def test_remove_fields_keys_from_iterable(template_stream):
+    # any iterable, and keys that match no field are still ignored
+    obj = PdfWrapper(template_stream).remove_fields(
+        each for each in ("test", "missing")
+    )
+
+    assert "test" not in obj.widgets
+    assert "test_2" in obj.widgets

@@ -2,7 +2,7 @@
 
 PyPDFForm supports adding non-form-field annotations to PDFs.
 
-Every annotation is checked before any annotation is added. A page the PDF doesn't have, or a value of the wrong type or out of range, raises an `InvalidInputError` that names the annotation by its position in the list, and no annotation is added.
+Every annotation is checked before any annotation is added. A page the PDF doesn't have, or a value of the wrong type or out of range, raises an `InvalidInputError` that names the annotation by its position in the list, and no annotation is added. The CLI accepts the same arguments and values, such as `contents` for every type of annotation, and `null` for an optional argument, which leaves it at its default.
 
 This section uses [this PDF](pdfs/sample_template.pdf) as an example.
 

@@ -14,7 +14,7 @@ from typing import Annotated
 
 import typer
 
-from .. import Annotations, BlankPage, Fields, PdfArray, PdfWrapper, RawElements
+from .. import BlankPage, PdfArray, PdfWrapper
 from .common import (
     INPUT_PDF,
     OPTIONAL_OUTPUT_PDF,
@@ -24,7 +24,7 @@ from .common import (
     data_file_option,
     library_errors,
 )
-from .schemas.create import ANNOTATION_SCHEMA, FIELD_SCHEMA, RAW_SCHEMA
+from .schemas.create import ANNOTATION_TYPES, FIELD_TYPES, RAW_TYPES
 
 create_cli = typer.Typer(
     context_settings={"help_option_names": ["--help", "-h"]}, no_args_is_help=True
@@ -239,19 +239,10 @@ def field(
         element_type (str, optional): Form field type used when `data` is
             omitted. Defaults to None.
     """
-    field_map = {
-        "text": Fields.TextField,
-        "check": Fields.CheckBoxField,
-        "radio": Fields.RadioGroup,
-        "dropdown": Fields.DropdownField,
-        "image": Fields.ImageField,
-        "signature": Fields.SignatureField,
-    }
     create_elements_from_file(
         pdf=pdf,
         data=data,
-        element_map=field_map,
-        schema=FIELD_SCHEMA,
+        element_map=FIELD_TYPES,
         method_name="bulk_create_fields",
         ctx=ctx,
         file_param_hint="--file",
@@ -300,19 +291,10 @@ def raw(
         element_type (str, optional): Element type used when `data` is omitted.
             Defaults to None.
     """
-    raw_element_map = {
-        "text": RawElements.RawText,
-        "image": RawElements.RawImage,
-        "line": RawElements.RawLine,
-        "rectangle": RawElements.RawRectangle,
-        "circle": RawElements.RawCircle,
-        "ellipse": RawElements.RawEllipse,
-    }
     create_elements_from_file(
         pdf=pdf,
         data=data,
-        element_map=raw_element_map,
-        schema=RAW_SCHEMA,
+        element_map=RAW_TYPES,
         method_name="draw",
         ctx=ctx,
         file_param_hint="--file",
@@ -362,20 +344,10 @@ def annotation(
         element_type (str, optional): Annotation type used when `data` is
             omitted. Defaults to None.
     """
-    annotation_map = {
-        "text": Annotations.TextAnnotation,
-        "link": Annotations.LinkAnnotation,
-        "highlight": Annotations.HighlightAnnotation,
-        "underline": Annotations.UnderlineAnnotation,
-        "squiggly": Annotations.SquigglyAnnotation,
-        "strikeout": Annotations.StrikeOutAnnotation,
-        "stamp": Annotations.RubberStampAnnotation,
-    }
     create_elements_from_file(
         pdf=pdf,
         data=data,
-        element_map=annotation_map,
-        schema=ANNOTATION_SCHEMA,
+        element_map=ANNOTATION_TYPES,
         method_name="annotate",
         ctx=ctx,
         file_param_hint="--file",

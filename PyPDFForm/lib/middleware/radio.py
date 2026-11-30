@@ -9,9 +9,10 @@ document, allowing users to select one option from a group of choices.
 
 from typing import Any
 
-from ..errors import InvalidInputValueError, field_label
+from ..errors import field_label
 from .base import PreparedValue
 from .checkbox import Checkbox
+from .rules import Selection
 
 
 class Radio(Checkbox):
@@ -20,7 +21,7 @@ class Radio(Checkbox):
 
     The Radio class provides a concrete implementation for radio button
     form fields. It inherits from the Checkbox class and implements
-    the schema_definition and sample_value properties.
+    the value_rule and sample_value properties.
     """
 
     def __init__(
@@ -37,10 +38,14 @@ class Radio(Checkbox):
 
         Attributes:
             number_of_options (int): The number of options for the radio button.
+            unselectable_options (list): The indices of the options whose
+                normal appearance (`/N`) has no on state, which can't be
+                selected, in order.
         """
         super().__init__(name, value)
 
         self.number_of_options: int = 0
+        self.unselectable_options: list = []
 
     def prepare_property(self, name: str, value: Any) -> tuple[Any, Any]:
         """
@@ -91,30 +96,25 @@ class Radio(Checkbox):
         self.validate_choice_index(value)
         return super().prepare_value(value)
 
-    def choice_index_schema(self) -> dict:
+    @property
+    def value_rule(self) -> Selection:
         """
-        Returns the schema definition for indices into the current radio group.
+        Returns the rule for the radio group's values: the index of an option.
 
-        Valid indices range from zero to the option count minus one. A group
-        with no options explicitly rejects every integer selection.
+        Its schema leaves out the options that can't be selected, which
+        filling rejects as an unsupported feature.
 
         Returns:
-            dict: A dictionary representing the schema definition for indices.
+            Selection: The rule, which also gives the group's schema.
         """
-        if self.number_of_options <= 0:
-            return {"type": "integer", "not": {}}
-        return {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": self.number_of_options - 1,
-        }
+        return Selection(self.number_of_options, unselectable=self.unselectable_options)
 
     def validate_choice_index(self, value: object) -> None:
         """
         Validates an integer selection against the current radio option count.
 
-        Non-integer values retain their existing handling, including None for
-        an unset selection. Broader value-type validation is left to callers.
+        Other values, including None for an unset selection, are checked by
+        `value_rule` when they come from the caller.
 
         Args:
             value (object): The proposed value of the radio button group.
@@ -123,30 +123,8 @@ class Radio(Checkbox):
             InvalidInputError: If an integer index is outside the current
                 options. It is also a `ValueError`.
         """
-        if isinstance(value, int) and not 0 <= value < self.number_of_options:
-            msg = (
-                f"{field_label(self.name, self)}: Choice index {value} must "
-                f"satisfy 0 <= index < {self.number_of_options}."
-            )
-            raise InvalidInputValueError(msg)
-
-    @property
-    def schema_definition(self) -> dict:
-        """
-        Returns the schema definition for the radio button.
-
-        The schema definition is a dictionary that describes the
-        data type and other constraints for the radio button value,
-        which is expected to be an integer representing the index
-        of the selected option.
-
-        Returns:
-            dict: A dictionary representing the schema definition.
-        """
-        return {
-            **super().schema_definition,
-            **self.choice_index_schema(),
-        }
+        if isinstance(value, int) and not isinstance(value, bool):
+            self.value_rule.check_index(value, field_label(self.name, self))
 
     @property
     def sample_value(self) -> int | None:
@@ -155,10 +133,15 @@ class Radio(Checkbox):
 
         The sample value is used to generate example data for the
         radio button field. It returns the index of the last option
-        in the group, or None when no options are available so sample data can
-        omit the field.
+        in the group that can be selected, or None when there is none so
+        sample data can omit the field.
 
         Returns:
             int | None: The last option index, or None when there are no options.
         """
-        return self.number_of_options - 1 if self.number_of_options > 0 else None
+        selectable = [
+            each
+            for each in range(self.number_of_options)
+            if each not in self.unselectable_options
+        ]
+        return selectable[-1] if selectable else None

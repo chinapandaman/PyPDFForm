@@ -9,8 +9,8 @@ from os import PathLike
 from typing import Any, BinaryIO
 
 from ..adapter import fp_or_f_obj_or_stream_to_stream
-from ..errors import InvalidInputTypeError
-from ..image import rotate_image
+from ..errors import InvalidInputError, InvalidInputTypeError, translating
+from ..image import get_image_dimensions, rotate_image
 from ..middleware.rules import Arguments, BinarySource, Integer, Number
 
 
@@ -72,7 +72,9 @@ class RawImage(Arguments):
 
         A path is read here, so one that can't be opened fails before `draw`
         changes anything, and so is an object with a `read` method, which must
-        give bytes, not text, such as from a file opened in binary mode.
+        give bytes, not text, such as from a file opened in binary mode. The
+        data is opened as an image here too, so data that isn't an image
+        fails before anything is drawn.
 
         Args:
             index (int): The position of the image among the elements given
@@ -84,18 +86,20 @@ class RawImage(Arguments):
 
         Raises:
             InvalidInputError: If an argument isn't allowed, or reading the
-                image doesn't give bytes, which is also a `TypeError`.
-            OSError: If the image path can't be opened, such as
-                `FileNotFoundError`.
+                image doesn't give bytes, which is also a `TypeError`. If the
+                image path can't be opened, such as `FileNotFoundError`, or
+                the data isn't an image, such as PIL's
+                `UnidentifiedImageError`, it is also that `OSError`, which is
+                its cause.
         """
         checked = super().check_arguments(index, page_count)
-        data = fp_or_f_obj_or_stream_to_stream(checked.image)
-        if not isinstance(data, bytes):
-            msg = (
-                f"{self.describe(index)} argument 'image' must give bytes when "
-                f"read, not {type(data).__name__}."
-            )
-            raise InvalidInputTypeError(msg)
+        subject = f"{self.describe(index)} argument 'image'"
+        with translating(InvalidInputError, subject):
+            data = fp_or_f_obj_or_stream_to_stream(checked.image)
+            if not isinstance(data, bytes):
+                msg = f"{subject} must give bytes when read, not {type(data).__name__}."
+                raise InvalidInputTypeError(msg)
+            get_image_dimensions(data)
         checked.image = data
 
         return checked

@@ -18,7 +18,7 @@ from pypdf.generic import ArrayObject, TextStringObject
 
 from ..errors import InvalidInputValueError, field_label
 from .base import PreparedValue, Widget
-from .rules import FONT_RULES, Choices
+from .rules import FONT_RULES, Choices, Selection
 
 
 @dataclass(frozen=True)
@@ -295,11 +295,12 @@ class Dropdown(Widget):
                 (displayed text or export value) or an integer (index).
 
         Raises:
-            InvalidInputError: If an integer index is outside the current
-                choices, or a string matches options that differ. It is also a
-                `ValueError`.
+            InvalidInputError: If the value is neither an integer nor a
+                string, which is also a `TypeError`, or an integer index is
+                outside the current choices, or a string matches options that
+                differ, which is also a `ValueError`.
         """
-        self.apply_value(self.prepare_value(value))
+        self.apply_value(self.prepare_value(self.check_value(value)))
 
     @property
     def options(self) -> tuple[DropdownOption, ...]:
@@ -357,27 +358,29 @@ class Dropdown(Widget):
             self.choices = update.choices
         super().apply_value(update)
 
-    def choice_index_schema(self) -> dict:
+    @property
+    def value_rule(self) -> Selection:
         """
-        Returns the schema definition for indices into the current choices.
+        Returns the rule for the dropdown's values: the index of an option,
+        or a string.
 
-        Valid indices range from zero to the number of choices minus one. An
-        empty dropdown explicitly rejects every integer selection.
+        Its schema leaves out the strings that match options that differ,
+        which selecting rejects.
 
         Returns:
-            dict: A dictionary representing the schema definition for indices.
+            Selection: The rule, which also gives the dropdown's schema.
         """
-        number_of_options = len(self.choices or [])
-        if not number_of_options:
-            return {"type": "integer", "not": {}}
-        return {"type": "integer", "minimum": 0, "maximum": number_of_options - 1}
+        return Selection(
+            len(self.choices or []), strings=True, ambiguous=self.ambiguous_values()
+        )
 
     def validate_choice_index(self, value: object) -> None:
         """
         Validates an integer selection against the current dropdown choices.
 
-        Non-integer values retain their existing handling, including strings
-        normalized during preparation and None for an unset selection.
+        Other values, including strings normalized during preparation and
+        None for an unset selection, are checked by `value_rule` when they
+        come from the caller.
 
         Args:
             value (object): The proposed value of the dropdown.
@@ -386,13 +389,8 @@ class Dropdown(Widget):
             InvalidInputError: If an integer index is outside the current
                 choices. It is also a `ValueError`.
         """
-        number_of_options = len(self.choices or [])
-        if isinstance(value, int) and not 0 <= value < number_of_options:
-            msg = (
-                f"{field_label(self.name, self)}: Choice index {value} must "
-                f"satisfy 0 <= index < {number_of_options}."
-            )
-            raise InvalidInputValueError(msg)
+        if isinstance(value, int) and not isinstance(value, bool):
+            self.value_rule.check_index(value, field_label(self.name, self))
 
     def _get_option_index(self, value: str) -> int | None:
         """
@@ -476,27 +474,16 @@ class Dropdown(Widget):
         """
         Returns the schema definition for the dropdown.
 
-        The schema definition accepts either an integer option index bounded by
-        the current choices or a string value that can be normalized by the value
-        setter. Strings that match options that differ are excluded.
+        It is the schema of `value_rule`: an integer option index bounded by
+        the current choices, which has the tooltip as its description, or a
+        string other than those matching options that differ.
 
         Returns:
             dict: A dictionary representing the schema definition.
         """
-        string_schema: dict = {"type": "string"}
-        ambiguous = self.ambiguous_values()
-        if ambiguous:
-            string_schema["not"] = {"enum": ambiguous}
-
-        return {
-            "anyOf": [
-                {
-                    **self.choice_index_schema(),
-                    **super().schema_definition,
-                },
-                string_schema,
-            ]
-        }
+        result = self.value_rule.json_schema()
+        result["anyOf"][0].update(self.schema_description)
+        return result
 
     @property
     def sample_value(self) -> int | None:

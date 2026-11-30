@@ -1,0 +1,207 @@
+# -*- coding: utf-8 -*-
+
+import os
+from io import BytesIO
+
+import pytest
+from pikepdf import Pdf, String
+
+from PyPDFForm import Fields, InvalidInputError, PdfWrapper
+from PyPDFForm.lib.middleware.checkbox import Checkbox
+from tests.support.builders import save
+from tests.support.checks import assert_error_category
+
+
+@pytest.mark.parametrize(
+    ("index", "kept", "renamed"),
+    [(0, (20, "pending"), (10, "first")), (1, (10, "first"), (20, "pending"))],
+    ids=["first", "last"],
+)
+def test_rename_by_index(
+    template_stream, index, kept, renamed, assert_widgets_match_output
+):
+    # two text fields named "test", with their own style, alignment, and value
+    with Pdf.open(BytesIO(template_stream)) as pdf:
+        fields = pdf.Root.AcroForm.Fields
+        first = next(field for field in fields if str(field.get("/T")) == "test")
+        second = next(field for field in fields if str(field.get("/T")) == "test_2")
+        first.DA = String("/Helv 10 Tf 0 g")
+        first.Q = 0
+        first.V = String("first")
+        second.T = String("test")
+        second.DA = String("/Cour 20 Tf 1 0 0 rg")
+        second.Q = 2
+        second.V = String("second")
+        stream = save(pdf)
+
+    obj = PdfWrapper(stream)
+    # the key gives access to the last field, whose value isn't filled yet
+    obj.widgets["test"].value = "pending"
+    obj.update_widget_key("test", "renamed", index)
+    obj.commit_widget_key_updates()
+
+    # each key reads its field, and the value stays with the field it was set on
+    for key, (font_size, value) in (("test", kept), ("renamed", renamed)):
+        assert obj.widgets[key].font_size == font_size
+        assert obj.widgets[key].value == value
+    obj.fill({})
+    assert_widgets_match_output(obj)
+
+
+@pytest.mark.parametrize(
+    ("index", "kept", "renamed"),
+    [
+        (0, (("x", "y", "z"), 2), (("a", "b"), 0)),
+        (1, (("a", "b"), 0), (("x", "y", "z"), 2)),
+    ],
+    ids=["first", "last"],
+)
+def test_rename_dropdown_by_index(
+    template_stream, index, kept, renamed, assert_widgets_match_output
+):
+    # two dropdowns named "dropdown", with two and three choices
+    stream = (
+        PdfWrapper(template_stream)
+        .bulk_create_fields(
+            [
+                Fields.DropdownField(
+                    name="dropdown", page_number=1, x=100, y=100, options=["a", "b"]
+                ),
+                Fields.DropdownField(
+                    name="other", page_number=1, x=300, y=100, options=["x", "y", "z"]
+                ),
+            ]
+        )
+        .read()
+    )
+    with Pdf.open(BytesIO(stream)) as pdf:
+        for field in pdf.Root.AcroForm.Fields:
+            if str(field.get("/T")) == "other":
+                field.T = String("dropdown")
+        stream = save(pdf)
+
+    obj = PdfWrapper(stream)
+    # the key gives access to the last dropdown, whose selection isn't filled yet
+    obj.widgets["dropdown"].value = 2
+    obj.update_widget_key("dropdown", "renamed", index)
+    obj.commit_widget_key_updates()
+
+    # the choices and the selection are those of one field
+    for key, (choices, value) in (("dropdown", kept), ("renamed", renamed)):
+        assert (obj.widgets[key].choices, obj.widgets[key].value) == (choices, value)
+    obj.fill({"test": "foo"})
+    assert_widgets_match_output(obj)
+
+
+def test_rename_to_key_of_field_of_another_type(
+    template_stream, assert_widgets_match_output
+):
+    obj = PdfWrapper(template_stream)
+    obj.widgets["check"].value = True
+    obj.update_widget_key("check", "test").commit_widget_key_updates()
+
+    # the key gives access to the checkbox, which comes after the text field,
+    # as after reopening, and its value not filled yet stays with it
+    assert type(obj.widgets["test"]) is Checkbox
+    assert obj.widgets["test"].value is True
+    obj.fill({})
+    assert_widgets_match_output(obj)
+
+
+def test_commit_widget_key_updates_without_pdf():
+    # a wrapper without a PDF has no fields to rename
+    assert PdfWrapper().commit_widget_key_updates().widgets == {}
+    obj = PdfWrapper().update_widget_key("a", "b")
+    with pytest.raises(InvalidInputError) as error:
+        obj.commit_widget_key_updates()
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == (
+        "update_widget_key argument 'old_key' must be the key of a field, not 'a'."
+    )
+    assert obj.widgets == {}
+
+
+@pytest.mark.parametrize(
+    ("args", "builtin", "message"),
+    [
+        ((5, "x"), TypeError, "argument 'old_key' must be a string, not int."),
+        (("test", 5), TypeError, "argument 'new_key' must be a string, not int."),
+        (("test", "x", "0"), TypeError, "argument 'index' must be an integer, not str."),
+        (("test", "x", True), TypeError, "argument 'index' must be an integer, not bool."),
+        (("test", "x", -1), ValueError, "argument 'index' must be at least 0, not -1."),
+    ],
+)  # fmt: skip
+def test_reject_update_widget_key_arguments(template_stream, args, builtin, message):
+    obj = PdfWrapper(template_stream)
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.update_widget_key(*args)
+
+    assert_error_category(error.value, InvalidInputError, builtin)
+    assert str(error.value) == f"update_widget_key {message}"
+    # nothing was queued
+    obj.commit_widget_key_updates()
+    assert list(obj.widgets) == list(PdfWrapper(template_stream).widgets)
+
+
+@pytest.mark.parametrize(
+    ("template", "old_key", "index", "message"),
+    [
+        (
+            "sample_template.pdf",
+            "nope",
+            0,
+            (
+                "update_widget_key argument 'old_key' must be the key of a "
+                "field, not 'nope'."
+            ),
+        ),
+        (
+            "sample_template.pdf",
+            "test",
+            1,
+            (
+                "Text field 'test' has 1 widget with its key, so "
+                "update_widget_key argument 'index' must be 0, not 1."
+            ),
+        ),
+        (
+            "733.pdf",
+            "Description[0]",
+            10,
+            (
+                "Text field 'Description[0]' has 10 widgets with its key, so "
+                "update_widget_key argument 'index' must be from 0 to 9, not 10."
+            ),
+        ),
+    ],
+)
+def test_reject_rename_of_missing_widget(
+    static_pdfs, template, old_key, index, message
+):
+    # which was ignored
+    path = os.path.join(static_pdfs, template)
+    obj = PdfWrapper(path)
+    keys = list(obj.widgets)
+    output = obj.read()
+    other = next(key for key in keys if key != old_key)
+    # a rename that is allowed comes first, and isn't made either
+    obj.update_widget_key(other, "renamed").update_widget_key(old_key, "new", index)
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.commit_widget_key_updates()
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == message
+    assert list(obj.widgets) == keys
+    assert obj.read() == output
+
+
+def test_rename_radio_group_with_any_index(template_with_radiobutton_stream):
+    # a radio group renames all its options, whatever the index
+    obj = PdfWrapper(template_with_radiobutton_stream)
+    obj.update_widget_key("radio_1", "renamed", index=5).commit_widget_key_updates()
+
+    assert obj.widgets["renamed"].number_of_options == 2
+    assert "radio_1" not in PdfWrapper(obj.read()).widgets
