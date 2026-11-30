@@ -340,9 +340,11 @@ def test_invalid_choice_indices(
     if empty:
         if field_name == "dropdown_1":
             widget.choices = []
+            widget.value = None
         else:
+            # as if the PDF held no selection, which None would put back
             widget.number_of_options = 0
-        widget.value = None
+            widget.read_value(None)
     stream = form.read()
     original_state = deepcopy(
         {key: value.__dict__ for key, value in form.widgets.items()}
@@ -395,8 +397,13 @@ def test_stale_choice_indices(sample_template_with_dropdown, option_count):
         key: value.__dict__ for key, value in form.widgets.items()
     } == original_state
     assert getattr(form, "_stream") == stream
-    form.fill({"radio_1": 0 if option_count else None})
-    assert widget.value == (0 if option_count else None)
+    if option_count:
+        form.fill({"radio_1": 0})
+        assert widget.value == 0
+    else:
+        # None leaves the selection as it is, which stays outside the options
+        with pytest.raises(ValueError, match="Choice index"):
+            form.fill({"radio_1": None})
 
 
 def test_dropdown_display_and_export_values(assert_round_trip):

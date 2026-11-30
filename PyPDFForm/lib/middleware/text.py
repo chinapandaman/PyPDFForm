@@ -124,13 +124,14 @@ class Text(Widget):
 
         Args:
             value (str | int | float): The value to set, as `value_rule`
-                describes.
+                describes, or None for the value the PDF holds, as
+                `assign_value` describes.
 
         Raises:
             InvalidInputError: If the value isn't allowed. The error names
                 the field.
         """
-        self.apply_value(self.prepare_value(self.check_value(value)))
+        self.assign_value(value)
 
     @property
     def value_rule(self) -> ValueRule:

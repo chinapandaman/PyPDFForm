@@ -1173,6 +1173,7 @@ class PdfWrapper:
             if unselected:
                 widget.__dict__["_value"] = read["value"]
             record_pdf_value(widget, read["value"])
+            widget.remember_pdf_value(read["value"])
 
     def write(self, dest: str | bytes | PathLike | BinaryIO) -> PdfWrapper:
         """
@@ -1297,7 +1298,8 @@ class PdfWrapper:
         """
         Fills the PDF form with data from a dictionary.
 
-        Only keys that already exist in `self.widgets` are applied. A field that
+        Only keys that already exist in `self.widgets` are applied, and a value of
+        None leaves its field as it is, as if its key weren't given. A field that
         shares a key with a widget of another type, such as a checkbox and a radio
         group with the same short name, keeps its value; its widgets are still made
         read-only with `readonly=True`. A radio group fills only its own options.
@@ -1360,6 +1362,8 @@ class PdfWrapper:
         readonly = Boolean().check(
             kwargs.get("readonly", False), "fill argument 'readonly'"
         )
+        # None leaves a field as it is, so it is neither staged nor written
+        data = {key: value for key, value in data.items() if value is not None}
         pending = {
             key: self.widgets[key].prepare_value(self.widgets[key].check_value(value))
             for key, value in data.items()
@@ -1392,6 +1396,7 @@ class PdfWrapper:
                 if widget.value is not None:
                     # the PDF now holds it, so the next fill doesn't write it again
                     record_pdf_value(widget)
+                    widget.remember_pdf_value(widget.__dict__["_value"])
             if image_drawn_stream is not None:
                 self._init_helper()
 

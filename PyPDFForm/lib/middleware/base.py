@@ -382,7 +382,8 @@ class Widget:
         Set the value of the widget.
 
         The value is checked by the widget's `value_rule`, as `check_value`
-        describes.
+        describes. None puts back the value the PDF holds, as
+        `assign_value` describes.
 
         Args:
             value (Any): The value to set.
@@ -391,7 +392,28 @@ class Widget:
             InvalidInputError: If the value isn't allowed. The error names
                 the field.
         """
-        self.apply_value(self.prepare_value(self.check_value(value)))
+        self.assign_value(value)
+
+    def assign_value(self, value: Any) -> None:
+        """
+        Assigns a value from the caller, as the `value` setter does.
+
+        A value other than None is checked by `check_value`. None puts back
+        the value the PDF holds, as `remember_pdf_value` records it, which
+        cancels a value assigned but not filled yet, such as an image, so the
+        widget again reads what reopening the PDF reads.
+
+        Args:
+            value (Any): The value from the caller.
+
+        Raises:
+            InvalidInputError: If the value isn't allowed. The error names
+                the field.
+        """
+        if value is None:
+            self.read_value(self.__dict__.get("_pdf_held"))
+        else:
+            self.apply_value(self.prepare_value(self.check_value(value)))
 
     @property
     def value_rule(self) -> ValueRule:
@@ -410,12 +432,13 @@ class Widget:
         """
         Checks a value from the caller before the widget is filled with it.
 
-        None, which leaves the value as it is, is accepted. Other values are
-        checked by `value_rule`. Values read from the PDF aren't checked, as
+        The value, which isn't None, is checked by `value_rule`. None, which
+        `fill()` skips and the `value` setter takes as the value the PDF
+        holds, isn't checked, and neither are values read from the PDF, as
         `read_value` describes.
 
         Args:
-            value (Any): The value from the caller.
+            value (Any): The value from the caller, other than None.
 
         Returns:
             Any: The value.
@@ -425,8 +448,6 @@ class Widget:
                 wrong type, which is also a `TypeError`, or one out of range,
                 which is also a `ValueError`. The error names the field.
         """
-        if value is None:
-            return None
         return self.value_rule.check(value, field_label(self.name, self))
 
     def read_value(self, value: Any) -> None:
@@ -435,12 +456,27 @@ class Widget:
 
         It isn't checked by `value_rule`, since a PDF can hold values that
         filling doesn't accept, such as a text value longer than its field's
-        maximum length, and opening it must not fail.
+        maximum length, and opening it must not fail. It is remembered as
+        the value the PDF holds, as `remember_pdf_value` describes.
 
         Args:
             value (Any): The value read from the PDF.
         """
         self.apply_value(self.prepare_value(value))
+        self.remember_pdf_value(self.__dict__["_value"])
+
+    def remember_pdf_value(self, value: Any) -> None:
+        """
+        Records the value the PDF holds, which assigning None puts back.
+
+        It is the value read from the PDF, or the one `fill()` wrote, or a
+        dropdown's selection read back after new choices. A widget without
+        one holds None, such as an image field or a field without a value.
+
+        Args:
+            value (Any): The value the PDF holds.
+        """
+        self.__dict__["_pdf_held"] = value
 
     def prepare_value(self, value: Any) -> PreparedValue:
         """

@@ -285,11 +285,16 @@ def test_reject_image_stream_without_bytes(
 def test_none_leaves_value(request, template, key, value):
     # which the schema rejected
     obj = PdfWrapper(request.getfixturevalue(template)).fill({key: value})
+    output = obj.read()
 
     validate(instance={key: None}, schema=obj.schema)
     obj.fill({key: None})
 
+    # the wrapper kept it too, where it became None
+    assert obj.data[key] == value
     assert PdfWrapper(obj.read()).data[key] == value
+    # and the field isn't written again
+    assert obj.read() == output
 
 
 def test_unreadable_image_keeps_os_error_details(
@@ -326,3 +331,105 @@ def test_reject_preserve_aspect_ratio(
         f"Image field 'image_1' property 'preserve_aspect_ratio' {message}"
     )
     assert widget.preserve_aspect_ratio is False
+
+
+@pytest.mark.parametrize("reopen", [False, True], ids=["filled", "read"])
+@pytest.mark.parametrize(
+    ("template", "key", "filled", "assigned"),
+    [
+        ("template_stream", "test", "kept", "pending"),
+        ("template_stream", "check", True, False),
+        ("template_with_radiobutton_stream", "radio_1", 1, 0),
+        ("sample_template_with_dropdown", "dropdown_1", 2, 0),
+    ],
+)
+def test_assigning_none_puts_back_pdf_value(
+    request, template, key, filled, assigned, reopen, assert_widgets_match_output
+):
+    # the wrapper read None, while the PDF kept its value, which this wrapper
+    # filled, or which it read when it was opened
+    obj = PdfWrapper(request.getfixturevalue(template)).fill({key: filled})
+    if reopen:
+        obj = PdfWrapper(obj.read())
+    obj.widgets[key].value = assigned
+    obj.widgets[key].value = None
+
+    assert obj.data[key] == filled
+    obj.fill({})
+    assert obj.data[key] == PdfWrapper(obj.read()).data[key] == filled
+    assert_widgets_match_output(obj)
+
+
+def test_assigning_none_to_field_without_value(template_stream):
+    obj = PdfWrapper(template_stream)
+    obj.widgets["test"].value = "pending"
+    obj.widgets["test"].value = None
+    obj.fill({})
+
+    assert obj.data["test"] is PdfWrapper(obj.read()).data["test"] is None
+
+
+def test_assigning_none_cancels_pending_image(
+    sample_template_with_image_field, image_samples
+):
+    obj = PdfWrapper(sample_template_with_image_field)
+    obj.widgets["image_1"].value = os.path.join(image_samples, "sample_image.jpg")
+    obj.widgets["image_1"].value = None
+    obj.fill({})
+
+    # not drawn, so the field is still there
+    assert "image_1" in PdfWrapper(obj.read()).widgets
+
+
+def test_failed_choices_keep_pdf_selection(sample_template_with_dropdown, monkeypatch):
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    error = RuntimeError("injected")
+
+    def fail(*_args):
+        raise error
+
+    monkeypatch.setattr("PyPDFForm.lib.hooks.update_dropdown_choices", fail)
+    widget = obj.widgets["dropdown_1"]
+    # moves the selection, and the one the PDF holds, which a failed write reverts
+    widget.choices = ["foobar", "x"]
+    with pytest.raises(RuntimeError):
+        obj.read()
+    monkeypatch.undo()
+    widget.value = None
+
+    assert widget.choices == ("foo", "bar", "foobar", " ")
+    assert obj.data["dropdown_1"] == PdfWrapper(obj.read()).data["dropdown_1"] == 2
+
+
+def test_assigning_none_after_new_choices(
+    sample_template_with_dropdown, assert_widgets_match_output
+):
+    # the PDF's selection, "foobar", moves with the choices before they're written
+    obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 2})
+    widget = obj.widgets["dropdown_1"]
+    widget.choices = ["foobar", "x"]
+    widget.value = 1
+    widget.value = None
+
+    assert widget.value == 0
+    assert PdfWrapper(obj.read()).data["dropdown_1"] == 0
+    assert_widgets_match_output(obj)
+
+
+def test_assigning_none_after_choices_select_pdf_value(sample_template_with_dropdown):
+    # the PDF's value matches no option, so nothing is selected, until new
+    # choices have it, which reading the PDF back finds
+    with Pdf.open(BytesIO(sample_template_with_dropdown)) as pdf:
+        for field in pdf.Root.AcroForm.Fields:
+            if str(field.get("/T")) == "dropdown_1":
+                field.V = String("zzz")
+        stream = save(pdf)
+    obj = PdfWrapper(stream)
+    widget = obj.widgets["dropdown_1"]
+    assert widget.value is None
+    widget.choices = ["a", "zzz"]
+    obj.read()
+    widget.value = 0
+    widget.value = None
+
+    assert widget.value == PdfWrapper(obj.read()).data["dropdown_1"] == 1

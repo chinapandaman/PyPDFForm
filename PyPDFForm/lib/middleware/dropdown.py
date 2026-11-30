@@ -183,8 +183,9 @@ class Dropdown(Widget):
 
         Replacing the choices moves the selection to the option that
         `follow_selection` finds, or clears it, as `_move_dropdown_selection`
-        does in the PDF. The previous value is kept as a committed value, so
-        a failed read restores it with the choices.
+        does in the PDF, and so does the selection the PDF holds, which
+        assigning None puts back. The previous values are kept as committed
+        values, so a failed read restores them with the choices.
 
         Args:
             name (str): The name of the attribute.
@@ -198,6 +199,12 @@ class Dropdown(Widget):
             if index != self.value:
                 self._committed_values.setdefault("_value", self.value)
                 self.__dict__["_value"] = index
+            # the PDF's selection moves the same way when the choices are written
+            held = self.__dict__.get("_pdf_held")
+            moved = self.follow_selection(held, options, self.options)
+            if moved != held:
+                self._committed_values.setdefault("_pdf_held", held)
+                self.__dict__["_pdf_held"] = moved
 
     def prepare_property(self, name: str, value: Any) -> tuple[Any, Any]:
         """
@@ -298,9 +305,10 @@ class Dropdown(Widget):
             InvalidInputError: If the value is neither an integer nor a
                 string, which is also a `TypeError`, or an integer index is
                 outside the current choices, or a string matches options that
-                differ, which is also a `ValueError`.
+                differ, which is also a `ValueError`. None puts back the
+                selection the PDF holds, as `assign_value` describes.
         """
-        self.apply_value(self.prepare_value(self.check_value(value)))
+        self.assign_value(value)
 
     @property
     def options(self) -> tuple[DropdownOption, ...]:

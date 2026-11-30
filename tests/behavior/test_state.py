@@ -139,16 +139,16 @@ def test_failed_hook_reverts_dropdown_selection(
     assert_widgets_match_output(obj)
 
 
-def test_new_choices_keep_assigned_none(sample_template_with_dropdown):
+def test_new_choices_follow_assigned_none(sample_template_with_dropdown):
     obj = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 1})
+    obj.widgets["dropdown_1"].value = 3
     obj.widgets["dropdown_1"].value = None
     obj.widgets["dropdown_1"].choices = ["bar", "foo"]
     output = obj.read()
 
-    # assigning without filling changes only the wrapper, and reading doesn't
-    # replace it with the PDF's selection
-    assert obj.data["dropdown_1"] is None
-    assert PdfWrapper(output).data["dropdown_1"] == 0
+    # None puts back the PDF's selection, "bar", which the new choices move,
+    # in the wrapper as in the PDF, where the wrapper read None
+    assert obj.data["dropdown_1"] == PdfWrapper(output).data["dropdown_1"] == 0
 
 
 def test_assigned_choices_are_a_snapshot(
