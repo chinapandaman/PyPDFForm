@@ -7,7 +7,7 @@ from pypdf import PdfReader, apply_configuration, get_configuration
 
 from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfWrapper
 from PyPDFForm.lib.coordinate import check_coordinate_grid
-from tests.support.builders import page_with_content
+from tests.support.builders import blank_pdf, page_with_content
 from tests.support.checks import assert_error_category
 
 
@@ -177,6 +177,8 @@ def test_grid_draws_the_labels_it_counts(size, margin, labels):
             2.36,
             "not 2,002,762 on page 2",
         ),
+        # a page without content: 87,025 labels
+        (PdfWrapper(blank_pdf("1.7")), 1.22, "not 2,008,680 on page 1"),
         # the grid fits alone, but not with the page's 11,910 tokens
         (
             PdfWrapper(
