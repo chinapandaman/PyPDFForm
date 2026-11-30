@@ -321,6 +321,14 @@ def change_widgets(stream, changes):
         return save(pdf)
 
 
+def move_states_into_stream(annot):
+    # the widget's appearance (/AP) becomes its /Off appearance stream, which
+    # gets the normal appearance (/N) as an entry of its own
+    stream = annot.AP.N.Off
+    stream.N = annot.AP.N
+    annot.AP = stream
+
+
 def with_option_states(stream, make_states):
     # the second widget on the first page gets the normal appearance (/N)
     # that make_states makes with the PDF, such as an array of states

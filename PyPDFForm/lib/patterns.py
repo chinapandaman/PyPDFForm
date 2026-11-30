@@ -9,7 +9,7 @@ for updating these widgets, and resolves the entries that a field inherits from
 its ancestors and the AcroForm, such as its default appearance and flags.
 """
 
-from typing import Any, NamedTuple, Optional, Sequence, Tuple, cast
+from typing import Any, List, NamedTuple, Optional, Sequence, Tuple, cast
 
 from pypdf.generic import (
     ArrayObject,
@@ -159,7 +159,8 @@ def _get_states(annot: DictionaryObject) -> list:
     They are the keys of its normal appearance (`/N`) when it is a dictionary
     of states, or the elements of `/N` when it is an array. A widget without
     an appearance dictionary (`/AP`), or whose `/N` is missing, a stream, or
-    any other object, has none.
+    any other object, has none. An `/AP` that is a stream isn't an appearance
+    dictionary, even when it has an `/N` entry, since output removes it.
 
     Args:
         annot (DictionaryObject): The checkbox or radio button annotation.
@@ -168,7 +169,9 @@ def _get_states(annot: DictionaryObject) -> list:
         list: The states, which can include `/Off`.
     """
     appearance = get_dictionary(annot, AP)
-    normal = get_entry(appearance, N) if appearance is not None else None
+    if appearance is None or isinstance(appearance, StreamObject):
+        return []
+    normal = get_entry(appearance, N)
     if isinstance(normal, ArrayObject) or (
         isinstance(normal, DictionaryObject) and not isinstance(normal, StreamObject)
     ):
@@ -177,14 +180,33 @@ def _get_states(annot: DictionaryObject) -> list:
     return []
 
 
+def _get_on_states(annot: DictionaryObject) -> List[NameObject]:
+    """
+    Gets the appearance states that check a checkbox or select a radio button.
+
+    They are the widget's states, as `_get_states` gives them, other than
+    `/Off`, that are names, or strings that spell one, such as `(/b)`. An
+    array element that is an indirect reference, a number, or a string that
+    doesn't spell a name, such as `(Yes)`, isn't one.
+
+    Args:
+        annot (DictionaryObject): The checkbox or radio button annotation.
+
+    Returns:
+        List[NameObject]: The states, in the order they are stored.
+    """
+    return [
+        NameObject(each)
+        for each in _get_states(annot)
+        if isinstance(each, str) and each.startswith("/") and each != Off
+    ]
+
+
 def get_on_state(annot: DictionaryObject) -> Optional[NameObject]:
     """
     Gets the appearance state that checks a checkbox or selects a radio button.
 
-    It is the first of the widget's states, as `_get_states` gives them,
-    other than `/Off`, that is a name, or a string that spells one, such as
-    `(/b)`. An array element that is an indirect reference or a number isn't
-    one.
+    It is the first of the states that `_get_on_states` gives.
 
     Args:
         annot (DictionaryObject): The checkbox or radio button annotation.
@@ -192,14 +214,8 @@ def get_on_state(annot: DictionaryObject) -> Optional[NameObject]:
     Returns:
         Optional[NameObject]: The state, or None when the widget has none.
     """
-    return next(
-        (
-            NameObject(each)
-            for each in _get_states(annot)
-            if isinstance(each, str) and each.startswith("/") and each != Off
-        ),
-        None,
-    )
+    states = _get_on_states(annot)
+    return states[0] if states else None
 
 
 def update_checkbox_value(annot: DictionaryObject, check: bool = False) -> None:
@@ -211,26 +227,37 @@ def update_checkbox_value(annot: DictionaryObject, check: bool = False) -> None:
     on state that `get_on_state` gives. For an unchecked value, it selects
     `/Off`, even when the checkbox has no `/Off` state, so viewers draw no
     appearance for it. A checkbox without an on state loses its appearance
-    (AP), so PDF viewers draw it from its value, and is checked with its own
-    value when that is a name other than `/Off`, or else `/Yes`.
+    (AP), so PDF viewers draw it from its value. It is checked with the
+    first name other than `/Off` among its own value and the value of the
+    field it belongs to, as `get_widget_field` describes, or else `/Yes`, and
+    that field is given the value too, since viewers and other libraries
+    read it there.
 
     Args:
         annot (DictionaryObject): The checkbox annotation dictionary.
         check (bool): True to check the checkbox, False to uncheck it. Defaults to False.
     """
     state = get_on_state(annot)
+    field = None
     if state is None:
         if AP in annot:
             del annot[AP]
-        value = get_entry(annot, V)
-        state = (
-            value if isinstance(value, NameObject) and value != Off else NameObject(Yes)
+        field = get_widget_field(annot)
+        state = next(
+            (
+                value
+                for value in (get_entry(annot, V), get_entry(field, V))
+                if isinstance(value, NameObject) and value != Off
+            ),
+            NameObject(Yes),
         )
     if not check:
         state = NameObject(Off)
 
     annot[NameObject(AS)] = state
     annot[NameObject(V)] = state
+    if field is not None:
+        field[NameObject(V)] = state
 
 
 def get_checkbox_value(annot: DictionaryObject) -> bool | None:
@@ -304,12 +331,13 @@ def get_radio_value(annot: DictionaryObject) -> bool:
     """
     Retrieves the boolean value of a radio button annotation.
 
-    This function iterates through the appearance states of the radio button
-    annotation, as `_get_states` gives them. If the value (V) of the field it
+    This function iterates through the on states of the radio button
+    annotation, as `_get_on_states` gives them, so an option reads as
+    selected only when filling can select it. If the value (V) of the field it
     belongs to, as `get_widget_field` describes, matches any of these
-    appearance states other than `/Off`, it means the radio button is
-    selected, and True is returned. Otherwise, False is returned, also for a
-    radio button without states. A field without a value of its
+    states, it means the radio button is selected, and True is returned.
+    Otherwise, False is returned, also for a radio button without on states.
+    A field without a value of its
     own takes the one inherited from the fields above it, as
     `resolve_inherited_entry` resolves it, and a `/Parent` cycle before a
     value is found reads as no value.
@@ -321,7 +349,7 @@ def get_radio_value(annot: DictionaryObject) -> bool:
         bool: True if the radio button is selected, False otherwise.
     """
     value = _get_inherited_value(get_widget_field(annot), V)
-    return any(each != Off and value == each for each in _get_states(annot))
+    return any(value == each for each in _get_on_states(annot))
 
 
 def update_dropdown_value(
