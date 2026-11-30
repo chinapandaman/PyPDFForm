@@ -57,7 +57,8 @@ from ..constants import (
     XObject,
 )
 from ..constants import Type as PdfType
-from .base import Field
+from ..middleware.signature import Signature
+from .base import REQUIRED_FIELD_ARGUMENTS, Field
 from .base import Widget as BaseWidget
 
 
@@ -344,6 +345,13 @@ class SignatureField(Field):
         width (Optional[float]): The width of the signature field.
         height (Optional[float]): The height of the signature field.
     """
+
+    MIDDLEWARE = Signature
+    ARGUMENT_RULES = {
+        **Field.ARGUMENT_RULES,
+        **{name: Signature.PROPERTY_RULES[name] for name in ("width", "height")},
+    }
+    NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
 
     _widget_class: Type[SignatureWidget] = SignatureWidget
 

@@ -5,8 +5,15 @@ from io import BytesIO
 import pytest
 from pikepdf import Dictionary, Name, Pdf
 
-from PyPDFForm import Annotations, PdfArray, PdfWrapper, RawElements
-from tests.support.checks import get_link_targets
+from PyPDFForm import (
+    Annotations,
+    Fields,
+    InvalidInputError,
+    PdfArray,
+    PdfWrapper,
+    RawElements,
+)
+from tests.support.checks import assert_error_category, get_link_targets
 
 
 def test_link_page_destinations(template_stream):
@@ -84,9 +91,14 @@ def test_link_page_destinations(template_stream):
 def test_invalid_link_page(template_stream):
     form = PdfWrapper(template_stream)
     stream = form.read()
-    for page_number, page in ((1, 0), (1, 4), (9, 4)):
+    for page_number, page, argument, value in (
+        (1, 0, "page", 0),
+        (1, 4, "page", 4),
+        (9, 4, "page_number", 9),
+    ):
         with pytest.raises(
-            ValueError, match=rf"Link page {page} must satisfy 1 <= page <= 3\."
+            ValueError,
+            match=rf"^LinkAnnotation at index 1 argument '{argument}' must be a page of the PDF, from 1 to 3, not {value}\.$",
         ):
             form.annotate(
                 [
@@ -96,3 +108,147 @@ def test_invalid_link_page(template_stream):
             )
 
         assert form.read() == stream
+
+
+@pytest.mark.parametrize(
+    ("annotation", "builtin", "message"),
+    [
+        (
+            Annotations.TextAnnotation(4, 100, 100),
+            ValueError,
+            (
+                "TextAnnotation at index 1 argument 'page_number' must be a page of "
+                "the PDF, from 1 to 3, not 4"
+            ),
+        ),
+        (
+            Annotations.TextAnnotation(1, "100", 100),  # type: ignore
+            TypeError,
+            (
+                "TextAnnotation at index 1 argument 'x' must be an integer or float, "
+                "not str"
+            ),
+        ),
+        (
+            Annotations.TextAnnotation(1, 100, 100, contents=None),  # type: ignore
+            TypeError,
+            "TextAnnotation at index 1 argument 'contents' cannot be None",
+        ),
+        (
+            Annotations.TextAnnotation(1, 100, 100, title=5),  # type: ignore
+            TypeError,
+            "TextAnnotation at index 1 argument 'title' must be a string, not int",
+        ),
+        (
+            Annotations.TextAnnotation(1, 100, 100, icon="Note"),
+            ValueError,
+            (
+                "TextAnnotation at index 1 argument 'icon' must be one of '/Note', "
+                "'/Comment', '/Help', '/Key', or '/Insert', not 'Note'"
+            ),
+        ),
+        (
+            Annotations.HighlightAnnotation(1, 100, 100, width=-1),
+            ValueError,
+            (
+                "HighlightAnnotation at index 1 argument 'width' must be at least 0, "
+                "not -1"
+            ),
+        ),
+        (
+            Annotations.RubberStampAnnotation(1, 100, 100, name="/Custom"),
+            ValueError,
+            (
+                "RubberStampAnnotation at index 1 argument 'name' must be one of "
+                "'/Approved', '/Experimental', '/NotApproved', '/AsIs', '/Expired', "
+                "'/NotForPublicRelease', '/Confidential', '/Final', '/Sold', "
+                "'/Departmental', '/ForComment', '/TopSecret', '/Draft', or "
+                "'/ForPublicRelease', not '/Custom'"
+            ),
+        ),
+        (
+            Annotations.LinkAnnotation(1, 100, 100, uri="https://a", page=2),
+            ValueError,
+            (
+                "LinkAnnotation at index 1 must have exactly one of 'uri' and 'page', "
+                "but has both"
+            ),
+        ),
+        (
+            Annotations.LinkAnnotation(1, 100, 100),
+            ValueError,
+            (
+                "LinkAnnotation at index 1 must have exactly one of 'uri' and 'page', "
+                "but has neither"
+            ),
+        ),
+        (
+            Annotations.LinkAnnotation(1, 100, 100, page=2.0),  # type: ignore
+            TypeError,
+            "LinkAnnotation at index 1 argument 'page' must be an integer, not float",
+        ),
+    ],
+)
+def test_reject_annotation_argument(template_stream, annotation, builtin, message):
+    form = PdfWrapper(template_stream)
+    stream = form.read()
+
+    with pytest.raises(InvalidInputError) as error:
+        form.annotate([Annotations.TextAnnotation(1, 100, 100), annotation])
+
+    assert_error_category(error.value, InvalidInputError, builtin)
+    assert str(error.value) == f"{message}."
+    assert form.read() == stream
+
+
+@pytest.mark.parametrize(
+    ("annotations", "message"),
+    [
+        (
+            Annotations.TextAnnotation(1, 100, 100),
+            (
+                "annotate argument 'annotations' must be a list, tuple, or other "
+                "iterable, not TextAnnotation"
+            ),
+        ),
+        (
+            [Fields.TextField("new", 1, 100, 100)],
+            (
+                "annotate argument 'annotations' item 0 must be an annotation, such as "
+                "Annotations.TextAnnotation, not TextField"
+            ),
+        ),
+    ],
+)
+def test_reject_annotations_argument(template_stream, annotations, message):
+    form = PdfWrapper(template_stream)
+
+    with pytest.raises(InvalidInputError) as error:
+        form.annotate(annotations)
+
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value) == f"{message}."
+
+
+def test_annotation_argument_boundaries(template_stream):
+    form = PdfWrapper(template_stream).annotate(
+        [
+            Annotations.TextAnnotation(
+                3, -10, 0, width=0, height=0, icon=Annotations.TextAnnotation.key_icon
+            ),
+            Annotations.LinkAnnotation(1, 70, 705, 95, 20, page=3),
+            Annotations.RubberStampAnnotation(
+                2, 100, 100, name=Annotations.RubberStampAnnotation.for_public_release
+            ),
+        ]
+    )
+
+    with Pdf.open(BytesIO(form.read())) as pdf:
+        assert [
+            [
+                str(annot.Subtype)
+                for annot in page.get("/Annots", [])
+                if annot.Subtype != "/Widget"
+            ]
+            for page in pdf.pages
+        ] == [["/Link"], ["/Stamp"], ["/Text"]]

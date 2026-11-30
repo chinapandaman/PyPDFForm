@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
+# pylint: disable=R0801
 """
 Contains the RawEllipse class, which represents an ellipse that can be drawn
 directly onto a PDF page defined by its bounding box.
 """
 
 from ..constants import DEFAULT_FONT_COLOR
+from ..middleware.rules import Arguments, Color, Integer, Number
 
 
-class RawEllipse:
+class RawEllipse(Arguments):
     """
     Represents an ellipse object intended for direct drawing onto a specific page
     of a PDF document defined by its bounding box coordinates.
@@ -15,6 +17,17 @@ class RawEllipse:
     This class encapsulates the necessary information (bounding box corners,
     page number, color, and fill color) to render an ellipse on a PDF page.
     """
+
+    ARGUMENT_RULES = {
+        "page_number": Integer(minimum=1),
+        "x1": Number(),
+        "y1": Number(),
+        "x2": Number(),
+        "y2": Number(),
+        "color": Color(),
+        "fill_color": Color(),
+    }
+    NULLABLE_ARGUMENTS = frozenset({"fill_color"})
 
     def __init__(
         self,

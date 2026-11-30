@@ -13,6 +13,7 @@ from typing import Optional
 from pypdf.generic import NameObject, TextStringObject
 
 from ..constants import T
+from ..middleware.rules import OneOf, String
 from .base import Annotation
 
 
@@ -33,7 +34,9 @@ class TextAnnotation(Annotation):
         key_icon (str): The identifier for a "Key" icon.
         insert_icon (str): The identifier for an "Insert" icon.
         title (Optional[str]): The title to be displayed in the annotation's title bar.
-        icon (Optional[str]): The name of the icon to be used for the annotation's appearance.
+        icon (Optional[str]): The icon to be used for the annotation's
+            appearance, one of the icons above. Defaults to None, which
+            viewers show as the "Note" icon.
     """
 
     _annotation_type: str = "/Text"
@@ -43,6 +46,13 @@ class TextAnnotation(Annotation):
     help_icon: str = "/Help"
     key_icon: str = "/Key"
     insert_icon: str = "/Insert"
+
+    ARGUMENT_RULES = {
+        **Annotation.ARGUMENT_RULES,
+        "title": String(),
+        "icon": OneOf(note_icon, comment_icon, help_icon, key_icon, insert_icon),
+    }
+    NULLABLE_ARGUMENTS = frozenset({"title", "icon"})
 
     title: Optional[str] = None
     icon: Optional[str] = None

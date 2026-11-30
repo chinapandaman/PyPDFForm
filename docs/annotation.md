@@ -2,6 +2,8 @@
 
 PyPDFForm supports adding non-form-field annotations to PDFs.
 
+Every annotation is checked before any annotation is added. A page the PDF doesn't have, or a value of the wrong type or out of range, raises an `InvalidInputError` that names the annotation by its position in the list, and no annotation is added.
+
 This section uses [this PDF](pdfs/sample_template.pdf) as an example.
 
 Understanding [the PDF coordinate system](coordinate.md) is necessary for this section.
@@ -102,7 +104,7 @@ Text annotations appear as sticky notes on a PDF.
 
 ## Create link annotations
 
-A link annotation opens a destination when clicked. The destination can be a URI or another page in the same PDF.
+A link annotation opens a destination when clicked. The destination can be a URI or another page in the same PDF. Set exactly one of `uri` and `page`.
 
 === "Library"
     === "URI"

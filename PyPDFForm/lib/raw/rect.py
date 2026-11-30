@@ -6,9 +6,10 @@ directly onto a PDF page at specified coordinates and dimensions.
 """
 
 from ..constants import DEFAULT_FONT_COLOR
+from ..middleware.rules import Arguments, Color, Integer, Number
 
 
-class RawRectangle:
+class RawRectangle(Arguments):
     """
     Represents a rectangle object intended for direct drawing onto a specific page
     of a PDF document at specified coordinates and size.
@@ -16,6 +17,17 @@ class RawRectangle:
     This class encapsulates the necessary information (position, size, color,
     and fill color) to render a rectangle on a PDF page.
     """
+
+    ARGUMENT_RULES = {
+        "page_number": Integer(minimum=1),
+        "x": Number(),
+        "y": Number(),
+        "width": Number(minimum=0),
+        "height": Number(minimum=0),
+        "color": Color(),
+        "fill_color": Color(),
+    }
+    NULLABLE_ARGUMENTS = frozenset({"fill_color"})
 
     def __init__(
         self,

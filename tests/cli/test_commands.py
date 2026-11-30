@@ -252,3 +252,37 @@ def test_cli_integer_in_additional_properties(tmp_path):
 
     assert data == [{"test": {"new_key": "new", "index": 1}}]
     assert type(data[0]["test"]["index"]) is int
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize("button_style", ["star", "diamond"])
+def test_cli_create_checkbox_button_style(template_stream, tmp_path, button_style):
+    path = tmp_path / "input.pdf"
+    path.write_bytes(template_stream)
+    output = tmp_path / "output.pdf"
+
+    result = CliRunner().invoke(
+        cli_app,
+        [
+            "create",
+            "field",
+            str(path),
+            "--type",
+            "check",
+            "--name",
+            "new",
+            "--page_number",
+            "1",
+            "--x",
+            "9",
+            "--y",
+            "9",
+            "--button_style",
+            button_style,
+            "-o",
+            str(output),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "new" in PdfWrapper(str(output)).widgets

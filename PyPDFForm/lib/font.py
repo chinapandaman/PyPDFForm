@@ -469,6 +469,29 @@ def _get_new_font_name(fonts: dict) -> str:
     return f"{FONT_NAME_PREFIX}{n}"
 
 
+def get_font_resource_names(pdf: bytes) -> set:
+    """
+    Gets the names of the font resources in a PDF document's AcroForm.
+
+    These are the names a default appearance (`/DA`) can use, written as it
+    uses them, such as `/Helv` or `/My#20Font`.
+
+    Args:
+        pdf (bytes): The PDF file data.
+
+    Returns:
+        set: The resource names, empty if the AcroForm has no font resources.
+    """
+    reader = PdfReader(BytesIO(pdf))
+    try:
+        fonts = reader.root_object[AcroForm][DR][Font]
+    except KeyError:
+        return set()
+
+    # pypdf decodes escapes in names, such as #20 for a space
+    return {NameObject(key).renumber().decode() for key in fonts}
+
+
 def get_all_available_fonts(pdf: bytes) -> dict:
     """
     Retrieves all available fonts from a PDF document's AcroForm.

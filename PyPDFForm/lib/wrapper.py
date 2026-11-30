@@ -44,6 +44,7 @@ from .adapter import (
     fp_or_f_obj_or_stream_to_stream,
     readable,
 )
+from .annotations import AnnotationTypes
 from .constants import (
     CHOICES_HOOK,
     FEATURE_HOOKS,
@@ -51,19 +52,24 @@ from .constants import (
     FULL_NAME_RENAME_MESSAGE,
     JAVASCRIPT_HOOKS,
 )
-from .coordinate import generate_coordinate_grid
+from .coordinate import check_coordinate_grid, generate_coordinate_grid
 from .deprecation import reject_unsupported_kwargs
 from .egress import (
     appearance_streams_handler,
     sync_acroform_fields,
     write_path,
 )
-from .errors import InvalidOperationNotImplementedError
+from .errors import (
+    InvalidInputValueError,
+    InvalidOperationNotImplementedError,
+    field_label,
+)
 from .field_tree import remove_widgets_by_keys, share_inline_fields
 from .filler import fill
 from .font import (
     add_font_metrics,
     get_all_available_fonts,
+    get_font_resource_names,
     register_font_acroform,
     temporary_font_registration,
     validate_font,
@@ -74,7 +80,9 @@ from .hooks import (
     check_cleared_selections,
     trigger_widget_hooks,
 )
+from .middleware.rules import Color, Number, check_placements
 from .patterns import is_unchanged, record_pdf_value
+from .raw import RawText, RawTypes
 from .template import (
     build_widgets,
     create_annotations,
@@ -92,6 +100,7 @@ from .utils import (
     get_catalog_version,
     get_newest_version,
     get_output_version,
+    get_page_count,
     get_page_streams,
     get_required_version,
     get_version,
@@ -106,16 +115,14 @@ from .watermark import (
 from .widgets import (
     CheckBoxField,
     DropdownField,
+    FieldTypes,
     ImageField,
     RadioGroup,
     SignatureField,
 )
 
 if TYPE_CHECKING:
-    from .annotations import AnnotationTypes
     from .assets.blank import BlankPage
-    from .raw import RawTypes
-    from .widgets import FieldTypes
 
 
 class PdfWrapper:
@@ -948,26 +955,49 @@ class PdfWrapper:
             for widget in widgets
             if any(hook == FONT_HOOK for hook, _ in widget.hooks_to_trigger)
         }
-        if font_widgets:
-            available_fonts = self._ensure_available_fonts_loaded()
-            for widget in font_widgets.values():
-                widget.hooks_to_trigger = [
-                    (
-                        hook,
-                        FontChange(
-                            value,
-                            available_fonts[value]
-                            if value in available_fonts
-                            and value not in available_fonts.values()
-                            else None,
-                        )
-                        if hook == FONT_HOOK
-                        else value,
-                    )
-                    for hook, value in widget.hooks_to_trigger
-                ]
+        for widget in font_widgets.values():
+            widget.hooks_to_trigger = [
+                (
+                    hook,
+                    FontChange(value, self._font_resource(value))
+                    if hook == FONT_HOOK
+                    else value,
+                )
+                for hook, value in widget.hooks_to_trigger
+            ]
 
         return font_widgets
+
+    def _page_count(self) -> int:
+        """
+        Counts the pages of the PDF, for the operations that check pages.
+
+        Returns:
+            int: The number of pages, 0 for a wrapper without a PDF.
+        """
+
+        return get_page_count(self._stream)
+
+    def _font_resource(self, name: str) -> str | None:
+        """
+        Looks up the resource name of the registered font or font of the PDF
+        with a name.
+
+        A name that is itself the resource name of a font, such as `/Helv`,
+        isn't looked up, so it is used as a resource name.
+
+        Args:
+            name (str): The font's name, as assigned to a field's `font`.
+
+        Returns:
+            str | None: The resource name, such as `/F1`, or None if no
+                registered font or font of the PDF has the name.
+        """
+
+        available_fonts = self._ensure_available_fonts_loaded()
+        if name in available_fonts and name not in available_fonts.values():
+            return available_fonts[name]
+        return None
 
     def _read_back(self, stream: bytes, font_widgets: dict, chosen: dict) -> dict:
         """
@@ -1109,8 +1139,20 @@ class PdfWrapper:
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
+
+        Raises:
+            InvalidInputError: If the color isn't three numbers from 0 to 1,
+                the margin isn't a number greater than 0, or the margin is so
+                small that the grid would have more than 100,000 coordinate
+                labels on the PDF, or more content stream tokens on a page
+                than pypdf parses. The error is also a `TypeError` for a value
+                of the wrong type and a `ValueError` otherwise.
         """
 
+        color = Color().check(color, "generate_coordinate_grid argument 'color'")
+        subject = "generate_coordinate_grid argument 'margin'"
+        Number(exclusive_minimum=0).check(margin, subject)
+        check_coordinate_grid(self._stream, margin, subject)
         self._stream = generate_coordinate_grid(self._read(), color, margin)
 
         return self
@@ -1218,14 +1260,33 @@ class PdfWrapper:
         annotations/sticky notes) to the PDF pages. The annotation objects are
         converted to PDF dictionaries and appended to the target pages.
 
+        Every argument of every annotation, including its page, is checked
+        before any annotation is added, so an annotation that can't be added
+        adds none.
+
         Args:
             annotations (Sequence[AnnotationTypes]): A list of annotation objects
                 to be added to the PDF.
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
+
+        Raises:
+            InvalidInputError: If an item isn't an annotation, an argument is of
+                the wrong type or out of range, a page isn't a page of the PDF,
+                or a link doesn't have exactly one of `uri` and `page`. The
+                error names the annotation by its position and is also a
+                `TypeError` for a value of the wrong type and a `ValueError`
+                otherwise.
         """
 
+        annotations = check_placements(
+            annotations,
+            AnnotationTypes,
+            "annotate argument 'annotations'",
+            "an annotation, such as Annotations.TextAnnotation",
+            self._page_count,
+        )
         self._stream = create_annotations(self._read(), annotations)
 
         return self
@@ -1240,8 +1301,12 @@ class PdfWrapper:
         separately because each constructs a different PDF annotation; checkboxes
         and radio groups are grouped together because they share ReportLab button
         handling; multiple dropdown fields are routed through the general creation
-        path. If creating any group raises, the PDF and widgets are restored, so
-        no field is created.
+        path. Every argument of every field, including its page, is checked
+        before any field is created. Changes that apply to created fields, such
+        as their fonts, are then applied, so a font that isn't available fails
+        here rather than in `read()`. If creating any group or applying these
+        changes raises, the PDF and widgets are restored, so no field is
+        created.
 
         Args:
             fields (Sequence[FieldTypes]): A list of field definition objects
@@ -1249,7 +1314,24 @@ class PdfWrapper:
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
+
+        Raises:
+            InvalidInputError: If an item isn't a field, an argument is of the
+                wrong type or out of range, a page isn't a page of the PDF, a
+                radio group's `x` and `y` have different lengths, or a font
+                isn't a registered font, a font of the PDF, or the resource name
+                of a font of the PDF. The error names the field and is also a
+                `TypeError` for a value of the wrong type and a `ValueError`
+                otherwise.
         """
+
+        fields = check_placements(
+            fields,
+            FieldTypes,
+            "bulk_create_fields argument 'fields'",
+            "a field, such as Fields.TextField",
+            self._page_count,
+        )
 
         needs_separate_creation = [
             CheckBoxField,
@@ -1283,8 +1365,49 @@ class PdfWrapper:
             ]:
                 if each:
                     self._bulk_create_fields(each)
+            # applies the queued changes of the created fields, such as fonts
+            self._read()
 
         return self
+
+    def _check_font_resources(self, widgets: list) -> None:
+        """
+        Checks that each font resource name given to a created field exists.
+
+        A font is looked up as `_font_resource` describes, as the font change
+        does, so a registered font is found by its name, even one starting
+        with a slash. A font starting with a slash that isn't found is used as
+        the resource name in the field's default appearance, so it must be a
+        font resource of the PDF's AcroForm, or the font the created field
+        already uses, which its own appearance provides. Other fonts that
+        aren't found are rejected when the font change is applied. This runs
+        after the fields are created and before their changes are queued.
+
+        Args:
+            widgets (list): The creation widgets of the created fields.
+
+        Raises:
+            InvalidInputError: If such a font is neither. It is also a
+                `ValueError`.
+        """
+
+        resources = None
+        for widget in widgets:
+            for name, font in widget.hook_params:
+                if name != "font" or not font.startswith("/"):
+                    continue
+                created = self.widgets[widget.name]
+                if font == created.font or self._font_resource(font) is not None:
+                    continue
+                if resources is None:
+                    resources = get_font_resource_names(self._stream)
+                if font not in resources:
+                    msg = (
+                        f"{field_label(widget.name, created)} argument 'font' must "
+                        "be a registered font, a font of the PDF, or the resource "
+                        f"name of a font of the PDF, not {font!r}."
+                    )
+                    raise InvalidInputValueError(msg)
 
     def _bulk_create_fields(self, fields: Sequence[FieldTypes]) -> PdfWrapper:
         """
@@ -1332,6 +1455,7 @@ class PdfWrapper:
         )
 
         self._init_helper()
+        self._check_font_resources(widgets)
 
         for widget in widgets:
             for k, v in widget.hook_params:
@@ -1462,19 +1586,48 @@ class PdfWrapper:
         unchanged. Registered fonts stay in the AcroForm resources and are not
         embedded again.
 
+        Every argument of every element, including its page, the font of text,
+        and the data of an image, is checked before anything is drawn, so an
+        element that can't be drawn draws none. If drawing still fails, such as
+        for image data that isn't an image, the PDF and the widgets' pending
+        changes are restored before the error is raised.
+
         Args:
             elements (Sequence[RawTypes]): A list of raw elements to draw (e.g., [RawText(...), RawImage(...)]).
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
+
+        Raises:
+            InvalidInputError: If an item isn't a raw element, an argument is of
+                the wrong type or out of range, a page isn't a page of the PDF,
+                the font of text is neither a registered font nor a standard
+                PDF font, or reading an image doesn't give bytes. The error
+                names the element by its position and is also a `TypeError`
+                for a value of the wrong type and a `ValueError` otherwise.
+            OSError: If an image path can't be opened, such as
+                `FileNotFoundError`.
         """
 
-        with temporary_font_registration(self._font_register_events) as font_mapping:
-            watermarks = create_watermarks_and_draw(
-                self._read(), [each.to_draw for each in elements], font_mapping
-            )
+        elements = check_placements(
+            elements,
+            RawTypes,
+            "draw argument 'elements'",
+            "a raw element, such as RawElements.RawText",
+            self._page_count,
+        )
+        with self._restore_on_failure():
+            with temporary_font_registration(
+                self._font_register_events
+            ) as font_mapping:
+                for i, each in enumerate(elements):
+                    if isinstance(each, RawText):
+                        each.check_font(i, font_mapping)
+                watermarks = create_watermarks_and_draw(
+                    self._read(), [each.to_draw for each in elements], font_mapping
+                )
 
-        self._stream = merge_watermarks_with_pdf(self._read(), watermarks)
+            self._stream = merge_watermarks_with_pdf(self._read(), watermarks)
 
         return self
 

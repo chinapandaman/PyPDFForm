@@ -4,6 +4,8 @@ The most common tool for creating PDF form fields is Adobe Acrobat, and a tutori
 
 PyPDFForm also allows creating PDF form fields on existing PDFs programmatically.
 
+Every field is checked before any field is created. A page the PDF doesn't have, or a value of the wrong type or out of range, raises an `InvalidInputError` that names the field, and no field is created. Values follow the same rules as [field properties](style.md), so `max_length` takes only an integer and `required` only `True` or `False`. A `font` must be [registered](font.md) before the field is created, unless it is a font of the PDF.
+
 === "Library"
     Field creation is done with `PdfWrapper.bulk_create_fields`, which accepts a list of field definitions. Use the same method whether you are adding one field or several:
 
@@ -204,7 +206,7 @@ When `--file` is supplied, it takes precedence over `--type` and the field optio
     new_form.write("output.pdf")
     ```
 
-    1.  The `button_style` parameter currently supports three options: `check`, `circle`, and `cross`.
+    1.  The `button_style` parameter supports five options: `check`, `circle`, `cross`, `star`, and `diamond`.
 === "CLI"
     Put checkbox field definitions under the `check` key in the YAML file:
 
@@ -265,7 +267,7 @@ When `--file` is supplied, it takes precedence over `--type` and the field optio
     new_form.write("output.pdf")
     ```
 
-    1.  The `button_style` parameter currently supports three options: `check`, `circle`, and `cross`.
+    1.  The `button_style` parameter supports five options: `check`, `circle`, `cross`, `star`, and `diamond`.
 === "CLI"
     Put radio group definitions under the `radio` key in the YAML file:
 

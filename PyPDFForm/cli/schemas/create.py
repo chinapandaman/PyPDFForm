@@ -64,7 +64,7 @@ FIELD_SCHEMA = {
                     "size": {"type": "number", "minimum": 0},
                     "button_style": {
                         "type": "string",
-                        "enum": ["check", "circle", "cross"],
+                        "enum": ["check", "circle", "cross", "star", "diamond"],
                     },
                     "tick_color": {
                         "type": "array",
@@ -112,7 +112,7 @@ FIELD_SCHEMA = {
                     "size": {"type": "number", "minimum": 0},
                     "button_style": {
                         "type": "string",
-                        "enum": ["check", "circle", "cross"],
+                        "enum": ["check", "circle", "cross", "star", "diamond"],
                     },
                     "tick_color": {
                         "type": "array",

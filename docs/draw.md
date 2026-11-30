@@ -2,6 +2,8 @@
 
 PyPDFForm enables you to draw elements on a PDF, which is useful when a field is missing from your PDF form or when you need to add text, images, lines, or shapes.
 
+Every element is checked before anything is drawn. A page the PDF doesn't have, or a value of the wrong type or out of range, raises an `InvalidInputError` that names the element by its position in the list, and nothing is drawn.
+
 This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as an example.
 
 Review [the PDF coordinate system](coordinate.md) before using these examples.
@@ -105,7 +107,7 @@ Text can be drawn by specifying its content, coordinates, and optionally its fon
 
 ## Draw image
 
-For the `rotation` parameter, positive values rotate images counterclockwise, and negative values rotate them clockwise.
+For the `rotation` parameter, positive values rotate images counterclockwise, and negative values rotate them clockwise. An image given as a file object must be opened in binary mode.
 
 === "Library"
     === "File Path"

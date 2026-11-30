@@ -25,6 +25,11 @@ from reportlab.lib.colors import Color
 from reportlab.pdfgen.canvas import Canvas
 
 from ..constants import fieldFlags, required
+from ..middleware.base import Widget as MiddlewareWidget
+from ..middleware.rules import Arguments, Integer, String
+
+REQUIRED_FIELD_ARGUMENTS = frozenset({"name", "page_number", "x", "y"})
+"""The arguments every field needs. Field types make their others nullable."""
 
 
 class Widget:
@@ -249,13 +254,19 @@ class Widget:
 
 
 @dataclass
-class Field:
+class Field(Arguments):
     """
     Base dataclass for all PDF form fields.
 
     This class defines the common user-facing properties that all field definitions
     share before they are converted into renderable widget objects. Specific field
     types extend this class to add their unique creation and styling attributes.
+
+    `bulk_create_fields` checks every argument by its rule in `ARGUMENT_RULES`
+    before it creates any field. An argument that is also a property of the
+    created field, such as `x` or `font_size`, uses the property's rule from
+    `MIDDLEWARE`, the class of the created field's widget, which also names the
+    field's type in errors, such as `Text field 'name'`.
 
     Attributes:
         name (str): The name of the form field. This is used to identify the
@@ -269,9 +280,33 @@ class Field:
             hovers over the field. Defaults to None.
     """
 
+    MIDDLEWARE = MiddlewareWidget
+    ARGUMENT_RULES = {
+        "name": String(),
+        "page_number": Integer(minimum=1),
+        **{
+            name: MiddlewareWidget.PROPERTY_RULES[name]
+            for name in ("x", "y", "required", "tooltip")
+        },
+    }
+    NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
+
     name: str
     page_number: int
     x: float
     y: float
     required: Optional[bool] = None
     tooltip: Optional[str] = None
+
+    def describe(self, index: int) -> str:
+        """
+        Describes the field for an error message by its type and name.
+
+        Args:
+            index (int): The position of the field among those given to
+                `bulk_create_fields`, which the name makes unnecessary.
+
+        Returns:
+            str: The description, such as `Text field 'name'`.
+        """
+        return f"{self.MIDDLEWARE.__name__} field '{self.name}'"

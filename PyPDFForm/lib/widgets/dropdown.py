@@ -13,8 +13,9 @@ specific functionality for interacting with dropdown form fields in PDFs.
 from dataclasses import dataclass
 from typing import List, Optional, Tuple, Type
 
-from ..middleware.dropdown import DropdownOption
-from .base import Field, Widget
+from ..middleware.dropdown import Dropdown, DropdownOption
+from ..middleware.rules import Choices, Color, Number
+from .base import REQUIRED_FIELD_ARGUMENTS, Field, Widget
 from .text import TextWidget
 
 
@@ -80,9 +81,9 @@ class DropdownField(Field):
     Attributes:
         _widget_class (Type[Widget]): The widget class associated with this field type.
         options (Optional[List[str | Tuple[str, str]]]): A list of options
-            available in the dropdown. Each option can be a string, using the
-            same display and export value, or a tuple of strings
-            (display value, export value).
+            available in the dropdown, at least one, which is selected. Each
+            option can be a string, using the same display and export value,
+            or a tuple of strings (display value, export value).
         width (Optional[float]): The width of the dropdown field.
         height (Optional[float]): The height of the dropdown field.
         font (Optional[str]): The font to use for the dropdown text.
@@ -92,6 +93,22 @@ class DropdownField(Field):
         border_color (Optional[Tuple[float, ...]]): The color of the dropdown's border.
         border_width (Optional[float]): The width of the dropdown's border.
     """
+
+    MIDDLEWARE = Dropdown
+    ARGUMENT_RULES = {
+        **Field.ARGUMENT_RULES,
+        "options": Choices(min_items=1),
+        **{
+            name: Dropdown.PROPERTY_RULES[name]
+            for name in ("width", "height", "font", "font_size", "font_color")
+        },
+        "bg_color": Color(alpha=True),
+        "border_color": Color(alpha=True),
+        "border_width": Number(minimum=0),
+    }
+    NULLABLE_ARGUMENTS = (
+        frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS - {"options"}
+    )
 
     _widget_class: Type[Widget] = DropdownWidget
 

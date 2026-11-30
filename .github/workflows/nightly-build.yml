@@ -49,6 +49,10 @@ jobs:
 
   check-lowest-compatibility:
     runs-on: ubuntu-latest
+    env:
+      # TEMPORARY: keeps lxml at a version with Python 3.15 wheels. See the file
+      # for when and how to revert.
+      UV_CONSTRAINT: ${{ github.workspace }}/.github/temporary-lxml-constraint.txt
     strategy:
       fail-fast: false
       matrix:

@@ -6,13 +6,15 @@ directly onto a PDF page at a specified position and size.
 """
 
 from os import PathLike
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from ..adapter import fp_or_f_obj_or_stream_to_stream
+from ..errors import InvalidInputTypeError
 from ..image import rotate_image
+from ..middleware.rules import Arguments, BinarySource, Integer, Number
 
 
-class RawImage:
+class RawImage(Arguments):
     """
     Represents an image object intended for direct drawing onto a specific page
     of a PDF document at specified coordinates, size, and rotation.
@@ -20,6 +22,16 @@ class RawImage:
     This class handles converting various input types for the image (file path, bytes,
     or stream) into a standardized stream format, applying rotation if necessary.
     """
+
+    ARGUMENT_RULES = {
+        "image": BinarySource(),
+        "page_number": Integer(minimum=1),
+        "x": Number(),
+        "y": Number(),
+        "width": Number(minimum=0),
+        "height": Number(minimum=0),
+        "rotation": Number(),
+    }
 
     def __init__(
         self,
@@ -53,6 +65,40 @@ class RawImage:
         self.width = width
         self.height = height
         self.rotation = rotation
+
+    def check_arguments(self, index: int, page_count: int) -> Any:
+        """
+        Checks every argument and reads the image into the checked copy.
+
+        A path is read here, so one that can't be opened fails before `draw`
+        changes anything, and so is an object with a `read` method, which must
+        give bytes, not text, such as from a file opened in binary mode.
+
+        Args:
+            index (int): The position of the image among the elements given
+                to `draw`.
+            page_count (int): The number of pages of the PDF.
+
+        Returns:
+            Any: The checked copy, whose `image` is the image's bytes.
+
+        Raises:
+            InvalidInputError: If an argument isn't allowed, or reading the
+                image doesn't give bytes, which is also a `TypeError`.
+            OSError: If the image path can't be opened, such as
+                `FileNotFoundError`.
+        """
+        checked = super().check_arguments(index, page_count)
+        data = fp_or_f_obj_or_stream_to_stream(checked.image)
+        if not isinstance(data, bytes):
+            msg = (
+                f"{self.describe(index)} argument 'image' must give bytes when "
+                f"read, not {type(data).__name__}."
+            )
+            raise InvalidInputTypeError(msg)
+        checked.image = data
+
+        return checked
 
     @property
     def to_draw(self) -> dict:

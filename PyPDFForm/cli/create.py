@@ -428,8 +428,7 @@ def grid(
         typer.Option(
             "--margin",
             "-m",
-            min=0.0,
-            help="Grid margin in points.",
+            help="Grid margin in points, greater than 0.",
         ),
     ] = None,
 ) -> None:
@@ -439,7 +438,9 @@ def grid(
     The command collects optional RGB color components and margin values,
     normalizes whole-number margins to integers for stable output, generates a
     coordinate grid through `PdfWrapper.generate_coordinate_grid`, and writes
-    the result to the requested output path or back to the input file.
+    the result to the requested output path or back to the input file. The
+    library checks the margin, and a margin it rejects is reported against
+    `--margin`.
 
     Args:
         ctx (typer.Context): Typer context containing global `PdfWrapper`
@@ -451,7 +452,8 @@ def grid(
         green (float, optional): Grid green value from 0 to 1. Defaults to
             None.
         blue (float, optional): Grid blue value from 0 to 1. Defaults to None.
-        margin (float, optional): Grid margin in points. Defaults to None.
+        margin (float, optional): Grid margin in points, greater than 0.
+            Defaults to None.
     """
     params = {}
     if any(
@@ -466,6 +468,8 @@ def grid(
     if margin is not None:
         params["margin"] = int(margin) if margin.is_integer() else margin
     with library_errors():
-        PdfWrapper(str(pdf), **ctx.obj).generate_coordinate_grid(**params).write(
-            output or pdf
-        )
+        obj = PdfWrapper(str(pdf), **ctx.obj)
+        # the colors' ranges are checked as options, so only the margin can fail
+        with library_errors("--margin"):
+            obj.generate_coordinate_grid(**params)
+        obj.write(output or pdf)
