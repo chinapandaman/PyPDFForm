@@ -139,11 +139,21 @@ def test_grid_label_limit():
         obj.generate_coordinate_grid(margin=1)
 
 
-def test_grid_draws_the_labels_it_counts():
-    # 1 point divided by 0.1 gives 9 lines each way, which the limit counts,
-    # where adding 0.1 ten times stays below 1 and drew 10
-    obj = PdfWrapper(BlankPage(width=1, height=1)).generate_coordinate_grid(margin=0.1)
+@pytest.mark.parametrize(
+    ("size", "margin", "labels"),
+    [
+        # 1 divided by 0.1 gives 9 lines each way, which the limit counts,
+        # where adding 0.1 ten times stays below 1 and drew 10
+        (1, 0.1, 81),
+        # 14 times 0.15 rounds onto the edge of 2.1, so 13 lines each way
+        (2.1, 0.15, 169),
+    ],
+)
+def test_grid_draws_the_labels_it_counts(size, margin, labels):
+    obj = PdfWrapper(BlankPage(width=size, height=size)).generate_coordinate_grid(
+        margin=margin
+    )
 
     contents = PdfReader(BytesIO(obj.read())).pages[0].get_contents()
     assert contents is not None
-    assert contents.get_data().count(b" Tj") == 81
+    assert contents.get_data().count(b" Tj") == labels

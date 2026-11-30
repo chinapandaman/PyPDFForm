@@ -24,7 +24,8 @@ def _grid_steps(length: float, margin: float) -> float:
     Counts the grid lines across one side of a page.
 
     A line is drawn at each whole multiple of the margin that is less than
-    the side's length. Both `count_coordinate_labels` and
+    the side's length, as computed: a multiple that rounds onto the edge,
+    such as 240 times 2.55 on a side of 612, isn't drawn. Both `count_coordinate_labels` and
     `generate_coordinate_grid` count the lines here, so the grid drawn has
     the lines and labels that were counted.
 
@@ -40,7 +41,11 @@ def _grid_steps(length: float, margin: float) -> float:
     if not isfinite(ratio):
         return ratio
 
-    return max(ceil(ratio) - 1, 0)
+    steps = max(ceil(ratio) - 1, 0)
+    # the last multiple can round onto the edge, such as 240 * 2.55 == 612
+    if steps and steps * margin >= length:
+        steps -= 1
+    return steps
 
 
 def _grid_positions(length: float, margin: float) -> list:
