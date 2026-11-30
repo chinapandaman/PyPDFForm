@@ -22,6 +22,7 @@ from PyPDFForm import BlankPage, Fields, PdfWrapper, UnsupportedFeatureError
 from PyPDFForm.lib.patterns import get_widget_key
 from tests.support.builders import (
     change_widgets,
+    check_without_off_state,
     checkbox_field,
     move_states_into_stream,
 )
@@ -189,51 +190,28 @@ def test_fill_separate_checkbox_widget_without_on_state(
     assert_widgets_match_output(form)
 
 
-def test_uncheck_checkbox_without_off_state(
-    template_filled_stream, assert_valid_appearances, assert_widgets_match_output
-):
-    # many PDFs found online have no /Off state, so viewers draw no appearance
-    form = PdfWrapper(
-        change_widgets(
-            template_filled_stream,
-            {
-                "check_2": lambda annot: setattr(
-                    annot.AP, "N", Dictionary(Yes=annot.AP.N.Yes)
-                )
-            },
-        )
-    )
-    output = form.fill({"check_2": False}).read()
-
-    widget = find_widget(output, "check_2")
-    assert (widget["/AS"], widget["/V"]) == ("/Off", "/Off")
-    assert list(widget["/AP"]["/N"]) == ["/Yes"]
-    assert_valid_appearances(output)
-    assert_widgets_match_output(form)
-
-
 @pytest.mark.parametrize(
     "options", APPEARANCE_MODES.values(), ids=APPEARANCE_MODES.keys()
 )
-def test_uncheck_separate_checkbox_widget_without_off_state(
-    template_stream, options, assert_valid_appearances, assert_widgets_match_output
+@pytest.mark.parametrize("separate", [False, True], ids=["own-field", "separate"])
+def test_uncheck_checkbox_without_off_state(
+    template_stream,
+    separate,
+    options,
+    assert_valid_appearances,
+    assert_widgets_match_output,
 ):
-    # the widget draws no /Off state, so viewers and other libraries read the
-    # value of its field
-    template = change_widgets(
-        checkbox_field(template_stream, ["/Custom"], "/Custom"),
-        {
-            "check": lambda annot: setattr(
-                annot.AP, "N", Dictionary(Custom=annot.AP.N.Custom)
-            )
-        },
-    )
+    # many PDFs found online have no /Off state, so viewers draw no appearance
+    # and read the value of the field the widget belongs to
+    if separate:
+        template_stream = checkbox_field(template_stream, ["/Custom"], "/Custom")
+    template = change_widgets(template_stream, {"check": check_without_off_state})
     form = PdfWrapper(template, **options)
     output = form.fill({"check": False}).read()
 
     widget = find_widget(output, "check")
-    assert (widget["/AS"], widget["/V"]) == ("/Off", "/Off")
-    assert widget["/Parent"]["/V"] == "/Off"
+    field = widget["/Parent"].get_object() if separate else widget
+    assert (widget["/AS"], widget["/V"], field["/V"]) == ("/Off", "/Off", "/Off")
     fields = PdfReader(BytesIO(output)).get_fields()
     assert fields is not None
     assert fields["check"]["/V"] == "/Off"

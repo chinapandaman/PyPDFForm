@@ -217,8 +217,8 @@ def fill(
     An option without an on state, as `get_on_state` describes, can't be
     selected. A checkbox without one is filled as `update_checkbox_value`
     describes. A checkbox, text field, or dropdown whose value wasn't
-    supplied, and is still the one the PDF holds, isn't written again, as `is_unchanged`
-    describes. A text field or dropdown that is written loses its
+    supplied, and is still the one the PDF holds, isn't written again, as
+    `is_unchanged` describes. A text field or dropdown that is written loses its
     appearance, unless appearance streams are generated. It can set fields read-only during
     filling, and when images or signatures are present it removes only the widgets
     whose images were prepared, including their field-tree entries, and returns a
@@ -294,13 +294,14 @@ def fill(
     for key, options in radio_options.items():
         index = cast(int, widgets[key].value)
         if index < len(options):
-            if get_on_state(options[index]) is None:
+            state = get_on_state(options[index])
+            if state is None:
                 msg = (
                     f"{field_label(key, widgets[key])}: Cannot select option "
                     f"{index}: its normal appearance (/N) has no on state."
                 )
                 raise UnsupportedFeatureValueError(msg)
-            update_radio_value(options[index], options)
+            update_radio_value(options[index], state, options)
 
     with BytesIO() as f:
         out.write(f)

@@ -321,6 +321,17 @@ def change_widgets(stream, changes):
         return save(pdf)
 
 
+def check_without_off_state(annot):
+    # the checkbox widget is checked with its on state, renamed /Custom, which
+    # is the only state of its normal appearance (/N); the value of a widget
+    # that is its own field names it too
+    on = next(value for key, value in annot.AP.N.items() if key != "/Off")
+    annot.AP.N = Dictionary(Custom=on)
+    annot.AS = Name("/Custom")
+    if "/T" in annot:
+        annot.V = Name("/Custom")
+
+
 def move_states_into_stream(annot):
     # the widget's appearance (/AP) becomes its /Off appearance stream, which
     # gets the normal appearance (/N) as an entry of its own

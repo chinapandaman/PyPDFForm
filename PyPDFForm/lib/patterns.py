@@ -16,7 +16,6 @@ from pypdf.generic import (
     DictionaryObject,
     NameObject,
     NumberObject,
-    StreamObject,
     TextStringObject,
 )
 
@@ -68,6 +67,7 @@ from .utils import (
     get_dictionary,
     get_entry,
     has_name,
+    is_appearance_dictionary,
 )
 
 # an image field is a pushbutton, so it is found by the action that imports
@@ -169,15 +169,30 @@ def _get_states(annot: DictionaryObject) -> list:
         list: The states, which can include `/Off`.
     """
     appearance = get_dictionary(annot, AP)
-    if appearance is None or isinstance(appearance, StreamObject):
+    if not is_appearance_dictionary(appearance):
         return []
     normal = get_entry(appearance, N)
-    if isinstance(normal, ArrayObject) or (
-        isinstance(normal, DictionaryObject) and not isinstance(normal, StreamObject)
-    ):
+    if isinstance(normal, ArrayObject) or is_appearance_dictionary(normal):
         return list(normal)
 
     return []
+
+
+def is_state_name(state: object) -> bool:
+    """
+    Checks whether an appearance state, as stored, names a state.
+
+    It is a name, or a string that spells one, such as `(/b)`, which is read
+    as that name. An array element that is an indirect reference, a number,
+    or a string that doesn't spell a name, such as `(Yes)`, isn't one.
+
+    Args:
+        state (object): A key or element of a normal appearance (`/N`).
+
+    Returns:
+        bool: True when it names a state.
+    """
+    return isinstance(state, str) and state.startswith("/")
 
 
 def _get_on_states(annot: DictionaryObject) -> List[NameObject]:
@@ -185,9 +200,7 @@ def _get_on_states(annot: DictionaryObject) -> List[NameObject]:
     Gets the appearance states that check a checkbox or select a radio button.
 
     They are the widget's states, as `_get_states` gives them, other than
-    `/Off`, that are names, or strings that spell one, such as `(/b)`. An
-    array element that is an indirect reference, a number, or a string that
-    doesn't spell a name, such as `(Yes)`, isn't one.
+    `/Off`, that `is_state_name` accepts.
 
     Args:
         annot (DictionaryObject): The checkbox or radio button annotation.
@@ -198,7 +211,7 @@ def _get_on_states(annot: DictionaryObject) -> List[NameObject]:
     return [
         NameObject(each)
         for each in _get_states(annot)
-        if isinstance(each, str) and each.startswith("/") and each != Off
+        if is_state_name(each) and each != Off
     ]
 
 
@@ -293,17 +306,16 @@ def get_checkbox_value(annot: DictionaryObject) -> bool | None:
 
 
 def update_radio_value(
-    annot: DictionaryObject, options: Sequence[DictionaryObject]
+    annot: DictionaryObject, state: NameObject, options: Sequence[DictionaryObject]
 ) -> None:
     """
     Selects a radio button and clears every other widget in its group.
 
     The group is the field the widget belongs to, as `get_widget_field`
     describes: its parent, or the widget itself when it has a name. The
-    selected widget's on state, which `get_on_state` gives and the widget must
-    have, supplies the field's value (V) and the widget's appearance state
-    (AS), even when the field doesn't list
-    the widget in its `/Kids`. The other widgets of the field receive /Off:
+    selected widget's on state supplies the field's value (V) and the
+    widget's appearance state (AS), even when the field doesn't list the
+    widget in its `/Kids`. The other widgets of the field receive /Off:
     those in its `/Kids`, including those on other pages, but not a kid with
     a name, which is a field of its own, and those among `options` that
     belong to the field, which its `/Kids` may not list. The field's Opt
@@ -311,10 +323,10 @@ def update_radio_value(
 
     Args:
         annot (DictionaryObject): The radio button annotation dictionary.
+        state (NameObject): The widget's on state, as `get_on_state` gives it.
         options (Sequence[DictionaryObject]): Other widgets that may belong
             to the field, such as the options of its group on every page.
     """
-    state = cast(NameObject, get_on_state(annot))
     field = get_widget_field(annot)
     field[NameObject(V)] = state
     kids = [reference.get_object() for reference in get_array(field, Kids)]

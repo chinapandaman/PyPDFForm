@@ -19,7 +19,7 @@ from functools import lru_cache
 from io import BytesIO
 from secrets import choice
 from string import ascii_letters, digits, punctuation
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, Optional, TypeGuard, cast
 
 from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
@@ -31,6 +31,7 @@ from pypdf.generic import (
     NameObject,
     NullObject,
     NumberObject,
+    StreamObject,
 )
 
 from .clone import ClonePlan
@@ -118,6 +119,24 @@ def get_entry(obj: DictionaryObject, key: str) -> object:
     value = obj.get(key)
     value = value.get_object() if value is not None else None
     return None if isinstance(value, NullObject) else value
+
+
+def is_appearance_dictionary(obj: object) -> TypeGuard[DictionaryObject]:
+    """
+    Checks whether an object is a dictionary and not a stream.
+
+    An appearance dictionary (`/AP`) and its entries of states, such as the
+    normal appearance (`/N`) of a checkbox, must be dictionaries, which
+    pypdf's streams are too.
+
+    Args:
+        obj (object): The resolved object.
+
+    Returns:
+        TypeGuard[DictionaryObject]: True for a dictionary, and False for a
+            stream or any other object.
+    """
+    return isinstance(obj, DictionaryObject) and not isinstance(obj, StreamObject)
 
 
 def has_name(obj: DictionaryObject) -> bool:
