@@ -31,30 +31,42 @@ PyPDFForm can describe the data needed to fill a PDF form as a JSON schema:
         "additionalProperties": false,
         "properties": {
             "check": {
-                "type": "boolean"
+                "type": [
+                    "boolean",
+                    "null"
+                ]
             },
             "check_2": {
-                "type": "boolean"
+                "type": [
+                    "boolean",
+                    "null"
+                ]
             },
             "check_3": {
-                "type": "boolean"
+                "type": [
+                    "boolean",
+                    "null"
+                ]
             },
             "test": {
                 "type": [
                     "string",
-                    "number"
+                    "number",
+                    "null"
                 ]
             },
             "test_2": {
                 "type": [
                     "string",
-                    "number"
+                    "number",
+                    "null"
                 ]
             },
             "test_3": {
                 "type": [
                     "string",
-                    "number"
+                    "number",
+                    "null"
                 ]
             }
         },
@@ -62,7 +74,7 @@ PyPDFForm can describe the data needed to fill a PDF form as a JSON schema:
     }
     ```
 
-In this example, `sample_template.pdf` contains three text fields (`test`, `test_2`, and `test_3`), which take a string or a number, and three checkboxes (`check`, `check_2`, and `check_3`) of type `boolean`.
+In this example, `sample_template.pdf` contains three text fields (`test`, `test_2`, and `test_3`), which take a string or a number, and three checkboxes (`check`, `check_2`, and `check_3`) of type `boolean`. Every field also takes `null`, which leaves it as it is.
 
 You can use the PyPDFForm-generated JSON schema to validate the data used for filling a PDF form. The schema is made from the same rules that `fill()` checks values with, so data it accepts can be filled, and the CLI validates fill data against it.
 

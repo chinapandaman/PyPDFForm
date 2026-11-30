@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
-from io import BytesIO
+from io import BytesIO, StringIO
 
 import pytest
 from jsonschema import validate
@@ -127,6 +127,7 @@ def test_text_schema_integer_bounds(template_stream, max_length, minimum, maximu
         "anyOf": [
             {"type": "string", "maxLength": max_length},
             {"type": "integer", "minimum": minimum, "maximum": maximum},
+            {"type": "null"},
         ]
     }
     # an integer too large for a float isn't finite, whatever its length
@@ -200,10 +201,14 @@ def test_reject_fill_arguments(template_stream):
     [
         ("missing.png", FileNotFoundError, "No such file or directory"),
         (b"not an image", UnidentifiedImageError, "cannot identify image file"),
+        # its size can be read, and it failed when drawn, without the field
+        (None, OSError, "image file is truncated"),
     ],
+    ids=["missing", "not_an_image", "truncated"],
 )
 def test_reject_unreadable_image(
     sample_template_with_image_field,
+    image_samples,
     tmp_path,
     image,
     original,
@@ -213,7 +218,7 @@ def test_reject_unreadable_image(
     obj = PdfWrapper(sample_template_with_image_field)
     obj.widgets["image_1"].preserve_aspect_ratio = preserve_aspect_ratio
     output = obj.read()
-    value = str(tmp_path / image) if isinstance(image, str) else image
+    value = _image_value(image, image_samples, tmp_path)
 
     with pytest.raises(InvalidInputError) as error:
         obj.fill({"test": "valid", "image_1": value})
@@ -227,6 +232,64 @@ def test_reject_unreadable_image(
     assert obj.widgets["test"].value is None
     assert obj.widgets["image_1"].value is None
     assert obj.read() == output
+
+
+def _image_value(image, image_samples, tmp_path):
+    # a path that doesn't exist, the bytes given, or a truncated JPEG
+    if isinstance(image, str):
+        return str(tmp_path / image)
+    if image is None:
+        with open(os.path.join(image_samples, "sample_image.jpg"), "rb") as f:
+            data = f.read()
+        return data[: len(data) // 2]
+    return image
+
+
+@pytest.mark.parametrize(
+    ("value", "read"),
+    [
+        # failed with an internal TypeError
+        (StringIO("text"), "str"),
+        # was skipped
+        (type("Reader", (), {"read": lambda self: None})(), "NoneType"),
+    ],
+    ids=["text", "none"],
+)
+def test_reject_image_stream_without_bytes(
+    sample_template_with_image_field, value, read
+):
+    obj = PdfWrapper(sample_template_with_image_field)
+    output = obj.read()
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.fill({"test": "valid", "image_1": value})
+
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value) == (
+        f"Image field 'image_1' value must give bytes when read, not {read}."
+    )
+    assert obj.widgets["test"].value is None
+    assert obj.read() == output
+
+
+@pytest.mark.parametrize(
+    ("template", "key", "value"),
+    [
+        ("template_stream", "test", "kept"),
+        ("template_stream", "check", True),
+        ("template_with_radiobutton_stream", "radio_1", 1),
+        ("sample_template_with_dropdown", "dropdown_1", 2),
+        ("sample_template_with_max_length_text_field", "LastName", "kept"),
+    ],
+)
+def test_none_leaves_value(request, template, key, value):
+    # which the schema rejected
+    obj = PdfWrapper(request.getfixturevalue(template)).fill({key: value})
+
+    validate(instance={key: None}, schema=obj.schema)
+    obj.fill({key: None})
+
+    assert PdfWrapper(obj.read()).data[key] == value
 
 
 def test_unreadable_image_keeps_os_error_details(

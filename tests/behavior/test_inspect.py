@@ -35,14 +35,15 @@ def test_schema(sample_template_with_comb_text_field):
                 "anyOf": [
                     {"type": "string", "maxLength": 7},
                     {"type": "integer", "minimum": -999999, "maximum": 9999999},
+                    {"type": "null"},
                 ]
             }
         elif isinstance(value, str):
-            assert properties[key]["type"] == ["string", "number"]
+            assert properties[key]["type"] == ["string", "number", "null"]
         elif isinstance(value, bool):
-            assert properties[key]["type"] == "boolean"
+            assert properties[key]["type"] == ["boolean", "null"]
         elif isinstance(value, int):
-            assert properties[key]["type"] == "integer"
+            assert properties[key]["type"] == ["integer", "null"]
             assert properties[key]["maximum"] == 1
 
     validate(instance=data, schema=schema)
@@ -314,9 +315,9 @@ def test_text_field_comb_sejda(expected_pdfs):
 @pytest.mark.parametrize(
     ("states", "schema", "sample"),
     [
-        (["/1"], {"type": "integer", "enum": [0]}, 0),
-        (["/0"], {"type": "integer", "enum": [1]}, 1),
-        (["/0", "/1"], {"type": "integer", "enum": []}, None),
+        (["/1"], {"type": ["integer", "null"], "enum": [0, None]}, 0),
+        (["/0"], {"type": ["integer", "null"], "enum": [1, None]}, 1),
+        (["/0", "/1"], {"type": ["integer", "null"], "enum": [None]}, None),
     ],
 )
 def test_schema_leaves_out_options_without_on_state(

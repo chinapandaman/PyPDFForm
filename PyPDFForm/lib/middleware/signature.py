@@ -10,6 +10,7 @@ allowing users to add their signature as an image.
 from os.path import expanduser
 
 from ..adapter import fp_or_f_obj_or_stream_to_stream
+from ..errors import InvalidInputTypeError, field_label
 from .base import Widget
 from .rules import Boolean, ImageValue, ValueRule
 
@@ -63,14 +64,26 @@ class Signature(Widget):
         Returns the stream of the signature image.
 
         This method adapts the signature value into image bytes. The value may be
-        a path, bytes, or a readable object. When no value is set, None is returned
+        a path, bytes, or a readable object, which must give bytes, such as a
+        file opened in binary mode. When no value is set, None is returned
         so filling can leave the field unchanged.
 
         Returns:
             bytes | None: The stream of the signature image.
+
+        Raises:
+            InvalidInputError: If a readable object gives something other than
+                bytes, such as text or None. It is also a `TypeError`.
         """
-        return (
+        data = (
             fp_or_f_obj_or_stream_to_stream(self.value)
             if self.value is not None
             else None
         )
+        if self.value is not None and not isinstance(data, bytes):
+            msg = (
+                f"{field_label(self.name, self)} value must give bytes when "
+                f"read, not {type(data).__name__}."
+            )
+            raise InvalidInputTypeError(msg)
+        return data

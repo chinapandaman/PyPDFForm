@@ -97,12 +97,19 @@ def nullable(schema: dict) -> dict:
     Gives a JSON Schema that also accepts null.
 
     Args:
-        schema (dict): A schema with a `type`, as the rules give it.
+        schema (dict): A schema as the rules give it, with a `type` or an
+            `anyOf`.
 
     Returns:
-        dict: A copy whose `type` also accepts null, and whose `enum`, if it
-            has one, also lists null.
+        dict: A copy that also accepts null: an `anyOf` gets a null branch,
+            a schema that accepts nothing, such as the index of a radio group
+            without options, becomes null's, and otherwise the `type` also
+            accepts null and an `enum` also lists it.
     """
+    if "anyOf" in schema:
+        return {**schema, "anyOf": [*schema["anyOf"], {"type": "null"}]}
+    if schema.get("not") == {}:
+        return {"type": "null"}
     result = dict(schema)
     types = result["type"] if isinstance(result["type"], list) else [result["type"]]
     result["type"] = [*types, "null"]
@@ -797,7 +804,8 @@ class ValueRule(PropertyRule):  # pylint: disable=W0223
     widget's part of `PdfWrapper.schema`. Unlike a property rule, `check` is
     given the field, such as `Text field 'test'`, as `field_label` describes
     it, and its errors start with it. None, which leaves the value as it is,
-    is handled by the widget. Values read from the PDF aren't checked.
+    is handled by the widget, whose schema adds it, as `nullable` does.
+    Values read from the PDF aren't checked.
     """
 
 

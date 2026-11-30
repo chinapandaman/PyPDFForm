@@ -228,15 +228,25 @@ def test_draw_failure_keeps_pending_changes(template_stream, monkeypatch):
         ("missing.png", FileNotFoundError, "[Errno 2] No such file or directory"),
         # failed with PIL's error while drawing
         (b"not an image", UnidentifiedImageError, "cannot identify image file"),
+        # its size can be read, and it failed with an OSError while drawing
+        (None, OSError, "image file is truncated"),
     ],
+    ids=["missing", "not_an_image", "truncated"],
 )
 def test_reject_unreadable_raw_image(
     template_stream, image_samples, tmp_path, image, original, message
 ):
     obj = PdfWrapper(template_stream)
     output = obj.read()
-    value = str(tmp_path / image) if isinstance(image, str) else image
     valid = os.path.join(image_samples, "sample_image.jpg")
+    if isinstance(image, str):
+        value = str(tmp_path / image)
+    elif image is None:
+        with open(valid, "rb") as f:
+            data = f.read()
+        value = data[: len(data) // 2]
+    else:
+        value = image
 
     with pytest.raises(InvalidInputError) as error:
         obj.draw(

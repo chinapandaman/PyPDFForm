@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, List, Optional, TextIO
 
 from ..errors import InvalidInputAttributeError, InvalidInputTypeError, field_label
-from .rules import Boolean, Number, Script, String, ValueRule
+from .rules import Boolean, Number, Script, String, ValueRule, nullable
 
 
 @dataclass(frozen=True)
@@ -474,13 +474,17 @@ class Widget:
         """
         Get the schema definition of the widget.
 
-        It is the JSON Schema of the widget's `value_rule`, with the tooltip
+        It is the JSON Schema of the widget's `value_rule`, which also
+        accepts null, since None leaves the value as it is, with the tooltip
         as its description when the widget has one.
 
         Returns:
             dict: The schema definition of the widget.
         """
-        return {**self.value_rule.json_schema(), **self.schema_description}
+        return {
+            **nullable(self.value_rule.json_schema()),
+            **self.schema_description,
+        }
 
     @property
     def schema_description(self) -> dict:

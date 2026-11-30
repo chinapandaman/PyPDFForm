@@ -55,14 +55,22 @@ def get_image_dimensions(image_stream: bytes) -> Tuple[float, float]:
 
     This function uses the PIL library to open the image from the provided byte
     stream and returns its dimensions (width and height) as a tuple of floats.
+    The image is decoded too, so data that isn't a complete image, such as a
+    truncated file whose header gives valid dimensions, fails here rather
+    than when the image is drawn.
 
     Args:
         image_stream (bytes): The image data as bytes.
 
     Returns:
         Tuple[float, float]: The width and height of the image in pixels.
+
+    Raises:
+        OSError: If the data isn't a complete image, such as PIL's
+            `UnidentifiedImageError`, or `OSError` for a truncated image.
     """
     with Image.open(BytesIO(image_stream)) as image:
+        image.load()
         return image.size
 
 

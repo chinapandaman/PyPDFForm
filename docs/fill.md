@@ -86,9 +86,9 @@ Each value is checked before anything is filled, so a batch with one wrong value
 | Checkbox | `True` or `False` | `1`, `0`, `"yes"` |
 | Radio button group | The index of an option, an `int` | `1.0`, `"1"`, `True` |
 | Dropdown | The index of an option, or a string | `1.0`, `True` |
-| Signature or image field | A file path, an open binary file object, or bytes | `5` |
+| Signature or image field | A file path, an open binary file object, or bytes | `5`, a file opened in text mode |
 
-`None` leaves a field as it is. A value of the wrong type raises an [`InvalidInputError`](basic.md#handle-errors) that is also a `TypeError`, and a text value longer than the field's maximum length one that is also a `ValueError`. The error names the field, such as `Checkbox field 'check' value must be True or False, not int.` Values that a PDF already holds aren't checked, so a PDF whose text is longer than its field's maximum length still opens and fills.
+`None`, or `null` in the CLI, leaves a field as it is. A value of the wrong type raises an [`InvalidInputError`](basic.md#handle-errors) that is also a `TypeError`, and a text value longer than the field's maximum length one that is also a `ValueError`. The error names the field, such as `Checkbox field 'check' value must be True or False, not int.` Values that a PDF already holds aren't checked, so a PDF whose text is longer than its field's maximum length still opens and fills.
 
 !!! note
     Earlier versions accepted other values: a checkbox was checked by any value that Python treats as true, such as `1` or `"yes"`, and a text field longer than its maximum length kept the whole value. Convert such values first, for example with `bool(value)` for a checkbox.
@@ -184,7 +184,7 @@ The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-p
 
 `fill()` checks both supplied and retained selections before applying values or pending field updates. If an index is invalid, existing widget values, queued updates, and PDF data remain unchanged. [Changing a dropdown's choices](style.md#change-dropdown-field-choices) keeps or clears its selection, so it never leaves an index out of range. If filling fails later, for example because an image can't be read, the widget values and PDF data are restored before the error is raised.
 
-An image that can't be read, such as a path that doesn't exist or data that isn't an image, raises an [`InvalidInputError`](basic.md#handle-errors) that names the field and is also the error that reading it raised, such as `FileNotFoundError`. The CLI reports it as invalid input.
+An image that can't be read, such as a path that doesn't exist, data that isn't an image, or a truncated image, raises an [`InvalidInputError`](basic.md#handle-errors) that names the field and is also the error that reading it raised, such as `FileNotFoundError`. The CLI reports it as invalid input.
 
 ## Fill signature field
 

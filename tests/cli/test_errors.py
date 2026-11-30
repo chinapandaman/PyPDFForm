@@ -653,7 +653,7 @@ def test_fill_radio_option_without_on_state(template_with_radiobutton_stream, tm
         result,
         "Invalid value for form field options",
         "Invalid CLI options at radio_1: 1 is",
-        "not one of [0]",
+        "not one of [0, None]",
         output_path=output_path,
     )
 

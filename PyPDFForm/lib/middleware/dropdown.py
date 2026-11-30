@@ -18,7 +18,7 @@ from pypdf.generic import ArrayObject, TextStringObject
 
 from ..errors import InvalidInputValueError, field_label
 from .base import PreparedValue, Widget
-from .rules import FONT_RULES, Choices, Selection
+from .rules import FONT_RULES, Choices, Selection, nullable
 
 
 @dataclass(frozen=True)
@@ -475,13 +475,14 @@ class Dropdown(Widget):
         Returns the schema definition for the dropdown.
 
         It is the schema of `value_rule`: an integer option index bounded by
-        the current choices, which has the tooltip as its description, or a
-        string other than those matching options that differ.
+        the current choices, which has the tooltip as its description, a
+        string other than those matching options that differ, or null, which
+        leaves the value as it is.
 
         Returns:
             dict: A dictionary representing the schema definition.
         """
-        result = self.value_rule.json_schema()
+        result = nullable(self.value_rule.json_schema())
         result["anyOf"][0].update(self.schema_description)
         return result
 

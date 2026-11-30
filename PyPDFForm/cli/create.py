@@ -87,11 +87,12 @@ def blank(
     if height is not None:
         params["height"] = height
 
-    obj = BlankPage(**params)
-    if count is not None and count > 1:
-        obj = BlankPage(**params) * count
-
+    # the size's options allow inf, which BlankPage rejects
     with library_errors():
+        obj = BlankPage(**params)
+        if count is not None and count > 1:
+            obj = BlankPage(**params) * count
+
         PdfWrapper(obj, **ctx.obj).write(output)
 
 

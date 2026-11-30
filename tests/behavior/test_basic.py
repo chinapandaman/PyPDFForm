@@ -582,7 +582,8 @@ def test_title_none_keeps_title(template_stream):
 
 
 def test_template_path_error_is_invalid_input(tmp_path):
-    path = tmp_path / "missing.pdf"
+    # a backslash, which the message escapes, as in a Windows path
+    path = tmp_path / "back\\slash" / "missing.pdf"
 
     with pytest.raises(InvalidInputError) as error:
         PdfWrapper(path)
@@ -591,9 +592,11 @@ def test_template_path_error_is_invalid_input(tmp_path):
     assert isinstance(error.value, FileNotFoundError)
     assert isinstance(error.value.__cause__, FileNotFoundError)
     assert error.value.filename == str(path)
-    assert str(error.value) == (
-        f"PdfWrapper argument 'template': [Errno 2] No such file or directory: '{path}'"
+    # as the original formats the path, which escapes backslashes on Windows
+    assert (
+        str(error.value) == f"PdfWrapper argument 'template': {error.value.__cause__}"
     )
+    assert "[Errno 2]" in str(error.value)
 
 
 def test_reject_write_destination(template_stream):

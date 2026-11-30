@@ -26,12 +26,12 @@ def test_schema(static_pdfs):
     assert json.loads(result.output) == {
         "type": "object",
         "properties": {
-            "test": {"type": ["string", "number"]},
-            "check": {"type": "boolean"},
-            "test_2": {"type": ["string", "number"]},
-            "check_2": {"type": "boolean"},
-            "test_3": {"type": ["string", "number"]},
-            "check_3": {"type": "boolean"},
+            "test": {"type": ["string", "number", "null"]},
+            "check": {"type": ["boolean", "null"]},
+            "test_2": {"type": ["string", "number", "null"]},
+            "check_2": {"type": ["boolean", "null"]},
+            "test_3": {"type": ["string", "number", "null"]},
+            "check_3": {"type": ["boolean", "null"]},
         },
         "additionalProperties": False,
     }

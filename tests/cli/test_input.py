@@ -298,6 +298,7 @@ def test_create_field_rejects_what_library_rejects(
     ("args", "messages"),
     [
         # options without a range reach the library, which rejects them
+        (["create", "blank", "--height", "inf", "-o", "{output}"], ["Invalid value: BlankPage argument 'height' must be finite, not inf."]),
         (["update", "bounds", "{input}", "--field", "test", "--x", "inf", "-o", "{output}"], ["Invalid value", "must be finite, not inf."]),
         (["update", "bounds", "{input}", "--field", "test", "--y", "nan", "-o", "{output}"], ["Invalid value", "must be finite, not nan."]),
     ],
@@ -404,3 +405,24 @@ def test_fill_skips_option_without_on_state_in_schema(
 
     assert result.exit_code == 0, result.output
     assert PdfWrapper(str(output)).data["radio_1"] == 0
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize("use_file", [False, True])
+def test_fill_null_leaves_value(template_stream, tmp_path, use_file):
+    # None leaves a field as it is, which the schema rejected
+    pdf = tmp_path / "input.pdf"
+    pdf.write_bytes(PdfWrapper(template_stream).fill({"test": "kept"}).read())
+    output = tmp_path / "output.pdf"
+    if use_file:
+        data_path = tmp_path / "data.json"
+        data_path.write_text(json.dumps({"test": None, "test_2": "new"}))
+        args = ["-f", data_path]
+    else:
+        args = ["--test", "null", "--test_2", "new"]
+
+    result = _run("fill", pdf, *args, "-o", output)
+
+    assert result.exit_code == 0, result.output
+    data = PdfWrapper(str(output)).data
+    assert (data["test"], data["test_2"]) == ("kept", "new")

@@ -62,7 +62,7 @@ def test_create_text_multiline(template_stream):
         [Fields.TextField(name="foo", page_number=1, x=100, y=100, multiline=True)]
     )
 
-    assert obj.schema["properties"]["foo"]["type"] == ["string", "number"]
+    assert obj.schema["properties"]["foo"]["type"] == ["string", "number", "null"]
 ```
 
 Test modules contain only tests and their parametrize tables, and don't import each other. Helpers and fixtures are in `tests/support/`:

@@ -347,6 +347,8 @@ def test_invalid_choice_indices(
     original_state = deepcopy(
         {key: value.__dict__ for key, value in form.widgets.items()}
     )
+    # None leaves the value as it is, even without options
+    validate({field_name: None}, form.schema)
     for index in (-999, -1, option_count, option_count + 999):
         with pytest.raises(ValidationError):
             validate({field_name: index}, form.schema)
@@ -719,7 +721,7 @@ def test_signature_schema(pdf_samples):
         os.path.join(pdf_samples, "signature", "sample_template_with_signature.pdf")
     )
 
-    assert obj.widgets["signature"].schema_definition == {"type": "string"}
+    assert obj.widgets["signature"].schema_definition == {"type": ["string", "null"]}
 
 
 def test_signature_sample_value(pdf_samples):
