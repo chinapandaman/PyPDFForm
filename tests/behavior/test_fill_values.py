@@ -604,3 +604,10 @@ def test_failed_write_after_cancelled_option(
     assert widget.choices == ORIGINAL_CHOICES
     assert widget.value == expected
     assert PdfWrapper(obj.fill({}).read()).data["dropdown_1"] == expected
+
+
+def test_image_field_without_value_has_no_stream(sample_template_with_image_field):
+    # filling leaves such a field as it is
+    assert (
+        PdfWrapper(sample_template_with_image_field).widgets["image_1"].stream is None
+    )

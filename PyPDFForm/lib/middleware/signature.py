@@ -75,12 +75,11 @@ class Signature(Widget):
             InvalidInputError: If a readable object gives something other than
                 bytes, such as text or None. It is also a `TypeError`.
         """
-        data = (
-            fp_or_f_obj_or_stream_to_stream(self.value)
-            if self.value is not None
-            else None
-        )
-        if self.value is not None and not isinstance(data, bytes):
+        if self.value is None:
+            return None
+
+        data = fp_or_f_obj_or_stream_to_stream(self.value)
+        if not isinstance(data, bytes):
             msg = (
                 f"{field_label(self.name, self)} value must give bytes when "
                 f"read, not {type(data).__name__}."

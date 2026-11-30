@@ -577,7 +577,7 @@ class PdfWrapper:
         """
 
         if value is not None:
-            String().check(value, "PdfWrapper option 'title'")
+            self.USER_PARAM_RULES["title"].check(value, "PdfWrapper option 'title'")
             self._stream = set_title(self._read(), value)
 
     @property

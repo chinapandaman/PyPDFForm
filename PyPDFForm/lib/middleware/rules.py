@@ -814,6 +814,8 @@ class CheckboxValue(ValueRule):
     A checkbox's value: True to check it or False to uncheck it.
     """
 
+    RULE = Boolean()
+
     def check(self, value: Any, subject: str) -> bool:
         """
         Checks that a value is a boolean.
@@ -829,7 +831,7 @@ class CheckboxValue(ValueRule):
             InvalidInputError: If the value isn't a boolean, such as `1` or
                 `"yes"`. It is also a `TypeError`.
         """
-        return Boolean().check(value, f"{subject} value")
+        return self.RULE.check(value, f"{subject} value")
 
     def json_schema(self) -> dict:
         """
@@ -838,7 +840,7 @@ class CheckboxValue(ValueRule):
         Returns:
             dict: The schema.
         """
-        return {"type": "boolean"}
+        return self.RULE.json_schema()
 
 
 # integers a float can hold have at most this many digits
@@ -1075,6 +1077,8 @@ class ImageValue(ValueRule):
     is rejected.
     """
 
+    RULE = BinarySource()
+
     def check(self, value: Any, subject: str) -> Any:
         """
         Checks that a value is bytes, a path, or a readable object.
@@ -1090,7 +1094,7 @@ class ImageValue(ValueRule):
             InvalidInputError: If the value is none of these. It is also a
                 `TypeError`.
         """
-        return BinarySource().check(value, f"{subject} value")
+        return self.RULE.check(value, f"{subject} value")
 
     def json_schema(self) -> dict:
         """
@@ -1099,7 +1103,7 @@ class ImageValue(ValueRule):
         Returns:
             dict: The schema.
         """
-        return {"type": "string"}
+        return self.RULE.json_schema()
 
 
 class Arguments:
