@@ -9,9 +9,9 @@ for debugging and precisely positioning elements when filling or drawing on PDF 
 
 from io import BytesIO
 from math import ceil, isfinite
-from typing import Tuple
+from typing import Any, Tuple
 
-from pypdf import PdfReader, get_configuration
+from pypdf import PageObject, PdfReader, get_configuration
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from .constants import (
@@ -94,6 +94,55 @@ def get_parsing_budget() -> int:
     )
 
 
+def _operand_tokens(value: Any) -> int:
+    """
+    Counts the tokens pypdf counts inside a content stream operand.
+
+    pypdf counts each element of an array and two for each entry of a
+    dictionary, at every depth, and nothing for other objects.
+
+    Args:
+        value (Any): The operand, or an element or value inside one.
+
+    Returns:
+        int: The tokens counted inside it.
+    """
+    if isinstance(value, list):
+        return sum(1 + _operand_tokens(each) for each in value)
+    if isinstance(value, dict):
+        return sum(2 + _operand_tokens(each) for each in value.values())
+    return 0
+
+
+def count_content_tokens(page: PageObject) -> int:
+    """
+    Counts the tokens pypdf counts when it parses a page's content.
+
+    pypdf counts one for each operator and each operand, with the tokens
+    inside the operand, and two for each inline image and each entry of its
+    settings. The content is parsed with pypdf's own limit, so content that
+    pypdf can't parse raises its error.
+
+    Args:
+        page (PageObject): The page.
+
+    Returns:
+        int: The tokens, 0 for a page without content.
+    """
+    contents = page.get_contents()
+    if contents is None:
+        return 0
+
+    total = 0
+    for operands, operator in contents.operations:
+        if operator == b"INLINE IMAGE":
+            settings = operands["settings"].values()
+            total += 2 + sum(2 + _operand_tokens(each) for each in settings)
+        else:
+            total += 1 + sum(1 + _operand_tokens(each) for each in operands)
+    return total
+
+
 def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
     """
     Checks that a grid with a margin can be drawn on a PDF, before it is built.
@@ -102,10 +151,11 @@ def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
     The grid may have at most `COORDINATE_GRID_MAX_LABELS` labels on the PDF,
     which bounds its time and memory; for this count, a page narrower or
     shorter than the margin counts as one column or row, so it also bounds
-    the lines drawn on such a page. Merging a page's grid into the page makes
-    pypdf parse it, so the grid of each page may have at most as many content
-    stream tokens as `get_parsing_budget` gives, counted from its labels and
-    lines.
+    the lines drawn on such a page. The grid is merged into each page's
+    content, which pypdf parses when it reads the page, so each page's
+    content with its grid may have at most as many content stream tokens as
+    `get_parsing_budget` gives: the page's content as `count_content_tokens`
+    counts it, and the grid counted from its labels and lines.
 
     Args:
         pdf (bytes): The PDF as bytes.
@@ -113,15 +163,16 @@ def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
         subject (str): What the margin is, for errors.
 
     Raises:
-        InvalidInputError: If the grid has too many labels, or a page's grid
-            too many tokens. It is also a `ValueError`.
+        InvalidInputError: If the grid has too many labels, or a page's
+            content with its grid too many tokens. It is also a `ValueError`.
     """
+    pages = PdfReader(BytesIO(pdf)).pages
     steps = [
         (
             _grid_steps(float(page.mediabox[2]), margin),
             _grid_steps(float(page.mediabox[3]), margin),
         )
-        for page in PdfReader(BytesIO(pdf)).pages
+        for page in pages
     ]
 
     labels = sum(max(columns, 1) * max(rows, 1) for columns, rows in steps)
@@ -134,17 +185,20 @@ def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
 
     # every count is finite here, since the labels are
     budget = get_parsing_budget()
-    for page_number, (columns, rows) in enumerate(steps, 1):
+    for page_number, (page, (columns, rows)) in enumerate(
+        zip(pages, steps, strict=True), 1
+    ):
         tokens = (
-            COORDINATE_GRID_TOKENS_PER_LABEL * columns * rows
+            count_content_tokens(page)
+            + COORDINATE_GRID_TOKENS_PER_LABEL * columns * rows
             + COORDINATE_GRID_TOKENS_PER_LINE * (columns + rows)
             + COORDINATE_GRID_TOKENS_PER_PAGE
         )
         if tokens > budget:
             msg = (
                 f"{subject} must give at most {budget:,} content stream tokens "
-                f"on each page, the most pypdf parses, not {tokens:,} on page "
-                f"{page_number}."
+                "on each page with the page's content, the most pypdf parses, "
+                f"not {tokens:,} on page {page_number}."
             )
             raise InvalidInputValueError(msg)
 

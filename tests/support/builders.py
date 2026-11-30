@@ -52,6 +52,20 @@ def blank_pdf(version):
         return f.getvalue()
 
 
+def page_with_content(content, width=612, height=792):
+    # one page whose content stream is the given bytes, with Helvetica as /F1
+    pdf = Pdf.new()
+    pdf.add_blank_page(page_size=(width, height))
+    page = pdf.pages[0]
+    page.Resources = Dictionary(
+        Font=Dictionary(
+            F1=Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica)
+        )
+    )
+    page.Contents = pdf.make_stream(content)
+    return save(pdf)
+
+
 def pdf_with_catalog_version(header, catalog_version, squiggly_page=None):
     writer = PdfWriter()
     writer.add_blank_page(width=360, height=360)
