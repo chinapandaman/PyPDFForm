@@ -956,26 +956,39 @@ class PdfWrapper:
             for widget in widgets
             if any(hook == FONT_HOOK for hook, _ in widget.hooks_to_trigger)
         }
-        if font_widgets:
-            available_fonts = self._ensure_available_fonts_loaded()
-            for widget in font_widgets.values():
-                widget.hooks_to_trigger = [
-                    (
-                        hook,
-                        FontChange(
-                            value,
-                            available_fonts[value]
-                            if value in available_fonts
-                            and value not in available_fonts.values()
-                            else None,
-                        )
-                        if hook == FONT_HOOK
-                        else value,
-                    )
-                    for hook, value in widget.hooks_to_trigger
-                ]
+        for widget in font_widgets.values():
+            widget.hooks_to_trigger = [
+                (
+                    hook,
+                    FontChange(value, self._font_resource(value))
+                    if hook == FONT_HOOK
+                    else value,
+                )
+                for hook, value in widget.hooks_to_trigger
+            ]
 
         return font_widgets
+
+    def _font_resource(self, name: str) -> str | None:
+        """
+        Looks up the resource name of the registered font or font of the PDF
+        with a name.
+
+        A name that is itself the resource name of a font, such as `/Helv`,
+        isn't looked up, so it is used as a resource name.
+
+        Args:
+            name (str): The font's name, as assigned to a field's `font`.
+
+        Returns:
+            str | None: The resource name, such as `/F1`, or None if no
+                registered font or font of the PDF has the name.
+        """
+
+        available_fonts = self._ensure_available_fonts_loaded()
+        if name in available_fonts and name not in available_fonts.values():
+            return available_fonts[name]
+        return None
 
     def _read_back(self, stream: bytes, font_widgets: dict, chosen: dict) -> dict:
         """
@@ -1357,12 +1370,14 @@ class PdfWrapper:
         """
         Checks that each font resource name given to a created field exists.
 
-        A font starting with a slash is used as the resource name in the
-        field's default appearance, so it must be a font resource of the
-        PDF's AcroForm, or the font the created field already uses, which its
-        own appearance provides. Other fonts are looked up by name when the
-        font change is applied. This runs after the fields are created and
-        before their changes are queued.
+        A font is looked up as `_font_resource` describes, as the font change
+        does, so a registered font is found by its name, even one starting
+        with a slash. A font starting with a slash that isn't found is used as
+        the resource name in the field's default appearance, so it must be a
+        font resource of the PDF's AcroForm, or the font the created field
+        already uses, which its own appearance provides. Other fonts that
+        aren't found are rejected when the font change is applied. This runs
+        after the fields are created and before their changes are queued.
 
         Args:
             widgets (list): The creation widgets of the created fields.
@@ -1378,7 +1393,7 @@ class PdfWrapper:
                 if name != "font" or not font.startswith("/"):
                     continue
                 created = self.widgets[widget.name]
-                if font == created.font:
+                if font == created.font or self._font_resource(font) is not None:
                     continue
                 if resources is None:
                     resources = get_font_resource_names(self._stream)

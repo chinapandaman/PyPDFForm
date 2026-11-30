@@ -23,8 +23,10 @@ def _grid_steps(length: float, margin: float) -> float:
     """
     Counts the grid lines across one side of a page.
 
-    Lines are drawn at each multiple of the margin that is less than the
-    side's length, as `generate_coordinate_grid` draws them.
+    A line is drawn at each whole multiple of the margin that is less than
+    the side's length. Both `count_coordinate_labels` and
+    `generate_coordinate_grid` count the lines here, so the grid drawn has
+    the lines and labels that were counted.
 
     Args:
         length (float): The length of the side, in points.
@@ -39,6 +41,25 @@ def _grid_steps(length: float, margin: float) -> float:
         return ratio
 
     return max(ceil(ratio) - 1, 0)
+
+
+def _grid_positions(length: float, margin: float) -> list:
+    """
+    Gives the positions of the grid lines across one side of a page.
+
+    Each position is a whole multiple of the margin, computed by one
+    multiplication rather than by adding the margin repeatedly, so rounding
+    doesn't accumulate.
+
+    Args:
+        length (float): The length of the side, in points.
+        margin (float): The grid margin, in points, small enough that
+            `count_coordinate_labels` accepted it.
+
+    Returns:
+        list: The positions, as many as `_grid_steps` counts.
+    """
+    return [step * margin for step in range(1, int(_grid_steps(length, margin)) + 1)]
 
 
 def count_coordinate_labels(pdf: bytes, margin: float) -> float:
@@ -94,37 +115,33 @@ def generate_coordinate_grid(
         texts_by_page[i + 1] = []
         width = float(page.mediabox[2])
         height = float(page.mediabox[3])
+        columns = _grid_positions(width, margin)
+        rows = _grid_positions(height, margin)
 
-        current = margin
-        while current < width:
+        for x in columns:
             lines_by_page[i + 1].append(
                 {
-                    "src_x": current,
+                    "src_x": x,
                     "src_y": 0,
-                    "dest_x": current,
+                    "dest_x": x,
                     "dest_y": height,
                     "color": color,
                 }
             )
-            current += margin
 
-        current = margin
-        while current < height:
+        for y in rows:
             lines_by_page[i + 1].append(
                 {
                     "src_x": 0,
-                    "src_y": current,
+                    "src_y": y,
                     "dest_x": width,
-                    "dest_y": current,
+                    "dest_y": y,
                     "color": color,
                 }
             )
-            current += margin
 
-        x = margin
-        while x < width:
-            y = margin
-            while y < height:
+        for x in columns:
+            for y in rows:
                 value = f"({x}, {y})"
                 font_size = margin * COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO
                 text = Text("new_coordinate", value)
@@ -138,8 +155,6 @@ def generate_coordinate_grid(
                         "y": y - font_size,
                     }
                 )
-                y += margin
-            x += margin
 
     to_draw = []
 

@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 
+from io import BytesIO
+
 import pytest
+from pypdf import PdfReader
 
 from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfWrapper
 from tests.support.checks import assert_error_category
@@ -134,3 +137,13 @@ def test_grid_label_limit():
 
     with pytest.raises(InvalidInputError, match=r"not 100,100\.$"):
         obj.generate_coordinate_grid(margin=1)
+
+
+def test_grid_draws_the_labels_it_counts():
+    # 1 point divided by 0.1 gives 9 lines each way, which the limit counts,
+    # where adding 0.1 ten times stays below 1 and drew 10
+    obj = PdfWrapper(BlankPage(width=1, height=1)).generate_coordinate_grid(margin=0.1)
+
+    contents = PdfReader(BytesIO(obj.read())).pages[0].get_contents()
+    assert contents is not None
+    assert contents.get_data().count(b" Tj") == 81

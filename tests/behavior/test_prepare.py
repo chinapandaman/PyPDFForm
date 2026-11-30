@@ -677,6 +677,18 @@ def test_create_field_font_it_uses():
         )
 
 
+def test_create_field_registered_font_alias(template_stream, sample_font_stream):
+    # a registered name starting with a slash is the registered font's name
+    obj = PdfWrapper(template_stream).register_font("/Alias", sample_font_stream)
+    obj.bulk_create_fields([Fields.TextField("new", 1, 100, 100, font="/Alias")]).fill(
+        {"new": "filled"}
+    )
+
+    reopened = PdfWrapper(obj.read())
+    assert reopened.widgets["new"].font != "/Alias"
+    assert reopened.widgets["new"].value == "filled"
+
+
 def test_create_fields_iterable_by_index(template_stream):
     fields = [Fields.TextField("by_index", 1, 100, 100)]
     # iterable through __getitem__ only, as iter() accepts
