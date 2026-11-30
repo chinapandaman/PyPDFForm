@@ -1172,7 +1172,8 @@ class PdfWrapper:
         A checkbox, text field, or dropdown whose value isn't supplied, and is
         still the one the PDF holds, as read or last filled, isn't written
         again, so it keeps its appearance. A text field or dropdown that is
-        written loses its appearance, so PDF viewers draw the new value. When
+        written loses its appearance, so PDF viewers draw the new value, and so
+        does a checkbox whose normal appearance has no on state. When
         `read()` generates appearance streams, which needs both
         `need_appearances` and `generate_appearance_streams`, it keeps its
         appearance instead, which the generator draws the new value in.
@@ -1205,7 +1206,8 @@ class PdfWrapper:
                 `TypeError`, or an integer dropdown or radio index is out of range or a dropdown string
                 matches options that differ, which is also a `ValueError`. Nothing is changed.
             UnsupportedFeatureError: If `readonly` is True and the parent fields of a field form a
-                cycle. The error names the field and is also a `ValueError`. Nothing is changed.
+                cycle, or the radio option to select has no on state in its normal appearance (`/N`).
+                The error names the field and is also a `ValueError`. Nothing is changed.
         """
 
         reject_unsupported_kwargs(self, "fill", kwargs, ["readonly"])

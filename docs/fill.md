@@ -80,7 +80,7 @@ Use string values for text fields and boolean values for checkboxes. The followi
 
 A radio button group is a collection of radio buttons sharing the same name on a PDF form. A radio button field with only one button is a group with one option, so fill it with `0`, not `True`.
 
-Fill each radio button group with the zero-based index of the option to select. The index must satisfy the [choice-index bounds](#choice-index-validation). For example, to fill [this PDF](pdfs/sample_template_with_radio_button.pdf):
+Fill each radio button group with the zero-based index of the option to select. The index must satisfy the [choice-index bounds](#choice-index-validation). An option that the PDF gives no selected appearance can't be selected: filling it raises an [`UnsupportedFeatureError`](basic.md#handle-errors), which is also a `ValueError`, and nothing is changed. For example, to fill [this PDF](pdfs/sample_template_with_radio_button.pdf):
 
 === "Library"
     ```python

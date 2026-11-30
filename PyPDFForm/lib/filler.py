@@ -15,6 +15,7 @@ from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject
 
 from .constants import Subtype, Widget
+from .errors import UnsupportedFeatureValueError, field_label
 from .field_tree import detach_field
 from .hooks import update_field_readonly
 from .image import get_draw_image_resolutions, get_image_dimensions
@@ -26,6 +27,7 @@ from .middleware.radio import Radio
 from .middleware.signature import Signature
 from .middleware.text import Text
 from .patterns import (
+    get_on_state,
     get_widget_key,
     get_widget_type,
     is_pushbutton,
@@ -212,8 +214,10 @@ def fill(
     radio group fills only its own options. Once every page is visited, the
     option at a radio group's index is selected, and the other widgets of its
     field are cleared, including those that the field's `/Kids` doesn't list.
-    A checkbox, text field, or dropdown whose value wasn't supplied, and is
-    still the one the PDF holds, isn't written again, as `is_unchanged`
+    An option without an on state, as `get_on_state` describes, can't be
+    selected. A checkbox without one is filled as `update_checkbox_value`
+    describes. A checkbox, text field, or dropdown whose value wasn't
+    supplied, and is still the one the PDF holds, isn't written again, as `is_unchanged`
     describes. A text field or dropdown that is written loses its
     appearance, unless appearance streams are generated. It can set fields read-only during
     filling, and when images or signatures are present it removes only the widgets
@@ -237,6 +241,10 @@ def fill(
         tuple: A tuple containing the filled PDF as bytes and the image-drawn
                stream as bytes when an image or signature was drawn. The second
                tuple item is None when no image drawing is needed.
+
+    Raises:
+        UnsupportedFeatureError: If the radio option to select has no on
+            state. The error names the field and is also a `ValueError`.
     """
     out = PdfWriter(BytesIO(template))
     write_values = {
@@ -286,6 +294,12 @@ def fill(
     for key, options in radio_options.items():
         index = cast(int, widgets[key].value)
         if index < len(options):
+            if get_on_state(options[index]) is None:
+                msg = (
+                    f"{field_label(key, widgets[key])}: Cannot select option "
+                    f"{index}: its normal appearance (/N) has no on state."
+                )
+                raise UnsupportedFeatureValueError(msg)
             update_radio_value(options[index], options)
 
     with BytesIO() as f:

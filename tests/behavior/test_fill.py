@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 from jsonschema import ValidationError, validate
-from pikepdf import Name, Pdf
+from pikepdf import Array, Dictionary, Name, Pdf, String
 from PIL import UnidentifiedImageError
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
@@ -18,14 +18,33 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from PyPDFForm import BlankPage, Fields, PdfWrapper
+from PyPDFForm import BlankPage, Fields, PdfWrapper, UnsupportedFeatureError
 from PyPDFForm.lib.patterns import get_widget_key
+from tests.support.builders import change_widgets
 from tests.support.checks import (
     assert_annotation_graph,
+    assert_error_category,
     find_widget,
     get_normal_appearance,
     page_contents,
 )
+
+# changes to a checkbox or radio button after which its appearance (/AP) has
+# no state that checks or selects it
+WITHOUT_ON_STATE = {
+    "no-appearance": lambda annot: delattr(annot, "AP"),
+    "string-appearance": lambda annot: setattr(annot, "AP", String("AP")),
+    "stream-appearance": lambda annot: setattr(annot, "AP", annot.AP.N.Off),
+    "no-normal": lambda annot: delattr(annot.AP, "N"),
+    "string": lambda annot: setattr(annot.AP, "N", String("N")),
+    "number": lambda annot: setattr(annot.AP, "N", 5),
+    "stream": lambda annot: setattr(annot.AP, "N", annot.AP.N.Off),
+    "off-only": lambda annot: setattr(annot.AP, "N", Dictionary(Off=annot.AP.N.Off)),
+    # an indirect reference, a number, and a string that doesn't spell a name
+    "array-without-name": lambda annot: setattr(
+        annot.AP, "N", Array([Name.Off, annot.AP.N.Off, 1, String("Yes")])
+    ),
+}
 
 
 def test_fill_readonly_then_editable(template_stream, data_dict):
@@ -89,6 +108,95 @@ def test_radio_group_selection(
             assert_round_trip(form, {name: index})
             if reopen:
                 form = PdfWrapper(result)
+
+
+@pytest.mark.parametrize("value", [True, False])
+@pytest.mark.parametrize(
+    "change", WITHOUT_ON_STATE.values(), ids=WITHOUT_ON_STATE.keys()
+)
+def test_fill_checkbox_without_on_state(
+    template_filled_stream,
+    change,
+    value,
+    assert_valid_appearances,
+    assert_widgets_match_output,
+):
+    # viewers draw the checkbox from its value, so its output fills again
+    form = PdfWrapper(change_widgets(template_filled_stream, {"check_2": change}))
+    output = form.fill({"check_2": value}).read()
+
+    state = "/Yes" if value else "/Off"
+    widget = find_widget(output, "check_2")
+    assert (widget["/AS"], widget["/V"]) == (state, state)
+    assert "/AP" not in widget
+    assert_valid_appearances(output)
+    assert_widgets_match_output(form)
+    refilled = PdfWrapper(output).fill({"check_2": not value}).read()
+    assert find_widget(refilled, "check_2")["/V"] == ("/Off" if value else "/Yes")
+
+
+def test_fill_checkbox_without_on_state_keeps_its_value(template_filled_stream):
+    def change(annot):
+        annot.AP.N = String("N")
+        annot.V = annot.AS = Name("/On")
+
+    form = PdfWrapper(change_widgets(template_filled_stream, {"check_2": change}))
+    output = form.fill({"check_2": True}).read()
+
+    widget = find_widget(output, "check_2")
+    assert (widget["/AS"], widget["/V"]) == ("/On", "/On")
+    assert form.data["check_2"] is True
+
+
+def test_uncheck_checkbox_without_off_state(
+    template_filled_stream, assert_valid_appearances, assert_widgets_match_output
+):
+    # many PDFs found online have no /Off state, so viewers draw no appearance
+    form = PdfWrapper(
+        change_widgets(
+            template_filled_stream,
+            {
+                "check_2": lambda annot: setattr(
+                    annot.AP, "N", Dictionary(Yes=annot.AP.N.Yes)
+                )
+            },
+        )
+    )
+    output = form.fill({"check_2": False}).read()
+
+    widget = find_widget(output, "check_2")
+    assert (widget["/AS"], widget["/V"]) == ("/Off", "/Off")
+    assert list(widget["/AP"]["/N"]) == ["/Yes"]
+    assert_valid_appearances(output)
+    assert_widgets_match_output(form)
+
+
+@pytest.mark.parametrize(
+    "change", WITHOUT_ON_STATE.values(), ids=WITHOUT_ON_STATE.keys()
+)
+def test_fill_radio_option_without_on_state(
+    template_with_radiobutton_stream, change, assert_widgets_match_output
+):
+    # the option has no export value to select, so nothing changes
+    template = change_widgets(
+        template_with_radiobutton_stream,
+        {"radio_1": lambda annot: change(annot) if "/1" in annot.AP.N else None},
+    )
+    form = PdfWrapper(template).fill({"radio_1": 0})
+    stream = form.read()
+    data = form.data
+
+    with pytest.raises(UnsupportedFeatureError) as error:
+        form.fill({"test": "changed", "check": True, "radio_1": 1})
+
+    assert_error_category(error.value, UnsupportedFeatureError, ValueError)
+    assert str(error.value) == (
+        "Radio field 'radio_1': Cannot select option 1: its normal appearance "
+        "(/N) has no on state."
+    )
+    assert form.data == data
+    assert form.read() == stream
+    assert_widgets_match_output(form)
 
 
 def test_choice_indices(sample_template_with_dropdown, assert_round_trip):

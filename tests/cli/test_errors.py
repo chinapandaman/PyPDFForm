@@ -627,6 +627,34 @@ def test_inspect_unsupported_feature(template_stream, tmp_path, build, key):
 
 
 @pytest.mark.cli_test
+def test_fill_radio_option_without_on_state(template_with_radiobutton_stream, tmp_path):
+    pdf_path = tmp_path / "input.pdf"
+    pdf_path.write_bytes(
+        change_widgets(
+            template_with_radiobutton_stream,
+            {
+                "radio_1": lambda annot: (
+                    delattr(annot, "AP") if "/1" in annot.AP.N else None
+                )
+            },
+        )
+    )
+    output_path = tmp_path / "output.pdf"
+
+    result = runner.invoke(
+        cli_app, ["fill", str(pdf_path), "--radio_1", "1", "-o", str(output_path)]
+    )
+
+    assert_cli_error(
+        result,
+        "Error: Radio field 'radio_1': Cannot select option 1: its normal "
+        "appearance (/N) has no on state.",
+        output_path=output_path,
+        exit_code=1,
+    )
+
+
+@pytest.mark.cli_test
 def test_remove_field_unsupported_feature(template_stream, tmp_path):
     pdf_path = tmp_path / "input.pdf"
     original = with_parent_cycle(template_stream, "test")
