@@ -433,6 +433,41 @@ def test_merge_forms_raises_for_collisions_renaming_would_avoid(full):
     assert names == [{"a": "a"}, {"a": "a-1", "a.x": "a-1.x"}, {"a.x": "a.x"}]
 
 
+@pytest.mark.parametrize(
+    ("full", "expected"),
+    [
+        (False, {"a.x": "a-1.x", "q": "q"}),
+        (True, {"a.x": "a-1.x", "a.y.q": "a-1.y.q"}),
+    ],
+    ids=["short", "full"],
+)
+def test_merge_forms_reports_roots_with_part_of_a_key(full, expected):
+    # both inputs have a field named "a.x" and a root "a.y" with the kid "p"
+    # and then "q"; renaming "a" for the key "a.x" also renames "a.y", but the
+    # error reports "a.y" too, since it isn't the start of "a.x"
+    stream = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields(
+            [
+                Fields.TextField(name=name, page_number=1, x=100, y=100 + 50 * i)
+                for i, name in enumerate(["a.x", "a.y"])
+            ]
+        )
+        .read()
+    )
+    inputs = [
+        PdfWrapper(under_parents(stream, ["a.y"], kid), use_full_widget_name=full)
+        for kid in ("p", "q")
+    ]
+
+    with pytest.raises(InvalidOperationError) as error:
+        PdfArray(inputs).merge_forms(collisions="error")
+    _, names = PdfArray(inputs).merge_forms()
+
+    assert str(error.value).endswith("input 1 has 'a.x', 'a.y'.")
+    assert names[1] == expected
+
+
 def test_reject_merge_forms_of_lookup_modes(template_stream):
     # a key can't always name the same fields in both modes, such as a short
     # name that fills "p1.name" and "p2.name"; an empty input has no keys

@@ -351,7 +351,10 @@ def _find_collisions(
     earlier PDF has one with its name. The part to replace of a colliding key
     or name is its first part between periods that isn't empty, which is the
     whole name without periods. A colliding key or name with only periods,
-    such as `.`, has no part to replace.
+    such as `.`, has no part to replace. Which names are reported doesn't
+    depend on the parts to replace: a colliding outermost field's name is
+    left out only when it is the start of a colliding key, as `a` is of
+    `a.x`, since the key names it.
 
     Args:
         writer (PdfWriter): The PDF.
@@ -360,7 +363,7 @@ def _find_collisions(
         use_full_widget_name (bool): Whether the keys are full names.
         collided (List[str]): Where to add the keys that collide, in page
             order, followed by the names of the outermost fields that
-            collide and have no part to replace that one of these keys has.
+            collide and aren't the start of one of these keys.
         unrenamable (List[str]): Where to add the colliding keys and names
             with only periods.
 
@@ -377,15 +380,22 @@ def _find_collisions(
             colliding[part] = None
         else:
             unrenamable.append(key)
+    starts = set()  # the starts of the colliding keys, such as "a" of "a.x"
+    for key in collided:
+        parts = key.split(".")
+        starts.update(".".join(parts[:end]) for end in range(1, len(parts) + 1))
+    seen = set()
     for field in _get_tops(writer):
         name = _get_name(field)
-        part = _first_part(name)
-        if not name or name not in tops or name in collided or part in colliding:
+        if not name or name not in tops or name in seen:
             continue
-        collided.append(name)
+        seen.add(name)
+        if name not in starts:
+            collided.append(name)
+        part = _first_part(name)
         if part:
             colliding[part] = None
-        else:
+        elif name not in unrenamable:
             unrenamable.append(name)
 
     return list(colliding)
