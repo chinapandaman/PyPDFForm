@@ -7,7 +7,7 @@ name collides when an earlier PDF has an outermost field with that name, or a
 field with a key whose outermost part it is. Every field of the later PDF with
 that name is renamed `<name>-<n>`, where `n` counts the PDFs that rename the
 name, so the second is `<name>-1` and the third `<name>-2`, skipping a name that
-a PDF already has.
+a key with it could already be, as `_get_reserved` describes.
 """
 
 from io import BytesIO
@@ -55,7 +55,8 @@ class _Names:
         Initializes the names.
 
         Args:
-            taken (Set[str]): The names of the fields of the PDFs.
+            taken (Set[str]): The names that renaming doesn't give, as
+                `_get_reserved` gives them for the PDFs.
         """
         super().__init__()
         self.taken = taken
@@ -70,7 +71,7 @@ class _Names:
 
         Returns:
             str: `<name>-<n>`, with the smallest `n` that is at least the
-                one given last for the name plus one, and that no PDF has.
+                one given last for the name plus one, and that isn't taken.
         """
         number = self.counts.get(name, 1)
         while f"{name}-{number}" in self.taken:
@@ -94,8 +95,10 @@ def rename_collisions(
     the PDF with the name of a colliding outermost field, or with the
     outermost part of a colliding key, as `get_key_field` gives it, gets one
     new name, as `_rename` describes, so the fields below a renamed field move
-    with it and the fields a key reaches keep one key. A field without a
-    name, keyed None or `""`, keeps it.
+    with it and the fields a key reaches keep one key. A new name isn't a
+    part of a name or key of the PDFs, as `_get_reserved` describes, so no
+    new key is one that a PDF has. A field without a name, keyed None or
+    `""`, keeps it.
 
     Args:
         streams (Sequence[bytes]): The PDFs, in merge order. An empty one has no
@@ -109,7 +112,7 @@ def rename_collisions(
     taken = set()
     for stream in streams:
         if stream:
-            taken |= _get_field_names(PdfReader(BytesIO(stream)))
+            taken |= _get_reserved(PdfReader(BytesIO(stream)))
     names = _Names(taken)
 
     tops: Set[str] = set()
@@ -125,6 +128,8 @@ def rename_collisions(
                 with BytesIO() as f:
                     writer.write(f)
                     renamed = f.getvalue()
+                # so a later name isn't a part of a key with a new name
+                names.taken |= _get_reserved(writer)
 
             tops |= {_get_name(field) for field in _get_tops(writer)}
             new_keys = {
@@ -182,17 +187,34 @@ def _get_page_widgets(pages: Sequence) -> List[DictionaryObject]:
     ]
 
 
-def _get_field_names(reader: PdfReader) -> Set[str]:
+def _get_reserved(pdf: PdfReader | PdfWriter) -> Set[str]:
     """
-    Gets the names of the fields of a PDF, as `_get_fields` finds them.
+    Gets the names that a new name of a field can't be.
+
+    A name or full key can have periods within its parts, such as a field
+    named `a-1.x`, so the parts between periods of the name of each field, as
+    `_get_fields` finds them, and of each full key are taken, and so is each
+    run of such parts. A key with a new name that none of them is, such as
+    `a-2.x`, can't be a key or name that a PDF has.
 
     Args:
-        reader (PdfReader): The PDF.
+        pdf (PdfReader | PdfWriter): The PDF.
 
     Returns:
         Set[str]: The names.
     """
-    return {_get_name(field) for field in _get_fields(reader) if has_name(field)}
+    result = set()
+    for name in [_get_name(field) for field in _get_fields(pdf) if has_name(field)] + [
+        key for _, key, _ in get_keyed_widgets(pdf.pages, True)
+    ]:
+        parts = name.split(".")
+        result |= {
+            ".".join(parts[start:end])
+            for start in range(len(parts))
+            for end in range(start + 1, len(parts) + 1)
+        }
+
+    return result
 
 
 def _get_fields(pdf: PdfReader | PdfWriter) -> List[DictionaryObject]:

@@ -2028,7 +2028,9 @@ class PdfArray(list):
         With `collisions="rename"`, a colliding root field is renamed
         `<name>-<n>`, so the second root field with a name is `<name>-1` and the
         third `<name>-2`, and the fields below it move with it. A number that
-        would give a name that a wrapper already has is skipped. A field whose
+        would give a name that a wrapper already has, or a part of one of its
+        names or keys between periods, such as `a-1` of a field named `a-1.x`,
+        is skipped, so no new key is one that a wrapper has. A field whose
         key collides, such as one whose short name collides without full
         names, is renamed the same way: its own name without full names, and
         the outermost name of its key with them. Every field of the wrapper

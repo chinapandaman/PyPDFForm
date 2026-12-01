@@ -514,6 +514,39 @@ def test_merge_forms_renames_a_name_throughout_an_input(template_stream):
     assert values == ["both", "both"]
 
 
+def test_merge_forms_skips_new_names_in_dotted_names():
+    # the first input has fields named "a" and "a-1.x", and the second's root
+    # "a" has a kid "x", so renaming the root "a-1" would give the key "a-1.x"
+    first = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields(
+            [
+                Fields.TextField(name=name, page_number=1, x=100, y=100 + 50 * i)
+                for i, name in enumerate(["a", "a-1.x"])
+            ]
+        )
+        .fill({"a": "root", "a-1.x": "dotted"})
+    )
+    second = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields([Fields.TextField(name="a", page_number=1, x=100, y=100)])
+        .fill({"a": "nested"})
+    )
+    inputs = [
+        PdfWrapper(first.read(), use_full_widget_name=True),
+        PdfWrapper(under_parents(second.read(), ["a"], "x"), use_full_widget_name=True),
+    ]
+
+    pdf, names = PdfArray(inputs).merge_forms()
+
+    assert names == [{"a": "a", "a-1.x": "a-1.x"}, {"a.x": "a-2.x"}]
+    assert PdfWrapper(pdf.read(), use_full_widget_name=True).data == {
+        "a": "root",
+        "a-1.x": "dotted",
+        "a-2.x": "nested",
+    }
+
+
 @pytest.mark.parametrize("full", [True, False], ids=["full", "short"])
 def test_merge_forms_pages_of_nested_form(template_stream, full):
     # the stored PDF of a page has no /AcroForm, so the root "outer" of each
