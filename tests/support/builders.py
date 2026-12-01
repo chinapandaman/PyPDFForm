@@ -560,6 +560,27 @@ def under_parents(stream, names, short_name, values=None):
         return save(pdf)
 
 
+def below_unnamed_parent(stream, names):
+    # the fields with these names become kids of "inner", which is below a
+    # field without a name below "outer", so their full names start at "inner"
+    stream = put_under_outer(stream, names, {})
+    with Pdf.open(BytesIO(stream)) as pdf:
+        outer = get_field(pdf, "outer")
+        kids = list(outer.Kids)
+        inner = pdf.make_indirect(
+            Dictionary({"/T": String("inner"), "/Kids": Array(kids)})
+        )
+        unnamed = pdf.make_indirect(
+            Dictionary({"/Kids": Array([inner]), "/Parent": outer})
+        )
+        inner.Parent = unnamed
+        for kid in kids:
+            kid.Parent = inner
+        outer.Kids = Array([unnamed])
+
+        return save(pdf)
+
+
 def split_widgets(pdf, field, count=1):
     # the widget merged with the field becomes kids without a name, in its
     # place on its page, which take the field's entries from the field

@@ -12,7 +12,7 @@ from collections import defaultdict
 from copy import deepcopy
 from functools import lru_cache
 from io import BytesIO
-from typing import Dict, List, Optional, Tuple, cast
+from typing import Dict, List, Optional, Sequence, Tuple, cast
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
@@ -249,9 +249,11 @@ def _build_widget_cache(
     return results
 
 
-def get_widget_positions(pdf_stream: bytes) -> Dict[str, tuple]:
+def get_widget_positions(
+    pdf_stream: bytes, use_full_widget_name: bool = False
+) -> Dict[str, tuple]:
     """
-    Gets where the widget that each short key gives access to is in a PDF.
+    Gets where the widget that each key gives access to is in a PDF.
 
     The position is the page number and the index of the widget among the
     widgets on that page, which renaming doesn't change. For a radio group, it
@@ -259,6 +261,8 @@ def get_widget_positions(pdf_stream: bytes) -> Dict[str, tuple]:
 
     Args:
         pdf_stream (bytes): The PDF stream to parse.
+        use_full_widget_name (bool): Whether the keys are full names.
+            Defaults to False.
 
     Returns:
         Dict[str, tuple]: The `(page number, index)` of each key's widget.
@@ -268,8 +272,34 @@ def get_widget_positions(pdf_stream: bytes) -> Dict[str, tuple]:
 
     return {
         key: widget.__dict__["_position"]
-        for key, widget in _build_widget_cache(pdf_stream, False).items()
+        for key, widget in _build_widget_cache(pdf_stream, use_full_widget_name).items()
     }
+
+
+def get_keyed_widgets(
+    pages: Sequence, use_full_widget_name: bool
+) -> List[Tuple[tuple, str, DictionaryObject]]:
+    """
+    Gets the widgets of a PDF's pages with their positions and keys.
+
+    The positions are the ones `get_widget_positions` gives, and the
+    annotations are the PDF's own, which can be changed.
+
+    Args:
+        pages (Sequence): The pages, such as a `PdfWriter`'s.
+        use_full_widget_name (bool): Whether the keys are full names.
+
+    Returns:
+        List[Tuple[tuple, str, DictionaryObject]]: The `(page number, index)`,
+            key, and annotation of each widget, in page order.
+    """
+    return [
+        ((page_number, index), get_widget_key(annot, use_full_widget_name), annot)
+        for page_number, page in enumerate(pages, start=1)
+        for index, (_, annot) in enumerate(
+            _get_widget_annotations(page, use_full_widget_name)
+        )
+    ]
 
 
 def _process_widget(
