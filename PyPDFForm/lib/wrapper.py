@@ -68,6 +68,7 @@ from .errors import (
     InvalidOperationNotImplementedError,
     InvalidOperationValueError,
     OutputError,
+    UnsupportedFeatureValueError,
     field_label,
     translating,
 )
@@ -2033,10 +2034,12 @@ class PdfArray(list):
         is skipped, so no new key is one that a wrapper has. A field whose
         key collides, such as one whose short name collides without full
         names, is renamed the same way: its own name without full names, and
-        the outermost name of its key with them. A renamed name is replaced in
-        every field name of the wrapper, also as a part between periods of a
-        name such as `a.x`, so the fields that a key reaches keep one key. A
-        field without a name keeps it. With `collisions="error"`, a collision
+        the outermost name of its key with them, or the first part of a name
+        such as `.x` that isn't empty. A renamed name is replaced in every
+        field name of the wrapper, also as a part between periods of a name
+        such as `a.x`, so the fields that a key reaches keep one key. A field
+        without a name keeps it, and a colliding name with only periods, such
+        as `.`, can't be renamed. With `collisions="error"`, a collision
         raises instead.
 
         Empty wrappers are skipped. The result uses the user parameters and
@@ -2061,6 +2064,9 @@ class PdfArray(list):
                 collide. The error lists the colliding keys of each wrapper,
                 then the colliding root names that aren't the start of one of
                 them, and is also a `ValueError`.
+            UnsupportedFeatureError: If `collisions` is "rename" and a
+                colliding key or root name has only periods, such as `.`, so
+                it has no part to rename. It is also a `ValueError`.
         """
 
         _check_wrappers(list(self), "PdfArray")
@@ -2104,6 +2110,17 @@ class PdfArray(list):
                 f"fields collide with an earlier input's: {described}."
             )
             raise InvalidOperationValueError(msg)
+        if any(renamed.unrenamable):
+            described = "; ".join(
+                f"input {i} has {', '.join(repr(each) for each in names)}"
+                for i, names in enumerate(renamed.unrenamable)
+                if names
+            )
+            msg = (
+                "PdfArray.merge_forms can't rename a name or key with only "
+                f"periods, but these collide with an earlier input's: {described}."
+            )
+            raise UnsupportedFeatureValueError(msg)
 
         merged = [stream for stream in renamed.streams if stream]
         if len(merged) > 1:

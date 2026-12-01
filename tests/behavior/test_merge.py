@@ -13,6 +13,7 @@ from PyPDFForm import (
     InvalidOperationError,
     PdfArray,
     PdfWrapper,
+    UnsupportedFeatureError,
 )
 from PyPDFForm.lib.constants import DA, UNIQUE_SUFFIX_LENGTH, T, V
 from PyPDFForm.lib.template import get_widgets_by_page
@@ -577,6 +578,68 @@ def test_merge_forms_renames_parts_of_dotted_names():
             for annot in page.Annots
         ]
     assert widgets == [("a", ""), ("a-1.x", "after"), ("x", "after")]
+
+
+@pytest.mark.parametrize("full", [False, True], ids=["short", "full"])
+def test_merge_forms_renames_first_part_after_periods(full):
+    # ".x" starts with an empty part, so its first part that isn't, "x", is
+    # renamed
+    inputs = [
+        PdfWrapper(
+            PdfWrapper(BlankPage())
+            .bulk_create_fields(
+                [Fields.TextField(name=".x", page_number=1, x=100, y=100)]
+            )
+            .fill({".x": value})
+            .read(),
+            use_full_widget_name=full,
+        )
+        for value in ("first", "second")
+    ]
+
+    with pytest.raises(InvalidOperationError) as error:
+        PdfArray(inputs).merge_forms(collisions="error")
+    assert str(error.value).endswith("input 1 has '.x'.")
+    pdf, names = PdfArray(inputs).merge_forms()
+
+    assert names == [{".x": ".x"}, {".x": ".x-1"}]
+    assert PdfWrapper(pdf.read(), use_full_widget_name=full).data == {
+        ".x": "first",
+        ".x-1": "second",
+    }
+
+
+@pytest.mark.parametrize("full", [False, True], ids=["short", "full"])
+@pytest.mark.parametrize("shape", ["field", "root"])
+def test_reject_merge_forms_of_names_with_only_periods(full, shape):
+    # a field named ".", or a root "." with the kid "a" and then "b", which
+    # has no part to rename
+    stream = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields([Fields.TextField(name=".", page_number=1, x=100, y=100)])
+        .read()
+    )
+    inputs = [
+        PdfWrapper(
+            under_parents(stream, ["."], kid) if shape == "root" else stream,
+            use_full_widget_name=full,
+        )
+        for kid in ("a", "b")
+    ]
+    before = [(list(each.widgets), each.read()) for each in inputs]
+
+    with pytest.raises(InvalidOperationError) as error:
+        PdfArray(inputs).merge_forms(collisions="error")
+    assert str(error.value).endswith("input 1 has '.'.")
+    with pytest.raises(UnsupportedFeatureError) as error:
+        PdfArray(inputs).merge_forms()
+
+    assert_error_category(error.value, UnsupportedFeatureError, ValueError)
+    assert str(error.value) == (
+        "PdfArray.merge_forms can't rename a name or key with only periods, "
+        "but these collide with an earlier input's: input 1 has '.'."
+    )
+    assert [(list(each.widgets), each.read()) for each in inputs] == before
 
 
 @pytest.mark.parametrize("full", [True, False], ids=["full", "short"])
