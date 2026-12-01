@@ -2046,10 +2046,10 @@ class PdfArray(list):
 
         Empty wrappers are skipped. The result uses the user parameters and
         custom fonts of the first wrapper that isn't empty, as merging with `+`
-        does. As with `+`, merging two or more wrappers that aren't empty
-        drops fields without a widget on a page. An empty list gives an empty
-        wrapper, and a list with one wrapper that isn't empty an independent
-        copy of it.
+        does. As with `+`, merging two or more wrappers that aren't empty can
+        drop fields without a widget on a page, such as a root field without
+        one. An empty list gives an empty wrapper, and a list with one wrapper
+        that isn't empty an independent copy of it.
 
         Args:
             collisions (str): "rename" to rename colliding fields, or "error" to
