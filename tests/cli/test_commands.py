@@ -6,11 +6,7 @@ from io import BytesIO
 import pytest
 from pikepdf import Array, Pdf
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import (
-    NameObject,
-    NullObject,
-    TextStringObject,
-)
+from pypdf.generic import NameObject
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
@@ -22,7 +18,11 @@ from PyPDFForm.lib.constants import (
     AcroForm,
     T,
 )
-from tests.support.builders import with_catalog_extras, without_default_appearance
+from tests.support.builders import (
+    with_catalog_extras,
+    without_default_appearance,
+    without_test_name,
+)
 from tests.support.checks import (
     assert_cli_error,
     describe_catalog,
@@ -85,17 +85,8 @@ def test_cli_fill_with_sample_of_field_without_name(
     template_stream, tmp_path, use_full_widget_name
 ):
     # "test" has a null name, so it has none, and "test_2" is named "null"
-    writer = PdfWriter(BytesIO(template_stream))
-    for page in writer.pages:
-        for annot in page["/Annots"]:
-            annot = annot.get_object()
-            if annot.get(T) == "test":
-                annot[NameObject(T)] = NullObject()
-            elif annot.get(T) == "test_2":
-                annot[NameObject(T)] = TextStringObject("null")
     path = tmp_path / "input.pdf"
-    with open(path, "wb") as f:
-        writer.write(f)
+    path.write_bytes(without_test_name(template_stream, null=True))
     options = ["--use-full-widget-name"] if use_full_widget_name else []
     runner = CliRunner()
 
@@ -130,17 +121,8 @@ def test_cli_merge_names_of_field_without_name(
     template_stream, tmp_path, use_full_widget_name
 ):
     # "test" has no name, and "test_2" is named "null"
-    writer = PdfWriter(BytesIO(template_stream))
-    for page in writer.pages:
-        for annot in page["/Annots"]:
-            annot = annot.get_object()
-            if annot.get(T) == "test":
-                del annot[NameObject(T)]
-            elif annot.get(T) == "test_2":
-                annot[NameObject(T)] = TextStringObject("null")
     path = tmp_path / "input.pdf"
-    with open(path, "wb") as f:
-        writer.write(f)
+    path.write_bytes(without_test_name(template_stream, null=False))
     options = ["--use-full-widget-name"] if use_full_widget_name else []
 
     result = CliRunner().invoke(

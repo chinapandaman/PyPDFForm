@@ -742,6 +742,25 @@ def with_null_named_widget(stream):
         return f.getvalue()
 
 
+def without_test_name(stream, null):
+    # "test" has no name: a null one with "null", which ISO 32000-1 treats as
+    # absent, or none; "test_2" is named "null"
+    writer = PdfWriter(BytesIO(stream))
+    for page in writer.pages:
+        for annot in page["/Annots"]:
+            annot = annot.get_object()
+            if annot.get(T) == "test":
+                if null:
+                    annot[NameObject(T)] = NullObject()
+                else:
+                    del annot[NameObject(T)]
+            elif annot.get(T) == "test_2":
+                annot[NameObject(T)] = TextStringObject("null")
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
 # Parent cycles
 def with_parent_cycle(stream, name):
     # the field's /DA is removed, and its parent is its own parent
