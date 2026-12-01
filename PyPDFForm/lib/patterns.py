@@ -330,16 +330,16 @@ def update_radio_value(
             group on every page, which may belong to other fields.
     """
     field = get_widget_field(annot)
-    fields = [field]
+    fields = {id(field): field}
     for option in options:
         other = get_widget_field(option)
-        if all(other is not each for each in fields):
+        if id(other) not in fields:
             other[NameObject(V)] = NameObject(Off)
-            fields.append(other)
+            fields[id(other)] = other
     field[NameObject(V)] = state
 
     others = list(options)
-    for each in fields:
+    for each in fields.values():
         others.extend(
             kid
             for kid in (reference.get_object() for reference in get_array(each, Kids))
