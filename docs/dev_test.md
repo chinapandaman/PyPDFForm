@@ -16,8 +16,6 @@ The tests run in parallel with [pytest-xdist](https://pytest-xdist.readthedocs.i
 
 Runs start the tests marked `@pytest.mark.slow` first, so that a parallel run doesn't wait for a slow test that started last. Mark a test that takes several seconds, such as `test_bulk_create_fields_stress_max`. Regenerating expected PDFs in place keeps the order the tests are collected in.
 
-The full suite uses every CPU and can take a long time on a small machine. If your pull request targets `master` and your machine can't run the full suite in reasonable time, run the tests that cover your change and `make linting` locally, then open your pull request and let its [Tests](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-package.yml) workflow run the full suite. That workflow runs the same command on Linux, macOS, and Windows for every supported Python version, and fails below 100% coverage. Say in the pull request description that the full suite ran only in CI. The workflow doesn't run for pull requests into a feature branch, so run the full suite locally for those.
-
 ## Adding tests
 
 Add only the tests needed to cover the changed behavior and maintain 100% coverage. Follow the [placement rule](#where-tests-go): extend the module it names, or create that module if it doesn't exist yet. Consult the maintainer before creating a new directory.

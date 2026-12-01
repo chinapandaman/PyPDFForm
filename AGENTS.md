@@ -65,6 +65,32 @@ for runners instead of the local virtual environment. This includes tests,
 coverage, linting, formatting, documentation, sample generation, and comparison
 scripts.
 
+## Resource-Intensive Workloads
+
+Before running an ad hoc script, benchmark, or other workload that may need a
+lot of memory or CPU, such as a profiling, mutation, or stress run, check the
+memory and CPUs available to it, including a container's limits when it runs
+in one. Do not assume a fixed machine configuration.
+
+Size concurrency, batch sizes, and sample sizes to those resources. Start with
+a small representative sample, time it, and scale up only when necessary.
+Process PDFs one at a time or in bounded batches rather than loading a large
+collection into memory at once, and release intermediate objects and buffers
+once they are no longer needed.
+
+Monitor memory while a workload with unpredictable consumption runs. Do not
+rely on swap as a substitute for physical memory. If the workload causes
+significant memory pressure, stop it or reduce it.
+
+If the available resources are not enough for a meaningful result, report the
+limitation instead of forcing the run. Say what ran, what was reduced or
+skipped, and why, in the summary and in the pull request description when the
+work goes into one.
+
+These constraints apply to development and validation workloads only. Do not
+compromise the library's correctness, functionality, or performance to
+accommodate the development environment.
+
 ## Change Discipline
 
 Follow the contribution expectations in the Developer Guide. Keep agent changes
