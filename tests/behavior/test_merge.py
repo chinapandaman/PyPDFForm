@@ -23,6 +23,7 @@ from tests.support.builders import (
     save,
     under_parents,
     with_catalog_extras,
+    with_key_in_two_trees,
 )
 from tests.support.checks import assert_error_category
 
@@ -466,6 +467,51 @@ def test_merge_forms_keeps_fields_of_a_key_together(template_stream, earlier):
     filled = PdfWrapper(pdf.read()).fill({"test-1": "both"})
     data = PdfWrapper(filled.read(), use_full_widget_name=True).data
     assert (data["test-1"], data["test_2-1.test-1"]) == ("both", "both")
+
+
+def test_merge_forms_renames_a_name_throughout_an_input(template_stream):
+    # the second input's "inner.test" fills "test" below an unnamed field and
+    # the root "inner"'s "test"; renaming "inner" for the colliding
+    # "inner.test_2" renames both fields named "inner", so it still fills both
+    inputs = [
+        PdfWrapper(
+            below_unnamed_parent(template_stream, ["test_2"]),
+            use_full_widget_name=True,
+        ),
+        PdfWrapper(with_key_in_two_trees(template_stream), use_full_widget_name=True),
+    ]
+    assert sorted(inputs[1].widgets) == sorted(
+        ["inner.test", "inner.test_2", "check", "check_2", "check_3"]
+    )
+
+    with pytest.raises(InvalidOperationError) as error:
+        PdfArray(inputs).merge_forms(collisions="error")
+    # the colliding keys, and then "outer", the root whose name collides
+    assert str(error.value).endswith(
+        "input 1 has 'check', 'inner.test_2', 'check_2', 'check_3', 'outer'."
+    )
+
+    pdf, names = PdfArray(inputs).merge_forms()
+
+    assert names[1] == {
+        "inner.test": "inner-1.test",
+        "inner.test_2": "inner-1.test_2",
+        "check": "check-1",
+        "check_2": "check_2-1",
+        "check_3": "check_3-1",
+    }
+    filled = PdfWrapper(pdf.read(), use_full_widget_name=True).fill(
+        {"inner-1.test": "both"}
+    )
+    with Pdf.open(BytesIO(filled.read())) as merged:
+        values = [
+            str(annot.get("/V"))
+            for page in merged.pages
+            for annot in page.get("/Annots", [])
+            if str(annot.get("/T")) == "test" and "/Parent" in annot
+        ]
+    # the two fields named "test" below the second input's "inner-1" fields
+    assert values == ["both", "both"]
 
 
 @pytest.mark.parametrize("full", [True, False], ids=["full", "short"])

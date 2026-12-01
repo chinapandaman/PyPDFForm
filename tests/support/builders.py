@@ -581,6 +581,26 @@ def below_unnamed_parent(stream, names):
         return save(pdf)
 
 
+def with_key_in_two_trees(stream):
+    # "test" goes below "inner", below a field without a name, below "outer",
+    # and "test_3", renamed "test", and "test_2" become kids of a root "inner",
+    # so the full name "inner.test" fills two fields in two trees
+    stream = below_unnamed_parent(stream, ["test"])
+    with Pdf.open(BytesIO(stream)) as pdf:
+        kids = [get_field(pdf, "test_3"), get_field(pdf, "test_2")]
+        kids[0].T = String("test")
+        inner = pdf.make_indirect(
+            Dictionary({"/T": String("inner"), "/Kids": Array(kids)})
+        )
+        for kid in kids:
+            kid.Parent = inner
+        pdf.Root.AcroForm.Fields = Array(
+            [each for each in pdf.Root.AcroForm.Fields if each not in kids] + [inner]
+        )
+
+        return save(pdf)
+
+
 def split_widgets(pdf, field, count=1):
     # the widget merged with the field becomes kids without a name, in its
     # place on its page, which take the field's entries from the field

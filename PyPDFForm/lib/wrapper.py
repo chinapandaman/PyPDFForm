@@ -2031,10 +2031,10 @@ class PdfArray(list):
         would give a name that a wrapper already has is skipped. A field whose
         key collides, such as one whose short name collides without full
         names, is renamed the same way: its own name without full names, and
-        the outermost name of its key with them. The fields that a key reaches
-        are renamed together, so the new key reaches all of them, and fields
-        of a wrapper that have one name get one new name. A field without a
-        name keeps it. With `collisions="error"`, a collision raises instead.
+        the outermost name of its key with them. Every field of the wrapper
+        with a renamed name gets the new name, so the fields that a key
+        reaches keep one key. A field without a name keeps it. With
+        `collisions="error"`, a collision raises instead.
 
         Empty wrappers are skipped. The result uses the user parameters and
         custom fonts of the first wrapper that isn't empty, as merging with `+`
@@ -2055,8 +2055,9 @@ class PdfArray(list):
                 another string, or wrappers that aren't empty differ in
                 `use_full_widget_name`, which is also a `ValueError`.
             InvalidOperationError: If `collisions` is "error" and fields
-                collide. The error lists their names and keys, and is also a
-                `ValueError`.
+                collide. The error lists the colliding keys of each wrapper,
+                then the colliding root names that aren't the start of one of
+                them, and is also a `ValueError`.
         """
 
         _check_wrappers(list(self), "PdfArray")
