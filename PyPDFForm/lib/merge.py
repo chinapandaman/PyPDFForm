@@ -4,10 +4,10 @@ Renames the fields of PDFs that are merged, so that their names don't collide.
 
 `PdfArray.merge_forms` merges the PDFs that `rename_collisions` returns. A
 name collides when an earlier PDF has an outermost field with that name, or a
-field with a key whose outermost part it is. Every field of the later PDF with
-that name is renamed `<name>-<n>`, where `n` counts the PDFs that rename the
-name, so the second is `<name>-1` and the third `<name>-2`, skipping a name that
-a key with it could already be, as `_get_reserved` describes.
+field with a key that starts with it. The later PDF's field names have it
+replaced by `<name>-<n>`, where `n` counts the PDFs that rename the name, so the
+second is `<name>-1` and the third `<name>-2`, skipping a name that a key with
+it could already be, as `_get_reserved` describes.
 """
 
 from io import BytesIO
@@ -17,7 +17,6 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
 from .constants import AcroForm, Annots, Fields, Kids, Parent, Subtype, T, Widget
-from .patterns import get_key_field
 from .template import get_keyed_widgets, get_widget_positions
 from .utils import get_array, get_dictionary, get_entry, has_name
 
@@ -91,11 +90,10 @@ def rename_collisions(
     The PDFs are taken in order, and their keys are full names when
     `use_full_widget_name` is. A key collides when an earlier PDF has it, and
     an outermost field with a name, as `_get_tops` finds it, when an earlier
-    PDF has one with its name, so every full name stays unique. Every field of
-    the PDF with the name of a colliding outermost field, or with the
-    outermost part of a colliding key, as `get_key_field` gives it, gets one
-    new name, as `_rename` describes, so the fields below a renamed field move
-    with it and the fields a key reaches keep one key. A new name isn't a
+    PDF has one with its name, so every full name stays unique. The first
+    part of a colliding name or key is replaced in the PDF's field names, as
+    `_rename` describes, so the fields below a renamed field move with it and
+    the fields a key reaches keep one key. A new name isn't a
     part of a name or key of the PDFs, as `_get_reserved` describes, so no
     new key is one that a PDF has. A field without a name, keyed None or
     `""`, keeps it.
@@ -322,11 +320,13 @@ def _rename(
     """
     Renames the fields of a PDF whose names collide with an earlier PDF's.
 
-    A name collides when it is the name of an outermost field that an
-    earlier PDF has, or the outermost part of a key that an earlier PDF has,
-    as `get_key_field` gives it. Every field of the PDF with a colliding name
-    is renamed, to one new name. A key then changes only by that name, which
-    no PDF has, so the fields that a key reaches keep one key, distinct keys
+    A key collides when an earlier PDF has it, and an outermost field when an
+    earlier PDF has one with its name. The part of a colliding key or name
+    before its first period, which is the whole name without periods, is
+    replaced by one new name wherever it is a part between periods of the
+    name of a field of the PDF. Every key then changes by the same
+    replacement of its parts, with a name that no PDF has, so the fields that
+    a key reaches keep one key, whichever fields make it up, distinct keys
     stay distinct, and no key is an earlier PDF's.
 
     Args:
@@ -337,28 +337,30 @@ def _rename(
         names (_Names): The names renaming gives.
         collided (List[str]): Where to add the keys that collide, in page
             order, followed by the names of the outermost fields that
-            collide and aren't the outermost part of one of these keys.
+            collide and don't start with the same part as one of these keys.
 
     Returns:
         bool: Whether a field was renamed.
     """
-    colliding: Dict[str, None] = {}  # the names to rename, in order
-    for _, key, annot in get_keyed_widgets(writer.pages, use_full_widget_name):
-        field = get_key_field(annot, use_full_widget_name) if key in keys else None
-        if field is not None:
-            colliding[_get_name(field)] = None
+    colliding: Dict[str, None] = {}  # the parts to replace, in order
+    for _, key, _ in get_keyed_widgets(writer.pages, use_full_widget_name):
+        part = key.split(".", maxsplit=1)[0] if key in keys else ""
+        if part:
+            colliding[part] = None
             if key not in collided:
                 collided.append(key)
     for field in _get_tops(writer):
         name = _get_name(field)
-        if name and name in tops and name not in colliding:
-            colliding[name] = None
+        part = name.split(".", maxsplit=1)[0]
+        if part and name in tops and part not in colliding:
+            colliding[part] = None
             collided.append(name)
 
-    new_names = {name: names.give(name) for name in colliding}
+    new_names = {part: names.give(part) for part in colliding}
     for field in _get_fields(writer):
         name = _get_name(field)
-        if has_name(field) and name in new_names:
-            field[NameObject(T)] = TextStringObject(new_names[name])
+        renamed = ".".join(new_names.get(part, part) for part in name.split("."))
+        if has_name(field) and renamed != name:
+            field[NameObject(T)] = TextStringObject(renamed)
 
     return bool(new_names)

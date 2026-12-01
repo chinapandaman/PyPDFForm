@@ -129,47 +129,6 @@ def get_widget_key(widget: dict, use_full_widget_name: bool) -> str:
     return ".".join(reversed(names))
 
 
-def get_key_field(
-    widget: DictionaryObject, use_full_widget_name: bool
-) -> Optional[DictionaryObject]:
-    """
-    Gets the field whose name is the outermost part of a widget's key.
-
-    The key is the one `get_widget_key` gives, and the field is the last one
-    whose name it takes, so renaming the field renames that part. Without
-    full names, it is the widget when it has a name, or else its parent. The
-    widget must be the PDF's own object, as for `get_widget_key`.
-
-    Args:
-        widget (DictionaryObject): The widget annotation dictionary.
-        use_full_widget_name (bool): Whether the key is the full name.
-
-    Returns:
-        Optional[DictionaryObject]: The field, or None when that part of the
-            key is empty, as for a widget without a name.
-    """
-    key = get_entry(widget, T)
-    field = widget
-    parent = get_dictionary(widget, Parent)
-    if not use_full_widget_name:
-        if not key and parent is not None:
-            key, field = get_entry(parent, T), parent
-        return field if key else None
-
-    seen = {id(widget)}
-    while (
-        parent is not None
-        and id(parent) not in seen
-        and has_name(parent)
-        and get_entry(parent, T) != key  # sejda case, as in get_widget_key
-    ):
-        seen.add(id(parent))
-        key, field = get_entry(parent, T), parent
-        parent = get_dictionary(parent, Parent)
-
-    return field if key else None
-
-
 def get_widget_field(annot: DictionaryObject) -> DictionaryObject:
     """
     Gets the field that a widget belongs to, the widget's own field, which

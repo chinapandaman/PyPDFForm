@@ -2033,10 +2033,11 @@ class PdfArray(list):
         is skipped, so no new key is one that a wrapper has. A field whose
         key collides, such as one whose short name collides without full
         names, is renamed the same way: its own name without full names, and
-        the outermost name of its key with them. Every field of the wrapper
-        with a renamed name gets the new name, so the fields that a key
-        reaches keep one key. A field without a name keeps it. With
-        `collisions="error"`, a collision raises instead.
+        the outermost name of its key with them. A renamed name is replaced in
+        every field name of the wrapper, also as a part between periods of a
+        name such as `a.x`, so the fields that a key reaches keep one key. A
+        field without a name keeps it. With `collisions="error"`, a collision
+        raises instead.
 
         Empty wrappers are skipped. The result uses the user parameters and
         custom fonts of the first wrapper that isn't empty, as merging with `+`

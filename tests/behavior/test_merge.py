@@ -547,6 +547,38 @@ def test_merge_forms_skips_new_names_in_dotted_names():
     }
 
 
+def test_merge_forms_renames_parts_of_dotted_names():
+    # the second input's key "a.x" fills a field named "a.x" and "x" below a
+    # root "a"; the first input's root "a" makes "a" collide, and it is
+    # replaced in both names, so "a-1.x" still fills both
+    first = PdfWrapper(BlankPage()).bulk_create_fields(
+        [Fields.TextField(name="a", page_number=1, x=100, y=100)]
+    )
+    second = PdfWrapper(BlankPage()).bulk_create_fields(
+        [
+            Fields.TextField(name=name, page_number=1, x=100, y=100 + 50 * i)
+            for i, name in enumerate(["a.x", "a"])
+        ]
+    )
+    inputs = [
+        PdfWrapper(first.read(), use_full_widget_name=True),
+        PdfWrapper(under_parents(second.read(), ["a"], "x"), use_full_widget_name=True),
+    ]
+    assert list(inputs[1].widgets) == ["a.x"]
+
+    pdf, names = PdfArray(inputs).merge_forms()
+
+    assert names == [{"a": "a"}, {"a.x": "a-1.x"}]
+    filled = PdfWrapper(pdf.read(), use_full_widget_name=True).fill({"a-1.x": "after"})
+    with Pdf.open(BytesIO(filled.read())) as merged:
+        widgets = [
+            (str(annot.T), str(annot.get("/V", "")))
+            for page in merged.pages
+            for annot in page.Annots
+        ]
+    assert widgets == [("a", ""), ("a-1.x", "after"), ("x", "after")]
+
+
 @pytest.mark.parametrize("full", [True, False], ids=["full", "short"])
 def test_merge_forms_pages_of_nested_form(template_stream, full):
     # the stored PDF of a page has no /AcroForm, so the root "outer" of each
