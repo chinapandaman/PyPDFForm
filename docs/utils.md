@@ -178,6 +178,16 @@ PyPDFForm can also merge PDF forms without changing the inputs, giving duplicate
     ```
 
     To raise an [`InvalidOperationError`](basic.md#handle-errors) instead of renaming fields, use `merge_forms(collisions="error")`. The error lists every duplicate name of each input, comparing it with the earlier inputs as they are, before any renaming. The merged PDF uses the settings and registered fonts of the first input that isn't empty. All inputs must either use [full names](basic.md#use-full-name-for-pdf-form-fields) or not; otherwise, an [`InvalidInputError`](basic.md#handle-errors) is raised.
+=== "CLI"
+    Set `--collisions` to `rename` when running `create merge`. It prints a JSON list with, for each input, an object from the name of each of its fields to that field's name in the merged PDF:
+
+    ```shell
+    pypdfform create merge sample_template.pdf sample_template.pdf \
+        -o output.pdf \
+        --collisions rename
+    ```
+
+    To exit with an error instead of renaming fields, set `--collisions` to `error`. As with `inspect data`, fields without a name are left out of the printed names unless you use [full names](basic.md#use-full-name-for-pdf-form-fields).
 
 ## Change PDF version
 

@@ -9,6 +9,8 @@ YAML/JSON input into `PdfWrapper`, `BlankPage`, `Fields`, `RawElements`, and
 `Annotations` operations.
 """
 
+import json
+from enum import Enum
 from pathlib import Path
 from typing import Annotated
 
@@ -23,12 +25,28 @@ from .common import (
     create_elements_from_file,
     data_file_option,
     library_errors,
+    without_unnamed,
 )
 from .schemas.create import ANNOTATION_TYPES, FIELD_TYPES, RAW_TYPES
 
 create_cli = typer.Typer(
     context_settings={"help_option_names": ["--help", "-h"]}, no_args_is_help=True
 )
+
+
+class MergeCollisions(str, Enum):
+    """
+    What `create merge --collisions` does with fields whose names collide.
+
+    The values are the policies of `PdfArray.merge_forms`.
+
+    Attributes:
+        rename (str): Give the fields predictable new names.
+        error (str): Exit with an error.
+    """
+
+    rename = "rename"
+    error = "error"
 
 
 @create_cli.command(
@@ -181,24 +199,46 @@ def merge(
         ),
     ],
     output: REQUIRED_OUTPUT_PDF,
+    collisions: Annotated[
+        MergeCollisions | None,
+        typer.Option(
+            "--collisions",
+            help=(
+                "Give fields with duplicate names predictable new names, or exit "
+                "with an error, and print each input's field names in the output "
+                "as JSON."
+            ),
+        ),
+    ] = None,
 ) -> None:
     """
     Merge input PDFs in the order provided on the command line.
 
     Each path is loaded into a `PdfWrapper` with the global CLI options, passed
     to `PdfArray`, merged into one document, and written to the required output
-    path.
+    path. Without `collisions`, the PDFs are merged with `PdfArray.merge`. With
+    it, they are merged with `PdfArray.merge_forms`, and a JSON list is printed
+    with, for each input, the key in the output of each of its fields, leaving
+    out fields without a name, as `without_unnamed` describes.
 
     Args:
         ctx (typer.Context): Typer context containing global `PdfWrapper`
             options in `ctx.obj`.
         pdfs (list[Path]): Input PDF paths in merge order.
         output (Path): Output PDF path.
+        collisions (MergeCollisions | None): What to do with fields whose names
+            collide, or None to merge as `PdfArray.merge` does. Defaults to None.
     """
-    with library_errors():
-        PdfArray([PdfWrapper(str(pdf), **ctx.obj) for pdf in pdfs]).merge().write(
-            output
-        )
+    with library_errors(operation_hint="--collisions"):
+        inputs = PdfArray([PdfWrapper(str(pdf), **ctx.obj) for pdf in pdfs])
+        if collisions is None:
+            inputs.merge().write(output)
+            return
+
+        merged, names = inputs.merge_forms(collisions=collisions.value)
+        merged.write(output)
+
+    typer.echo(json.dumps([without_unnamed(each) for each in names]))
 
 
 @create_cli.command(

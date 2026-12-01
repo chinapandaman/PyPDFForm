@@ -125,6 +125,45 @@ def test_cli_fill_with_sample_of_field_without_name(
 
 
 @pytest.mark.cli_test
+@pytest.mark.parametrize("use_full_widget_name", [False, True])
+def test_cli_merge_names_of_field_without_name(
+    template_stream, tmp_path, use_full_widget_name
+):
+    # "test" has no name, and "test_2" is named "null"
+    writer = PdfWriter(BytesIO(template_stream))
+    for page in writer.pages:
+        for annot in page["/Annots"]:
+            annot = annot.get_object()
+            if annot.get(T) == "test":
+                del annot[NameObject(T)]
+            elif annot.get(T) == "test_2":
+                annot[NameObject(T)] = TextStringObject("null")
+    path = tmp_path / "input.pdf"
+    with open(path, "wb") as f:
+        writer.write(f)
+    options = ["--use-full-widget-name"] if use_full_widget_name else []
+
+    result = CliRunner().invoke(
+        cli_app,
+        [*options, "create", "merge", str(path), str(path)]
+        + ["-o", str(tmp_path / "output.pdf"), "--collisions", "rename"],
+    )
+
+    # without full names, JSON can't name the field, so it is left out; with
+    # them, its key is "" in both inputs, since it has no name to rename
+    assert result.exit_code == 0, result.output
+    names = json.loads(result.output, object_pairs_hook=without_duplicate_keys)
+    assert names[1] == {
+        **({"": ""} if use_full_widget_name else {}),
+        "check": "check-1",
+        "null": "null-1",
+        "check_2": "check_2-1",
+        "test_3": "test_3-1",
+        "check_3": "check_3-1",
+    }
+
+
+@pytest.mark.cli_test
 def test_remove_fields_cli_without_widgets_on_pages(template_stream, tmp_path):
     source = tmp_path / "input.pdf"
     source.write_bytes(with_catalog_extras(template_stream))

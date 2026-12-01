@@ -775,3 +775,22 @@ def test_library_errors_invalid_operation_defaults_to_input_hint():
         raise error
 
     assert raised.value.param_hint == "--file"
+
+
+@pytest.mark.cli_test
+def test_create_merge_collisions_error(pdf_samples, tmp_path):
+    template = os.path.join(pdf_samples, "sample_template.pdf")
+    output_path = os.path.join(tmp_path, "output.pdf")
+
+    result = runner.invoke(
+        cli_app,
+        ["create", "merge", template, template, "-o", output_path]
+        + ["--collisions", "error"],
+    )
+
+    assert_cli_error(
+        result,
+        "Invalid value for --collisions",
+        "fields collide with an earlier input's",
+        output_path=output_path,
+    )

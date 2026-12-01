@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import json
 import os
 
 import pytest
@@ -215,6 +216,31 @@ def test_reorg_pages(static_pdfs, pdf_samples, tmp_path, expected_pdfs, expect_p
         actual = f2.read()
 
         expect_pdf(actual, same_as=expected_path)
+
+
+@pytest.mark.cli_test
+def test_merge_forms(static_pdfs, tmp_path):
+    output_path = os.path.join(tmp_path, "output.pdf")
+
+    result = runner.invoke(
+        cli_app,
+        [
+            "create",
+            "merge",
+            os.path.join(static_pdfs, "sample_template.pdf"),
+            os.path.join(static_pdfs, "sample_template.pdf"),
+            "-o",
+            output_path,
+            "--collisions",
+            "rename",
+        ],
+    )
+    assert result.exit_code == 0
+
+    names = json.loads(result.stdout)
+    assert names[1]["test"] == "test-1"
+    merged = PdfWrapper(output_path)
+    assert sorted(merged.widgets) == sorted([*names[0].values(), *names[1].values()])
 
 
 @pytest.mark.cli_test
