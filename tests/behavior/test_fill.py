@@ -24,13 +24,17 @@ from tests.support.builders import (
     change_widgets,
     check_without_off_state,
     checkbox_field,
+    get_field,
     move_states_into_stream,
+    save,
+    under_parents,
 )
 from tests.support.checks import (
     assert_annotation_graph,
     assert_error_category,
     find_widget,
     get_normal_appearance,
+    get_option_states,
     page_contents,
 )
 
@@ -121,6 +125,42 @@ def test_radio_group_selection(
             assert_round_trip(form, {name: index})
             if reopen:
                 form = PdfWrapper(result)
+
+
+@pytest.mark.parametrize("shape", ["groups", "one-option"])
+def test_fill_radio_fields_with_one_short_name(
+    template_with_radiobutton_stream,
+    shape,
+    assert_round_trip,
+    assert_valid_appearances,
+):
+    # "r" is the short name of two radio groups below parents, or of the
+    # options of "radio_1", each named and so a radio field with one option
+    if shape == "groups":
+        stream = under_parents(
+            template_with_radiobutton_stream, ["radio_1", "radio_2"], "r"
+        )
+    else:
+        with Pdf.open(BytesIO(template_with_radiobutton_stream)) as pdf:
+            for kid in get_field(pdf, "radio_1").Kids:
+                kid.T = String("r")
+            stream = save(pdf)
+
+    form = PdfWrapper(stream)
+    count = form.widgets["r"].number_of_options
+    assert count == (4 if shape == "groups" else 2)
+    for index in (count - 1, 0):
+        output = form.fill({"r": index}).read()
+
+        # the key is one group, so only the selected option's field has a value
+        states = get_option_states(output, "r")
+        selected = states[index][0]
+        assert [state for state, _ in states] == [
+            selected if i == index else "/Off" for i in range(count)
+        ]
+        assert {value for _, value in states} - {"/Off"} == {selected}
+        assert_round_trip(form, {"r": index})
+        assert_valid_appearances(output)
 
 
 @pytest.mark.parametrize("value", [True, False])

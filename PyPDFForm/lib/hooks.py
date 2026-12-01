@@ -189,9 +189,11 @@ def trigger_widget_hooks(
     This function iterates through the annotations on each page of the PDF and,
     if a widget is associated with an annotation and has hooks to trigger,
     it executes those hooks. Only annotations that `get_widget_type` reads as
-    widgets, as `build_widgets` does, are changed, so another annotation with
-    the same `/T`, such as a note, keeps its entries. Hooks are functions
-    defined in this module that
+    widgets of the widget's type, as `build_widgets` does, are changed, so
+    another annotation with the same `/T`, such as a note, keeps its entries,
+    and so does a field of another type with the same short name, such as a
+    checkbox with the short name of a radio group, as for filling. Hooks are
+    functions defined in this module that
     modify the annotation dictionary, allowing for dynamic changes to the form field's
     appearance or behavior. Hooks that change the default appearance also get
     the AcroForm dictionary, for its default. The widgets of a dropdown field
@@ -243,10 +245,11 @@ def trigger_widget_hooks(
                 continue
 
             # only the widgets the key gives access to, so not another
-            # annotation with the same /T, such as a note
-            widget_type = get_widget_type(annot)
-            if widget_type is None:
+            # annotation with the same /T, such as a note, or a field of
+            # another type with the same short name
+            if get_widget_type(annot) is not type(widget):
                 continue
+            widget_type = type(widget)
 
             drawn = widget_type in (Text, Dropdown) and any(
                 hook in APPEARANCE_HOOKS for hook, _ in widget.hooks_to_trigger

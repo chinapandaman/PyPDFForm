@@ -22,11 +22,10 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping
 from contextlib import contextmanager
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import asdict
 from functools import lru_cache
 from os import PathLike
-from types import SimpleNamespace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -896,8 +895,10 @@ class PdfWrapper:
         widget JavaScript, applied in queue order to a copy of `stream`, so the
         result has the features that `read()` would write. Other changes can't
         change the version, and are left out, so a hook that would fail, such as
-        a font size on a field without a valid `/DA`, doesn't raise here. The widgets
-        and their queues are not changed. Every JavaScript value is applied as
+        a font size on a field without a valid `/DA`, doesn't raise here. They are
+        queued on shallow copies of the widgets, so they reach the annotations
+        that `read()` changes, and the widgets and their queues are not
+        changed. Every JavaScript value is applied as
         an empty script, since only whether a script is written matters, so a
         path or a readable object is left for `read()` to open or read. If a
         change still can't be applied, such as removing a tooltip that a shared
@@ -912,17 +913,19 @@ class PdfWrapper:
                 are queued or they can't be applied.
         """
 
-        pending = {
-            key: SimpleNamespace(
-                hooks_to_trigger=[
-                    (hook, "" if hook in JAVASCRIPT_HOOKS else value)
-                    for hook, value in widget.hooks_to_trigger
-                    if hook in FEATURE_HOOKS
-                ]
-            )
-            for key, widget in self.widgets.items()
-        }
-        if not any(each.hooks_to_trigger for each in pending.values()):
+        pending = {}
+        for key, widget in self.widgets.items():
+            hooks = [
+                (hook, "" if hook in JAVASCRIPT_HOOKS else value)
+                for hook, value in widget.hooks_to_trigger
+                if hook in FEATURE_HOOKS
+            ]
+            if hooks:
+                # a copy of the widget's type, so the hooks reach the
+                # annotations they reach in read()
+                pending[key] = copy(widget)
+                vars(pending[key])["hooks_to_trigger"] = hooks
+        if not pending:
             return stream
 
         try:

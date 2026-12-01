@@ -220,8 +220,10 @@ def fill(
     images, and signatures. A field of another type than the widget under its key,
     such as a checkbox with the short name of a radio group, keeps its value, and a
     radio group fills only its own options. Once every page is visited, the
-    option at a radio group's index is selected, and the other widgets of its
-    field are cleared, including those that the field's `/Kids` doesn't list.
+    option at a radio group's index is selected, and the other options of its
+    key are cleared, with the other widgets of their fields, including those
+    that a field's `/Kids` doesn't list. Radio fields that share a short name
+    are one group, so the fields of the other options get the value /Off.
     An option without an on state, as `get_on_state` describes, can't be
     selected. A checkbox without one is filled as `update_checkbox_value`
     describes. A checkbox, text field, or dropdown whose value wasn't
@@ -297,8 +299,8 @@ def fill(
                 ]
                 detach_field(out, annot)
 
-    # every option is known now, so the other widgets of the selected
-    # option's field are cleared on any page
+    # every option is known now, so the other options of the key, and the
+    # other widgets of their fields, are cleared on any page
     for key, options in radio_options.items():
         index = cast(int, widgets[key].value)
         if index < len(options):
