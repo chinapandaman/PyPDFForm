@@ -402,6 +402,37 @@ def test_merge_forms_raises_for_collisions(template_stream):
     assert [(list(each.widgets), each.read()) for each in inputs] == before
 
 
+@pytest.mark.parametrize("full", [False, True], ids=["short", "full"])
+def test_merge_forms_raises_for_collisions_renaming_would_avoid(full):
+    # renaming the second input's "a" also renames its field "a.x" to "a-1.x",
+    # so the third input's "a.x" no longer collides; the error policy compares
+    # the inputs as they are, so it reports both collisions
+    inputs = [
+        PdfWrapper(
+            PdfWrapper(BlankPage())
+            .bulk_create_fields(
+                [
+                    Fields.TextField(name=name, page_number=1, x=100, y=100 + 50 * i)
+                    for i, name in enumerate(names)
+                ]
+            )
+            .read(),
+            use_full_widget_name=full,
+        )
+        for names in (["a"], ["a", "a.x"], ["a.x"])
+    ]
+
+    with pytest.raises(InvalidOperationError) as error:
+        PdfArray(inputs).merge_forms(collisions="error")
+    _, names = PdfArray(inputs).merge_forms()
+
+    assert str(error.value) == (
+        "PdfArray.merge_forms argument 'collisions' is 'error', but fields "
+        "collide with an earlier input's: input 1 has 'a'; input 2 has 'a.x'."
+    )
+    assert names == [{"a": "a"}, {"a": "a-1", "a.x": "a-1.x"}, {"a.x": "a.x"}]
+
+
 def test_reject_merge_forms_of_lookup_modes(template_stream):
     # a key can't always name the same fields in both modes, such as a short
     # name that fills "p1.name" and "p2.name"; an empty input has no keys

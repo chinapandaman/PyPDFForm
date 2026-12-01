@@ -2040,7 +2040,9 @@ class PdfArray(list):
         such as `a.x`, so the fields that a key reaches keep one key. A field
         without a name keeps it, and a colliding name with only periods, such
         as `.`, can't be renamed. With `collisions="error"`, a collision
-        raises instead.
+        raises instead. Each wrapper is then compared with the earlier
+        wrappers as they are, so the error also lists a collision with a name
+        that renaming would replace in an earlier wrapper.
 
         Empty wrappers are skipped. The result uses the user parameters and
         custom fonts of the first wrapper that isn't empty, as merging with `+`
@@ -2098,7 +2100,9 @@ class PdfArray(list):
             for each in self
         ]
         streams = [each._read() for each in read]  # noqa: SLF001
-        renamed = rename_collisions(streams, use_full_widget_name)
+        renamed = rename_collisions(
+            streams, use_full_widget_name, rename=collisions == "rename"
+        )
         if collisions == "error" and any(renamed.collisions):
             described = "; ".join(
                 f"input {i} has {', '.join(repr(each) for each in names)}"

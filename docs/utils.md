@@ -177,7 +177,7 @@ PyPDFForm can also merge PDF forms without changing the inputs, giving duplicate
     merged.write("output.pdf")
     ```
 
-    To raise an [`InvalidOperationError`](basic.md#handle-errors) instead of renaming fields, use `merge_forms(collisions="error")`. The merged PDF uses the settings and registered fonts of the first input that isn't empty. All inputs must either use [full names](basic.md#use-full-name-for-pdf-form-fields) or not; otherwise, an [`InvalidInputError`](basic.md#handle-errors) is raised.
+    To raise an [`InvalidOperationError`](basic.md#handle-errors) instead of renaming fields, use `merge_forms(collisions="error")`. The error lists every duplicate name of each input, comparing it with the earlier inputs as they are, before any renaming. The merged PDF uses the settings and registered fonts of the first input that isn't empty. All inputs must either use [full names](basic.md#use-full-name-for-pdf-form-fields) or not; otherwise, an [`InvalidInputError`](basic.md#handle-errors) is raised.
 
 ## Change PDF version
 
