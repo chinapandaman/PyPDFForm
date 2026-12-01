@@ -336,6 +336,32 @@ def _first_part(name: str) -> str:
     return next((part for part in name.split(".") if part), "")
 
 
+def _get_starts(keys: Sequence[str], names: Dict[str, None]) -> Set[str]:
+    """
+    Gets the names that are the start of a key.
+
+    Only the names are kept, rather than every start of every key, which
+    together grow quadratically with the parts of a key.
+
+    Args:
+        keys (Sequence[str]): The keys.
+        names (Dict[str, None]): The names.
+
+    Returns:
+        Set[str]: The names that are a key, or the part of one before a
+            period, as `a` and `a.x` are of `a.x.y`.
+    """
+    result = set()
+    for key in keys:
+        end = len(key)
+        while end >= 0:  # the key, then each start before a period
+            if key[:end] in names:
+                result.add(key[:end])
+            end = key.rfind(".", 0, end)
+
+    return result
+
+
 def _find_collisions(
     writer: PdfWriter,
     tops: Set[str],
@@ -380,16 +406,13 @@ def _find_collisions(
             colliding[part] = None
         else:
             unrenamable.append(key)
-    starts = set()  # the starts of the colliding keys, such as "a" of "a.x"
-    for key in collided:
-        parts = key.split(".")
-        starts.update(".".join(parts[:end]) for end in range(1, len(parts) + 1))
-    seen = set()
+    roots: Dict[str, None] = {}  # the colliding outermost names, in order
     for field in _get_tops(writer):
         name = _get_name(field)
-        if not name or name not in tops or name in seen:
-            continue
-        seen.add(name)
+        if name and name in tops:
+            roots[name] = None
+    starts = _get_starts(collided, roots) if roots else set()
+    for name in roots:
         if name not in starts:
             collided.append(name)
         part = _first_part(name)
