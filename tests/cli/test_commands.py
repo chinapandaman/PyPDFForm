@@ -6,11 +6,7 @@ from io import BytesIO
 import pytest
 from pikepdf import Array, Pdf
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import (
-    NameObject,
-    NullObject,
-    TextStringObject,
-)
+from pypdf.generic import NameObject
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
@@ -22,7 +18,11 @@ from PyPDFForm.lib.constants import (
     AcroForm,
     T,
 )
-from tests.support.builders import with_catalog_extras, without_default_appearance
+from tests.support.builders import (
+    with_catalog_extras,
+    without_default_appearance,
+    without_test_name,
+)
 from tests.support.checks import (
     assert_cli_error,
     describe_catalog,
@@ -85,17 +85,8 @@ def test_cli_fill_with_sample_of_field_without_name(
     template_stream, tmp_path, use_full_widget_name
 ):
     # "test" has a null name, so it has none, and "test_2" is named "null"
-    writer = PdfWriter(BytesIO(template_stream))
-    for page in writer.pages:
-        for annot in page["/Annots"]:
-            annot = annot.get_object()
-            if annot.get(T) == "test":
-                annot[NameObject(T)] = NullObject()
-            elif annot.get(T) == "test_2":
-                annot[NameObject(T)] = TextStringObject("null")
     path = tmp_path / "input.pdf"
-    with open(path, "wb") as f:
-        writer.write(f)
+    path.write_bytes(without_test_name(template_stream, null=True))
     options = ["--use-full-widget-name"] if use_full_widget_name else []
     runner = CliRunner()
 
@@ -122,6 +113,69 @@ def test_cli_fill_with_sample_of_field_without_name(
     data = PdfWrapper(str(output_path), use_full_widget_name=use_full_widget_name).data
     assert data["null"] == "null"
     assert data["test_3"] == "test_3"
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize("use_full_widget_name", [False, True])
+def test_cli_merge_names_of_field_without_name(
+    template_stream, tmp_path, use_full_widget_name
+):
+    # "test" has no name, and "test_2" is named "null"
+    path = tmp_path / "input.pdf"
+    path.write_bytes(without_test_name(template_stream, null=False))
+    options = ["--use-full-widget-name"] if use_full_widget_name else []
+
+    result = CliRunner().invoke(
+        cli_app,
+        [*options, "create", "merge", str(path), str(path)]
+        + ["-o", str(tmp_path / "output.pdf"), "--collisions", "rename"],
+    )
+
+    # without full names, JSON can't name the field, so it is left out; with
+    # them, its key is "" in both inputs, since it has no name to rename
+    assert result.exit_code == 0, result.output
+    names = json.loads(result.output, object_pairs_hook=without_duplicate_keys)
+    assert names[1] == {
+        **({"": ""} if use_full_widget_name else {}),
+        "check": "check-1",
+        "null": "null-1",
+        "check_2": "check_2-1",
+        "test_3": "test_3-1",
+        "check_3": "check_3-1",
+    }
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize("hidden_in_group", [False, True], ids=["root", "in_group"])
+def test_cli_merge_names_of_widget_keys(template_stream, tmp_path, hidden_in_group):
+    # the push button "submit_button" isn't a widget key, so it is renamed but
+    # not printed; "hidden_business_id", which has no widget, is dropped by
+    # merging two PDFs as a root field, and kept below "group", whose other
+    # fields have widgets
+    path = tmp_path / "input.pdf"
+    path.write_bytes(with_catalog_extras(template_stream, hidden_in_group))
+    output_path = tmp_path / "output.pdf"
+
+    result = CliRunner().invoke(
+        cli_app,
+        ["create", "merge", str(path), str(path), "-o", str(output_path)]
+        + ["--collisions", "rename"],
+    )
+
+    assert result.exit_code == 0, result.output
+    keys = sorted(PdfWrapper(str(path)).widgets)
+    assert [sorted(each) for each in json.loads(result.output)] == [keys, keys]
+    with Pdf.open(output_path) as pdf:
+        roots = {str(field.get("/T")): field for field in pdf.Root.AcroForm.Fields}
+        hidden = [
+            str(kid.V)
+            for name in ("group", "group-1")
+            for kid in roots[name].Kids
+            if str(kid.get("/T")) == "hidden_business_id"
+        ]
+    assert {"submit_button", "submit_button-1"} <= set(roots)
+    assert "hidden_business_id" not in roots
+    assert hidden == (["12345", "12345"] if hidden_in_group else [])
 
 
 @pytest.mark.cli_test

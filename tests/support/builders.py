@@ -94,9 +94,10 @@ def pdf_with_catalog_version(header, catalog_version, squiggly_page=None):
         return f.getvalue()
 
 
-def with_catalog_extras(stream):
+def with_catalog_extras(stream, hidden_in_group=False):
     # adds fields PyPDFForm doesn't list in `widgets`: a field without a widget,
-    # an unsupported push button on page 1, a parent of test_2 and test_3, and a
+    # which is a root field or, with "hidden_in_group", a kid of "group", an
+    # unsupported push button on page 1, a parent of test_2 and test_3, and a
     # calculation order
     with Pdf.open(BytesIO(stream)) as pdf:
         acroform = pdf.Root.AcroForm
@@ -124,13 +125,17 @@ def with_catalog_extras(stream):
         hidden = pdf.make_indirect(
             Dictionary(FT=Name.Tx, T=String("hidden_business_id"), V=String("12345"))
         )
+        if hidden_in_group:
+            group.Kids.append(hidden)
+            hidden.Parent = group
         acroform.Fields = Array(
             [
                 field
                 for name, field in fields.items()
                 if name not in ("test_2", "test_3")
             ]
-            + [group, button, hidden]
+            + [group, button]
+            + ([] if hidden_in_group else [hidden])
         )
         acroform.CO = Array([fields["test"], fields["test_2"], hidden])
 
@@ -732,6 +737,25 @@ def with_null_named_widget(stream):
         annot = annot.get_object()
         if annot.get("/T") == "null":
             annot[NameObject("/T")] = NullObject()
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
+def without_test_name(stream, null):
+    # "test" has no name: a null one with "null", which ISO 32000-1 treats as
+    # absent, or none; "test_2" is named "null"
+    writer = PdfWriter(BytesIO(stream))
+    for page in writer.pages:
+        for annot in page["/Annots"]:
+            annot = annot.get_object()
+            if annot.get(T) == "test":
+                if null:
+                    annot[NameObject(T)] = NullObject()
+                else:
+                    del annot[NameObject(T)]
+            elif annot.get(T) == "test_2":
+                annot[NameObject(T)] = TextStringObject("null")
     with BytesIO() as f:
         writer.write(f)
         return f.getvalue()

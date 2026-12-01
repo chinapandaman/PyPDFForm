@@ -1934,8 +1934,8 @@ class MergeResult(NamedTuple):
     Attributes:
         pdf (PdfWrapper): The merged PDF, a new wrapper.
         names (List[dict]): For each wrapper of the list, in order, the key in
-            `pdf` of each of its fields, by its key in the wrapper. An empty
-            wrapper has no fields.
+            `pdf` of each key of its `widgets`. An empty wrapper has no
+            widgets.
     """
 
     pdf: PdfWrapper
@@ -2046,7 +2046,9 @@ class PdfArray(list):
 
         Empty wrappers are skipped. The result uses the user parameters and
         custom fonts of the first wrapper that isn't empty, as merging with `+`
-        does. An empty list gives an empty wrapper, and a list with one wrapper
+        does. As with `+`, merging two or more wrappers that aren't empty can
+        drop fields without a widget on a page, such as a root field without
+        one. An empty list gives an empty wrapper, and a list with one wrapper
         that isn't empty an independent copy of it.
 
         Args:
@@ -2055,7 +2057,7 @@ class PdfArray(list):
 
         Returns:
             MergeResult: The merged PDF and, for each wrapper, the keys of its
-                fields in the merged PDF.
+                widgets in the merged PDF.
 
         Raises:
             InvalidInputError: If an item isn't a `PdfWrapper`, or `collisions`

@@ -157,10 +157,12 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 
 ## Merge with predictable field names
 
-PyPDFForm can also merge PDF forms without changing the inputs, giving duplicate field names predictable new names. The first field with a name keeps it, the second becomes `<name>-1`, the third `<name>-2`, and so on, skipping a name that would match a name or key an input already has. A top-level field with a duplicate name is renamed with the fields below it, so with [full names](basic.md#use-full-name-for-pdf-form-fields), `outer.name` becomes `outer-1.name`. Without full names, a field below is renamed too when its own name is a duplicate, so `outer.name` becomes `outer-1.name-1`. A renamed name is replaced in every field name of that input, also as a part between periods of a name such as `a.x`, so fields that one name fills together stay together. Fields without a name keep it. A duplicate name made only of periods, such as `.`, can't be renamed, so merging raises an [`UnsupportedFeatureError`](basic.md#handle-errors).
+PyPDFForm can also merge PDF forms without changing the inputs, giving duplicate field names predictable new names. The first field with a name keeps it, the second becomes `<name>-1`, the third `<name>-2`, and so on, skipping a name that an input already uses, also as a part between periods of a longer name, such as `a-1` in `a-1.x`. A top-level field with a duplicate name is renamed with the fields below it, so with [full names](basic.md#use-full-name-for-pdf-form-fields), `outer.name` becomes `outer-1.name`. Without full names, a field below is renamed too when its own name is a duplicate, so `outer.name` becomes `outer-1.name-1`. A renamed name is replaced in every field name of that input, also as a part between periods of a name such as `a.x`, so fields that one name fills together stay together. Fields without a name keep it. A duplicate name made only of periods, such as `.`, can't be renamed, so merging raises an [`UnsupportedFeatureError`](basic.md#handle-errors).
+
+The new names are reported for the keys you use to fill and inspect widgets. Fields that PyPDFForm doesn't give access to, such as push buttons, are renamed the same way but aren't listed. As with `+` and `merge()`, merging two or more PDFs can drop fields that have no widget on a page, such as a top-level field without one.
 
 === "Library"
-    Use the `merge_forms` method of `PdfArray`. It returns the merged `PdfWrapper` and, for each input, a dictionary from the name of each of its fields to that field's name in the merged PDF. For example, to merge two copies of [this PDF](pdfs/sample_template.pdf):
+    Use the `merge_forms` method of `PdfArray`. It returns the merged `PdfWrapper` and, for each input, a dictionary from each key of its `widgets` to that widget's key in the merged PDF. For example, to merge two copies of [this PDF](pdfs/sample_template.pdf):
 
     ```python
     from PyPDFForm import PdfArray, PdfWrapper
@@ -178,6 +180,16 @@ PyPDFForm can also merge PDF forms without changing the inputs, giving duplicate
     ```
 
     To raise an [`InvalidOperationError`](basic.md#handle-errors) instead of renaming fields, use `merge_forms(collisions="error")`. The error lists every duplicate name of each input, comparing it with the earlier inputs as they are, before any renaming. The merged PDF uses the settings and registered fonts of the first input that isn't empty. All inputs must either use [full names](basic.md#use-full-name-for-pdf-form-fields) or not; otherwise, an [`InvalidInputError`](basic.md#handle-errors) is raised.
+=== "CLI"
+    Set `--collisions` to `rename` when running `create merge`. It prints a JSON list with, for each input, an object from each of its widget keys, as `inspect data` lists them, to that widget's key in the merged PDF:
+
+    ```shell
+    pypdfform create merge sample_template.pdf sample_template.pdf \
+        -o output.pdf \
+        --collisions rename
+    ```
+
+    To exit with an error instead of renaming fields, set `--collisions` to `error`. As with `inspect data`, fields without a name are left out of the printed names unless you use [full names](basic.md#use-full-name-for-pdf-form-fields).
 
 ## Change PDF version
 
