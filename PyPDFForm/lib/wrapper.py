@@ -2021,28 +2021,28 @@ class PdfArray(list):
         changes are applied to copies, so the result has them and the wrappers
         keep them queued, and queued key updates aren't committed. The
         wrappers that aren't empty must all use full widget names or all not.
-        A field of a wrapper collides when an earlier wrapper has a root field
-        with its name, or a field with its key. Root names, including those of
-        the fields of the widgets on the pages, are compared so that every full
-        name in the result is unique.
 
-        With `collisions="rename"`, a colliding root field is renamed
-        `<name>-<n>`, so the second root field with a name is `<name>-1` and the
-        third `<name>-2`, and the fields below it move with it. A number that
-        would give a name that a wrapper already has, or a part of one of its
-        names or keys between periods, such as `a-1` of a field named `a-1.x`,
-        is skipped, so no new key is one that a wrapper has. A field whose
-        key collides, such as one whose short name collides without full
-        names, is renamed the same way: its own name without full names, and
-        the outermost name of its key with them, or the first part of a name
-        such as `.x` that isn't empty. A renamed name is replaced in every
-        field name of the wrapper, also as a part between periods of a name
-        such as `a.x`, so the fields that a key reaches keep one key. A field
-        without a name keeps it, and a colliding name with only periods, such
-        as `.`, can't be renamed. With `collisions="error"`, a collision
-        raises instead. Each wrapper is then compared with the earlier
-        wrappers as they are, so the error also lists a collision with a name
-        that renaming would replace in an earlier wrapper.
+        A field of a wrapper collides when an earlier wrapper has its key, or
+        a root field with its name. Below a root field without a name, the
+        outermost fields with one count as root fields, and so do the root
+        fields of the widgets on the pages, so every full name in the result
+        is unique.
+
+        With `collisions="rename"`, the first part between periods of a
+        colliding key or root name that isn't empty, such as `a` of `a.x` or
+        `x` of `.x`, is replaced by `<part>-<n>` wherever it is a part of a
+        field name of the wrapper. The fields below a renamed root field move
+        with it, and the fields that a key reaches keep one key. `n` counts
+        the wrappers that rename the part, so the first of them gets
+        `<part>-1` and the next `<part>-2`, skipping a number that would give
+        a part of a name or key that a wrapper has, such as `a-1` of a field
+        named `a-1.x`, so no new key is one that a wrapper has. A field without a name keeps it,
+        and a colliding key or root name with only periods, such as `.`, can't
+        be renamed.
+
+        With `collisions="error"`, a collision raises instead. Each wrapper is
+        compared with the earlier wrappers as they are, so the error also
+        lists a collision that renaming an earlier wrapper would avoid.
 
         Empty wrappers are skipped. The result uses the user parameters and
         custom fonts of the first wrapper that isn't empty, as merging with `+`
@@ -2104,25 +2104,17 @@ class PdfArray(list):
             streams, use_full_widget_name, rename=collisions == "rename"
         )
         if collisions == "error" and any(renamed.collisions):
-            described = "; ".join(
-                f"input {i} has {', '.join(repr(each) for each in names)}"
-                for i, names in enumerate(renamed.collisions)
-                if names
-            )
             msg = (
                 "PdfArray.merge_forms argument 'collisions' is 'error', but "
-                f"fields collide with an earlier input's: {described}."
+                "fields collide with an earlier input's: "
+                f"{_describe_by_input(renamed.collisions)}."
             )
             raise InvalidOperationValueError(msg)
         if any(renamed.unrenamable):
-            described = "; ".join(
-                f"input {i} has {', '.join(repr(each) for each in names)}"
-                for i, names in enumerate(renamed.unrenamable)
-                if names
-            )
             msg = (
                 "PdfArray.merge_forms can't rename a name or key with only "
-                f"periods, but these collide with an earlier input's: {described}."
+                "periods, but these collide with an earlier input's: "
+                f"{_describe_by_input(renamed.unrenamable)}."
             )
             raise UnsupportedFeatureValueError(msg)
 
@@ -2134,6 +2126,24 @@ class PdfArray(list):
         else:
             pdf = first._copy()  # noqa: SLF001
         return MergeResult(pdf, renamed.names)
+
+
+def _describe_by_input(names: List[List[str]]) -> str:
+    """
+    Describes the names of fields of each input, for an error.
+
+    Args:
+        names (List[List[str]]): The names of each input.
+
+    Returns:
+        str: Such as `input 1 has 'a', 'b'; input 2 has 'c'`, leaving out the
+            inputs without names.
+    """
+    return "; ".join(
+        f"input {i} has {', '.join(repr(name) for name in each)}"
+        for i, each in enumerate(names)
+        if each
+    )
 
 
 def _check_wrappers(value: Any, subject: str) -> None:

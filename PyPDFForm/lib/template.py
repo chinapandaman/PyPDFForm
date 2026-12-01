@@ -278,23 +278,22 @@ def get_widget_positions(
 
 def get_keyed_widgets(
     pages: Sequence, use_full_widget_name: bool
-) -> List[Tuple[tuple, str, DictionaryObject]]:
+) -> List[Tuple[tuple, str]]:
     """
-    Gets the widgets of a PDF's pages with their positions and keys.
+    Gets the keys of the widgets of a PDF's pages, with their positions.
 
-    The positions are the ones `get_widget_positions` gives, and the
-    annotations are the PDF's own, which can be changed.
+    The positions are the ones `get_widget_positions` gives.
 
     Args:
         pages (Sequence): The pages, such as a `PdfWriter`'s.
         use_full_widget_name (bool): Whether the keys are full names.
 
     Returns:
-        List[Tuple[tuple, str, DictionaryObject]]: The `(page number, index)`,
-            key, and annotation of each widget, in page order.
+        List[Tuple[tuple, str]]: The `(page number, index)` and key of each
+            widget, in page order.
     """
     return [
-        ((page_number, index), get_widget_key(annot, use_full_widget_name), annot)
+        ((page_number, index), get_widget_key(annot, use_full_widget_name))
         for page_number, page in enumerate(pages, start=1)
         for index, (_, annot) in enumerate(
             _get_widget_annotations(page, use_full_widget_name)

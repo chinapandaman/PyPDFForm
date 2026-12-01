@@ -14,6 +14,7 @@ from pypdf.generic import (
     TextStringObject,
 )
 
+from PyPDFForm import BlankPage, Fields, PdfWrapper
 from PyPDFForm.lib.constants import DA, RADIO, T
 from PyPDFForm.lib.patterns import get_widget_key
 
@@ -535,6 +536,20 @@ def with_value_above(stream, names, above, own=None):
             kid.V = pdf_value(own)
 
         return save(pdf)
+
+
+def text_fields(names, values=None):
+    # a blank page with a text field for each name, one above another, filled
+    # with "values"
+    pdf = PdfWrapper(BlankPage()).bulk_create_fields(
+        [
+            Fields.TextField(name=name, page_number=1, x=100, y=100 + 50 * i)
+            for i, name in enumerate(names)
+        ]
+    )
+    if values:
+        pdf.fill(values)
+    return pdf.read()
 
 
 def under_parents(stream, names, short_name, values=None):
