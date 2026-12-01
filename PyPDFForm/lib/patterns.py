@@ -311,28 +311,40 @@ def update_radio_value(
     """
     Selects a radio button and clears every other widget in its group.
 
-    The group is the field the widget belongs to, as `get_widget_field`
-    describes: its parent, or the widget itself when it has a name. The
-    selected widget's on state supplies the field's value (V) and the
-    widget's appearance state (AS), even when the field doesn't list the
-    widget in its `/Kids`. The other widgets of the field receive /Off:
-    those in its `/Kids`, including those on other pages, but not a kid with
-    a name, which is a field of its own, and those among `options` that
-    belong to the field, which its `/Kids` may not list. The field's Opt
-    export mapping is preserved.
+    The group is the options of a key, which can belong to several fields
+    when they share a short name. The selected widget's field, as
+    `get_widget_field` describes, is its parent, or the widget itself when it
+    has a name. The selected widget's on state supplies that field's value
+    (V) and the widget's appearance state (AS), even when the field doesn't
+    list the widget in its `/Kids`. Each other field that an option belongs
+    to gets the value /Off, so the key reads one selected option. The other
+    widgets of these fields receive /Off: those in their `/Kids`, including
+    those on other pages, but not a kid with a name, which is a field of its
+    own, and the other options, which their `/Kids` may not list. The fields'
+    Opt export mappings are preserved.
 
     Args:
         annot (DictionaryObject): The radio button annotation dictionary.
         state (NameObject): The widget's on state, as `get_on_state` gives it.
-        options (Sequence[DictionaryObject]): Other widgets that may belong
-            to the field, such as the options of its group on every page.
+        options (Sequence[DictionaryObject]): The options of the widget's
+            group on every page, which may belong to other fields.
     """
     field = get_widget_field(annot)
+    fields = {id(field): field}
+    for option in options:
+        other = get_widget_field(option)
+        if id(other) not in fields:
+            other[NameObject(V)] = NameObject(Off)
+            fields[id(other)] = other
     field[NameObject(V)] = state
-    kids = [reference.get_object() for reference in get_array(field, Kids)]
-    others = [
-        kid for kid in kids if isinstance(kid, DictionaryObject) and not has_name(kid)
-    ] + [option for option in options if get_widget_field(option) is field]
+
+    others = list(options)
+    for each in fields.values():
+        others.extend(
+            kid
+            for kid in (reference.get_object() for reference in get_array(each, Kids))
+            if isinstance(kid, DictionaryObject) and not has_name(kid)
+        )
     for other in others:
         if other is not annot:
             other[NameObject(AS)] = NameObject(Off)

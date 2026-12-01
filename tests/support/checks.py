@@ -14,7 +14,7 @@ import PyPDFForm
 from PyPDFForm import PdfWrapper, PyPDFFormError
 from PyPDFForm.lib.constants import DR, AcroForm, Font
 from PyPDFForm.lib.middleware.checkbox import Checkbox
-from PyPDFForm.lib.patterns import get_widget_key
+from PyPDFForm.lib.patterns import get_widget_field, get_widget_key
 from tests.support.builders import with_actions
 
 
@@ -459,6 +459,17 @@ def get_widget_states(stream, name):
     # the /AS and /V of each widget with the short name, in page order
     return [
         [annot.get("/AS"), annot.get("/V")]
+        for page in PdfReader(BytesIO(stream)).pages
+        for annot in (each.get_object() for each in page.get("/Annots", []))
+        if annot.get("/Subtype") == "/Widget" and get_widget_key(annot, False) == name
+    ]
+
+
+def get_option_states(stream, name):
+    # the /AS of each widget with the short name, in page order, and the /V
+    # of the field it belongs to
+    return [
+        [annot.get("/AS"), get_widget_field(annot).get("/V")]
         for page in PdfReader(BytesIO(stream)).pages
         for annot in (each.get_object() for each in page.get("/Annots", []))
         if annot.get("/Subtype") == "/Widget" and get_widget_key(annot, False) == name

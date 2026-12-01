@@ -9,7 +9,13 @@ from pikepdf import Pdf
 
 from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfWrapper
 from PyPDFForm.lib.middleware import Widgets
-from tests.support.builders import change_widgets, get_field, save, split_widgets
+from tests.support.builders import (
+    change_widgets,
+    get_field,
+    save,
+    split_widgets,
+    under_parents,
+)
 from tests.support.checks import (
     assert_error_category,
     find_widget,
@@ -393,6 +399,27 @@ def test_create_field_beside_field_without_name(template_stream):
     # the created field doesn't take the state of the field without a name
     assert obj.widgets[None].value == "pending"
     assert obj.widgets["new"].value == PdfWrapper(obj.read()).widgets["new"].value
+
+
+@pytest.mark.parametrize(
+    ("fields", "changed"),
+    [
+        (["test", "check"], {"test.mix": False, "check.mix": True}),
+        (["test", "test_2"], {"test.mix": True, "test_2.mix": True}),
+    ],
+    ids=["other-type", "same-type"],
+)
+def test_property_reaches_fields_of_key_type(
+    template_stream, fields, changed, assert_widgets_match_output
+):
+    # the fields become "<name>.mix"; the key "mix" gives access to the last
+    # one, a checkbox or a text field
+    obj = PdfWrapper(under_parents(template_stream, fields, "mix"))
+    obj.widgets["mix"].required = True
+
+    widgets = PdfWrapper(obj.read(), use_full_widget_name=True).widgets
+    assert {name: widgets[name].required for name in changed} == changed
+    assert_widgets_match_output(obj)
 
 
 @pytest.mark.parametrize(
