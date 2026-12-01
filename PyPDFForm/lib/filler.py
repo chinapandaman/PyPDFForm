@@ -33,6 +33,7 @@ from .middleware.signature import Signature
 from .middleware.text import Text
 from .patterns import (
     get_on_state,
+    get_widget_field,
     get_widget_key,
     get_widget_type,
     is_pushbutton,
@@ -223,7 +224,10 @@ def fill(
     option at a radio group's index is selected, and the other options of its
     key are cleared, with the other widgets of their fields, including those
     that a field's `/Kids` doesn't list. Radio fields that share a short name
-    are one group, so the fields of the other options get the value /Off.
+    are one group, so the fields of the other options get the value /Off,
+    but only when the group's value is supplied or isn't the one the PDF
+    holds, `held_value`; otherwise only the selected option's field is
+    written, so a fill that leaves the key keeps every field's selection.
     An option without an on state, as `get_on_state` describes, can't be
     selected. A checkbox without one is filled as `update_checkbox_value`
     describes. A checkbox, text field, or dropdown whose value wasn't
@@ -302,16 +306,23 @@ def fill(
     # every option is known now, so the other options of the key, and the
     # other widgets of their fields, are cleared on any page
     for key, options in radio_options.items():
-        index = cast(int, widgets[key].value)
+        widget = widgets[key]
+        index = cast(int, widget.value)
         if index < len(options):
-            state = get_on_state(options[index])
+            selected = options[index]
+            state = get_on_state(selected)
             if state is None:
                 msg = (
-                    f"{field_label(key, widgets[key])}: Cannot select option "
+                    f"{field_label(key, widget)}: Cannot select option "
                     f"{index}: its normal appearance (/N) has no on state."
                 )
                 raise UnsupportedFeatureValueError(msg)
-            update_radio_value(options[index], state, options)
+            if key not in supplied and widget.value == widget.held_value:
+                # the caller left the selection as the PDF holds it, so the
+                # other fields with the key keep theirs
+                field = get_widget_field(selected)
+                options = [each for each in options if get_widget_field(each) is field]
+            update_radio_value(selected, state, options)
 
     with BytesIO() as f:
         out.write(f)

@@ -10,7 +10,7 @@ from PIL import UnidentifiedImageError
 
 from PyPDFForm import InvalidInputError, PdfWrapper
 from PyPDFForm.lib.middleware.rules import is_finite_number
-from tests.support.builders import save
+from tests.support.builders import save, under_parents
 from tests.support.checks import assert_error_category
 
 TEXT = "Text field 'test' value"
@@ -295,6 +295,40 @@ def test_none_leaves_value(request, template, key, value):
     assert PdfWrapper(obj.read()).data[key] == value
     # and the field isn't written again
     assert obj.read() == output
+
+
+@pytest.mark.parametrize(
+    ("assigned", "data", "expected"),
+    [
+        (None, {"radio_3": 2}, {"radio_1.r": 0, "radio_2.r": 1}),
+        (None, {"radio_3": 2, "r": None}, {"radio_1.r": 0, "radio_2.r": 1}),
+        (0, {"radio_3": 2}, {"radio_1.r": 0, "radio_2.r": None}),
+        (None, {"r": 3}, {"radio_1.r": None, "radio_2.r": 1}),
+    ],
+    ids=["other-key", "none", "assigned", "supplied"],
+)
+def test_radio_fields_with_one_short_name_keep_selections(
+    template_with_radiobutton_stream, assigned, data, expected
+):
+    # "radio_1.r" and "radio_2.r" share the key "r", which reads the last
+    # selection, option 3; only a selection the caller supplies or assigns
+    # clears the other field
+    stream = under_parents(
+        template_with_radiobutton_stream, ["radio_1", "radio_2"], "r"
+    )
+    selected = (
+        PdfWrapper(stream, use_full_widget_name=True)
+        .fill({"radio_1.r": 0, "radio_2.r": 1})
+        .read()
+    )
+    obj = PdfWrapper(selected)
+    assert obj.widgets["r"].value == 3
+    if assigned is not None:
+        obj.widgets["r"].value = assigned
+
+    output = PdfWrapper(obj.fill(data).read(), use_full_widget_name=True).data
+
+    assert {key: output[key] for key in expected} == expected
 
 
 def test_unreadable_image_keeps_os_error_details(
