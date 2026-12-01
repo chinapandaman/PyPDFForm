@@ -364,7 +364,7 @@ class PdfWrapper:
 
         return result
 
-    def _copy(self) -> PdfWrapper:
+    def _copy(self, pending: bool = False) -> PdfWrapper:
         """
         Creates an independent copy of this wrapper.
 
@@ -377,13 +377,19 @@ class PdfWrapper:
         updates are copied so either wrapper can change without affecting the other.
         Readable stream values on widgets are shared because they cannot be duplicated.
 
+        Args:
+            pending (bool): Whether queued widget changes stay queued on the copy,
+                which starts from the stored stream, so this wrapper doesn't
+                change. Otherwise they are committed to this wrapper first, as
+                `read()` does. Defaults to False.
+
         Returns:
             PdfWrapper: The copied `PdfWrapper` object.
         """
 
         # pylint: disable=W0212
         result: PdfWrapper = self.__class__(
-            self._read(),
+            self._stream if pending else self._read(),
             **{
                 each[0]: getattr(self, each[0], each[1])
                 for each in self.USER_PARAMS
@@ -2010,26 +2016,30 @@ class PdfArray(list):
         Merges all PdfWrapper objects in the list into a new PdfWrapper, naming
         fields predictably.
 
-        Unlike `merge`, the wrappers in the list don't change, and their queued
-        key updates aren't committed. A field of a wrapper collides when an
-        earlier wrapper has a root field with its name, or a field with its key.
-        Root names are compared so that every full name in the result is unique.
+        Unlike `merge`, the wrappers in the list don't change: queued widget
+        changes are applied to copies, so the result has them and the wrappers
+        keep them queued, and queued key updates aren't committed. The
+        wrappers that aren't empty must all use full widget names or all not.
+        A field of a wrapper collides when an earlier wrapper has a root field
+        with its name, or a field with its key. Root names, including those of
+        the fields of the widgets on the pages, are compared so that every full
+        name in the result is unique.
 
         With `collisions="rename"`, a colliding root field is renamed
         `<name>-<n>`, so the second root field with a name is `<name>-1` and the
         third `<name>-2`, and the fields below it move with it. A number that
         would give a name that a wrapper already has is skipped. A field whose
-        key still collides, such as one whose short name collides without full
+        key collides, such as one whose short name collides without full
         names, is renamed the same way: its own name without full names, and
-        the outermost name of its key with them. Fields of a wrapper that have
-        one name get one new name, and a field without a name keeps it. With
-        `collisions="error"`, a collision raises instead.
+        the outermost name of its key with them. The fields that a key reaches
+        are renamed together, so the new key reaches all of them, and fields
+        of a wrapper that have one name get one new name. A field without a
+        name keeps it. With `collisions="error"`, a collision raises instead.
 
         Empty wrappers are skipped. The result uses the user parameters and
         custom fonts of the first wrapper that isn't empty, as merging with `+`
-        does, so its keys are full names when that wrapper's are. An empty list
-        gives an empty wrapper, and a list with one wrapper that isn't empty an
-        independent copy of it.
+        does. An empty list gives an empty wrapper, and a list with one wrapper
+        that isn't empty an independent copy of it.
 
         Args:
             collisions (str): "rename" to rename colliding fields, or "error" to
@@ -2042,7 +2052,8 @@ class PdfArray(list):
         Raises:
             InvalidInputError: If an item isn't a `PdfWrapper`, or `collisions`
                 isn't a string, which is also a `TypeError`, or `collisions` is
-                another string, which is also a `ValueError`.
+                another string, or wrappers that aren't empty differ in
+                `use_full_widget_name`, which is also a `ValueError`.
             InvalidOperationError: If `collisions` is "error" and fields
                 collide. The error lists their names and keys, and is also a
                 `ValueError`.
@@ -2056,16 +2067,28 @@ class PdfArray(list):
             return MergeResult(PdfWrapper(), [])
 
         # pylint: disable=W0212
-        streams = [each._read() for each in self]  # noqa: SLF001
-        first = next(
-            (each for each, stream in zip(self, streams, strict=True) if stream),
-            self[0],
-        )
-        renamed = rename_collisions(
-            streams,
-            [getattr(each, "use_full_widget_name") for each in self],
-            getattr(first, "use_full_widget_name"),
-        )
+        filled = [i for i, each in enumerate(self) if each._stream]  # noqa: SLF001
+        first = self[filled[0]] if filled else self[0]
+        use_full_widget_name = getattr(first, "use_full_widget_name")
+        for i in filled:
+            if getattr(self[i], "use_full_widget_name") != use_full_widget_name:
+                msg = (
+                    f"PdfArray.merge_forms needs one use_full_widget_name, but "
+                    f"item {filled[0]} has {use_full_widget_name} and item {i} "
+                    f"has {not use_full_widget_name}."
+                )
+                raise InvalidInputValueError(msg)
+
+        # a wrapper with queued widget changes is read through a copy, which
+        # applies them, so the wrapper keeps them queued
+        read = [
+            each._copy(pending=True)  # noqa: SLF001
+            if any(widget.hooks_to_trigger for widget in each.widgets.values())
+            else each
+            for each in self
+        ]
+        streams = [each._read() for each in read]  # noqa: SLF001
+        renamed = rename_collisions(streams, use_full_widget_name)
         if collisions == "error" and any(renamed.collisions):
             described = "; ".join(
                 f"input {i} has {', '.join(repr(each) for each in names)}"
@@ -2079,11 +2102,12 @@ class PdfArray(list):
             raise InvalidOperationValueError(msg)
 
         merged = [stream for stream in renamed.streams if stream]
-        pdf = (
-            first._from_merged(merge_pdfs(merged))  # noqa: SLF001
-            if len(merged) > 1
-            else first._copy()  # noqa: SLF001
-        )
+        if len(merged) > 1:
+            pdf = first._from_merged(merge_pdfs(merged))  # noqa: SLF001
+        elif filled and read[filled[0]] is not first:
+            pdf = read[filled[0]]  # the copy, already independent
+        else:
+            pdf = first._copy()  # noqa: SLF001
         return MergeResult(pdf, renamed.names)
 
 

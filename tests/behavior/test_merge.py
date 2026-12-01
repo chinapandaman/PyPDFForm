@@ -394,28 +394,102 @@ def test_merge_forms_raises_for_collisions(template_stream):
     assert_error_category(error.value, InvalidOperationError, ValueError)
     assert str(error.value) == (
         "PdfArray.merge_forms argument 'collisions' is 'error', but fields "
-        "collide with an earlier input's: input 2 has 'test_2', 'test', "
-        "'test_3', 'check_2', 'check', 'check_3'."
+        "collide with an earlier input's: input 2 has 'test', 'check', "
+        "'test_2', 'check_2', 'test_3', 'check_3'."
     )
     assert [(list(each.widgets), each.read()) for each in inputs] == before
 
 
-@pytest.mark.parametrize("first_full", [True, False], ids=["full", "short"])
-def test_merge_forms_keys_of_first_input(template_stream, first_full):
-    # the result's keys are full names when the first input's are
-    stream = put_under_outer(template_stream, ["test"], {})
+def test_reject_merge_forms_of_lookup_modes(template_stream):
+    # a key can't always name the same fields in both modes, such as a short
+    # name that fills "p1.name" and "p2.name"; an empty input has no keys
     inputs = [
-        PdfWrapper(stream, use_full_widget_name=first_full),
-        PdfWrapper(stream, use_full_widget_name=not first_full),
+        PdfWrapper(use_full_widget_name=True),
+        PdfWrapper(template_stream),
+        PdfWrapper(template_stream, use_full_widget_name=True),
     ]
+    before = [(list(each.widgets), each.read()) for each in inputs]
 
-    pdf, names = PdfArray(inputs).merge_forms()
+    with pytest.raises(InvalidInputError) as error:
+        PdfArray(inputs).merge_forms()
 
-    assert getattr(pdf, "use_full_widget_name") is first_full
-    if first_full:
-        assert names[1]["test"] == "outer-1.test"
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == (
+        "PdfArray.merge_forms needs one use_full_widget_name, but item 1 has "
+        "False and item 2 has True."
+    )
+    assert [(list(each.widgets), each.read()) for each in inputs] == before
+
+
+@pytest.mark.parametrize("collisions", ["rename", "error"])
+def test_merge_forms_keeps_queued_changes(template_stream, collisions):
+    # the second input has a queued tooltip, which the merged PDF gets and the
+    # input keeps queued, also when merging raises; committing would clear it
+    first = PdfWrapper(template_stream)
+    second = PdfWrapper(template_stream)
+    second.widgets["test"].tooltip = "queued"
+    queued = list(second.widgets["test"].hooks_to_trigger)
+
+    if collisions == "error":
+        with pytest.raises(InvalidOperationError):
+            PdfArray([first, second]).merge_forms(collisions=collisions)
     else:
-        assert names[1]["outer.test"] == "test-1"
+        pdf, names = PdfArray([first, second]).merge_forms()
+        assert PdfWrapper(pdf.read()).widgets[names[1]["test"]].tooltip == "queued"
+        assert PdfWrapper(pdf.read()).widgets["test"].tooltip is None
+
+    assert second.widgets["test"].hooks_to_trigger == queued
+
+    # a single input is copied with the change
+    pdf, _ = PdfArray([second]).merge_forms()
+    assert second.widgets["test"].hooks_to_trigger == queued
+    assert PdfWrapper(pdf.read()).widgets["test"].tooltip == "queued"
+    # and reading the input still writes it
+    assert PdfWrapper(second.read()).widgets["test"].tooltip == "queued"
+
+
+@pytest.mark.parametrize("earlier", ["key", "root"])
+def test_merge_forms_keeps_fields_of_a_key_together(template_stream, earlier):
+    # the second input's root "test" and "test_2.test" are text fields that the
+    # short name "test" fills together; the first input has the key "test", or
+    # a root "test" whose field has the short name "x"
+    first = PdfWrapper(
+        template_stream
+        if earlier == "key"
+        else under_parents(template_stream, ["test"], "x")
+    )
+    second = PdfWrapper(under_parents(template_stream, ["test_2"], "test"))
+
+    pdf, names = PdfArray([first, second]).merge_forms()
+
+    assert names[1]["test"] == "test-1"
+    filled = PdfWrapper(pdf.read()).fill({"test-1": "both"})
+    data = PdfWrapper(filled.read(), use_full_widget_name=True).data
+    assert (data["test-1"], data["test_2-1.test-1"]) == ("both", "both")
+
+
+@pytest.mark.parametrize("full", [True, False], ids=["full", "short"])
+def test_merge_forms_pages_of_nested_form(template_stream, full):
+    # the stored PDF of a page has no /AcroForm, so the root "outer" of each
+    # page's fields is found from its widgets
+    form = PdfWrapper(
+        put_under_outer(template_stream, ["test", "test_2"], {}),
+        use_full_widget_name=full,
+    )
+    pages = [form.pages[0], form.pages[1]]
+
+    with pytest.raises(InvalidOperationError):
+        PdfArray(pages).merge_forms(collisions="error")
+    pdf, names = PdfArray(pages).merge_forms()
+
+    test_2 = "outer.test_2" if full else "test_2"
+    assert names[1] == {
+        test_2: "outer-1.test_2" if full else "test_2",
+        "check_2": "check_2",
+    }
+    with Pdf.open(BytesIO(pdf.read())) as merged:
+        roots = [str(each.get("/T")) for each in merged.Root.AcroForm.Fields]
+    assert roots == ["outer", "check", "outer-1", "check_2"]
 
 
 def test_merge_forms_pages(template_stream, sample_font_stream, data_dict):

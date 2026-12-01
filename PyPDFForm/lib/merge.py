@@ -3,8 +3,8 @@
 Renames the fields of PDFs that are merged, so that their names don't collide.
 
 `PdfArray.merge_forms` merges the PDFs that `rename_collisions` returns. A
-field's name collides when an earlier PDF has a root field with the same name,
-or a field with the same key. The later field is renamed `<name>-<n>`, where
+field's name collides when an earlier PDF has an outermost field with the same
+name, or a field with the same key. The later field is renamed `<name>-<n>`, where
 `n` counts the fields with the name, so the second is `<name>-1` and the third
 `<name>-2`, skipping a name that a PDF already has.
 """
@@ -81,27 +81,26 @@ class _Names:
 
 
 def rename_collisions(
-    streams: Sequence[bytes], modes: Sequence[bool], use_full_widget_name: bool
+    streams: Sequence[bytes], use_full_widget_name: bool
 ) -> RenamedFields:
     """
     Renames the fields of PDFs whose names collide with an earlier PDF's.
 
-    The PDFs are taken in order. A root field, or the outermost field with a
-    name below root fields without one, is renamed when an earlier PDF has
-    one with its name, so every full name stays unique; the field's own fields
-    move with it. Then each field whose key, as `use_full_widget_name` makes
-    it, is still the key of a field of an earlier PDF is renamed: its own name
-    without full names, and the outermost name of its key with them. Fields of
-    a PDF with the same name get the same new name. A field without a name,
-    keyed None or `""`, keeps it.
+    The PDFs are taken in order, and their keys are full names when
+    `use_full_widget_name` is. A key collides when an earlier PDF has it, and
+    an outermost field with a name, as `_get_tops` finds it, when an earlier
+    PDF has one with its name, so every full name stays unique. The fields
+    whose names are the outermost part of a key, as `get_key_field` gives
+    them, are renamed together when the key or one of them collides, so the
+    key still reaches all of them. Then each other outermost field that
+    collides is renamed, and the fields below it move with it. Fields of a
+    PDF with one name get one new name, and a field without a name, keyed
+    None or `""`, keeps it.
 
     Args:
         streams (Sequence[bytes]): The PDFs, in merge order. An empty one has no
             fields.
-        modes (Sequence[bool]): Whether each PDF's keys are full names, for
-            the keys `names` maps from.
-        use_full_widget_name (bool): Whether the keys of the merged PDF are full
-            names, for the keys that collide and that `names` maps to.
+        use_full_widget_name (bool): Whether the keys are full names.
 
     Returns:
         RenamedFields: The PDFs, the new keys of their fields, and the names
@@ -116,23 +115,18 @@ def rename_collisions(
     tops: Set[str] = set()
     keys: Set[str] = set()
     result = RenamedFields([], [], [])
-    for stream, mode in zip(streams, modes, strict=True):
+    for stream in streams:
         collided: List[str] = []
         renamed = stream
         new_keys = {}
         if stream:
             writer = PdfWriter(BytesIO(stream))
-            changed = _rename_tops(writer, tops, names, collided)
-            changed = (
-                _rename_keys(writer, keys, use_full_widget_name, names, collided)
-                or changed
-            )
-            if changed:
+            if _rename(writer, tops, keys, use_full_widget_name, names, collided):
                 with BytesIO() as f:
                     writer.write(f)
                     renamed = f.getvalue()
 
-            tops |= {str(get_entry(field, T)) for field in _get_tops(writer)}
+            tops |= {_get_name(field) for field in _get_tops(writer)}
             new_keys = {
                 position: key
                 for position, key, _ in get_keyed_widgets(
@@ -145,12 +139,47 @@ def rename_collisions(
         result.names.append(
             {
                 key: new_keys[position]
-                for key, position in get_widget_positions(stream, mode).items()
+                for key, position in get_widget_positions(
+                    stream, use_full_widget_name
+                ).items()
             }
         )
         result.collisions.append(collided)
 
     return result
+
+
+def _get_name(field: DictionaryObject) -> str:
+    """
+    Gets the name of a field.
+
+    Args:
+        field (DictionaryObject): The field.
+
+    Returns:
+        str: Its name (`/T`), or `""` when it has none.
+    """
+    name = get_entry(field, T)
+    return "" if name is None else str(name)
+
+
+def _get_page_widgets(pages: Sequence) -> List[DictionaryObject]:
+    """
+    Gets the widget annotations of a PDF's pages.
+
+    Args:
+        pages (Sequence): The pages, such as a `PdfWriter`'s.
+
+    Returns:
+        List[DictionaryObject]: The annotations whose `/Subtype` is `/Widget`,
+            in page order.
+    """
+    return [
+        annot
+        for page in pages
+        for annot in (each.get_object() for each in get_array(page, Annots))
+        if isinstance(annot, DictionaryObject) and get_entry(annot, Subtype) == Widget
+    ]
 
 
 def _get_field_names(reader: PdfReader) -> Set[str]:
@@ -168,13 +197,7 @@ def _get_field_names(reader: PdfReader) -> Set[str]:
     """
     acroform = get_dictionary(reader.root_object, AcroForm)
     pending = list(get_array(acroform, Fields)) if acroform is not None else []
-    for page in reader.pages:
-        pending.extend(
-            annot
-            for annot in get_array(page, Annots)
-            if isinstance(annot.get_object(), DictionaryObject)
-            and get_entry(annot.get_object(), Subtype) == Widget
-        )
+    pending.extend(_get_page_widgets(reader.pages))
 
     result = set()
     seen = set()
@@ -198,8 +221,11 @@ def _get_tops(writer: PdfWriter) -> List[DictionaryObject]:
     """
     Gets the outermost fields of a PDF that have a name.
 
-    These are the root fields in the AcroForm's `/Fields` with a name, and,
-    below a root field without one, the outermost fields with one, in order.
+    These are the root fields with a name, and, below a root field without
+    one, the outermost fields with one, in order. The root fields are those of
+    the widgets on the pages, in page order, as `read()` lists them in the
+    AcroForm's `/Fields`, followed by the other fields there, since the PDF a
+    wrapper stores, such as that of a page `pages` gives, can lack them.
 
     Args:
         writer (PdfWriter): The PDF.
@@ -207,8 +233,11 @@ def _get_tops(writer: PdfWriter) -> List[DictionaryObject]:
     Returns:
         List[DictionaryObject]: The fields.
     """
+    pending = [_get_root(widget) for widget in _get_page_widgets(writer.pages)]
     acroform = get_dictionary(writer.root_object, AcroForm)
-    pending = list(get_array(acroform, Fields)) if acroform is not None else []
+    if acroform is not None:
+        pending.extend(get_array(acroform, Fields))
+
     result = []
     seen = set()
     while pending:
@@ -224,69 +253,88 @@ def _get_tops(writer: PdfWriter) -> List[DictionaryObject]:
     return result
 
 
-def _rename_tops(
-    writer: PdfWriter, tops: Set[str], names: _Names, collided: List[str]
-) -> bool:
+def _get_root(widget: DictionaryObject) -> DictionaryObject:
     """
-    Renames the outermost fields with a name that an earlier PDF has.
+    Gets the root field of a widget.
+
+    The `/Parent` chain is followed until a field without a parent, or one
+    reached a second time in a cycle.
 
     Args:
-        writer (PdfWriter): The PDF.
-        tops (Set[str]): The names of the outermost fields of earlier PDFs.
-        names (_Names): The names renaming gives.
-        collided (List[str]): Where to add the names that collide.
+        widget (DictionaryObject): The widget annotation.
 
     Returns:
-        bool: Whether a field was renamed.
+        DictionaryObject: The root field, which is the widget when it has no
+            parent.
     """
-    new_names = {}
-    for field in _get_tops(writer):
-        name = str(get_entry(field, T))
-        if not name or name not in tops:
-            continue
-        if name not in new_names:
-            new_names[name] = names.give(name)
-            collided.append(name)
-        field[NameObject(T)] = TextStringObject(new_names[name])
+    field = widget
+    seen = {id(field)}
+    while (parent := get_dictionary(field, Parent)) is not None and id(
+        parent
+    ) not in seen:
+        seen.add(id(parent))
+        field = parent
 
-    return bool(new_names)
+    return field
 
 
-def _rename_keys(
+def _rename(
     writer: PdfWriter,
+    tops: Set[str],
     keys: Set[str],
     use_full_widget_name: bool,
     names: _Names,
     collided: List[str],
 ) -> bool:
     """
-    Renames the fields whose keys are keys of fields of earlier PDFs.
+    Renames the fields of a PDF whose names collide with an earlier PDF's.
 
-    The field renamed is the one whose name is the outermost part of the
-    key, as `get_key_field` gives it, and each is renamed once.
+    The fields of each key, the ones whose names are the outermost part of
+    the key, as `get_key_field` gives them, are renamed together, in page
+    order, when an earlier PDF has the key, or an outermost field with the
+    name of one of them that is outermost itself. Then each other outermost
+    field with a name an earlier PDF's has is renamed. Each field is renamed
+    once, and the fields with one name get one new name.
 
     Args:
         writer (PdfWriter): The PDF.
+        tops (Set[str]): The names of the outermost fields of earlier PDFs.
         keys (Set[str]): The keys of the fields of earlier PDFs.
         use_full_widget_name (bool): Whether the keys are full names.
         names (_Names): The names renaming gives.
-        collided (List[str]): Where to add the keys that collide.
+        collided (List[str]): Where to add the names that collide.
 
     Returns:
         bool: Whether a field was renamed.
     """
-    new_names = {}
-    renamed = set()
+    outermost = {id(field): field for field in _get_tops(writer)}
+    colliding = {
+        ident for ident, field in outermost.items() if _get_name(field) in tops - {""}
+    }
+
+    groups: Dict[str, Dict[int, DictionaryObject]] = {}
     for _, key, annot in get_keyed_widgets(writer.pages, use_full_widget_name):
-        if not key or key not in keys:
-            continue
-        field = get_key_field(annot, use_full_widget_name)
-        if field is None or id(field) in renamed:
+        field = get_key_field(annot, use_full_widget_name) if key else None
+        if field is not None:
+            groups.setdefault(key, {})[id(field)] = field
+
+    fields = [
+        field
+        for key, group in groups.items()
+        if key in keys or colliding & group.keys()
+        for field in group.values()
+    ] + [field for ident, field in outermost.items() if ident in colliding]
+
+    new_names: Dict[str, str] = {}
+    renamed = set()
+    for field in fields:
+        if id(field) in renamed:
             continue
         renamed.add(id(field))
-        if key not in new_names:
-            new_names[key] = names.give(str(get_entry(field, T)))
-            collided.append(key)
-        field[NameObject(T)] = TextStringObject(new_names[key])
+        name = _get_name(field)
+        if name not in new_names:
+            new_names[name] = names.give(name)
+            collided.append(name)
+        field[NameObject(T)] = TextStringObject(new_names[name])
 
     return bool(renamed)
