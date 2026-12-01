@@ -205,7 +205,7 @@ def merge(
             "--collisions",
             help=(
                 "Give fields with duplicate names predictable new names, or exit "
-                "with an error, and print each input's field names in the output "
+                "with an error, and print each input's widget keys in the output "
                 "as JSON."
             ),
         ),
@@ -218,8 +218,9 @@ def merge(
     to `PdfArray`, merged into one document, and written to the required output
     path. Without `collisions`, the PDFs are merged with `PdfArray.merge`. With
     it, they are merged with `PdfArray.merge_forms`, and a JSON list is printed
-    with, for each input, the key in the output of each of its fields, leaving
-    out fields without a name, as `without_unnamed` describes.
+    with, for each input, the key in the output of each key of its `widgets`,
+    leaving out fields without a name, as `without_unnamed` describes. Only
+    errors from `PdfArray.merge_forms` are reported against `--collisions`.
 
     Args:
         ctx (typer.Context): Typer context containing global `PdfWrapper`
@@ -229,13 +230,15 @@ def merge(
         collisions (MergeCollisions | None): What to do with fields whose names
             collide, or None to merge as `PdfArray.merge` does. Defaults to None.
     """
-    with library_errors(operation_hint="--collisions"):
+    with library_errors():
         inputs = PdfArray([PdfWrapper(str(pdf), **ctx.obj) for pdf in pdfs])
         if collisions is None:
             inputs.merge().write(output)
             return
 
-        merged, names = inputs.merge_forms(collisions=collisions.value)
+        # only merging with merge_forms can fail because of --collisions
+        with library_errors(operation_hint="--collisions"):
+            merged, names = inputs.merge_forms(collisions=collisions.value)
         merged.write(output)
 
     typer.echo(json.dumps([without_unnamed(each) for each in names]))

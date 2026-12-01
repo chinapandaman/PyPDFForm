@@ -164,6 +164,30 @@ def test_cli_merge_names_of_field_without_name(
 
 
 @pytest.mark.cli_test
+def test_cli_merge_names_of_widget_keys(template_stream, tmp_path):
+    # the push button "submit_button" isn't a widget key, so it is renamed but
+    # not printed, and merging two PDFs drops "hidden_business_id", which has
+    # no widget
+    path = tmp_path / "input.pdf"
+    path.write_bytes(with_catalog_extras(template_stream))
+    output_path = tmp_path / "output.pdf"
+
+    result = CliRunner().invoke(
+        cli_app,
+        ["create", "merge", str(path), str(path), "-o", str(output_path)]
+        + ["--collisions", "rename"],
+    )
+
+    assert result.exit_code == 0, result.output
+    keys = sorted(PdfWrapper(str(path)).widgets)
+    assert [sorted(each) for each in json.loads(result.output)] == [keys, keys]
+    with Pdf.open(output_path) as pdf:
+        roots = [str(field.get("/T")) for field in pdf.Root.AcroForm.Fields]
+    assert {"submit_button", "submit_button-1"} <= set(roots)
+    assert "hidden_business_id" not in roots
+
+
+@pytest.mark.cli_test
 def test_remove_fields_cli_without_widgets_on_pages(template_stream, tmp_path):
     source = tmp_path / "input.pdf"
     source.write_bytes(with_catalog_extras(template_stream))
