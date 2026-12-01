@@ -190,6 +190,14 @@ def test_merge_copy_preserves_widget_settings(pdf_samples, image_samples, tmp_pa
             lambda obj: PdfArray([obj, 5]).merge(),
             "PdfArray item 1 must be a PdfWrapper, not int.",
         ),
+        (
+            lambda obj: PdfArray([obj, 5]).merge_forms(),
+            "PdfArray item 1 must be a PdfWrapper, not int.",
+        ),
+        (
+            lambda obj: PdfArray([obj]).merge_forms(collisions=None),  # type: ignore
+            "PdfArray.merge_forms argument 'collisions' must be a string, not NoneType.",
+        ),
     ],
 )
 def test_reject_merge_of_other_objects(template_stream, merge, message):

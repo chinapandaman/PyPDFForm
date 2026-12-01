@@ -97,9 +97,9 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 ## Merge multiple PDFs
 
 ???+ note
-    When merging PDF forms with duplicate field names, PyPDFForm automatically renames conflicting fields by appending a unique, randomly generated suffix. This means some field names in the merged PDF will differ from their original names.
+    When merging PDF forms with duplicate field names, PyPDFForm automatically renames conflicting fields by appending a unique, randomly generated suffix. This means some field names in the merged PDF will differ from their original names. The fields are also renamed in the `PdfWrapper` objects being merged. Adding an empty `PdfWrapper` returns the other `PdfWrapper` itself, not a copy.
 
-    To avoid automatic renaming, give duplicate fields unique names across all input PDFs before merging. See [Change field name](style.md#change-field-name).
+    To get predictable names instead, [merge with predictable field names](#merge-with-predictable-field-names). To avoid renaming, give duplicate fields unique names across all input PDFs before merging. See [Change field name](style.md#change-field-name).
 
 === "Library"
     You can merge multiple PDF files by adding their `PdfWrapper` objects together. For example, to merge [this PDF](https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf) and [this PDF](pdfs/sample_template.pdf):
@@ -154,6 +154,30 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
         pypdfform create extract sample_template.pdf --start 2 -o remaining_pages.pdf
         pypdfform create merge first_page.pdf dummy.pdf remaining_pages.pdf -o output.pdf
         ```
+
+## Merge with predictable field names
+
+PyPDFForm can also merge PDF forms without changing the inputs, giving duplicate field names predictable new names. The first field with a name keeps it, the second becomes `<name>-1`, the third `<name>-2`, and so on, skipping a name that would match a name or key an input already has. A top-level field with a duplicate name is renamed with the fields below it, so with [full names](basic.md#use-full-name-for-pdf-form-fields), `outer.name` becomes `outer-1.name`. Without full names, a field below is renamed too when its own name is a duplicate, so `outer.name` becomes `outer-1.name-1`. A renamed name is replaced in every field name of that input, also as a part between periods of a name such as `a.x`, so fields that one name fills together stay together. Fields without a name keep it. A duplicate name made only of periods, such as `.`, can't be renamed, so merging raises an [`UnsupportedFeatureError`](basic.md#handle-errors).
+
+=== "Library"
+    Use the `merge_forms` method of `PdfArray`. It returns the merged `PdfWrapper` and, for each input, a dictionary from the name of each of its fields to that field's name in the merged PDF. For example, to merge two copies of [this PDF](pdfs/sample_template.pdf):
+
+    ```python
+    from PyPDFForm import PdfArray, PdfWrapper
+
+    pdfs = PdfArray(
+        [
+            PdfWrapper("sample_template.pdf").fill({"test": "first"}),
+            PdfWrapper("sample_template.pdf").fill({"test": "second"}),
+        ]
+    )
+    merged, names = pdfs.merge_forms()
+
+    print(names[1]["test"])  # test-1
+    merged.write("output.pdf")
+    ```
+
+    To raise an [`InvalidOperationError`](basic.md#handle-errors) instead of renaming fields, use `merge_forms(collisions="error")`. The error lists every duplicate name of each input, comparing it with the earlier inputs as they are, before any renaming. The merged PDF uses the settings and registered fonts of the first input that isn't empty. All inputs must either use [full names](basic.md#use-full-name-for-pdf-form-fields) or not; otherwise, an [`InvalidInputError`](basic.md#handle-errors) is raised.
 
 ## Change PDF version
 

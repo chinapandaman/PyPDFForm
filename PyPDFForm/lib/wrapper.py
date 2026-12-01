@@ -34,6 +34,7 @@ from typing import (
     Dict,
     Iterator,
     List,
+    NamedTuple,
     Sequence,
     TextIO,
     Tuple,
@@ -65,7 +66,9 @@ from .errors import (
     InvalidInputTypeError,
     InvalidInputValueError,
     InvalidOperationNotImplementedError,
+    InvalidOperationValueError,
     OutputError,
+    UnsupportedFeatureValueError,
     field_label,
     translating,
 )
@@ -85,6 +88,7 @@ from .hooks import (
     check_cleared_selections,
     trigger_widget_hooks,
 )
+from .merge import rename_collisions
 from .middleware.radio import Radio
 from .middleware.rules import (
     BinarySource,
@@ -143,6 +147,9 @@ if TYPE_CHECKING:
 
 RENAME_ARGUMENT_RULES = {"new_key": String(), "index": Integer(minimum=0)}
 """The rules of `update_widget_key`'s new key and index, which the CLI's rename schema uses."""
+
+MERGE_COLLISIONS_RULE = OneOf("rename", "error")
+"""The rule of `PdfArray.merge_forms`'s `collisions`."""
 
 
 class PdfWrapper:
@@ -290,7 +297,9 @@ class PdfWrapper:
         Field-name conflicts are resolved by adding a unique suffix to names in the right-hand
         wrapper. Renames are committed only when queued, modifying that wrapper. The result uses
         the left-hand wrapper's user parameters and inherits its registered custom fonts. Links
-        to internal pages keep pointing to the same pages in the merged PDF.
+        to internal pages keep pointing to the same pages in the merged PDF. When either wrapper
+        is empty, the other one is returned itself, not a copy. `PdfArray.merge_forms` merges
+        without changing the wrappers and gives predictable names instead.
 
         Collision-free merges work in full-name mode. A collision requiring a rename of a
         full-name field still raises `NotImplementedError`.
@@ -328,9 +337,25 @@ class PdfWrapper:
         if other._keys_to_update:
             other.commit_widget_key_updates()
 
+        return self._from_merged(merge_pdfs([self._read(), other._read()]))
+
+    def _from_merged(self, stream: bytes) -> PdfWrapper:
+        """
+        Creates a wrapper of a merged PDF whose content starts with this wrapper's.
+
+        The new wrapper uses this wrapper's user parameters and inherits its
+        registered custom fonts.
+
+        Args:
+            stream (bytes): The merged PDF.
+
+        Returns:
+            PdfWrapper: The new wrapper.
+        """
+
         # user params are based on the first object
         result = self.__class__(
-            merge_pdfs([self._read(), other._read()]),
+            stream,
             **{each[0]: getattr(self, each[0], each[1]) for each in self.USER_PARAMS},
         )
 
@@ -340,7 +365,7 @@ class PdfWrapper:
 
         return result
 
-    def _copy(self) -> PdfWrapper:
+    def _copy(self, pending: bool = False) -> PdfWrapper:
         """
         Creates an independent copy of this wrapper.
 
@@ -353,13 +378,19 @@ class PdfWrapper:
         updates are copied so either wrapper can change without affecting the other.
         Readable stream values on widgets are shared because they cannot be duplicated.
 
+        Args:
+            pending (bool): Whether queued widget changes stay queued on the copy,
+                which starts from the stored stream, so this wrapper doesn't
+                change. Otherwise they are committed to this wrapper first, as
+                `read()` does. Defaults to False.
+
         Returns:
             PdfWrapper: The copied `PdfWrapper` object.
         """
 
         # pylint: disable=W0212
         result: PdfWrapper = self.__class__(
-            self._read(),
+            self._stream if pending else self._read(),
             **{
                 each[0]: getattr(self, each[0], each[1])
                 for each in self.USER_PARAMS
@@ -1896,6 +1927,21 @@ class PdfWrapper:
         return self
 
 
+class MergeResult(NamedTuple):
+    """
+    The result of `PdfArray.merge_forms`.
+
+    Attributes:
+        pdf (PdfWrapper): The merged PDF, a new wrapper.
+        names (List[dict]): For each wrapper of the list, in order, the key in
+            `pdf` of each of its fields, by its key in the wrapper. An empty
+            wrapper has no fields.
+    """
+
+    pdf: PdfWrapper
+    names: List[dict]
+
+
 class PdfArray(list):
     """
     A specialized list subclass designed to hold PdfWrapper objects.
@@ -1944,6 +1990,8 @@ class PdfArray(list):
         would return an input unchanged, such as for a one-item array or when the
         other wrappers are empty, an independent copy of that wrapper is returned
         instead, including its user parameters, widget settings, and custom fonts.
+        Fields are renamed as by `PdfWrapper.__add__`, which changes the wrappers
+        in the list; `merge_forms` doesn't.
 
         Returns:
             Any: A single new merged PdfWrapper object.
@@ -1963,6 +2011,139 @@ class PdfArray(list):
             result = result._copy()  # noqa: SLF001 # pylint: disable=W0212
 
         return result
+
+    def merge_forms(self, collisions: str = "rename") -> MergeResult:
+        """
+        Merges all PdfWrapper objects in the list into a new PdfWrapper, naming
+        fields predictably.
+
+        Unlike `merge`, the wrappers in the list don't change: queued widget
+        changes are applied to copies, so the result has them and the wrappers
+        keep them queued, and queued key updates aren't committed. The
+        wrappers that aren't empty must all use full widget names or all not.
+
+        A field of a wrapper collides when an earlier wrapper has its key, or
+        a root field with its name. Below a root field without a name, the
+        outermost fields with one count as root fields, and so do the root
+        fields of the widgets on the pages, so every full name in the result
+        is unique.
+
+        With `collisions="rename"`, the first part between periods of a
+        colliding key or root name that isn't empty, such as `a` of `a.x` or
+        `x` of `.x`, is replaced by `<part>-<n>` wherever it is a part of a
+        field name of the wrapper. The fields below a renamed root field move
+        with it, and the fields that a key reaches keep one key. `n` counts
+        the wrappers that rename the part, so the first of them gets
+        `<part>-1` and the next `<part>-2`, skipping a number that would give
+        a part of a name or key that a wrapper has, such as `a-1` of a field
+        named `a-1.x`, so no new key is one that a wrapper has. A field without a name keeps it,
+        and a colliding key or root name with only periods, such as `.`, can't
+        be renamed.
+
+        With `collisions="error"`, a collision raises instead. Each wrapper is
+        compared with the earlier wrappers as they are, so the error also
+        lists a collision that renaming an earlier wrapper would avoid.
+
+        Empty wrappers are skipped. The result uses the user parameters and
+        custom fonts of the first wrapper that isn't empty, as merging with `+`
+        does. An empty list gives an empty wrapper, and a list with one wrapper
+        that isn't empty an independent copy of it.
+
+        Args:
+            collisions (str): "rename" to rename colliding fields, or "error" to
+                raise when fields collide. Defaults to "rename".
+
+        Returns:
+            MergeResult: The merged PDF and, for each wrapper, the keys of its
+                fields in the merged PDF.
+
+        Raises:
+            InvalidInputError: If an item isn't a `PdfWrapper`, or `collisions`
+                isn't a string, which is also a `TypeError`, or `collisions` is
+                another string, or wrappers that aren't empty differ in
+                `use_full_widget_name`, which is also a `ValueError`.
+            InvalidOperationError: If `collisions` is "error" and fields
+                collide. The error lists the colliding keys of each wrapper,
+                then the colliding root names that aren't the start of one of
+                them, and is also a `ValueError`.
+            UnsupportedFeatureError: If `collisions` is "rename" and a
+                colliding key or root name has only periods, such as `.`, so
+                it has no part to rename. It is also a `ValueError`.
+        """
+
+        _check_wrappers(list(self), "PdfArray")
+        MERGE_COLLISIONS_RULE.check(
+            collisions, "PdfArray.merge_forms argument 'collisions'"
+        )
+        if not self:
+            return MergeResult(PdfWrapper(), [])
+
+        # pylint: disable=W0212
+        filled = [i for i, each in enumerate(self) if each._stream]  # noqa: SLF001
+        first = self[filled[0]] if filled else self[0]
+        use_full_widget_name = getattr(first, "use_full_widget_name")
+        for i in filled:
+            if getattr(self[i], "use_full_widget_name") != use_full_widget_name:
+                msg = (
+                    f"PdfArray.merge_forms needs one use_full_widget_name, but "
+                    f"item {filled[0]} has {use_full_widget_name} and item {i} "
+                    f"has {not use_full_widget_name}."
+                )
+                raise InvalidInputValueError(msg)
+
+        # a wrapper with queued widget changes is read through a copy, which
+        # applies them, so the wrapper keeps them queued
+        read = [
+            each._copy(pending=True)  # noqa: SLF001
+            if any(widget.hooks_to_trigger for widget in each.widgets.values())
+            else each
+            for each in self
+        ]
+        streams = [each._read() for each in read]  # noqa: SLF001
+        renamed = rename_collisions(
+            streams, use_full_widget_name, rename=collisions == "rename"
+        )
+        if collisions == "error" and any(renamed.collisions):
+            msg = (
+                "PdfArray.merge_forms argument 'collisions' is 'error', but "
+                "fields collide with an earlier input's: "
+                f"{_describe_by_input(renamed.collisions)}."
+            )
+            raise InvalidOperationValueError(msg)
+        if any(renamed.unrenamable):
+            msg = (
+                "PdfArray.merge_forms can't rename a name or key with only "
+                "periods, but these collide with an earlier input's: "
+                f"{_describe_by_input(renamed.unrenamable)}."
+            )
+            raise UnsupportedFeatureValueError(msg)
+
+        merged = [stream for stream in renamed.streams if stream]
+        if len(merged) > 1:
+            pdf = first._from_merged(merge_pdfs(merged))  # noqa: SLF001
+        elif filled and read[filled[0]] is not first:
+            pdf = read[filled[0]]  # the copy, already independent
+        else:
+            pdf = first._copy()  # noqa: SLF001
+        return MergeResult(pdf, renamed.names)
+
+
+def _describe_by_input(names: List[List[str]]) -> str:
+    """
+    Describes the names of fields of each input, for an error.
+
+    Args:
+        names (List[List[str]]): The names of each input.
+
+    Returns:
+        str: Such as `input 1 has 'a', 'b'; input 2 has 'c'`, leaving out the
+            inputs without names.
+    """
+    return "; ".join(
+        f"input {i} has {', '.join(repr(name) for name in each)}"
+        for i, each in enumerate(names)
+        if each
+    )
 
 
 def _check_wrappers(value: Any, subject: str) -> None:

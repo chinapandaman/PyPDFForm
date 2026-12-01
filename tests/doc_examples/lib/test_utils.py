@@ -80,6 +80,26 @@ def test_merge_using_pdf_array(static_pdfs, pdf_samples, expected_pdfs, expect_p
     expect_pdf(merged.read(), same_as=expected_path)
 
 
+def test_merge_forms(static_pdfs, assert_page_ownership):
+    pdfs = PdfArray(
+        [
+            PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf")).fill(
+                {"test": "first"}
+            ),
+            PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf")).fill(
+                {"test": "second"}
+            ),
+        ]
+    )
+    merged, names = pdfs.merge_forms()
+
+    assert names[1]["test"] == "test-1"
+    reopened = PdfWrapper(merged.read())
+    assert (reopened.data["test"], reopened.data["test-1"]) == ("first", "second")
+    assert sorted(reopened.widgets) == sorted([*names[0].values(), *names[1].values()])
+    assert_page_ownership(merged.read())
+
+
 def test_change_version(static_pdfs):
     new_version = PdfWrapper(
         os.path.join(static_pdfs, "sample_template.pdf")

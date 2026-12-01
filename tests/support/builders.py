@@ -14,6 +14,7 @@ from pypdf.generic import (
     TextStringObject,
 )
 
+from PyPDFForm import BlankPage, Fields, PdfWrapper
 from PyPDFForm.lib.constants import DA, RADIO, T
 from PyPDFForm.lib.patterns import get_widget_key
 
@@ -537,6 +538,20 @@ def with_value_above(stream, names, above, own=None):
         return save(pdf)
 
 
+def text_fields(names, values=None):
+    # a blank page with a text field for each name, one above another, filled
+    # with "values"
+    pdf = PdfWrapper(BlankPage()).bulk_create_fields(
+        [
+            Fields.TextField(name=name, page_number=1, x=100, y=100 + 50 * i)
+            for i, name in enumerate(names)
+        ]
+    )
+    if values:
+        pdf.fill(values)
+    return pdf.read()
+
+
 def under_parents(stream, names, short_name, values=None):
     # the fields with these names get the short name, each below a new parent
     # field with its old name, which "values" can give a value
@@ -555,6 +570,47 @@ def under_parents(stream, names, short_name, values=None):
             parents.append(parent)
         pdf.Root.AcroForm.Fields = Array(
             [each for each in pdf.Root.AcroForm.Fields if each not in moved] + parents
+        )
+
+        return save(pdf)
+
+
+def below_unnamed_parent(stream, names):
+    # the fields with these names become kids of "inner", which is below a
+    # field without a name below "outer", so their full names start at "inner"
+    stream = put_under_outer(stream, names, {})
+    with Pdf.open(BytesIO(stream)) as pdf:
+        outer = get_field(pdf, "outer")
+        kids = list(outer.Kids)
+        inner = pdf.make_indirect(
+            Dictionary({"/T": String("inner"), "/Kids": Array(kids)})
+        )
+        unnamed = pdf.make_indirect(
+            Dictionary({"/Kids": Array([inner]), "/Parent": outer})
+        )
+        inner.Parent = unnamed
+        for kid in kids:
+            kid.Parent = inner
+        outer.Kids = Array([unnamed])
+
+        return save(pdf)
+
+
+def with_key_in_two_trees(stream):
+    # "test" goes below "inner", below a field without a name, below "outer",
+    # and "test_3", renamed "test", and "test_2" become kids of a root "inner",
+    # so the full name "inner.test" fills two fields in two trees
+    stream = below_unnamed_parent(stream, ["test"])
+    with Pdf.open(BytesIO(stream)) as pdf:
+        kids = [get_field(pdf, "test_3"), get_field(pdf, "test_2")]
+        kids[0].T = String("test")
+        inner = pdf.make_indirect(
+            Dictionary({"/T": String("inner"), "/Kids": Array(kids)})
+        )
+        for kid in kids:
+            kid.Parent = inner
+        pdf.Root.AcroForm.Fields = Array(
+            [each for each in pdf.Root.AcroForm.Fields if each not in kids] + [inner]
         )
 
         return save(pdf)
