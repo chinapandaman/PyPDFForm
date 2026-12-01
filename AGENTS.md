@@ -67,10 +67,13 @@ scripts.
 
 ## Resource-Intensive Workloads
 
-Before running an ad hoc script, benchmark, or other workload that may need a
-lot of memory or CPU, such as a profiling, mutation, or stress run, check the
-memory and CPUs available to it, including a container's limits when it runs
-in one. Do not assume a fixed machine configuration.
+This section applies only to ad hoc workloads, such as scripts, benchmarks, and
+profiling, mutation, or stress runs. Standard `Makefile` targets, including the
+full test suite, continue to follow the Developer Guide.
+
+Before running an ad hoc workload that may need a lot of memory or CPU, check
+the memory and CPUs available to it, including a container's limits when it
+runs in one. Do not assume a fixed machine configuration.
 
 Size concurrency, batch sizes, and sample sizes to those resources. Start with
 a small representative sample, time it, and scale up only when necessary.
