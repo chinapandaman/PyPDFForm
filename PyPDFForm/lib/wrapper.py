@@ -102,7 +102,7 @@ from .middleware.rules import (
     String,
     check_placements,
 )
-from .patterns import is_unchanged, record_pdf_value
+from .patterns import get_widget_key, is_unchanged, record_pdf_value
 from .raw import RawText, RawTypes
 from .template import (
     build_widgets,
@@ -555,7 +555,9 @@ class PdfWrapper:
 
     @staticmethod
     @lru_cache(maxsize=8)
-    def _get_page_streams_with_widgets(stream: bytes) -> tuple[bytes, ...]:
+    def _get_page_streams_with_widgets(
+        stream: bytes, use_full_widget_name: bool
+    ) -> tuple[bytes, ...]:
         """
         Extracts page streams while preserving the original page widgets.
 
@@ -564,6 +566,8 @@ class PdfWrapper:
 
         Args:
             stream (bytes): The PDF stream to split into pages.
+            use_full_widget_name (bool): Whether an error names a field by its
+                full name rather than by its name.
 
         Returns:
             tuple[bytes, ...]: Single-page PDF streams with widgets preserved.
@@ -575,7 +579,14 @@ class PdfWrapper:
                 inherits. It is also a `ValueError`.
         """
 
-        return tuple(get_page_streams(stream))
+        return tuple(
+            get_page_streams(
+                stream,
+                (lambda field: get_widget_key(field, True))
+                if use_full_widget_name
+                else None,
+            )
+        )
 
     @property
     def title(self) -> str | None:
@@ -744,7 +755,9 @@ class PdfWrapper:
             UnsupportedFeatureError: If a page refers to content of another page in another way,
                 such as an action that resets a field on another page, or a
                 field shared with another page has a `/Parent` cycle before an
-                entry it inherits. It is also a `ValueError`.
+                entry it inherits. The error names such a field by its full
+                name when `use_full_widget_name` is True. It is also a
+                `ValueError`.
         """
 
         stream = self._read()
@@ -757,7 +770,9 @@ class PdfWrapper:
                 set_version(each, get_version(each), version),
                 **{param: getattr(self, param) for param, _ in self.USER_PARAMS},
             )
-            for each in self._get_page_streams_with_widgets(stream)
+            for each in self._get_page_streams_with_widgets(
+                stream, getattr(self, "use_full_widget_name")
+            )
         ]
         for page in result:
             # so features that operations added still raise the page's version

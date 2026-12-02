@@ -50,7 +50,7 @@ from .constants import (
     V,
     Widget,
 )
-from .errors import UnsupportedFeatureValueError, field_label
+from .errors import UnsupportedFeatureValueError, field_label, name_field
 
 
 def _get_entry(obj: DictionaryObject, key: str) -> object:
@@ -92,7 +92,8 @@ class ClonePlan:
       `/Opt` and positional on-states are updated to match its remaining kids.
       Pruning a field raises `ValueError` when an entry it needs, such as an
       inherited `/Opt`, is looked up along a `/Parent` chain that reaches a
-      cycle before the entry is found.
+      cycle before the entry is found. The error names a field with a name by
+      the key `get_key` gives.
     * GoTo actions whose explicit destination is an excluded page are removed,
       together with any actions chained after them.
     * Any other reference to an excluded page, the page tree, the AcroForm
@@ -110,6 +111,7 @@ class ClonePlan:
         writer: PdfWriter,
         page_references: Dict[int, IndirectObject],
         select: Optional[Callable[[DictionaryObject], bool]] = None,
+        get_key: Optional[Callable[[DictionaryObject], str]] = None,
     ) -> None:
         """
         Plans which annotations of a source reader are cloned into a writer.
@@ -122,10 +124,15 @@ class ClonePlan:
                 source pages. Other pages are excluded.
             select (Optional[Callable[[DictionaryObject], bool]]): Decides which
                 annotations of selected pages are cloned. Defaults to all.
+            get_key (Optional[Callable[[DictionaryObject], str]]): Gives the
+                key that an error names a source field with a name by, such as
+                its full name. Defaults to the field's name, its key without
+                full names.
         """
         super().__init__()
         self._reader = reader
         self._writer = writer
+        self._get_key = get_key
         self._pages = set(page_references)
         self._references = dict(page_references)
         self._visited: Dict[int, Any] = {}
@@ -446,20 +453,15 @@ class ClonePlan:
 
         Raises:
             UnsupportedFeatureError: If the `/Parent` chain has a cycle before
-                the entry is found. The error names the field by its name when
-                it has one, and is also a `ValueError`.
+                the entry is found. It is also a `ValueError`.
         """
         seen = set()
         node: Any = field
         while isinstance(node, DictionaryObject):
             if id(node) in seen:
-                # by its name, its key without full names, since extraction
-                # doesn't know which key the wrapper uses
-                name = _get_entry(field, T)
-                label = f"{field_label(name)}: " if name is not None else ""
                 msg = (
-                    f"{label}Cannot copy page {page_number}: the /Parent chain "
-                    "of the field has a cycle."
+                    f"Cannot copy page {page_number}: the /Parent chain of the "
+                    "field has a cycle."
                 )
                 raise UnsupportedFeatureValueError(msg)
             seen.add(id(node))
@@ -485,24 +487,36 @@ class ClonePlan:
             page_number (int): The 1-based source page being guarded.
 
         Raises:
-            ValueError: If an inherited entry the field needs is looked up
-                along a `/Parent` chain with a cycle before it is found.
+            UnsupportedFeatureError: If an inherited entry the field needs is
+                looked up along a `/Parent` chain with a cycle before it is
+                found. The error names the field by the key `get_key` gives
+                when the field has a name, and is also a `ValueError`.
         """
         kids = field[Kids]
         keep = [index for index, kid in enumerate(kids) if not self._is_excluded(kid)]
         if len(keep) == len(kids):
             return
 
-        options = self._get_inherited(field, Opt, page_number, ArrayObject())
-        if (
-            self._get_inherited(field, FT, page_number) == Btn
-            and len(options) == len(kids)
-            and all(kid.get_object().get(Subtype) == Widget for kid in kids)
-        ):
-            self._renumber_states(
-                field, [kids[index].get_object() for index in keep], keep, page_number
-            )
-            field[NameObject(Opt)] = ArrayObject(options[index] for index in keep)
+        try:
+            options = self._get_inherited(field, Opt, page_number, ArrayObject())
+            if (
+                self._get_inherited(field, FT, page_number) == Btn
+                and len(options) == len(kids)
+                and all(kid.get_object().get(Subtype) == Widget for kid in kids)
+            ):
+                self._renumber_states(
+                    field,
+                    [kids[index].get_object() for index in keep],
+                    keep,
+                    page_number,
+                )
+                field[NameObject(Opt)] = ArrayObject(options[index] for index in keep)
+        except UnsupportedFeatureValueError as error:
+            name = _get_entry(field, T)
+            if name is not None:
+                key = self._get_key(field) if self._get_key is not None else name
+                name_field(error, field_label(key))
+            raise
         self._original_kids[id(field)] = kids
         field[NameObject(Kids)] = ArrayObject(kids[index] for index in keep)
 

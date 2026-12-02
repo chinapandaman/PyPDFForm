@@ -258,7 +258,9 @@ def get_page_count(pdf: bytes) -> int:
     return len(PdfReader(BytesIO(pdf)).pages) if pdf else 0
 
 
-def get_page_streams(pdf: bytes) -> List[bytes]:
+def get_page_streams(
+    pdf: bytes, get_key: Optional[Callable[[DictionaryObject], str]] = None
+) -> List[bytes]:
     """
     Splits a PDF into single-page PDF streams that keep their annotations.
 
@@ -271,6 +273,9 @@ def get_page_streams(pdf: bytes) -> List[bytes]:
 
     Args:
         pdf (bytes): The PDF as a bytes stream.
+        get_key (Optional[Callable[[DictionaryObject], str]]): Gives the key
+            that an error names a field with a name by, as `ClonePlan`
+            describes. Defaults to the field's name.
 
     Returns:
         List[bytes]: A list of single-page PDF byte streams, one for each page.
@@ -288,7 +293,7 @@ def get_page_streams(pdf: bytes) -> List[bytes]:
         writer = PdfWriter()
         page = reader.pages[index]
         reference = cast(IndirectObject, page.indirect_reference)
-        plan = ClonePlan(reader, writer, {reference.idnum: reference})
+        plan = ClonePlan(reader, writer, {reference.idnum: reference}, get_key=get_key)
         plan.guard(page, "", index + 1, (Parent, Annots, B))
         for key in (Annots, B):
             if key in page:

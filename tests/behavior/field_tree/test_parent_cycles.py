@@ -178,9 +178,18 @@ def test_fill_consumed_widget_in_parent_cycle(
         ]
 
 
-@pytest.mark.parametrize("shape", ["group", "listing", "three"])
-@pytest.mark.parametrize("use_full_widget_name", [False, True])
-def test_pages_in_parent_cycle(template_stream, shape, use_full_widget_name):
+@pytest.mark.parametrize(
+    ("shape", "use_full_widget_name", "name"),
+    [
+        ("group", False, "group"),
+        ("group", True, "test.group"),
+        ("listing", False, "test"),
+        ("listing", True, "test_2.test"),
+        ("three", False, "test"),
+        ("three", True, "test_3.test_2.test"),
+    ],
+)
+def test_pages_in_parent_cycle(template_stream, shape, use_full_widget_name, name):
     obj = PdfWrapper(
         with_field_cycle(template_stream, shape),
         use_full_widget_name=use_full_widget_name,
@@ -189,8 +198,9 @@ def test_pages_in_parent_cycle(template_stream, shape, use_full_widget_name):
     keys = list(obj.widgets)
 
     # page 1 keeps only part of a field in the cycle, and the cycle is reached
-    # before the field's /Opt is found; the error names that field
-    name = "group" if shape == "group" else "test"
+    # before the field's /Opt is found; the error names that field by its key,
+    # or "group", which has none, by its name in the same mode
+    assert (name in keys) == (shape != "group")
     with pytest.raises(
         ValueError,
         match=f"^Field '{name}': Cannot copy page 1: the /Parent chain of the "
@@ -221,18 +231,25 @@ def test_pages_in_parent_cycle(template_stream, shape, use_full_widget_name):
     ],
     ids=["default", "value", "found"],
 )
+@pytest.mark.parametrize("use_full_widget_name", [False, True])
 def test_pages_with_radio_group_in_parent_cycle(
-    template_stream, group, other, expected
+    template_stream, group, other, expected, use_full_widget_name
 ):
     group = {"/Opt": Array([String("x"), String("y")]), **group}
-    obj = PdfWrapper(with_radio_group_in_parent_cycle(template_stream, group, other))
+    obj = PdfWrapper(
+        with_radio_group_in_parent_cycle(template_stream, group, other),
+        use_full_widget_name=use_full_widget_name,
+    )
     original = obj.read()
 
     if expected is None:
+        # the error names the group by its key
+        name = "b.a" if use_full_widget_name else "a"
+        assert name in obj.widgets
         with pytest.raises(
             ValueError,
-            match="^Field 'a': Cannot copy page 1: the /Parent chain of the field "
-            "has a cycle",
+            match=f"^Field '{name}': Cannot copy page 1: the /Parent chain of the "
+            "field has a cycle",
         ):
             obj.pages  # noqa: B018 # pylint: disable=W0104
         assert obj.read() == original
