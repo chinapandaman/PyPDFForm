@@ -769,14 +769,15 @@ def update_widget_keys(
     old_keys: List[str],
     new_keys: List[str],
     indices: List[int],
-) -> bytes:
+) -> Tuple[bytes, Dict[str, type]]:
     """
     Updates the keys of widgets in a PDF template.
 
     This function updates queued widget names in a PDF template based on
     parallel lists of old keys, new keys, and occurrence indices. Non-radio
     widgets use `indices` to disambiguate duplicate field names. Radio widgets
-    update every annotation in the radio group.
+    update every option of the radio group, as `_apply_widget_key_updates`
+    describes.
 
     Args:
         template (bytes): The PDF template to update.
@@ -786,16 +787,19 @@ def update_widget_keys(
         indices (List[int]): A list of indices to handle the case where multiple widgets have the same name.
 
     Returns:
-        bytes: The updated PDF template as a byte stream.
+        Tuple[bytes, Dict[str, type]]: The updated PDF template as a byte
+            stream, and the middleware type of the widgets renamed for each old
+            key, which can differ from the type of the widget the key gives
+            access to.
     """
     out = PdfWriter(BytesIO(template))
 
-    _apply_widget_key_updates(out, widgets, old_keys, new_keys, indices)
+    renamed = _apply_widget_key_updates(out, widgets, old_keys, new_keys, indices)
 
     with BytesIO() as f:
         out.write(f)
         f.seek(0)
-        return f.read()
+        return f.read(), renamed
 
 
 def _apply_widget_key_updates(
@@ -804,7 +808,7 @@ def _apply_widget_key_updates(
     old_keys: List[str],
     new_keys: List[str],
     indices: List[int],
-) -> None:
+) -> Dict[str, type]:
     """
     Applies queued widget key updates to matching annotations.
 
@@ -814,11 +818,15 @@ def _apply_widget_key_updates(
     Only annotations that `get_widget_type` reads as widgets, as
     `build_widgets` does, are renamed or counted, so another annotation with
     the same `/T`, such as a note, keeps its title.
-    Non-radio widgets honor the requested occurrence index, while radio widgets
-    update every annotation in the radio group. Every annotation is matched by
-    its key before any name is written, so a field whose name a widget's
-    rename already changed, such as the parent of a radio group's options, is
-    renamed once, and fields can swap their keys.
+    Non-radio widgets honor the requested occurrence index, counted among
+    every widget with the key, as `count_widget_occurrences` counts them, so
+    the widget renamed can be of another type than the one the key gives
+    access to. When the key gives access to a radio group, every option of
+    the group is renamed, but a field of another type with the key, such as a
+    checkbox with the short name of the group, keeps it, as for filling.
+    Every annotation is matched by its key before any name is written, so a
+    field whose name a widget's rename already changed, such as the parent of
+    a radio group's options, is renamed once, and fields can swap their keys.
 
     Args:
         writer (PdfWriter): The PDF writer object.
@@ -826,30 +834,43 @@ def _apply_widget_key_updates(
         old_keys (List[str]): The old widget keys to replace.
         new_keys (List[str]): The new widget keys to apply.
         indices (List[int]): Widget occurrence indices for duplicate field names.
+
+    Returns:
+        Dict[str, type]: The middleware type of the widgets renamed for each
+            old key.
     """
     updates = {old_key: (new_keys[i], indices[i]) for i, old_key in enumerate(old_keys)}
     trackers = {}
     renames = []
+    renamed = {}
 
     for page in writer.pages:
         for annot in page.get(Annots, []):
             annot = cast(DictionaryObject, annot.get_object())
             key = get_widget_key(annot.get_object(), False)
+            kind = get_widget_type(annot) if key in updates else None
 
             # a note with the same /T is no widget, so it isn't an occurrence
-            if key not in updates or get_widget_type(annot) is None:
+            if kind is None:
                 continue
 
             widget = widgets.get(key)
             if widget is not None:
                 trackers[key] = trackers.get(key, -1) + 1
                 new_key, index = updates[key]
-                if not isinstance(widget, Radio) and trackers[key] != index:
+                if isinstance(widget, Radio):
+                    # only the group's options, not a field of another type
+                    if kind is not type(widget):
+                        continue
+                elif trackers[key] != index:
                     continue
 
                 renames.append((annot, new_key))
+                renamed[key] = kind
 
     # written once every key is read, since widgets can share the field whose
     # name is written, such as a radio group's options
     for annot, new_key in renames:
         update_annotation_name(annot, new_key)
+
+    return renamed

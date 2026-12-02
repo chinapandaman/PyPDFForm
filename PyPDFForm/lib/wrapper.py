@@ -1798,8 +1798,8 @@ class PdfWrapper:
             InvalidInputError: Raised when a queued old key isn't the key of a field, its index
                 isn't the index of one of the field's widgets with that key, or its new key would
                 be the key of a field of another type. A radio group renames all its options,
-                whatever the index. It is also a `ValueError`. Nothing is changed, and the queue is
-                kept.
+                whatever the index, and a field of another type with its key keeps it. It is also a
+                `ValueError`. Nothing is changed, and the queue is kept.
             InvalidOperationError: Raised when full widget names are used for
                 lookup. It is also a `NotImplementedError`.
         """
@@ -1814,11 +1814,11 @@ class PdfWrapper:
         with self._restore_on_failure():
             self._check_key_updates()
             before = get_widget_positions(self._stream)
-            renamed = update_widget_keys(
+            stream, renamed = update_widget_keys(
                 self._stream, self.widgets, old_keys, new_keys, indices
             )
-            self._check_renamed_types(renamed)
-            self._stream = renamed
+            self._check_renamed_types(stream, renamed)
+            self._stream = stream
             after = get_widget_positions(self._stream)
 
             for old_key, new_key, _ in self._keys_to_update:
@@ -1867,7 +1867,7 @@ class PdfWrapper:
                 )
                 raise InvalidInputValueError(msg)
 
-    def _check_renamed_types(self, renamed: bytes) -> None:
+    def _check_renamed_types(self, stream: bytes, renamed: Dict[str, type]) -> None:
         """
         Checks that each queued new key covers fields of one type once renamed.
 
@@ -1877,27 +1877,30 @@ class PdfWrapper:
         together, so they are allowed. The PDF is checked with every queued
         rename applied, so fields can swap their keys. Only the last rename
         queued for a key is made, as `update_widget_keys` makes them, so only
-        its new key is checked.
+        its new key is checked. The error names the type of the field that is
+        renamed, which can differ from the type of the widget its key gives
+        access to, such as when an index renames another field with the key.
 
         Args:
-            renamed (bytes): The PDF with the queued renames applied.
+            stream (bytes): The PDF with the queued renames applied.
+            renamed (Dict[str, type]): The type of the widgets renamed for each
+                old key, as `update_widget_keys` gives it.
 
         Raises:
             InvalidInputError: If a new key is the key of fields of different
                 types. It is also a `ValueError`.
         """
-        types = get_key_types(renamed, False)
+        types = get_key_types(stream, False)
         made = {old_key: new_key for old_key, new_key, _ in self._keys_to_update}
         for old_key, new_key in made.items():
             kinds = types.get(new_key, {})
             if len(kinds) > 1:
-                widget = self.widgets[old_key]
-                other = next(each for each in kinds if each is not type(widget))
+                kind = renamed[old_key]
+                other = next(each for each in kinds if each is not kind)
                 msg = (
-                    "update_widget_key argument 'new_key' of "
-                    f"{field_label(old_key, widget)} must not be the key of a "
-                    f"field of another type, such as {other.__name__} field "
-                    f"'{new_key}'."
+                    f"update_widget_key argument 'new_key' of {kind.__name__} "
+                    f"field '{old_key}' must not be the key of a field of "
+                    f"another type, such as {other.__name__} field '{new_key}'."
                 )
                 raise InvalidInputValueError(msg)
 
