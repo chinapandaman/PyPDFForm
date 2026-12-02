@@ -808,13 +808,17 @@ def _apply_widget_key_updates(
     """
     Applies queued widget key updates to matching annotations.
 
-    The update queue is converted into a lookup keyed by old widget name, then
-    each annotation is checked against that lookup as pages are traversed.
+    The update queue is converted into a lookup keyed by old widget name, so
+    the last update queued for a key is applied, then each annotation is
+    checked against that lookup as pages are traversed.
     Only annotations that `get_widget_type` reads as widgets, as
     `build_widgets` does, are renamed or counted, so another annotation with
     the same `/T`, such as a note, keeps its title.
     Non-radio widgets honor the requested occurrence index, while radio widgets
-    update every annotation in the radio group.
+    update every annotation in the radio group. Every annotation is matched by
+    its key before any name is written, so a field whose name a widget's
+    rename already changed, such as the parent of a radio group's options, is
+    renamed once, and fields can swap their keys.
 
     Args:
         writer (PdfWriter): The PDF writer object.
@@ -825,6 +829,7 @@ def _apply_widget_key_updates(
     """
     updates = {old_key: (new_keys[i], indices[i]) for i, old_key in enumerate(old_keys)}
     trackers = {}
+    renames = []
 
     for page in writer.pages:
         for annot in page.get(Annots, []):
@@ -842,4 +847,9 @@ def _apply_widget_key_updates(
                 if not isinstance(widget, Radio) and trackers[key] != index:
                     continue
 
-                update_annotation_name(annot, new_key)
+                renames.append((annot, new_key))
+
+    # written once every key is read, since widgets can share the field whose
+    # name is written, such as a radio group's options
+    for annot, new_key in renames:
+        update_annotation_name(annot, new_key)

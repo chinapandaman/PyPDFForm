@@ -1875,7 +1875,9 @@ class PdfWrapper:
         the fields of another type with that key couldn't be filled or changed
         by it. Fields of one type that share a key are filled and changed
         together, so they are allowed. The PDF is checked with every queued
-        rename applied, so fields can swap their keys.
+        rename applied, so fields can swap their keys. Only the last rename
+        queued for a key is made, as `update_widget_keys` makes them, so only
+        its new key is checked.
 
         Args:
             renamed (bytes): The PDF with the queued renames applied.
@@ -1885,7 +1887,8 @@ class PdfWrapper:
                 types. It is also a `ValueError`.
         """
         types = get_key_types(renamed, False)
-        for old_key, new_key, _ in self._keys_to_update:
+        made = {old_key: new_key for old_key, new_key, _ in self._keys_to_update}
+        for old_key, new_key in made.items():
             kinds = types.get(new_key, {})
             if len(kinds) > 1:
                 widget = self.widgets[old_key]

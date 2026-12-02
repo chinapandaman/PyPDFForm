@@ -122,6 +122,45 @@ def test_rename_swaps_keys_of_fields_of_different_types(
 
 
 @pytest.mark.parametrize(
+    "renames",
+    [
+        [("radio_1", "radio_2"), ("radio_2", "radio_1")],
+        [("radio_1", "radio_2"), ("radio_2", "radio_3"), ("radio_3", "radio_1")],
+    ],
+    ids=["swap", "rotation"],
+)
+def test_rename_radio_groups_to_each_others_keys(
+    template_with_radiobutton_stream, renames
+):
+    # a group's options share the field whose name is written, so the second
+    # option doesn't rename it again with the key the first one gave it
+    obj = PdfWrapper(template_with_radiobutton_stream)
+    keys = ("radio_1", "radio_2", "radio_3")
+    pages = {key: obj.widgets[key].page_number for key in keys}
+    expected = dict(pages)
+    for old_key, new_key in renames:
+        obj.update_widget_key(old_key, new_key)
+        expected[new_key] = pages[old_key]
+    obj.commit_widget_key_updates()
+
+    for widgets in (obj.widgets, PdfWrapper(obj.read()).widgets):
+        assert {key: widgets[key].page_number for key in expected} == expected
+
+
+def test_rename_superseded_by_later_rename_of_key(template_with_radiobutton_stream):
+    # "group" already names a radio group and a checkbox; only the last rename
+    # queued for "test" is made, so the first one's new key isn't checked
+    stream = name_checkbox_like_radio_group(template_with_radiobutton_stream, "last")
+    obj = PdfWrapper(stream)
+    obj.update_widget_key("test", "group").update_widget_key("test", "fresh")
+    obj.commit_widget_key_updates()
+
+    assert type(obj.widgets["fresh"]) is Text
+    assert type(obj.widgets["group"]) is Checkbox
+    assert "test" not in PdfWrapper(obj.read()).widgets
+
+
+@pytest.mark.parametrize(
     ("renames", "message"),
     [
         (
