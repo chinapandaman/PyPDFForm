@@ -769,7 +769,7 @@ def update_widget_keys(
     old_keys: List[str],
     new_keys: List[str],
     indices: List[int],
-) -> Tuple[bytes, Dict[str, type]]:
+) -> Tuple[bytes, Dict[str, Tuple[str, type]]]:
     """
     Updates the keys of widgets in a PDF template.
 
@@ -787,10 +787,9 @@ def update_widget_keys(
         indices (List[int]): A list of indices to handle the case where multiple widgets have the same name.
 
     Returns:
-        Tuple[bytes, Dict[str, type]]: The updated PDF template as a byte
-            stream, and the middleware type of the widgets renamed for each old
-            key, which can differ from the type of the widget the key gives
-            access to.
+        Tuple[bytes, Dict[str, Tuple[str, type]]]: The updated PDF template as
+            a byte stream, and the renames made, as `_apply_widget_key_updates`
+            gives them.
     """
     out = PdfWriter(BytesIO(template))
 
@@ -808,7 +807,7 @@ def _apply_widget_key_updates(
     old_keys: List[str],
     new_keys: List[str],
     indices: List[int],
-) -> Dict[str, type]:
+) -> Dict[str, Tuple[str, type]]:
     """
     Applies queued widget key updates to matching annotations.
 
@@ -836,8 +835,10 @@ def _apply_widget_key_updates(
         indices (List[int]): Widget occurrence indices for duplicate field names.
 
     Returns:
-        Dict[str, type]: The middleware type of the widgets renamed for each
-            old key.
+        Dict[str, Tuple[str, type]]: The new key and the middleware type of
+            the widgets renamed, for each old key that is renamed, in the order
+            the old keys were queued. The type can differ from the type of the
+            widget the old key gives access to.
     """
     updates = {old_key: (new_keys[i], indices[i]) for i, old_key in enumerate(old_keys)}
     trackers = {}
@@ -848,9 +849,11 @@ def _apply_widget_key_updates(
         for annot in page.get(Annots, []):
             annot = cast(DictionaryObject, annot.get_object())
             key = get_widget_key(annot.get_object(), False)
-            kind = get_widget_type(annot) if key in updates else None
+            if key not in updates:
+                continue
 
             # a note with the same /T is no widget, so it isn't an occurrence
+            kind = get_widget_type(annot)
             if kind is None:
                 continue
 
@@ -866,11 +869,11 @@ def _apply_widget_key_updates(
                     continue
 
                 renames.append((annot, new_key))
-                renamed[key] = kind
+                renamed[key] = (new_key, kind)
 
     # written once every key is read, since widgets can share the field whose
     # name is written, such as a radio group's options
     for annot, new_key in renames:
         update_annotation_name(annot, new_key)
 
-    return renamed
+    return {key: renamed[key] for key in updates if key in renamed}

@@ -1867,35 +1867,35 @@ class PdfWrapper:
                 )
                 raise InvalidInputValueError(msg)
 
-    def _check_renamed_types(self, stream: bytes, renamed: Dict[str, type]) -> None:
+    @staticmethod
+    def _check_renamed_types(
+        stream: bytes, renamed: Dict[str, Tuple[str, type]]
+    ) -> None:
         """
-        Checks that each queued new key covers fields of one type once renamed.
+        Checks that each new key covers fields of one type once renamed.
 
         A key gives access only to the field that comes last in the PDF, so
         the fields of another type with that key couldn't be filled or changed
         by it. Fields of one type that share a key are filled and changed
-        together, so they are allowed. The PDF is checked with every queued
-        rename applied, so fields can swap their keys. Only the last rename
-        queued for a key is made, as `update_widget_keys` makes them, so only
-        its new key is checked. The error names the type of the field that is
-        renamed, which can differ from the type of the widget its key gives
-        access to, such as when an index renames another field with the key.
+        together, so they are allowed. The PDF is checked with every rename
+        made, so fields can swap their keys. The error names the type of the
+        field that is renamed, which can differ from the type of the widget
+        its old key gives access to, such as when an index renames another
+        field with the key.
 
         Args:
-            stream (bytes): The PDF with the queued renames applied.
-            renamed (Dict[str, type]): The type of the widgets renamed for each
-                old key, as `update_widget_keys` gives it.
+            stream (bytes): The PDF with the renames made.
+            renamed (Dict[str, Tuple[str, type]]): The renames made, as
+                `update_widget_keys` gives them.
 
         Raises:
             InvalidInputError: If a new key is the key of fields of different
                 types. It is also a `ValueError`.
         """
         types = get_key_types(stream, False)
-        made = {old_key: new_key for old_key, new_key, _ in self._keys_to_update}
-        for old_key, new_key in made.items():
+        for old_key, (new_key, kind) in renamed.items():
             kinds = types.get(new_key, {})
             if len(kinds) > 1:
-                kind = renamed[old_key]
                 other = next(each for each in kinds if each is not kind)
                 msg = (
                     f"update_widget_key argument 'new_key' of {kind.__name__} "
