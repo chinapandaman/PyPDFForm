@@ -307,11 +307,11 @@ class PdfWrapper:
         the key's other fields are made, and get the suffix too when their new key is a key of the
         left-hand wrapper. If queuing or committing the renames raises, the renames the merge
         queued are removed, and the pending renames still queued are restored as they were. The
-        result uses
-        the left-hand wrapper's user parameters and inherits its registered custom fonts. Links
-        to internal pages keep pointing to the same pages in the merged PDF. When either wrapper
-        is empty, the other one is returned itself, not a copy. `PdfArray.merge_forms` merges
-        without changing the wrappers and gives predictable names instead.
+        result uses the left-hand wrapper's user parameters and inherits its registered custom
+        fonts. Links to internal pages keep pointing to the same pages in the merged PDF. When
+        either wrapper is empty, the other one is returned itself, not a copy.
+        `PdfArray.merge_forms` merges without changing the wrappers and gives predictable names
+        instead.
 
         Collision-free merges work in full-name mode. A collision requiring a rename of a
         full-name field still raises `NotImplementedError`.
@@ -364,10 +364,12 @@ class PdfWrapper:
             left (PdfWrapper): The left-hand wrapper.
         """
 
-        # kept, so that no other entry can get the id of a pending one
-        pending = list(self._keys_to_update)
-        pending_ids = {id(each) for each in pending}
-        originals: Dict[int, KeyUpdate] = {}  # the pending entry each suffixed one was
+        # by id, the entry to restore for each entry the merge can leave
+        # queued: each pending entry is its own, and each suffixed one is the
+        # pending entry it was. Its values and the queue keep the ids unique.
+        restore: Dict[int, KeyUpdate] = {
+            id(each): each for each in self._keys_to_update
+        }
         queue: List[KeyUpdate] = []
         try:
             unique_suffix = generate_unique_suffix()
@@ -376,25 +378,25 @@ class PdfWrapper:
                     self.update_widget_key(k, f"{k}-{unique_suffix}")
 
             for update in self._keys_to_update:
-                if id(update) not in pending_ids:
+                if id(update) not in restore:
                     queue.append(update._replace(supersedes=True))
                 elif update.old_key in left.widgets and update.new_key in left.widgets:
                     suffixed = update._replace(
                         new_key=f"{update.new_key}-{unique_suffix}"
                     )
-                    originals[id(suffixed)] = update
+                    restore[id(suffixed)] = update
                     queue.append(suffixed)
                 else:
                     queue.append(update)
             self._keys_to_update = queue
 
-            if self._keys_to_update:
+            if queue:
                 self.commit_widget_key_updates()
         except Exception:
             self._keys_to_update = [
-                originals.get(id(each), each)
+                restore[id(each)]
                 for each in self._keys_to_update
-                if id(each) in pending_ids or id(each) in originals
+                if id(each) in restore
             ]
             raise
 
