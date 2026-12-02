@@ -242,7 +242,7 @@ def test_merge_duplicate_names(static_pdfs, tmp_path):
 
 
 @pytest.mark.cli_test
-def test_merge_collisions_error(
+def test_merge_fail_on_duplicate_names(
     static_pdfs, pdf_samples, tmp_path, expected_pdfs, expect_pdf
 ):
     expected_path = os.path.join(
@@ -259,8 +259,7 @@ def test_merge_collisions_error(
             os.path.join(static_pdfs, "sample_template.pdf"),
             "-o",
             output_path,
-            "--collisions",
-            "error",
+            "--fail-on-duplicate-names",
         ],
     )
     assert result.exit_code == 0

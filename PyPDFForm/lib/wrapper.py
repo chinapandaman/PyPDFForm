@@ -150,9 +150,6 @@ if TYPE_CHECKING:
 RENAME_ARGUMENT_RULES = {"new_key": FieldName(), "index": Integer(minimum=0)}
 """The rules of `update_widget_key`'s new key and index, which the CLI's rename schema uses."""
 
-MERGE_COLLISIONS_RULE = OneOf("rename", "error")
-"""The rule of `PdfArray.merge`'s `collisions`."""
-
 
 class PdfWrapper:
     """
@@ -2029,12 +2026,12 @@ class PdfArray(list):
         if isinstance(key, slice):
             wrappers = super().__getitem__(key)
             if len(wrappers) > 1:
-                merged = PdfArray(wrappers)._merge("rename", keys_only=True)  # noqa: SLF001
+                merged = PdfArray(wrappers)._merge(keys_only=True)  # noqa: SLF001
                 return merged.pdf
             return wrappers[0] if wrappers else None
         return super().__getitem__(key)
 
-    def merge(self, collisions: str = "rename") -> MergeResult:
+    def merge(self, *, fail_on_duplicate_names: bool = False) -> MergeResult:
         """
         Merges all PdfWrapper objects in the list into a new PdfWrapper, naming
         fields predictably.
@@ -2051,7 +2048,7 @@ class PdfArray(list):
         fields of the widgets on the pages, so every full name in the result
         is unique.
 
-        With `collisions="rename"`, the first part between periods of a
+        Colliding fields are renamed: the first part between periods of a
         colliding key or root name that isn't empty, such as `a` of `a.x` or
         `x` of `.x`, is replaced by `<part>-<n>` wherever it is a part of a
         field name of the wrapper. The fields below a renamed root field move
@@ -2063,9 +2060,10 @@ class PdfArray(list):
         and a colliding key or root name with only periods, such as `.`, can't
         be renamed.
 
-        With `collisions="error"`, a collision raises instead. Each wrapper is
-        compared with the earlier wrappers as they are, so the error also
-        lists a collision that renaming an earlier wrapper would avoid.
+        With `fail_on_duplicate_names`, a collision raises instead. Each
+        wrapper is compared with the earlier wrappers as they are, so the
+        error also lists a collision that renaming an earlier wrapper would
+        avoid.
 
         Empty wrappers are skipped. The result uses the user parameters and
         custom fonts of the first wrapper that isn't empty. Merging two or
@@ -2075,36 +2073,42 @@ class PdfArray(list):
         copy of it.
 
         Args:
-            collisions (str): "rename" to rename colliding fields, or "error" to
-                raise when fields collide. Defaults to "rename".
+            fail_on_duplicate_names (bool): Whether to raise when fields
+                collide, rather than renaming them. Defaults to False.
 
         Returns:
             MergeResult: The merged PDF and, for each wrapper, the keys of its
                 widgets in the merged PDF.
 
         Raises:
-            InvalidInputError: If an item isn't a `PdfWrapper`, or `collisions`
-                isn't a string, which is also a `TypeError`, or `collisions` is
-                another string, or wrappers that aren't empty differ in
+            InvalidInputError: If an item isn't a `PdfWrapper`, or
+                `fail_on_duplicate_names` isn't a boolean, which is also a
+                `TypeError`, or wrappers that aren't empty differ in
                 `use_full_widget_name`, which is also a `ValueError`.
-            InvalidOperationError: If `collisions` is "error" and fields
-                collide. The error lists the colliding keys of each wrapper,
+            InvalidOperationError: If `fail_on_duplicate_names` is True and
+                fields collide. The error lists the colliding keys of each wrapper,
                 then the colliding root names that aren't the start of one of
                 them, and is also a `ValueError`.
-            UnsupportedFeatureError: If `collisions` is "rename" and a
-                colliding key or root name has only periods, such as `.`, so
-                it has no part to rename. It is also a `ValueError`.
+            UnsupportedFeatureError: If fields are renamed and a colliding
+                key or root name has only periods, such as `.`, so it has no
+                part to rename. It is also a `ValueError`.
         """
 
-        MERGE_COLLISIONS_RULE.check(collisions, "PdfArray.merge argument 'collisions'")
-        return self._merge(collisions)
+        Boolean().check(
+            fail_on_duplicate_names,
+            "PdfArray.merge argument 'fail_on_duplicate_names'",
+        )
+        return self._merge(fail_on_duplicate_names=fail_on_duplicate_names)
 
-    def _merge(self, collisions: str, keys_only: bool = False) -> MergeResult:
+    def _merge(
+        self, *, fail_on_duplicate_names: bool = False, keys_only: bool = False
+    ) -> MergeResult:
         """
         Merges the wrappers, as `merge` describes.
 
         Args:
-            collisions (str): "rename" or "error".
+            fail_on_duplicate_names (bool): Whether to raise when fields
+                collide, rather than renaming them. Defaults to False.
             keys_only (bool): Whether only keys collide, not root names, as for
                 a slice. Defaults to False.
 
@@ -2142,12 +2146,12 @@ class PdfArray(list):
         ]
         streams = [each._read() for each in read]  # noqa: SLF001
         renamed = rename_collisions(
-            streams, use_full_widget_name, collisions == "rename", keys_only
+            streams, use_full_widget_name, not fail_on_duplicate_names, keys_only
         )
-        if collisions == "error" and any(renamed.collisions):
+        if fail_on_duplicate_names and any(renamed.collisions):
             msg = (
-                "PdfArray.merge argument 'collisions' is 'error', but "
-                "fields collide with an earlier input's: "
+                "PdfArray.merge argument 'fail_on_duplicate_names' is True, but "
+                "fields have the same names as an earlier input's: "
                 f"{_describe_by_input(renamed.collisions)}."
             )
             raise InvalidOperationValueError(msg)

@@ -128,8 +128,11 @@ def test_merge_copy_preserves_widget_settings(pdf_samples, image_samples, tmp_pa
             "PdfArray item 1 must be a PdfWrapper, not int.",
         ),
         (
-            lambda obj: PdfArray([obj]).merge(collisions=None),  # type: ignore
-            "PdfArray.merge argument 'collisions' must be a string, not NoneType.",
+            lambda obj: PdfArray([obj]).merge(fail_on_duplicate_names="yes"),  # type: ignore
+            (
+                "PdfArray.merge argument 'fail_on_duplicate_names' must be True "
+                "or False, not str."
+            ),
         ),
     ],
 )
@@ -139,17 +142,6 @@ def test_reject_merge_of_other_objects(template_stream, merge, message):
 
     assert_error_category(error.value, InvalidInputError, TypeError)
     assert str(error.value) == message
-
-
-def test_reject_merge_policy(template_stream):
-    with pytest.raises(InvalidInputError) as error:
-        PdfArray([PdfWrapper(template_stream)]).merge(collisions="random")
-
-    assert_error_category(error.value, InvalidInputError, ValueError)
-    assert str(error.value) == (
-        "PdfArray.merge argument 'collisions' must be one of 'rename' or "
-        "'error', not 'random'."
-    )
 
 
 @pytest.mark.parametrize("full", [False, True], ids=["short", "full"])
@@ -212,7 +204,7 @@ def test_merge_names_below_other_parents(full, expected):
         for parent in ("p1", "p2")
     ]
 
-    pdf, names = PdfArray(inputs).merge(collisions="error" if full else "rename")
+    pdf, names = PdfArray(inputs).merge(fail_on_duplicate_names=full)
 
     assert names[1] == expected
     reopened = PdfWrapper(pdf.read(), use_full_widget_name=full)
@@ -297,13 +289,13 @@ def test_merge_raises_for_collisions(template_stream):
     before = [(list(each.widgets), each.read()) for each in inputs]
 
     with pytest.raises(InvalidOperationError) as error:
-        PdfArray(inputs).merge(collisions="error")
+        PdfArray(inputs).merge(fail_on_duplicate_names=True)
 
     assert_error_category(error.value, InvalidOperationError, ValueError)
     assert str(error.value) == (
-        "PdfArray.merge argument 'collisions' is 'error', but fields "
-        "collide with an earlier input's: input 2 has 'test', 'check', "
-        "'test_2', 'check_2', 'test_3', 'check_3'."
+        "PdfArray.merge argument 'fail_on_duplicate_names' is True, but fields "
+        "have the same names as an earlier input's: input 2 has 'test', "
+        "'check', 'test_2', 'check_2', 'test_3', 'check_3'."
     )
     assert [(list(each.widgets), each.read()) for each in inputs] == before
 
@@ -319,12 +311,13 @@ def test_merge_raises_for_collisions_renaming_would_avoid(full):
     ]
 
     with pytest.raises(InvalidOperationError) as error:
-        PdfArray(inputs).merge(collisions="error")
+        PdfArray(inputs).merge(fail_on_duplicate_names=True)
     _, names = PdfArray(inputs).merge()
 
     assert str(error.value) == (
-        "PdfArray.merge argument 'collisions' is 'error', but fields "
-        "collide with an earlier input's: input 1 has 'a'; input 2 has 'a.x'."
+        "PdfArray.merge argument 'fail_on_duplicate_names' is True, but fields "
+        "have the same names as an earlier input's: input 1 has 'a'; input 2 "
+        "has 'a.x'."
     )
     assert names == [{"a": "a"}, {"a": "a-1", "a.x": "a-1.x"}, {"a.x": "a.x"}]
 
@@ -348,7 +341,7 @@ def test_merge_reports_roots_with_part_of_a_key(full, expected):
     ]
 
     with pytest.raises(InvalidOperationError) as error:
-        PdfArray(inputs).merge(collisions="error")
+        PdfArray(inputs).merge(fail_on_duplicate_names=True)
     _, names = PdfArray(inputs).merge()
 
     assert str(error.value).endswith("input 1 has 'a.x', 'a.y'.")
@@ -376,8 +369,8 @@ def test_reject_merge_of_lookup_modes(template_stream):
     assert [(list(each.widgets), each.read()) for each in inputs] == before
 
 
-@pytest.mark.parametrize("collisions", ["rename", "error"])
-def test_merge_keeps_queued_changes(template_stream, collisions):
+@pytest.mark.parametrize("fails", [False, True], ids=["rename", "fail"])
+def test_merge_keeps_queued_changes(template_stream, fails):
     # the second input has a queued tooltip, which the merged PDF gets and the
     # input keeps queued, also when merging raises; committing would clear it
     first = PdfWrapper(template_stream)
@@ -385,9 +378,9 @@ def test_merge_keeps_queued_changes(template_stream, collisions):
     second.widgets["test"].tooltip = "queued"
     queued = list(second.widgets["test"].hooks_to_trigger)
 
-    if collisions == "error":
+    if fails:
         with pytest.raises(InvalidOperationError):
-            PdfArray([first, second]).merge(collisions=collisions)
+            PdfArray([first, second]).merge(fail_on_duplicate_names=True)
     else:
         pdf, names = PdfArray([first, second]).merge()
         assert PdfWrapper(pdf.read()).widgets[names[1]["test"]].tooltip == "queued"
@@ -439,7 +432,7 @@ def test_merge_renames_a_name_throughout_an_input(template_stream):
     )
 
     with pytest.raises(InvalidOperationError) as error:
-        PdfArray(inputs).merge(collisions="error")
+        PdfArray(inputs).merge(fail_on_duplicate_names=True)
     # the colliding keys, and then "outer", the root whose name collides
     assert str(error.value).endswith(
         "input 1 has 'check', 'inner.test_2', 'check_2', 'check_3', 'outer'."
@@ -524,7 +517,7 @@ def test_merge_renames_first_part_after_periods(full):
     ]
 
     with pytest.raises(InvalidOperationError) as error:
-        PdfArray(inputs).merge(collisions="error")
+        PdfArray(inputs).merge(fail_on_duplicate_names=True)
     assert str(error.value).endswith("input 1 has '.x'.")
     pdf, names = PdfArray(inputs).merge()
 
@@ -551,7 +544,7 @@ def test_reject_merge_of_names_with_only_periods(full, shape):
     before = [(list(each.widgets), each.read()) for each in inputs]
 
     with pytest.raises(InvalidOperationError) as error:
-        PdfArray(inputs).merge(collisions="error")
+        PdfArray(inputs).merge(fail_on_duplicate_names=True)
     assert str(error.value).endswith("input 1 has '.'.")
     with pytest.raises(UnsupportedFeatureError) as error:
         PdfArray(inputs).merge()
@@ -575,7 +568,7 @@ def test_merge_pages_of_nested_form(template_stream, full):
     pages = [form.pages[0], form.pages[1]]
 
     with pytest.raises(InvalidOperationError):
-        PdfArray(pages).merge(collisions="error")
+        PdfArray(pages).merge(fail_on_duplicate_names=True)
     pdf, names = PdfArray(pages).merge()
 
     test_2 = "outer.test_2" if full else "test_2"

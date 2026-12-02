@@ -142,7 +142,7 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
     merged.write("output.pdf")
     ```
 
-    To stop instead of renaming, use `merge(collisions="error")`. It raises an [`InvalidOperationError`](basic.md#handle-errors) that lists every duplicate name. Each input is compared with the earlier inputs as they are, before any renaming.
+    To stop instead of renaming, use `merge(fail_on_duplicate_names=True)`. It raises an [`InvalidOperationError`](basic.md#handle-errors) that lists every duplicate name. Each input is compared with the earlier inputs as they are, before any renaming.
 
     The inputs don't change, and [field name changes](style.md#change-field-name) that aren't committed are left out of the merged PDF. The merged PDF uses the settings and registered fonts of the first input that isn't empty. All inputs must either use [full names](basic.md#use-full-name-for-pdf-form-fields) or not; otherwise, an [`InvalidInputError`](basic.md#handle-errors) is raised.
 
@@ -168,12 +168,12 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
     pypdfform create merge sample_template.pdf sample_template.pdf -o output.pdf
     ```
 
-    To exit with an error instead of renaming, set `--collisions` to `error`:
+    To exit with an error instead of renaming, use `--fail-on-duplicate-names`. No file is written if names clash:
 
     ```shell
     pypdfform create merge dummy.pdf sample_template.pdf \
         -o output.pdf \
-        --collisions error
+        --fail-on-duplicate-names
     ```
 
     As with `inspect data`, fields without a name are left out of the printed names unless you use [full names](basic.md#use-full-name-for-pdf-form-fields).

@@ -785,12 +785,12 @@ def test_create_merge_errors(pdf_samples, tmp_path):
     result = runner.invoke(
         cli_app,
         ["create", "merge", template, template, "-o", output_path]
-        + ["--collisions", "error"],
+        + ["--fail-on-duplicate-names"],
     )
 
     assert_cli_error(
         result,
-        "Invalid value for --collisions",
-        "collide with an earlier input's",
+        "Invalid value for --fail-on-duplicate-names",
+        "input 1 has 'test'",
         output_path=output_path,
     )
