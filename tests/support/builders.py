@@ -647,6 +647,14 @@ def split_widgets(pdf, field, count=1):
     return widgets
 
 
+def with_split_widgets(stream, name, count):
+    # the field with this name gets this many kid widgets, as split_widgets
+    # makes them, so one field has several widgets with its key
+    with Pdf.open(BytesIO(stream)) as pdf:
+        split_widgets(pdf, get_field(pdf, name), count)
+        return save(pdf)
+
+
 def with_fields_above(stream, entries, holder):
     # the checked widget of "check", which keeps its name but has no /FT or /V
     # of its own, becomes a kid of the button field "group", with the entries,

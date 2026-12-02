@@ -1770,8 +1770,9 @@ class PdfWrapper:
             InvalidInputError: Raised when `old_key` is neither a string nor None, the key of a field
                 without a name, `new_key` isn't a string, or `index` isn't an integer, which is also
                 a `TypeError`, or `new_key` is empty or `index` is negative, which is also a
-                `ValueError`. Nothing is queued. Whether the key and index name a widget, and
-                whether `new_key` is the key of a field of another type, are checked by
+                `ValueError`. Nothing is queued. Whether the key and index name a widget,
+                whether `new_key` is the key of a field of another type, and whether another
+                widget of the same field is given another key are checked by
                 `commit_widget_key_updates`.
             InvalidOperationError: Raised when full widget names are used for
                 lookup. It is also a `NotImplementedError`.
@@ -1799,18 +1800,22 @@ class PdfWrapper:
         gave access to that the PDF doesn't hold, such as a value not filled yet or JavaScript, without
         queuing hooks again, when it is that widget's field. A key that gives access to another field
         after the rename, such as one whose field was renamed by index, gets a widget read from the PDF,
-        so that state stays with the field it was set on. Once every queued rename is made, a new key
-        must not be the key of fields of different types, since a key gives access only to the field
-        that comes last; fields of one type can share a key, and fields can swap their keys. If
-        committing raises, the PDF, widgets, and queue are restored.
+        so that state stays with the field it was set on. Each widget of a key can be renamed by its
+        index, and a later rename of the same key and index replaces an earlier one. Widgets of one
+        field, such as the kids of a named field, share its name, so they must be given the same new
+        key. Once every queued rename is made, a new key must not be the key of fields of different
+        types, since a key gives access only to the field that comes last; fields of one type can
+        share a key, and fields can swap their keys. If committing raises, the PDF, widgets, and
+        queue are restored.
 
         Returns:
             PdfWrapper: The PdfWrapper object.
 
         Raises:
             InvalidInputError: Raised when a queued old key isn't the key of a field, its index
-                isn't the index of one of the field's widgets with that key, or its new key would
-                be the key of a field of another type. A radio group renames all its options,
+                isn't the index of one of the field's widgets with that key, renames of different
+                indices would give widgets of one field different new keys, or a new key would be
+                the key of a field of another type. A radio group renames all its options,
                 whatever the index, and a field of another type with its key keeps it. It is also a
                 `ValueError`. Nothing is changed, and the queue is kept.
             InvalidOperationError: Raised when full widget names are used for
@@ -1882,7 +1887,7 @@ class PdfWrapper:
 
     @staticmethod
     def _check_renamed_types(
-        stream: bytes, renamed: Dict[str, Tuple[str, type]]
+        stream: bytes, renamed: List[Tuple[str, str, type]]
     ) -> None:
         """
         Checks that each new key covers fields of one type once renamed.
@@ -1898,7 +1903,7 @@ class PdfWrapper:
 
         Args:
             stream (bytes): The PDF with the renames made.
-            renamed (Dict[str, Tuple[str, type]]): The renames made, as
+            renamed (List[Tuple[str, str, type]]): The renames made, as
                 `update_widget_keys` gives them.
 
         Raises:
@@ -1906,7 +1911,7 @@ class PdfWrapper:
                 types. It is also a `ValueError`.
         """
         types = get_key_types(stream, False)
-        for old_key, (new_key, kind) in renamed.items():
+        for old_key, new_key, kind in renamed:
             kinds = types.get(new_key, {})
             if len(kinds) > 1:
                 other = next(each for each in kinds if each is not kind)

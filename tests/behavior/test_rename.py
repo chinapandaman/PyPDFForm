@@ -10,7 +10,12 @@ from PyPDFForm import Fields, InvalidInputError, PdfWrapper
 from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.middleware.radio import Radio
 from PyPDFForm.lib.middleware.text import Text
-from tests.support.builders import name_checkbox_like_radio_group, save
+from tests.support.builders import (
+    name_checkbox_like_radio_group,
+    save,
+    under_parents,
+    with_split_widgets,
+)
 from tests.support.checks import assert_error_category, get_widget_states
 
 
@@ -159,6 +164,89 @@ def test_rename_superseded_by_later_rename_of_key(template_with_radiobutton_stre
     assert type(obj.widgets["fresh"]) is Text
     assert type(obj.widgets["group"]) is Checkbox
     assert "test" not in PdfWrapper(obj.read()).widgets
+
+
+@pytest.mark.parametrize(
+    "renames",
+    [
+        [("first", 0), ("second", 1)],
+        [("second", 1), ("first", 0)],
+        # a later rename of the same index replaces an earlier one
+        [("old", 0), ("second", 1), ("first", 0)],
+    ],
+    ids=["in_order", "reversed", "superseded"],
+)
+def test_rename_each_widget_of_key(
+    template_stream, renames, assert_widgets_match_output
+):
+    # "test" on page 1 and "test_2" on page 2 share the short name "name"
+    obj = PdfWrapper(under_parents(template_stream, ["test", "test_2"], "name"))
+    # the key gives access to the last field, whose value isn't filled yet
+    obj.widgets["name"].value = "pending"
+    for new_key, index in renames:
+        obj.update_widget_key("name", new_key, index)
+    obj.commit_widget_key_updates()
+
+    for widgets in (obj.widgets, PdfWrapper(obj.read()).widgets):
+        assert {"name", "old"}.isdisjoint(widgets)
+        assert widgets["first"].page_number == 1
+        assert widgets["second"].page_number == 2
+    # the value stays with the field it was set on
+    assert obj.widgets["first"].value is None
+    assert obj.widgets["second"].value == "pending"
+    obj.fill({})
+    assert_widgets_match_output(obj)
+
+
+@pytest.mark.parametrize(
+    ("template", "build", "key", "kind"),
+    [
+        (
+            "template_stream",
+            lambda s: with_split_widgets(s, "test", 2),
+            "test",
+            "Text",
+        ),
+        (
+            # "group" gives access to the checkbox after the radio group's
+            # two options, which are widgets 0 and 1
+            "template_with_radiobutton_stream",
+            lambda s: name_checkbox_like_radio_group(s, "last"),
+            "group",
+            "Radio",
+        ),
+    ],
+    ids=["kids", "radio_options"],
+)
+def test_reject_renames_of_one_field_to_two_keys(request, template, build, key, kind):
+    # the widgets share their field's name, so only one key could be kept
+    obj = PdfWrapper(build(request.getfixturevalue(template)))
+    keys = list(obj.widgets)
+    output = obj.read()
+    obj.update_widget_key(key, "first", 0).update_widget_key(key, "second", 1)
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.commit_widget_key_updates()
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == (
+        f"{kind} field '{key}' has widgets 0 and 1 in one field, so "
+        "update_widget_key argument 'new_key' can't be both 'first' and 'second'."
+    )
+    assert list(obj.widgets) == keys
+    assert obj.read() == output
+    # the queue is kept
+    with pytest.raises(InvalidInputError):
+        obj.commit_widget_key_updates()
+
+
+def test_rename_widgets_of_one_field_to_one_key(template_stream):
+    obj = PdfWrapper(with_split_widgets(template_stream, "test", 2))
+    obj.update_widget_key("test", "renamed", 0).update_widget_key("test", "renamed", 1)
+    obj.commit_widget_key_updates()
+
+    assert "test" not in obj.widgets
+    assert len(get_widget_states(obj.read(), "renamed")) == 2
 
 
 @pytest.mark.parametrize(
