@@ -964,9 +964,9 @@ def _resolve_field_renames(
     for field_renames in by_field.values():
         superseding = [each[1] for each in field_renames if supersedes[each[1]]]
         if superseding:
-            field_renames = [
-                each for each in field_renames if each[1] == max(superseding)
-            ]
+            # found once, since each option of a radio group adds its update
+            last = max(superseding)
+            field_renames = [each for each in field_renames if each[1] == last]
 
         _, first, first_index, _ = field_renames[0]
         for _, update, index, kind in field_renames:
