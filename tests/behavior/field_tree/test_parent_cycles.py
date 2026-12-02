@@ -208,9 +208,11 @@ def test_pages_in_parent_cycle(template_stream, shape, names, use_full_widget_na
             ValueError,
             match=f"^Field '{re.escape(name)}': Cannot copy page 1: the /Parent "
             "chain of the field has a cycle",
-        ):
+        ) as error:
             obj.pages  # noqa: B018 # pylint: disable=W0104
 
+        # the error is named in place, not raised again while handling another
+        assert error.value.__context__ is None
         assert obj.read() == original
         assert list(obj.widgets) == keys
 

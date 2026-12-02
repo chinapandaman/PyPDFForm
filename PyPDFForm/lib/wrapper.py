@@ -46,6 +46,7 @@ from .adapter import (
     readable,
 )
 from .annotations import AnnotationTypes
+from .clone import ParentCycleError
 from .constants import (
     CHOICES_HOOK,
     FEATURE_HOOKS,
@@ -577,11 +578,15 @@ class PdfWrapper:
             UnsupportedFeatureError: If a page refers to content of another
                 page in a way that cannot be removed, or a field shared with
                 another page has a `/Parent` cycle before an entry it
-                inherits. The error names such a field by its name. It is also
-                a `ValueError`.
+                inherits, which raises a `ParentCycleError` that names such a
+                field by its name and has a message naming it by its full
+                name. It is also a `ValueError`.
         """
 
-        return tuple(get_page_streams(stream))
+        # the full name is found only for the error, so the result is the same
+        return tuple(
+            get_page_streams(stream, lambda field: get_widget_key(field, True))
+        )
 
     @property
     def title(self) -> str | None:
@@ -761,14 +766,11 @@ class PdfWrapper:
         version = get_newest_version([version, get_catalog_version(stream)]) or version
         try:
             streams = self._get_page_streams_with_widgets(stream)
-        except UnsupportedFeatureValueError:
-            if not self._full_widget_keys:
-                raise
-            # a split that raises isn't cached, and splitting again names a
-            # field by its full name, as the widgets are keyed
-            streams = tuple(
-                get_page_streams(stream, lambda field: get_widget_key(field, True))
-            )
+        except ParentCycleError as error:
+            # by its full name, as the widgets are keyed
+            if self._full_widget_keys and error.full_name_message is not None:
+                error.args = (error.full_name_message,)
+            raise
         result = [
             self.__class__(
                 # the stored stream's header may be a PDF writer's default
