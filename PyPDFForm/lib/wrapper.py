@@ -106,6 +106,7 @@ from .middleware.rules import (
 from .patterns import get_widget_key, is_unchanged, record_pdf_value
 from .raw import RawText, RawTypes
 from .template import (
+    KeyUpdate,
     build_widgets,
     count_widget_occurrences,
     create_annotations,
@@ -300,11 +301,17 @@ class PdfWrapper:
         Merges PDF wrappers together, creating a new `PdfWrapper` containing the combined content.
 
         Field-name conflicts are resolved by adding a unique suffix to names in the right-hand
-        wrapper. Renames are committed only when queued, modifying that wrapper. The result uses
-        the left-hand wrapper's user parameters and inherits its registered custom fonts. Links
-        to internal pages keep pointing to the same pages in the merged PDF. When either wrapper
-        is empty, the other one is returned itself, not a copy. `PdfArray.merge_forms` merges
-        without changing the wrappers and gives predictable names instead.
+        wrapper, queued with its `update_widget_key`, so an override of that method applies.
+        Renames are committed only when queued, modifying that wrapper. A suffix rename of a key
+        replaces the renames pending on that wrapper for the field it renames. Pending renames of
+        the key's other fields are made, and get the suffix too when their new key is a key of the
+        left-hand wrapper. If queuing or committing the renames raises, the renames the merge
+        queued are removed, and the pending renames still queued are restored as they were. The
+        result uses the left-hand wrapper's user parameters and inherits its registered custom
+        fonts. Links to internal pages keep pointing to the same pages in the merged PDF. When
+        either wrapper is empty, the other one is returned itself, not a copy.
+        `PdfArray.merge_forms` merges without changing the wrappers and gives predictable names
+        instead.
 
         Collision-free merges work in full-name mode. A collision requiring a rename of a
         full-name field still raises `NotImplementedError`.
@@ -334,15 +341,64 @@ class PdfWrapper:
         if not other or not other._read():
             return self
 
-        unique_suffix = generate_unique_suffix()
-        for k in self.widgets:
-            if k in other.widgets:
-                other.update_widget_key(k, f"{k}-{unique_suffix}")
-
-        if other._keys_to_update:
-            other.commit_widget_key_updates()
+        other._commit_collision_renames(self)
 
         return self._from_merged(merge_pdfs([self._read(), other._read()]))
+
+    def _commit_collision_renames(self, left: PdfWrapper) -> None:
+        """
+        Renames this wrapper's fields whose keys another wrapper has, as `__add__` describes.
+
+        This is the right-hand wrapper of a merge. Each colliding key is renamed with one unique
+        suffix through `update_widget_key`, so an override of it applies. An override can also
+        commit or queue renames itself, so the queue is then read by identity. An entry that was
+        pending before the merge is kept, with the suffix added to its new key when its old and
+        new keys are both keys of the left-hand wrapper, since a pending rename of another field
+        with a colliding key is made. Any other entry was queued for the collisions, so it
+        replaces the pending renames of the field it renames. The queue is committed only when it
+        isn't empty. If queuing or committing raises, the entries the merge queued are removed,
+        and the pending entries still queued are restored as they were, so the suffix renames
+        take part only in this merge.
+
+        Args:
+            left (PdfWrapper): The left-hand wrapper.
+        """
+
+        # by id, the entry to restore for each entry the merge can leave
+        # queued: each pending entry is its own, and each suffixed one is the
+        # pending entry it was. Its values and the queue keep the ids unique.
+        restore: Dict[int, KeyUpdate] = {
+            id(each): each for each in self._keys_to_update
+        }
+        queue: List[KeyUpdate] = []
+        try:
+            unique_suffix = generate_unique_suffix()
+            for k in left.widgets:
+                if k in self.widgets:
+                    self.update_widget_key(k, f"{k}-{unique_suffix}")
+
+            for update in self._keys_to_update:
+                if id(update) not in restore:
+                    queue.append(update._replace(supersedes=True))
+                elif update.old_key in left.widgets and update.new_key in left.widgets:
+                    suffixed = update._replace(
+                        new_key=f"{update.new_key}-{unique_suffix}"
+                    )
+                    restore[id(suffixed)] = update
+                    queue.append(suffixed)
+                else:
+                    queue.append(update)
+            self._keys_to_update = queue
+
+            if queue:
+                self.commit_widget_key_updates()
+        except Exception:
+            self._keys_to_update = [
+                restore[id(each)]
+                for each in self._keys_to_update
+                if id(each) in restore
+            ]
+            raise
 
     def _from_merged(self, stream: bytes) -> PdfWrapper:
         """
@@ -1770,8 +1826,9 @@ class PdfWrapper:
             InvalidInputError: Raised when `old_key` is neither a string nor None, the key of a field
                 without a name, `new_key` isn't a string, or `index` isn't an integer, which is also
                 a `TypeError`, or `new_key` is empty or `index` is negative, which is also a
-                `ValueError`. Nothing is queued. Whether the key and index name a widget, and
-                whether `new_key` is the key of a field of another type, are checked by
+                `ValueError`. Nothing is queued. Whether the key and index name a widget,
+                whether `new_key` is the key of a field of another type, and whether another
+                widget of the same field is given another key are checked by
                 `commit_widget_key_updates`.
             InvalidOperationError: Raised when full widget names are used for
                 lookup. It is also a `NotImplementedError`.
@@ -1786,7 +1843,7 @@ class PdfWrapper:
             RENAME_ARGUMENT_RULES[name].check(
                 value, f"update_widget_key argument '{name}'"
             )
-        self._keys_to_update.append((old_key, new_key, index))
+        self._keys_to_update.append(KeyUpdate(old_key, new_key, index))
         return self
 
     def commit_widget_key_updates(self) -> PdfWrapper:
@@ -1799,18 +1856,22 @@ class PdfWrapper:
         gave access to that the PDF doesn't hold, such as a value not filled yet or JavaScript, without
         queuing hooks again, when it is that widget's field. A key that gives access to another field
         after the rename, such as one whose field was renamed by index, gets a widget read from the PDF,
-        so that state stays with the field it was set on. Once every queued rename is made, a new key
-        must not be the key of fields of different types, since a key gives access only to the field
-        that comes last; fields of one type can share a key, and fields can swap their keys. If
-        committing raises, the PDF, widgets, and queue are restored.
+        so that state stays with the field it was set on. Each widget of a key can be renamed by its
+        index, and a later rename of the same key and index replaces an earlier one. Widgets of one
+        field, such as the kids of a named field, share its name, so they must be given the same new
+        key. Once every queued rename is made, a new key must not be the key of fields of different
+        types, since a key gives access only to the field that comes last; fields of one type can
+        share a key, and fields can swap their keys. If committing raises, the PDF, widgets, and
+        queue are restored.
 
         Returns:
             PdfWrapper: The PdfWrapper object.
 
         Raises:
             InvalidInputError: Raised when a queued old key isn't the key of a field, its index
-                isn't the index of one of the field's widgets with that key, or its new key would
-                be the key of a field of another type. A radio group renames all its options,
+                isn't the index of one of the field's widgets with that key, renames of different
+                indices would give widgets of one field different new keys, or a new key would be
+                the key of a field of another type. A radio group renames all its options,
                 whatever the index, and a field of another type with its key keeps it. It is also a
                 `ValueError`. Nothing is changed, and the queue is kept.
             InvalidOperationError: Raised when full widget names are used for
@@ -1820,22 +1881,19 @@ class PdfWrapper:
         if getattr(self, "use_full_widget_name"):
             raise InvalidOperationNotImplementedError(FULL_NAME_RENAME_MESSAGE)
 
-        old_keys = [each[0] for each in self._keys_to_update]
-        new_keys = [each[1] for each in self._keys_to_update]
-        indices = [each[2] for each in self._keys_to_update]
-
         with self._restore_on_failure():
             self._check_key_updates()
             before = get_widget_positions(self._stream)
             stream, renamed = update_widget_keys(
-                self._stream, self.widgets, old_keys, new_keys, indices
+                self._stream, self.widgets, self._keys_to_update
             )
             self._check_renamed_types(stream, renamed)
             self._stream = stream
             after = get_widget_positions(self._stream)
 
-            for old_key, new_key, _ in self._keys_to_update:
+            for update in self._keys_to_update:
                 # only the field the old key gave access to takes its widget's state
+                old_key, new_key = update.old_key, update.new_key
                 if old_key in before and after.get(new_key) == before[old_key]:
                     self._key_update_tracker[new_key] = old_key
             self._init_helper(
@@ -1857,7 +1915,8 @@ class PdfWrapper:
         """
 
         occurrences = None
-        for old_key, _, index in self._keys_to_update:
+        for update in self._keys_to_update:
+            old_key, index = update.old_key, update.widget_index
             widget = self.widgets.get(old_key)
             if widget is None:
                 msg = (
@@ -1882,7 +1941,7 @@ class PdfWrapper:
 
     @staticmethod
     def _check_renamed_types(
-        stream: bytes, renamed: Dict[str, Tuple[str, type]]
+        stream: bytes, renamed: List[Tuple[str, str, type]]
     ) -> None:
         """
         Checks that each new key covers fields of one type once renamed.
@@ -1898,7 +1957,7 @@ class PdfWrapper:
 
         Args:
             stream (bytes): The PDF with the renames made.
-            renamed (Dict[str, Tuple[str, type]]): The renames made, as
+            renamed (List[Tuple[str, str, type]]): The renames made, as
                 `update_widget_keys` gives them.
 
         Raises:
@@ -1906,7 +1965,7 @@ class PdfWrapper:
                 types. It is also a `ValueError`.
         """
         types = get_key_types(stream, False)
-        for old_key, (new_key, kind) in renamed.items():
+        for old_key, new_key, kind in renamed:
             kinds = types.get(new_key, {})
             if len(kinds) > 1:
                 other = next(each for each in kinds if each is not kind)

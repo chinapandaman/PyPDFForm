@@ -4,10 +4,12 @@ import os
 
 import pytest
 
-from PyPDFForm import InvalidInputError, PdfArray, PdfWrapper
+from PyPDFForm import Fields, InvalidInputError, PdfArray, PdfWrapper
 from PyPDFForm.lib.constants import DA, UNIQUE_SUFFIX_LENGTH, T, V
+from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.template import get_widgets_by_page
-from tests.support.checks import assert_error_category
+from tests.support.builders import text_fields, under_parents, with_split_widgets
+from tests.support.checks import assert_error_category, get_widget_states
 
 
 def test_addition_operator_3_times(template_stream, data_dict):
@@ -132,6 +134,148 @@ def test_merge_empty_and_one_item(template_stream, sample_font_stream, data_dict
     result.commit_widget_key_updates()
     assert "renamed" in result.widgets
     assert "test_2" in source.widgets
+
+
+@pytest.mark.parametrize(
+    ("build_left", "build_right", "key", "widgets", "kept"),
+    [
+        (
+            # "test" is one field with two widgets, so renaming widget 0 for
+            # the collision replaces the pending rename of widget 1
+            lambda s: s,
+            lambda s: with_split_widgets(s, "test", 2),
+            "test",
+            2,
+            False,
+        ),
+        (
+            # "name" is two fields, so the pending rename of the second is made
+            lambda s: under_parents(s, ["test"], "name"),
+            lambda s: under_parents(s, ["test", "test_2"], "name"),
+            "name",
+            1,
+            True,
+        ),
+    ],
+    ids=["one_field", "two_fields"],
+)
+def test_merge_with_pending_rename_by_index(
+    template_stream, build_left, build_right, key, widgets, kept
+):
+    left = PdfWrapper(build_left(template_stream))
+    right = PdfWrapper(build_right(template_stream))
+    right.update_widget_key(key, "manual", 1)
+    merged = PdfWrapper((left + right).read())
+
+    (suffixed,) = [each for each in right.widgets if each.startswith(f"{key}-")]
+    assert key not in right.widgets
+    assert len(get_widget_states(right.read(), suffixed)) == widgets
+    for keys in (right.widgets, merged.widgets):
+        assert ("manual" in keys) is kept
+    assert {key, suffixed} <= set(merged.widgets)
+
+
+def test_merge_suffixes_pending_rename_to_key_of_left(template_stream):
+    left = PdfWrapper(text_fields(["name"])).bulk_create_fields(
+        [Fields.CheckBoxField(name="manual", page_number=1, x=300, y=100)]
+    )
+    # "name" collides, and the pending rename of its second field gives that
+    # field the key of the left-hand checkbox
+    right = PdfWrapper(under_parents(template_stream, ["test", "test_2"], "name"))
+    right.update_widget_key("name", "manual", 1)
+    merged = PdfWrapper((left + right).read())
+
+    (suffixed,) = [each for each in right.widgets if each.startswith("name-")]
+    suffix = suffixed[len("name") :]
+    assert right.widgets[suffixed].page_number == 1
+    assert right.widgets[f"manual{suffix}"].page_number == 2
+    assert "manual" not in right.widgets
+    # the key still gives access to the checkbox
+    assert type(merged.widgets["manual"]) is Checkbox
+    assert merged.fill({"manual": True}).widgets["manual"].value is True
+
+
+def test_merge_renames_through_update_widget_key():
+    class Protected(PdfWrapper):
+        def update_widget_key(self, old_key, new_key, index=0):
+            if old_key == "test":
+                msg = "'test' is protected"
+                raise ValueError(msg)
+            return super().update_widget_key(old_key, new_key, index)
+
+    left = PdfWrapper(text_fields(["test"]))
+    right = Protected(text_fields(["test"]))
+    output = right.read()
+
+    # the collision rename goes through the override, which rejects it
+    with pytest.raises(ValueError, match="'test' is protected"):
+        _ = left + right
+
+    assert right.read() == output
+    assert list(right.commit_widget_key_updates().widgets) == ["test"]
+
+
+def test_merge_with_override_that_commits(template_stream):
+    class CommitFirst(PdfWrapper):
+        def update_widget_key(self, old_key, new_key, index=0):
+            self.commit_widget_key_updates()
+            return super().update_widget_key(old_key, new_key, index)
+
+    left = PdfWrapper(text_fields(["name", "manual"]))
+    # "name" is two fields, and the second is renamed to the colliding "manual"
+    right = CommitFirst(under_parents(template_stream, ["test", "test_2"], "name"))
+    right.update_widget_key("name", "manual", 1)
+    # the override commits the pending rename before the collisions are queued
+    _ = left + right
+
+    (suffixed,) = [each for each in right.widgets if each.startswith("name-")]
+    assert f"manual{suffixed[len('name') :]}" in right.widgets
+    assert {"name", "manual"}.isdisjoint(right.widgets)
+
+
+def test_failed_merge_with_override_that_commits(template_stream):
+    class CommitFirst(PdfWrapper):
+        def update_widget_key(self, old_key, new_key, index=0):
+            self.commit_widget_key_updates()
+            if old_key == "manual":
+                msg = "'manual' is protected"
+                raise ValueError(msg)
+            return super().update_widget_key(old_key, new_key, index)
+
+    left = PdfWrapper(text_fields(["name", "manual"]))
+    right = CommitFirst(under_parents(template_stream, ["test", "test_2"], "name"))
+    right.update_widget_key("name", "manual", 1)
+
+    with pytest.raises(ValueError, match="'manual' is protected"):
+        _ = left + right
+
+    # the override committed the pending rename, so it isn't queued again
+    keys = list(right.widgets)
+    assert "manual" in keys
+    assert list(right.commit_widget_key_updates().widgets) == keys
+
+
+def test_merge_restores_pending_renames_when_commit_fails(template_stream):
+    left = PdfWrapper(text_fields(["test"]))
+    # "test" is one field with two widgets
+    right = PdfWrapper(with_split_widgets(template_stream, "test", 2))
+    output = right.read()
+    # a text field can't take the key of a checkbox, so committing raises
+    right.update_widget_key("test_2", "check")
+
+    with pytest.raises(InvalidInputError):
+        _ = left + right
+
+    assert right.read() == output
+    # the collision rename of "test" isn't queued anymore, so it doesn't
+    # replace a rename queued after the merge
+    right.update_widget_key("test_2", "corrected")
+    right.update_widget_key("test", "manual", 1)
+    right.commit_widget_key_updates()
+
+    assert {"corrected", "manual"} <= set(right.widgets)
+    assert not any(each.startswith("test-") for each in right.widgets)
+    assert len(get_widget_states(right.read(), "manual")) == 2
 
 
 @pytest.mark.parametrize("version", ["1.7", "2.0"])
