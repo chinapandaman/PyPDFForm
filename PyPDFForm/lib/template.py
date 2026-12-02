@@ -12,7 +12,7 @@ from collections import defaultdict
 from copy import deepcopy
 from functools import lru_cache
 from io import BytesIO
-from typing import Dict, List, Optional, Sequence, Tuple, cast
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple, cast
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
@@ -770,33 +770,65 @@ def get_key_types(
     return {key: dict(kinds) for key, kinds in types.items()}
 
 
+class KeyUpdate(NamedTuple):
+    """
+    A rename queued by `PdfWrapper.update_widget_key`, made by `update_widget_keys`.
+
+    Attributes:
+        old_key (str): The key of the widget to rename.
+        new_key (str): Its new key.
+        widget_index (int): Which widget with the key to rename, counted as
+            `count_widget_occurrences` counts them. A radio group ignores it.
+        supersedes (bool): Whether the rename replaces the other queued
+            renames of the field it renames, rather than conflicting with
+            them, as the collision renames of `PdfWrapper.__add__` do.
+    """
+
+    old_key: str
+    new_key: str
+    widget_index: int
+    supersedes: bool = False
+
+
+class _Rename(NamedTuple):
+    """
+    A widget that a queued rename matches.
+
+    Attributes:
+        annot (DictionaryObject): The widget.
+        position (int): The position of its rename in the queue.
+        update (KeyUpdate): Its rename.
+        widget_index (Optional[int]): Its occurrence index among the widgets
+            with its key, or None for a radio group's option.
+        kind (type): Its middleware type.
+    """
+
+    annot: DictionaryObject
+    position: int
+    update: KeyUpdate
+    widget_index: Optional[int]
+    kind: type
+
+
 def update_widget_keys(
     template: bytes,
     widgets: Dict[str, WIDGET_TYPES],
-    old_keys: List[str],
-    new_keys: List[str],
-    indices: List[int],
-    supersedes: List[bool],
+    updates: List[KeyUpdate],
 ) -> Tuple[bytes, List[Tuple[str, str, type]]]:
     """
     Updates the keys of widgets in a PDF template.
 
-    This function updates queued widget names in a PDF template based on
-    parallel lists of old keys, new keys, occurrence indices, and whether
-    each update supersedes others. Non-radio widgets use `indices` to
-    disambiguate duplicate field names, so each widget of a key can be given
-    its own new key. Radio widgets update every option of the radio group, as
+    This function makes the queued renames of widgets in a PDF template.
+    Non-radio widgets use the occurrence index to disambiguate duplicate
+    field names, so each widget of a key can be given its own new key. Radio
+    widgets update every option of the radio group, as
     `_apply_widget_key_updates` describes.
 
     Args:
         template (bytes): The PDF template to update.
         widgets (Dict[str, WIDGET_TYPES]): A dictionary of widgets in the template.
-        old_keys (List[str]): A list of the old widget keys to be replaced.
-        new_keys (List[str]): A list of the new widget keys to replace the old keys.
-        indices (List[int]): A list of indices to handle the case where multiple widgets have the same name.
-        supersedes (List[bool]): Whether each update replaces the other
-            updates of the field it renames, as `_resolve_field_renames`
-            describes.
+        updates (List[KeyUpdate]): The queued renames, in the order they
+            were queued.
 
     Returns:
         Tuple[bytes, List[Tuple[str, str, type]]]: The updated PDF template as
@@ -810,9 +842,7 @@ def update_widget_keys(
     """
     out = PdfWriter(BytesIO(template))
 
-    renamed = _apply_widget_key_updates(
-        out, widgets, old_keys, new_keys, indices, supersedes
-    )
+    renamed = _apply_widget_key_updates(out, widgets, updates)
 
     with BytesIO() as f:
         out.write(f)
@@ -823,10 +853,7 @@ def update_widget_keys(
 def _apply_widget_key_updates(
     writer: PdfWriter,
     widgets: Dict[str, WIDGET_TYPES],
-    old_keys: List[str],
-    new_keys: List[str],
-    indices: List[int],
-    supersedes: List[bool],
+    updates: List[KeyUpdate],
 ) -> List[Tuple[str, str, type]]:
     """
     Applies queued widget key updates to matching annotations.
@@ -857,11 +884,8 @@ def _apply_widget_key_updates(
     Args:
         writer (PdfWriter): The PDF writer object.
         widgets (Dict[str, WIDGET_TYPES]): A dictionary of widgets in the template.
-        old_keys (List[str]): The old widget keys to replace.
-        new_keys (List[str]): The new widget keys to apply.
-        indices (List[int]): Widget occurrence indices for duplicate field names.
-        supersedes (List[bool]): Whether each update replaces the other
-            updates of the field it renames.
+        updates (List[KeyUpdate]): The queued renames, in the order they
+            were queued.
 
     Returns:
         List[Tuple[str, str, type]]: The old key, the new key, and the
@@ -874,11 +898,15 @@ def _apply_widget_key_updates(
             don't supersede others give widgets of one field different new
             keys. Nothing is written. It is also a `ValueError`.
     """
-    updates: Dict[str, Dict[Optional[int], int]] = {}
-    for i, old_key in enumerate(old_keys):
+    lookup: Dict[str, Dict[Optional[int], int]] = {}
+    for position, update in enumerate(updates):
         # a radio group renames all its options, whatever the index
-        index = None if isinstance(widgets.get(old_key), Radio) else indices[i]
-        updates.setdefault(old_key, {})[index] = i
+        index = (
+            None
+            if isinstance(widgets.get(update.old_key), Radio)
+            else update.widget_index
+        )
+        lookup.setdefault(update.old_key, {})[index] = position
     trackers = {}
     renames = []
 
@@ -886,7 +914,7 @@ def _apply_widget_key_updates(
         for annot in page.get(Annots, []):
             annot = cast(DictionaryObject, annot.get_object())
             key = get_widget_key(annot.get_object(), False)
-            if key not in updates:
+            if key not in lookup:
                 continue
 
             # a note with the same /T is no widget, so it isn't an occurrence
@@ -903,28 +931,24 @@ def _apply_widget_key_updates(
                     if kind is not type(widget):
                         continue
                     index = None
-                elif index not in updates[key]:
+                elif index not in lookup[key]:
                     continue
 
-                renames.append((annot, updates[key][index], index, kind))
+                position = lookup[key][index]
+                renames.append(_Rename(annot, position, updates[position], index, kind))
 
-    renames = _resolve_field_renames(renames, old_keys, new_keys, supersedes)
+    renames = _resolve_field_renames(renames)
 
     # written once every key is read, since widgets can share the field whose
     # name is written, such as a radio group's options
-    for annot, update, _, _ in renames:
-        update_annotation_name(annot, new_keys[update])
+    for rename in renames:
+        update_annotation_name(rename.annot, rename.update.new_key)
 
-    kinds = {update: kind for _, update, _, kind in renames}
-    return [(old_keys[i], new_keys[i], kinds[i]) for i in sorted(kinds)]
+    kinds = {rename.position: rename.kind for rename in renames}
+    return [(updates[i].old_key, updates[i].new_key, kinds[i]) for i in sorted(kinds)]
 
 
-def _resolve_field_renames(
-    renames: List[Tuple[DictionaryObject, int, Optional[int], type]],
-    old_keys: List[str],
-    new_keys: List[str],
-    supersedes: List[bool],
-) -> List[Tuple[DictionaryObject, int, Optional[int], type]]:
+def _resolve_field_renames(renames: List[_Rename]) -> List[_Rename]:
     """
     Resolves the renames of each field to one new key.
 
@@ -937,45 +961,39 @@ def _resolve_field_renames(
     The other updates of a field must give it one new key.
 
     Args:
-        renames (List[Tuple[DictionaryObject, int, Optional[int], type]]):
-            The widget, the position of its update in the queue, its
-            occurrence index, which is None for a radio group's option, and
-            its middleware type, for each widget matched, in page order.
-        old_keys (List[str]): The old widget keys of the queued updates.
-        new_keys (List[str]): The new widget keys of the queued updates.
-        supersedes (List[bool]): Whether each queued update replaces the
-            other updates of the field it renames.
+        renames (List[_Rename]): The widgets matched, in page order.
 
     Returns:
-        List[Tuple[DictionaryObject, int, Optional[int], type]]: The renames
-            to make, as `renames` gives them.
+        List[_Rename]: The renames to make.
 
     Raises:
         InvalidInputError: If updates that don't supersede others give
             widgets of one field different new keys. It is also a
             `ValueError`.
     """
-    by_field: Dict[int, list] = {}
+    by_field: Dict[int, List[_Rename]] = {}
     for rename in renames:
         # dictionaries are recognized by identity, as `get_widget_key` does
-        by_field.setdefault(id(get_widget_field(rename[0])), []).append(rename)
+        by_field.setdefault(id(get_widget_field(rename.annot)), []).append(rename)
 
     resolved = []
     for field_renames in by_field.values():
-        superseding = [each[1] for each in field_renames if supersedes[each[1]]]
-        if superseding:
-            # found once, since each option of a radio group adds its update
-            last = max(superseding)
-            field_renames = [each for each in field_renames if each[1] == last]
+        # the last superseding update queued replaces the field's others
+        last = max(
+            (each.position for each in field_renames if each.update.supersedes),
+            default=None,
+        )
+        if last is not None:
+            field_renames = [each for each in field_renames if each.position == last]
 
-        _, first, first_index, _ = field_renames[0]
-        for _, update, index, kind in field_renames:
-            if new_keys[first] != new_keys[update]:
+        first = field_renames[0]
+        for each in field_renames:
+            if each.update.new_key != first.update.new_key:
                 msg = (
-                    f"{kind.__name__} field '{old_keys[update]}' has widgets "
-                    f"{first_index} and {index} in one field, so "
-                    "update_widget_key argument 'new_key' can't be both "
-                    f"'{new_keys[first]}' and '{new_keys[update]}'."
+                    f"{each.kind.__name__} field '{each.update.old_key}' has "
+                    f"widgets {first.widget_index} and {each.widget_index} in "
+                    "one field, so update_widget_key argument 'new_key' can't "
+                    f"be both '{first.update.new_key}' and '{each.update.new_key}'."
                 )
                 raise InvalidInputValueError(msg)
         resolved.extend(field_renames)

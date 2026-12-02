@@ -106,6 +106,7 @@ from .middleware.rules import (
 from .patterns import get_widget_key, is_unchanged, record_pdf_value
 from .raw import RawText, RawTypes
 from .template import (
+    KeyUpdate,
     build_widgets,
     count_widget_occurrences,
     create_annotations,
@@ -153,25 +154,6 @@ RENAME_ARGUMENT_RULES = {"new_key": FieldName(), "index": Integer(minimum=0)}
 
 MERGE_COLLISIONS_RULE = OneOf("rename", "error")
 """The rule of `PdfArray.merge_forms`'s `collisions`."""
-
-
-class _KeyUpdate(NamedTuple):
-    """
-    A rename queued by `update_widget_key`, made by `commit_widget_key_updates`.
-
-    Attributes:
-        old_key (str): The key of the widget to rename.
-        new_key (str): Its new key.
-        widget_index (int): Which widget with the key to rename.
-        supersedes (bool): Whether the rename replaces the other queued
-            renames of the field it renames, rather than conflicting with
-            them, as the collision renames of `PdfWrapper.__add__` do.
-    """
-
-    old_key: str
-    new_key: str
-    widget_index: int
-    supersedes: bool = False
 
 
 class PdfWrapper:
@@ -363,11 +345,8 @@ class PdfWrapper:
             unique_suffix = generate_unique_suffix()
             for k in self.widgets:
                 if k in other.widgets:
-                    other.update_widget_key(k, f"{k}-{unique_suffix}")
                     # it replaces pending renames of the field it renames
-                    other._keys_to_update[-1] = other._keys_to_update[-1]._replace(
-                        supersedes=True
-                    )
+                    other._queue_key_update(k, f"{k}-{unique_suffix}", supersedes=True)
             # a pending rename of another field with a colliding key is made,
             # so it gets the suffix when its new key would collide too
             for i, update in enumerate(pending):
@@ -1818,6 +1797,30 @@ class PdfWrapper:
                 lookup. It is also a `NotImplementedError`.
         """
 
+        return self._queue_key_update(old_key, new_key, index)
+
+    def _queue_key_update(
+        self, old_key: str, new_key: str, index: int = 0, supersedes: bool = False
+    ) -> PdfWrapper:
+        """
+        Queues a rename, as `update_widget_key` describes.
+
+        Args:
+            old_key (str): The old key of the widget to rename.
+            new_key (str): The new key to assign to the widget.
+            index (int): Which widget with the key to rename. Defaults to 0.
+            supersedes (bool): Whether the rename replaces the other queued
+                renames of the field it renames, as the collision renames of
+                `__add__` do. Defaults to False.
+
+        Returns:
+            PdfWrapper: The PdfWrapper object.
+
+        Raises:
+            InvalidInputError: As `update_widget_key` describes.
+            InvalidOperationError: As `update_widget_key` describes.
+        """
+
         if getattr(self, "use_full_widget_name"):
             raise InvalidOperationNotImplementedError(FULL_NAME_RENAME_MESSAGE)
 
@@ -1827,7 +1830,7 @@ class PdfWrapper:
             RENAME_ARGUMENT_RULES[name].check(
                 value, f"update_widget_key argument '{name}'"
             )
-        self._keys_to_update.append(_KeyUpdate(old_key, new_key, index))
+        self._keys_to_update.append(KeyUpdate(old_key, new_key, index, supersedes))
         return self
 
     def commit_widget_key_updates(self) -> PdfWrapper:
@@ -1865,23 +1868,19 @@ class PdfWrapper:
         if getattr(self, "use_full_widget_name"):
             raise InvalidOperationNotImplementedError(FULL_NAME_RENAME_MESSAGE)
 
-        old_keys = [each.old_key for each in self._keys_to_update]
-        new_keys = [each.new_key for each in self._keys_to_update]
-        indices = [each.widget_index for each in self._keys_to_update]
-        supersedes = [each.supersedes for each in self._keys_to_update]
-
         with self._restore_on_failure():
             self._check_key_updates()
             before = get_widget_positions(self._stream)
             stream, renamed = update_widget_keys(
-                self._stream, self.widgets, old_keys, new_keys, indices, supersedes
+                self._stream, self.widgets, self._keys_to_update
             )
             self._check_renamed_types(stream, renamed)
             self._stream = stream
             after = get_widget_positions(self._stream)
 
-            for old_key, new_key, _, _ in self._keys_to_update:
+            for update in self._keys_to_update:
                 # only the field the old key gave access to takes its widget's state
+                old_key, new_key = update.old_key, update.new_key
                 if old_key in before and after.get(new_key) == before[old_key]:
                     self._key_update_tracker[new_key] = old_key
             self._init_helper(
@@ -1903,7 +1902,8 @@ class PdfWrapper:
         """
 
         occurrences = None
-        for old_key, _, index, _ in self._keys_to_update:
+        for update in self._keys_to_update:
+            old_key, index = update.old_key, update.widget_index
             widget = self.widgets.get(old_key)
             if widget is None:
                 msg = (
