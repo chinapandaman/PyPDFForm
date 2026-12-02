@@ -215,6 +215,46 @@ def test_merge_renames_through_update_widget_key():
     assert list(right.commit_widget_key_updates().widgets) == ["test"]
 
 
+def test_merge_with_override_that_commits(template_stream):
+    class CommitFirst(PdfWrapper):
+        def update_widget_key(self, old_key, new_key, index=0):
+            self.commit_widget_key_updates()
+            return super().update_widget_key(old_key, new_key, index)
+
+    left = PdfWrapper(text_fields(["name", "manual"]))
+    # "name" is two fields, and the second is renamed to the colliding "manual"
+    right = CommitFirst(under_parents(template_stream, ["test", "test_2"], "name"))
+    right.update_widget_key("name", "manual", 1)
+    # the override commits the pending rename before the collisions are queued
+    _ = left + right
+
+    (suffixed,) = [each for each in right.widgets if each.startswith("name-")]
+    assert f"manual{suffixed[len('name') :]}" in right.widgets
+    assert {"name", "manual"}.isdisjoint(right.widgets)
+
+
+def test_failed_merge_with_override_that_commits(template_stream):
+    class CommitFirst(PdfWrapper):
+        def update_widget_key(self, old_key, new_key, index=0):
+            self.commit_widget_key_updates()
+            if old_key == "manual":
+                msg = "'manual' is protected"
+                raise ValueError(msg)
+            return super().update_widget_key(old_key, new_key, index)
+
+    left = PdfWrapper(text_fields(["name", "manual"]))
+    right = CommitFirst(under_parents(template_stream, ["test", "test_2"], "name"))
+    right.update_widget_key("name", "manual", 1)
+
+    with pytest.raises(ValueError, match="'manual' is protected"):
+        _ = left + right
+
+    # the override committed the pending rename, so it isn't queued again
+    keys = list(right.widgets)
+    assert "manual" in keys
+    assert list(right.commit_widget_key_updates().widgets) == keys
+
+
 def test_merge_restores_pending_renames_when_commit_fails(template_stream):
     left = PdfWrapper(text_fields(["test"]))
     # "test" is one field with two widgets

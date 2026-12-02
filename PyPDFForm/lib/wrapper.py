@@ -305,8 +305,9 @@ class PdfWrapper:
         Renames are committed only when queued, modifying that wrapper. A suffix rename of a key
         replaces the renames pending on that wrapper for the field it renames. Pending renames of
         the key's other fields are made, and get the suffix too when their new key is a key of the
-        left-hand wrapper. If committing the renames raises, that wrapper is left as it was, with
-        only the renames pending before the merge queued. The result uses
+        left-hand wrapper. If queuing or committing the renames raises, the renames the merge
+        queued are removed, and the pending renames still queued are restored as they were. The
+        result uses
         the left-hand wrapper's user parameters and inherits its registered custom fonts. Links
         to internal pages keep pointing to the same pages in the merged PDF. When either wrapper
         is empty, the other one is returned itself, not a copy. `PdfArray.merge_forms` merges
@@ -340,35 +341,62 @@ class PdfWrapper:
         if not other or not other._read():
             return self
 
-        # the suffix renames take part only in this merge's commit
-        pending = list(other._keys_to_update)
-        try:
-            unique_suffix = generate_unique_suffix()
-            for k in self.widgets:
-                if k in other.widgets:
-                    other.update_widget_key(k, f"{k}-{unique_suffix}")
-            # the renames queued for the collisions, however an override of
-            # update_widget_key queues them, replace pending renames of the
-            # fields they rename
-            for i in range(len(pending), len(other._keys_to_update)):
-                other._keys_to_update[i] = other._keys_to_update[i]._replace(
-                    supersedes=True
-                )
-            # a pending rename of another field with a colliding key is made,
-            # so it gets the suffix when its new key would collide too
-            for i, update in enumerate(pending):
-                if update.old_key in self.widgets and update.new_key in self.widgets:
-                    other._keys_to_update[i] = update._replace(
-                        new_key=f"{update.new_key}-{unique_suffix}"
-                    )
-
-            if other._keys_to_update:
-                other.commit_widget_key_updates()
-        except Exception:
-            other._keys_to_update = pending
-            raise
+        other._commit_collision_renames(self)
 
         return self._from_merged(merge_pdfs([self._read(), other._read()]))
+
+    def _commit_collision_renames(self, left: PdfWrapper) -> None:
+        """
+        Renames this wrapper's fields whose keys another wrapper has, as `__add__` describes.
+
+        This is the right-hand wrapper of a merge. Each colliding key is renamed with one unique
+        suffix through `update_widget_key`, so an override of it applies. An override can also
+        commit or queue renames itself, so the queue is then read by identity. An entry that was
+        pending before the merge is kept, with the suffix added to its new key when its old and
+        new keys are both keys of the left-hand wrapper, since a pending rename of another field
+        with a colliding key is made. Any other entry was queued for the collisions, so it
+        replaces the pending renames of the field it renames. The queue is committed only when it
+        isn't empty. If queuing or committing raises, the entries the merge queued are removed,
+        and the pending entries still queued are restored as they were, so the suffix renames
+        take part only in this merge.
+
+        Args:
+            left (PdfWrapper): The left-hand wrapper.
+        """
+
+        # kept, so that no other entry can get the id of a pending one
+        pending = list(self._keys_to_update)
+        pending_ids = {id(each) for each in pending}
+        originals: Dict[int, KeyUpdate] = {}  # the pending entry each suffixed one was
+        queue: List[KeyUpdate] = []
+        try:
+            unique_suffix = generate_unique_suffix()
+            for k in left.widgets:
+                if k in self.widgets:
+                    self.update_widget_key(k, f"{k}-{unique_suffix}")
+
+            for update in self._keys_to_update:
+                if id(update) not in pending_ids:
+                    queue.append(update._replace(supersedes=True))
+                elif update.old_key in left.widgets and update.new_key in left.widgets:
+                    suffixed = update._replace(
+                        new_key=f"{update.new_key}-{unique_suffix}"
+                    )
+                    originals[id(suffixed)] = update
+                    queue.append(suffixed)
+                else:
+                    queue.append(update)
+            self._keys_to_update = queue
+
+            if self._keys_to_update:
+                self.commit_widget_key_updates()
+        except Exception:
+            self._keys_to_update = [
+                originals.get(id(each), each)
+                for each in self._keys_to_update
+                if id(each) in pending_ids or id(each) in originals
+            ]
+            raise
 
     def _from_merged(self, stream: bytes) -> PdfWrapper:
         """
