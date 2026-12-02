@@ -120,8 +120,6 @@ from .template import (
 )
 from .utils import (
     can_need_newer_version,
-    generate_unique_suffix,
-    generic_merge,
     get_catalog_version,
     get_newest_version,
     get_output_version,
@@ -153,7 +151,7 @@ RENAME_ARGUMENT_RULES = {"new_key": FieldName(), "index": Integer(minimum=0)}
 """The rules of `update_widget_key`'s new key and index, which the CLI's rename schema uses."""
 
 MERGE_COLLISIONS_RULE = OneOf("rename", "error")
-"""The rule of `PdfArray.merge_forms`'s `collisions`."""
+"""The rule of `PdfArray.merge`'s `collisions`."""
 
 
 class PdfWrapper:
@@ -295,110 +293,6 @@ class PdfWrapper:
                 value, f"PdfWrapper option '{name}'"
             )
         super().__setattr__(name, value)
-
-    def __add__(self, other: PdfWrapper | Sequence[PdfWrapper]) -> PdfWrapper:
-        """
-        Merges PDF wrappers together, creating a new `PdfWrapper` containing the combined content.
-
-        Field-name conflicts are resolved by adding a unique suffix to names in the right-hand
-        wrapper, queued with its `update_widget_key`, so an override of that method applies.
-        Renames are committed only when queued, modifying that wrapper. A suffix rename of a key
-        replaces the renames pending on that wrapper for the field it renames. Pending renames of
-        the key's other fields are made, and get the suffix too when their new key is a key of the
-        left-hand wrapper. If queuing or committing the renames raises, the renames the merge
-        queued are removed, and the pending renames still queued are restored as they were. The
-        result uses the left-hand wrapper's user parameters and inherits its registered custom
-        fonts. Links to internal pages keep pointing to the same pages in the merged PDF. When
-        either wrapper is empty, the other one is returned itself, not a copy.
-        `PdfArray.merge_forms` merges without changing the wrappers and gives predictable names
-        instead.
-
-        Collision-free merges work in full-name mode. A collision requiring a rename of a
-        full-name field still raises `NotImplementedError`.
-
-        Args:
-            other (PdfWrapper | Sequence[PdfWrapper]): The other `PdfWrapper` object or
-                a sequence of `PdfWrapper` objects to merge with.
-
-        Returns:
-            PdfWrapper: A new `PdfWrapper` object containing the merged PDFs.
-
-        Raises:
-            InvalidInputError: If `other` isn't a `PdfWrapper` or a sequence of them. It is
-                also a `TypeError`.
-        """
-
-        _check_wrappers(other, "PdfWrapper + argument 'other'")
-        if isinstance(other, Sequence):
-            result = self
-            for each in other:
-                result += each
-            return result
-
-        if not self or not self._read():
-            return other
-
-        if not other or not other._read():
-            return self
-
-        other._commit_collision_renames(self)
-
-        return self._from_merged(merge_pdfs([self._read(), other._read()]))
-
-    def _commit_collision_renames(self, left: PdfWrapper) -> None:
-        """
-        Renames this wrapper's fields whose keys another wrapper has, as `__add__` describes.
-
-        This is the right-hand wrapper of a merge. Each colliding key is renamed with one unique
-        suffix through `update_widget_key`, so an override of it applies. An override can also
-        commit or queue renames itself, so the queue is then read by identity. An entry that was
-        pending before the merge is kept, with the suffix added to its new key when its old and
-        new keys are both keys of the left-hand wrapper, since a pending rename of another field
-        with a colliding key is made. Any other entry was queued for the collisions, so it
-        replaces the pending renames of the field it renames. The queue is committed only when it
-        isn't empty. If queuing or committing raises, the entries the merge queued are removed,
-        and the pending entries still queued are restored as they were, so the suffix renames
-        take part only in this merge.
-
-        Args:
-            left (PdfWrapper): The left-hand wrapper.
-        """
-
-        # by id, the entry to restore for each entry the merge can leave
-        # queued: each pending entry is its own, and each suffixed one is the
-        # pending entry it was. Its values and the queue keep the ids unique.
-        restore: Dict[int, KeyUpdate] = {
-            id(each): each for each in self._keys_to_update
-        }
-        queue: List[KeyUpdate] = []
-        try:
-            unique_suffix = generate_unique_suffix()
-            for k in left.widgets:
-                if k in self.widgets:
-                    self.update_widget_key(k, f"{k}-{unique_suffix}")
-
-            for update in self._keys_to_update:
-                if id(update) not in restore:
-                    queue.append(update._replace(supersedes=True))
-                elif update.old_key in left.widgets and update.new_key in left.widgets:
-                    suffixed = update._replace(
-                        new_key=f"{update.new_key}-{unique_suffix}"
-                    )
-                    restore[id(suffixed)] = update
-                    queue.append(suffixed)
-                else:
-                    queue.append(update)
-            self._keys_to_update = queue
-
-            if queue:
-                self.commit_widget_key_updates()
-        except Exception:
-            self._keys_to_update = [
-                restore[id(each)]
-                for each in self._keys_to_update
-                if id(each) in restore
-            ]
-            raise
 
     def _from_merged(self, stream: bytes) -> PdfWrapper:
         """
@@ -2087,7 +1981,7 @@ class PdfWrapper:
 
 class MergeResult(NamedTuple):
     """
-    The result of `PdfArray.merge_forms`.
+    The result of `PdfArray.merge`.
 
     Attributes:
         pdf (PdfWrapper): The merged PDF, a new wrapper.
@@ -2104,10 +1998,10 @@ class PdfArray(list):
     """
     A specialized list subclass designed to hold PdfWrapper objects.
 
-    When sliced, this list automatically merges the contained PdfWrapper
-    objects using the PdfWrapper.__add__ method, returning a single
-    merged PdfWrapper object. If the slice is empty, it returns None.
-    For non-slice indexing, it behaves like a standard list.
+    When sliced, this list merges the PdfWrapper objects of the slice,
+    returning only the merged PdfWrapper. If the slice is empty, it returns
+    None, and if it has one item, that item. For non-slice indexing, it
+    behaves like a standard list.
     """
 
     def __getitem__(self, key: Any) -> list | Any:
@@ -2115,7 +2009,10 @@ class PdfArray(list):
         Retrieves an item or a slice of items from the list.
 
         If the key is a slice, it merges the PdfWrapper objects in the slice
-        and returns a single merged PdfWrapper.
+        and returns the merged PdfWrapper. Unlike `merge`, which also compares
+        root names, it renames only the fields whose key an earlier item has,
+        by the last part of their own name, so pages of one form that share a
+        root field keep their other names.
         If the key is an index, it returns the PdfWrapper at that index.
 
         Args:
@@ -2124,61 +2021,29 @@ class PdfArray(list):
         Returns:
             PdfWrapper | list | Any: A single merged PdfWrapper if sliced,
                                           or the item at the index if indexed.
+
+        Raises:
+            InvalidInputError: If a slice's items can't be merged, as for `merge`.
         """
 
         if isinstance(key, slice):
-            result = None
             wrappers = super().__getitem__(key)
-            for each in wrappers:
-                if not result:
-                    result = each
-                else:
-                    result += each
-
-            return result
+            if len(wrappers) > 1:
+                merged = PdfArray(wrappers)._merge("rename", keys_only=True)  # noqa: SLF001
+                return merged.pdf
+            return wrappers[0] if wrappers else None
         return super().__getitem__(key)
 
-    def merge(self) -> Any:
-        """
-        Merges all PdfWrapper objects in the list into a single new PdfWrapper.
-
-        This method uses a pairwise merging strategy to combine all PdfWrapper
-        objects contained in the list into one. An empty array returns a new empty
-        PdfWrapper. The result is never one of the contained wrappers: when merging
-        would return an input unchanged, such as for a one-item array or when the
-        other wrappers are empty, an independent copy of that wrapper is returned
-        instead, including its user parameters, widget settings, and custom fonts.
-        Fields are renamed as by `PdfWrapper.__add__`, which changes the wrappers
-        in the list; `merge_forms` doesn't.
-
-        Returns:
-            Any: A single new merged PdfWrapper object.
-
-        Raises:
-            InvalidInputError: If an item isn't a `PdfWrapper`. It is also a `TypeError`.
-        """
-
-        _check_wrappers(list(self), "PdfArray")
-        if not self:
-            return PdfWrapper()
-
-        result = (
-            generic_merge(list(self), lambda x, y: x + y) if len(self) > 1 else self[0]
-        )
-        if any(result is each for each in self):
-            result = result._copy()  # noqa: SLF001 # pylint: disable=W0212
-
-        return result
-
-    def merge_forms(self, collisions: str = "rename") -> MergeResult:
+    def merge(self, collisions: str = "rename") -> MergeResult:
         """
         Merges all PdfWrapper objects in the list into a new PdfWrapper, naming
         fields predictably.
 
-        Unlike `merge`, the wrappers in the list don't change: queued widget
-        changes are applied to copies, so the result has them and the wrappers
-        keep them queued, and queued key updates aren't committed. The
-        wrappers that aren't empty must all use full widget names or all not.
+        The wrappers in the list don't change: queued widget changes are
+        applied to copies, so the result has them and the wrappers keep them
+        queued, and queued key updates aren't committed. The wrappers that
+        aren't empty must all use full widget names or all not. Links to
+        internal pages keep pointing to the same pages in the merged PDF.
 
         A field of a wrapper collides when an earlier wrapper has its key, or
         a root field with its name. Below a root field without a name, the
@@ -2203,11 +2068,11 @@ class PdfArray(list):
         lists a collision that renaming an earlier wrapper would avoid.
 
         Empty wrappers are skipped. The result uses the user parameters and
-        custom fonts of the first wrapper that isn't empty, as merging with `+`
-        does. As with `+`, merging two or more wrappers that aren't empty can
-        drop fields without a widget on a page, such as a root field without
-        one. An empty list gives an empty wrapper, and a list with one wrapper
-        that isn't empty an independent copy of it.
+        custom fonts of the first wrapper that isn't empty. Merging two or
+        more wrappers that aren't empty can drop fields without a widget on a
+        page, such as a root field without one. An empty list gives an empty
+        wrapper, and a list with one wrapper that isn't empty an independent
+        copy of it.
 
         Args:
             collisions (str): "rename" to rename colliding fields, or "error" to
@@ -2231,10 +2096,26 @@ class PdfArray(list):
                 it has no part to rename. It is also a `ValueError`.
         """
 
-        _check_wrappers(list(self), "PdfArray")
-        MERGE_COLLISIONS_RULE.check(
-            collisions, "PdfArray.merge_forms argument 'collisions'"
-        )
+        MERGE_COLLISIONS_RULE.check(collisions, "PdfArray.merge argument 'collisions'")
+        return self._merge(collisions)
+
+    def _merge(self, collisions: str, keys_only: bool = False) -> MergeResult:
+        """
+        Merges the wrappers, as `merge` describes.
+
+        Args:
+            collisions (str): "rename" or "error".
+            keys_only (bool): Whether only keys collide, not root names, as for
+                a slice. Defaults to False.
+
+        Returns:
+            MergeResult: The merged PDF and the keys in it.
+        """
+
+        for i, each in enumerate(self):
+            if not isinstance(each, PdfWrapper):
+                msg = f"PdfArray item {i} must be a PdfWrapper, not {type(each).__name__}."
+                raise InvalidInputTypeError(msg)
         if not self:
             return MergeResult(PdfWrapper(), [])
 
@@ -2245,7 +2126,7 @@ class PdfArray(list):
         for i in filled:
             if getattr(self[i], "use_full_widget_name") != use_full_widget_name:
                 msg = (
-                    f"PdfArray.merge_forms needs one use_full_widget_name, but "
+                    f"PdfArray.merge needs one use_full_widget_name, but "
                     f"item {filled[0]} has {use_full_widget_name} and item {i} "
                     f"has {not use_full_widget_name}."
                 )
@@ -2261,18 +2142,18 @@ class PdfArray(list):
         ]
         streams = [each._read() for each in read]  # noqa: SLF001
         renamed = rename_collisions(
-            streams, use_full_widget_name, rename=collisions == "rename"
+            streams, use_full_widget_name, collisions == "rename", keys_only
         )
         if collisions == "error" and any(renamed.collisions):
             msg = (
-                "PdfArray.merge_forms argument 'collisions' is 'error', but "
+                "PdfArray.merge argument 'collisions' is 'error', but "
                 "fields collide with an earlier input's: "
                 f"{_describe_by_input(renamed.collisions)}."
             )
             raise InvalidOperationValueError(msg)
         if any(renamed.unrenamable):
             msg = (
-                "PdfArray.merge_forms can't rename a name or key with only "
+                "PdfArray.merge can't rename a name or key with only "
                 "periods, but these collide with an earlier input's: "
                 f"{_describe_by_input(renamed.unrenamable)}."
             )
@@ -2304,31 +2185,6 @@ def _describe_by_input(names: List[List[str]]) -> str:
         for i, each in enumerate(names)
         if each
     )
-
-
-def _check_wrappers(value: Any, subject: str) -> None:
-    """
-    Checks that a value is a `PdfWrapper` or a sequence of them, for merging.
-
-    Args:
-        value (Any): The value.
-        subject (str): What the value is, for errors.
-
-    Raises:
-        InvalidInputError: If it isn't. It is also a `TypeError`.
-    """
-    if isinstance(value, PdfWrapper):
-        return
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        msg = (
-            f"{subject} must be a PdfWrapper or a sequence of them, "
-            f"not {type(value).__name__}."
-        )
-        raise InvalidInputTypeError(msg)
-    for i, each in enumerate(value):
-        if not isinstance(each, PdfWrapper):
-            msg = f"{subject} item {i} must be a PdfWrapper, not {type(each).__name__}."
-            raise InvalidInputTypeError(msg)
 
 
 def _check_keys(keys: Any, subject: str) -> list:

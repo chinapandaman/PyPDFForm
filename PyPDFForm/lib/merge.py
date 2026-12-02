@@ -2,13 +2,17 @@
 """
 Renames the fields of PDFs that are merged, so that their names don't collide.
 
-`PdfArray.merge_forms` merges the PDFs that `rename_collisions` returns. A
+`PdfArray.merge` merges the PDFs that `rename_collisions` returns. A
 field of a PDF collides when an earlier PDF has its key, or an outermost field
 with its name. The first part between periods of a colliding key or name that
 isn't empty, such as `a` of `a.x`, is then replaced by `<part>-<n>` wherever it
 is a part of a field name of the PDF. `n` counts the PDFs that rename the part,
 so the first of them gets `<part>-1` and the next `<part>-2`, skipping a new
 name that is already a part of a name or key of a PDF.
+
+A slice of a `PdfArray`, such as pages of one form, is compared by key only,
+since its pages can share an outermost field, and only the names of the fields
+with a colliding key are replaced.
 """
 
 from io import BytesIO
@@ -27,6 +31,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
 from .constants import AcroForm, Annots, Fields, Kids, Parent, Subtype, T, Widget
+from .patterns import get_widget_field, get_widget_key, update_annotation_name
 from .template import get_keyed_widgets, get_widget_positions
 from .utils import get_array, get_dictionary, get_entry, has_name
 
@@ -125,7 +130,10 @@ class _Names:
 
 
 def rename_collisions(
-    streams: Sequence[bytes], use_full_widget_name: bool, rename: bool
+    streams: Sequence[bytes],
+    use_full_widget_name: bool,
+    rename: bool,
+    keys_only: bool = False,
 ) -> RenamedFields:
     """
     Renames the fields of PDFs whose names collide with an earlier PDF's.
@@ -141,11 +149,16 @@ def rename_collisions(
     compared with the earlier PDFs as given, so every collision is reported,
     even one that renaming an earlier PDF would avoid.
 
+    With `keys_only`, outermost names aren't compared, so they can be the same
+    in different PDFs, and only the fields with a colliding key are renamed,
+    as `_replace_keys` describes.
+
     Args:
         streams (Sequence[bytes]): The PDFs, in merge order. An empty one has no
             fields.
         use_full_widget_name (bool): Whether the keys are full names.
         rename (bool): Whether to rename the colliding fields.
+        keys_only (bool): Whether to compare only keys. Defaults to False.
 
     Returns:
         RenamedFields: The PDFs, the new keys of their fields, and the names
@@ -162,13 +175,23 @@ def rename_collisions(
         if stream:
             writer = PdfWriter(BytesIO(stream))
             collisions = _find_collisions(writer, tops, keys, use_full_widget_name)
-            if rename and collisions.parts:
-                _replace(writer, {part: names.give(part) for part in collisions.parts})
+            if rename and collisions.reported:
+                if keys_only:
+                    _replace_keys(
+                        writer, collisions.reported, names, use_full_widget_name
+                    )
+                    # any last part can be replaced, even an empty one
+                    collisions = collisions._replace(unrenamable=[])
+                else:
+                    _replace(
+                        writer, {part: names.give(part) for part in collisions.parts}
+                    )
                 with BytesIO() as f:
                     writer.write(f)
                     renamed = f.getvalue()
 
-            tops |= {_get_name(field) for field in _get_tops(writer)}
+            if not keys_only:
+                tops |= {_get_name(field) for field in _get_tops(writer)}
             new_keys = dict(get_keyed_widgets(writer.pages, use_full_widget_name))
             keys |= {key for key in new_keys.values() if key}
 
@@ -447,3 +470,32 @@ def _replace(writer: PdfWriter, new_names: Dict[str, str]) -> None:
         renamed = ".".join(new_names.get(part, part) for part in name.split("."))
         if has_name(field) and renamed != name:
             field[NameObject(T)] = TextStringObject(renamed)
+
+
+def _replace_keys(
+    writer: PdfWriter, keys: Sequence[str], names: _Names, use_full_widget_name: bool
+) -> None:
+    """
+    Replaces the last part of the names of the fields with the given keys.
+
+    Only the field that each widget with such a key belongs to is renamed, so
+    the fields above and next to it keep their names. The fields of a key get
+    the same new name, which no PDF has, so they keep one key.
+
+    Args:
+        writer (PdfWriter): The PDF.
+        keys (Sequence[str]): The keys.
+        names (_Names): Gives the new names.
+        use_full_widget_name (bool): Whether the keys are full names.
+    """
+    new_names: Dict[str, str] = {}
+    # every key is read before a name is written, since it can change them
+    for widget, key in [
+        (widget, get_widget_key(widget, use_full_widget_name))
+        for widget in _get_page_widgets(writer.pages)
+    ]:
+        if key in keys:
+            parts = _get_name(get_widget_field(widget)).split(".")
+            if key not in new_names:
+                new_names[key] = names.give(key.split(".")[-1])
+            update_annotation_name(widget, ".".join([*parts[:-1], new_names[key]]))

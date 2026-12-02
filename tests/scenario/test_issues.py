@@ -15,7 +15,7 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from PyPDFForm import BlankPage, Fields, PdfWrapper
+from PyPDFForm import BlankPage, Fields, PdfArray, PdfWrapper
 from PyPDFForm.lib.constants import TU, Parent, V
 from PyPDFForm.lib.middleware.radio import Radio
 from PyPDFForm.lib.patterns import get_widget_key, is_unchanged
@@ -618,12 +618,12 @@ def test_merge_sejda_pdf_forms(issue_pdf_directory):
         {"name": "Dan", "dob": "1988-12-30", "note": "test3"},
     ]
 
-    obj = PdfWrapper(need_appearances=True)
-
-    for i in range(3):
-        obj += PdfWrapper(
+    obj, _ = PdfArray(
+        PdfWrapper(
             os.path.join(issue_pdf_directory, "PPF-884.pdf"), need_appearances=True
-        ).fill(data[i])
+        ).fill(each)
+        for each in data
+    ).merge()
 
     result = PdfReader(BytesIO(obj.read()))
 

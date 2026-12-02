@@ -50,7 +50,7 @@ def test_extract_pages(static_pdfs, expect_pdf):
 def test_merge(static_pdfs, pdf_samples, expect_pdf):
     pdf_one = PdfWrapper(os.path.join(pdf_samples, "dummy.pdf"))
     pdf_two = PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf"))
-    merged = pdf_one + pdf_two
+    merged, _ = PdfArray([pdf_one, pdf_two]).merge()
 
     expect_pdf(merged.read())
 
@@ -58,29 +58,12 @@ def test_merge(static_pdfs, pdf_samples, expect_pdf):
 def test_reorg_pages(static_pdfs, pdf_samples, expect_pdf):
     pdf_one = PdfWrapper(os.path.join(pdf_samples, "dummy.pdf"))
     pdf_two = PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf"))
-    merged = pdf_two.pages[0] + pdf_one + pdf_two.pages[1:]
+    merged, _ = PdfArray([pdf_two.pages[0], pdf_one, pdf_two.pages[1:]]).merge()
 
     expect_pdf(merged.read())
 
 
-def test_merge_using_pdf_array(static_pdfs, pdf_samples, expected_pdfs, expect_pdf):
-    expected_path = os.path.join(
-        expected_pdfs, "doc_examples", "lib", "test_utils", "test_merge.pdf"
-    )
-
-    pdfs = PdfArray(
-        [
-            PdfWrapper(os.path.join(pdf_samples, "dummy.pdf")),
-            PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf")),
-            # can get very large
-        ]
-    )
-    merged = pdfs.merge()
-
-    expect_pdf(merged.read(), same_as=expected_path)
-
-
-def test_merge_forms(static_pdfs, assert_page_ownership):
+def test_merge_duplicate_names(static_pdfs, assert_page_ownership):
     pdfs = PdfArray(
         [
             PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf")).fill(
@@ -91,7 +74,7 @@ def test_merge_forms(static_pdfs, assert_page_ownership):
             ),
         ]
     )
-    merged, names = pdfs.merge_forms()
+    merged, names = pdfs.merge()
 
     assert names[1]["test"] == "test-1"
     reopened = PdfWrapper(merged.read())

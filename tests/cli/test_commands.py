@@ -10,8 +10,8 @@ from pypdf.generic import NameObject
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm.cli.root import cli_app
 from PyPDFForm.cli.common import load_data_file
+from PyPDFForm.cli.root import cli_app
 from PyPDFForm.cli.schemas.update import RENAME_SCHEMA
 from PyPDFForm.lib.constants import (
     DA,
@@ -128,7 +128,7 @@ def test_cli_merge_names_of_field_without_name(
     result = CliRunner().invoke(
         cli_app,
         [*options, "create", "merge", str(path), str(path)]
-        + ["-o", str(tmp_path / "output.pdf"), "--collisions", "rename"],
+        + ["-o", str(tmp_path / "output.pdf")],
     )
 
     # without full names, JSON can't name the field, so it is left out; with
@@ -158,8 +158,7 @@ def test_cli_merge_names_of_widget_keys(template_stream, tmp_path, hidden_in_gro
 
     result = CliRunner().invoke(
         cli_app,
-        ["create", "merge", str(path), str(path), "-o", str(output_path)]
-        + ["--collisions", "rename"],
+        ["create", "merge", str(path), str(path), "-o", str(output_path)],
     )
 
     assert result.exit_code == 0, result.output

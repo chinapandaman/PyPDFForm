@@ -139,7 +139,7 @@ def test_pages_keep_only_own_part_of_cross_page_fields(assert_page_ownership):
         (pages[1], page_2_markers),
         (pages[2], page_3_markers),
         (pages[0:2], page_1_markers + page_2_markers),
-        (PdfArray([pages[0], pages[2]]).merge(), page_1_markers + page_3_markers),
+        (PdfArray([pages[0], pages[2]]).merge().pdf, page_1_markers + page_3_markers),
     ):
         stream = selection.read()
         assert get_retained_content(stream, markers) == set(expected)
@@ -569,7 +569,7 @@ def test_clone_paths_keep_page_ownership(
     assert_page_ownership, assert_annotations_preserved
 ):
     template = build_cross_page_form(page_action=False)
-    merged = PdfWrapper(template) + PdfWrapper(template)
+    merged, _ = PdfArray([PdfWrapper(template), PdfWrapper(template)]).merge()
     for result in (
         PdfWrapper(template).draw([RawElements.RawText("drawn", 1, 100, 100)]),
         PdfWrapper(template).generate_coordinate_grid(),

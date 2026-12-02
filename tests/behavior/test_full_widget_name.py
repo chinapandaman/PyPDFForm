@@ -2,7 +2,7 @@
 
 import pytest
 
-from PyPDFForm import PdfWrapper
+from PyPDFForm import PdfArray, PdfWrapper
 
 
 def test_init(sample_template_with_full_key):
@@ -58,10 +58,9 @@ def test_remove_fields(sample_template_with_full_key, assert_catalog_fields):
 
 
 def test_merge(full_name_forms):
-    left, right = full_name_forms
     originals = [form.read() for form in full_name_forms]
 
-    merged = left + right
+    merged, _ = PdfArray(full_name_forms).merge()
 
     expected = {"left": "left value", "right": "right value"}
     assert merged.use_full_widget_name
@@ -77,9 +76,10 @@ def test_merge_collision(full_name_forms):
     right = PdfWrapper(left.read(), use_full_widget_name=True)
     originals = (left.read(), right.read())
 
-    with pytest.raises(NotImplementedError):
-        _ = left + right
+    merged, names = PdfArray([left, right]).merge()
 
+    assert names == [{"left": "left"}, {"left": "left-1"}]
+    assert merged.data == {"left": "left value", "left-1": "left value"}
     assert (left.read(), right.read()) == originals
     assert left.data == right.data == {"left": "left value"}
 

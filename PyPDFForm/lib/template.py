@@ -779,15 +779,11 @@ class KeyUpdate(NamedTuple):
         new_key (str): Its new key.
         widget_index (int): Which widget with the key to rename, counted as
             `count_widget_occurrences` counts them. A radio group ignores it.
-        supersedes (bool): Whether the rename replaces the other queued
-            renames of the field it renames, rather than conflicting with
-            them, as the collision renames of `PdfWrapper.__add__` do.
     """
 
     old_key: str
     new_key: str
     widget_index: int
-    supersedes: bool = False
 
 
 class _Rename(NamedTuple):
@@ -874,9 +870,8 @@ def _apply_widget_key_updates(
     checkbox with the short name of the group, keeps it, as for filling.
     A name is written to the widget's field, as `update_annotation_name`
     does, so widgets of one field that different indices select, such as the
-    kids of a named field, must get the same new key, unless an update that
-    supersedes others renames the field, as `_resolve_field_renames`
-    describes.
+    kids of a named field, must get the same new key, as
+    `_check_one_key_per_field` describes.
     Every annotation is matched by its key before any name is written, so a
     field whose name a widget's rename already changed, such as the parent of
     a radio group's options, is renamed once, and fields can swap their keys.
@@ -894,9 +889,9 @@ def _apply_widget_key_updates(
             can differ from the type of the widget the old key gives access to.
 
     Raises:
-        InvalidInputError: If updates of different indices of a key that
-            don't supersede others give widgets of one field different new
-            keys. Nothing is written. It is also a `ValueError`.
+        InvalidInputError: If updates of different indices of a key give
+            widgets of one field different new keys. Nothing is written. It
+            is also a `ValueError`.
     """
     lookup: Dict[str, Dict[Optional[int], int]] = {}
     for position, update in enumerate(updates):
@@ -937,7 +932,7 @@ def _apply_widget_key_updates(
                 position = lookup[key][index]
                 renames.append(_Rename(annot, position, updates[position], index, kind))
 
-    renames = _resolve_field_renames(renames)
+    _check_one_key_per_field(renames)
 
     # written once every key is read, since widgets can share the field whose
     # name is written, such as a radio group's options
@@ -948,54 +943,32 @@ def _apply_widget_key_updates(
     return [(updates[i].old_key, updates[i].new_key, kinds[i]) for i in sorted(kinds)]
 
 
-def _resolve_field_renames(renames: List[_Rename]) -> List[_Rename]:
+def _check_one_key_per_field(renames: List[_Rename]) -> None:
     """
-    Resolves the renames of each field to one new key.
+    Checks that the renames of each field give it one new key.
 
     A name is written to the widget's field, as `update_annotation_name`
     does, so when updates of different indices select widgets of one field,
     such as the kids of a named field, only one of their new keys could be
-    kept. A field has one key, so such updates are of the same old key. The
-    last update queued that supersedes others, such as a collision rename of
-    `PdfWrapper.__add__`, replaces the other updates of the field it renames.
-    The other updates of a field must give it one new key.
+    kept. A field has one key, so such updates are of the same old key.
 
     Args:
         renames (List[_Rename]): The widgets matched, in page order.
 
-    Returns:
-        List[_Rename]: The renames to make.
-
     Raises:
-        InvalidInputError: If updates that don't supersede others give
-            widgets of one field different new keys. It is also a
-            `ValueError`.
+        InvalidInputError: If updates give widgets of one field different new
+            keys. It is also a `ValueError`.
     """
-    by_field: Dict[int, List[_Rename]] = {}
+    by_field: Dict[int, _Rename] = {}
     for rename in renames:
         # dictionaries are recognized by identity, as `get_widget_key` does
-        by_field.setdefault(id(get_widget_field(rename.annot)), []).append(rename)
-
-    resolved = []
-    for field_renames in by_field.values():
-        # the last superseding update queued replaces the field's others
-        last = max(
-            (each.position for each in field_renames if each.update.supersedes),
-            default=None,
-        )
-        if last is not None:
-            field_renames = [each for each in field_renames if each.position == last]
-
-        first = field_renames[0]
-        for each in field_renames:
-            if each.update.new_key != first.update.new_key:
-                msg = (
-                    f"{each.kind.__name__} field '{each.update.old_key}' has "
-                    f"widgets {first.widget_index} and {each.widget_index} in "
-                    "one field, so update_widget_key argument 'new_key' can't "
-                    f"be both '{first.update.new_key}' and '{each.update.new_key}'."
-                )
-                raise InvalidInputValueError(msg)
-        resolved.extend(field_renames)
-
-    return resolved
+        field = id(get_widget_field(rename.annot))
+        first = by_field.setdefault(field, rename)
+        if rename.update.new_key != first.update.new_key:
+            msg = (
+                f"{rename.kind.__name__} field '{rename.update.old_key}' has "
+                f"widgets {first.widget_index} and {rename.widget_index} in "
+                "one field, so update_widget_key argument 'new_key' can't "
+                f"be both '{first.update.new_key}' and '{rename.update.new_key}'."
+            )
+            raise InvalidInputValueError(msg)
