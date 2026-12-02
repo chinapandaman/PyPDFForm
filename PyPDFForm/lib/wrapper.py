@@ -321,7 +321,8 @@ class PdfWrapper:
         Field-name conflicts are resolved by adding a unique suffix to names in the right-hand
         wrapper. Renames are committed only when queued, modifying that wrapper. A suffix rename
         replaces the renames pending on that wrapper for the field it renames, while its pending
-        renames of other fields are made. The result uses
+        renames of other fields are made. If committing the renames raises, that wrapper is left
+        as it was, with only the renames pending before the merge queued. The result uses
         the left-hand wrapper's user parameters and inherits its registered custom fonts. Links
         to internal pages keep pointing to the same pages in the merged PDF. When either wrapper
         is empty, the other one is returned itself, not a copy. `PdfArray.merge_forms` merges
@@ -355,17 +356,23 @@ class PdfWrapper:
         if not other or not other._read():
             return self
 
-        unique_suffix = generate_unique_suffix()
-        for k in self.widgets:
-            if k in other.widgets:
-                other.update_widget_key(k, f"{k}-{unique_suffix}")
-                # it replaces pending renames of the field it renames
-                other._keys_to_update[-1] = other._keys_to_update[-1]._replace(
-                    supersedes=True
-                )
+        # the suffix renames take part only in this merge's commit
+        pending = list(other._keys_to_update)
+        try:
+            unique_suffix = generate_unique_suffix()
+            for k in self.widgets:
+                if k in other.widgets:
+                    other.update_widget_key(k, f"{k}-{unique_suffix}")
+                    # it replaces pending renames of the field it renames
+                    other._keys_to_update[-1] = other._keys_to_update[-1]._replace(
+                        supersedes=True
+                    )
 
-        if other._keys_to_update:
-            other.commit_widget_key_updates()
+            if other._keys_to_update:
+                other.commit_widget_key_updates()
+        except Exception:
+            other._keys_to_update = pending
+            raise
 
         return self._from_merged(merge_pdfs([self._read(), other._read()]))
 

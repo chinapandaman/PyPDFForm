@@ -7,7 +7,7 @@ import pytest
 from PyPDFForm import InvalidInputError, PdfArray, PdfWrapper
 from PyPDFForm.lib.constants import DA, UNIQUE_SUFFIX_LENGTH, T, V
 from PyPDFForm.lib.template import get_widgets_by_page
-from tests.support.builders import under_parents, with_split_widgets
+from tests.support.builders import text_fields, under_parents, with_split_widgets
 from tests.support.checks import assert_error_category, get_widget_states
 
 
@@ -172,6 +172,29 @@ def test_merge_with_pending_rename_by_index(
     for keys in (right.widgets, merged.widgets):
         assert ("manual" in keys) is kept
     assert {key, suffixed} <= set(merged.widgets)
+
+
+def test_merge_restores_pending_renames_when_commit_fails(template_stream):
+    left = PdfWrapper(text_fields(["test"]))
+    # "test" is one field with two widgets
+    right = PdfWrapper(with_split_widgets(template_stream, "test", 2))
+    output = right.read()
+    # a text field can't take the key of a checkbox, so committing raises
+    right.update_widget_key("test_2", "check")
+
+    with pytest.raises(InvalidInputError):
+        _ = left + right
+
+    assert right.read() == output
+    # the collision rename of "test" isn't queued anymore, so it doesn't
+    # replace a rename queued after the merge
+    right.update_widget_key("test_2", "corrected")
+    right.update_widget_key("test", "manual", 1)
+    right.commit_widget_key_updates()
+
+    assert {"corrected", "manual"} <= set(right.widgets)
+    assert not any(each.startswith("test-") for each in right.widgets)
+    assert len(get_widget_states(right.read(), "manual")) == 2
 
 
 @pytest.mark.parametrize("version", ["1.7", "2.0"])
