@@ -534,8 +534,9 @@ class ClonePlan:
             name = _get_entry(field, T)
             if name is not None:
                 if self._get_full_name is not None:
-                    full_name = field_label(self._get_full_name(field))
-                    error.full_name_message = f"{full_name}: {error}"
+                    # before the message names the field by its name
+                    full_label = field_label(self._get_full_name(field))
+                    error.full_name_message = f"{full_label}: {error}"
                 name_field(error, field_label(name))
             raise
         self._original_kids[id(field)] = kids

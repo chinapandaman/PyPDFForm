@@ -446,14 +446,7 @@ class PdfWrapper:
         self._available_fonts_loaded = False
         stream = self._read()
         full_widget_keys = getattr(self, "use_full_widget_name")
-        new_widgets = (
-            build_widgets(
-                stream,
-                full_widget_keys,
-            )
-            if stream
-            else {}
-        )
+        new_widgets = build_widgets(stream, full_widget_keys) if stream else {}
         for k, v in new_widgets.items():
             if k in self.widgets and k not in repointed:
                 new_widgets[k] = self.widgets[k]

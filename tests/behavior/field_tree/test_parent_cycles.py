@@ -264,8 +264,8 @@ def test_pages_with_radio_group_in_parent_cycle(
         assert name in obj.widgets
         with pytest.raises(
             ValueError,
-            match=f"^Field '{name}': Cannot copy page 1: the /Parent chain of the "
-            "field has a cycle",
+            match=f"^Field '{re.escape(name)}': Cannot copy page 1: the /Parent "
+            "chain of the field has a cycle",
         ):
             obj.pages  # noqa: B018 # pylint: disable=W0104
         assert obj.read() == original
