@@ -157,6 +157,32 @@ def with_actions(stream, add):
             return f.getvalue()
 
 
+def with_named_targets(stream, *targets):
+    # adds a link to the first page for each item, a name or a list of names:
+    # a Hide action for a name, and a ResetForm action for a list
+    with Pdf.open(BytesIO(stream)) as pdf:
+        for each in targets:
+            action = (
+                Dictionary(S=Name.Hide, T=String(each))
+                if isinstance(each, str)
+                else Dictionary(
+                    S=Name.ResetForm, Fields=Array([String(name) for name in each])
+                )
+            )
+            pdf.pages[0].Annots.append(
+                pdf.make_indirect(
+                    Dictionary(
+                        Type=Name.Annot,
+                        Subtype=Name.Link,
+                        Rect=[10, 10, 20, 20],
+                        A=action,
+                    )
+                )
+            )
+
+        return save(pdf)
+
+
 def build_action(spec, test):
     # spec is (label, following): "reset" names only test, any other label is
     # the JavaScript of the action, and following is None, a spec, or a list

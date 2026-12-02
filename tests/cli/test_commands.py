@@ -4,7 +4,7 @@ import json
 from io import BytesIO
 
 import pytest
-from pikepdf import Array, Pdf
+from pikepdf import Array, Dictionary, Name, Pdf, String
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject
 from typer.testing import CliRunner
@@ -19,6 +19,8 @@ from PyPDFForm.lib.constants import (
     T,
 )
 from tests.support.builders import (
+    get_field,
+    save,
     with_catalog_extras,
     without_default_appearance,
     without_test_name,
@@ -26,6 +28,7 @@ from tests.support.builders import (
 from tests.support.checks import (
     assert_cli_error,
     describe_catalog,
+    get_named_targets,
     without_duplicate_keys,
 )
 
@@ -175,6 +178,39 @@ def test_cli_merge_names_of_widget_keys(template_stream, tmp_path, hidden_in_gro
     assert {"submit_button", "submit_button-1"} <= set(roots)
     assert "hidden_business_id" not in roots
     assert hidden == (["12345", "12345"] if hidden_in_group else [])
+
+
+@pytest.mark.cli_test
+def test_cli_extract_keeps_action_targets(template_stream, tmp_path):
+    # the field "shared" has a widget on each page, and the second page resets
+    # it, so its widget and the action's target get the same new name
+    source = PdfWrapper(template_stream)
+    with Pdf.open(BytesIO(source.read())) as pdf:
+        kids = [get_field(pdf, "test"), get_field(pdf, "test_2")]
+        shared = pdf.make_indirect(
+            Dictionary({"/T": String("shared"), "/FT": Name.Tx, "/Kids": Array(kids)})
+        )
+        for kid in kids:
+            del kid["/T"]
+            kid.Parent = shared
+        pdf.Root.AcroForm.Fields = Array(
+            [each for each in pdf.Root.AcroForm.Fields if each not in kids] + [shared]
+        )
+        kids[1].A = Dictionary(S=Name.ResetForm, Fields=Array([String("shared")]))
+        path = tmp_path / "input.pdf"
+        path.write_bytes(save(pdf))
+    output_path = tmp_path / "output.pdf"
+
+    result = CliRunner().invoke(
+        cli_app,
+        ["--use-full-widget-name", "create", "extract", str(path)]
+        + ["--start", "1", "--end", "2", "-o", str(output_path)],
+    )
+
+    assert result.exit_code == 0, result.output
+    keys = PdfWrapper(str(output_path), use_full_widget_name=True).widgets
+    assert {"shared", "shared-1"} <= set(keys)
+    assert get_named_targets(output_path.read_bytes()) == [["shared-1"]]
 
 
 @pytest.mark.cli_test

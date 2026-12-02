@@ -25,6 +25,7 @@ from contextlib import contextmanager
 from copy import copy, deepcopy
 from dataclasses import asdict
 from functools import lru_cache
+from io import StringIO
 from os import PathLike
 from typing import (
     TYPE_CHECKING,
@@ -333,8 +334,10 @@ class PdfWrapper:
         Args:
             pending (bool): Whether queued widget changes stay queued on the copy,
                 which starts from the stored stream, so this wrapper doesn't
-                change. Otherwise they are committed to this wrapper first, as
-                `read()` does. Defaults to False.
+                change. A queued script that is a readable object is read, so
+                that each wrapper has its text. Otherwise the changes are
+                committed to this wrapper first, as `read()` does. Defaults to
+                False.
 
         Returns:
             PdfWrapper: The copied `PdfWrapper` object.
@@ -349,12 +352,28 @@ class PdfWrapper:
                 if each[0] != "title"
             },
         )
+        if pending:
+            # applying a script reads its object, which can be read only once,
+            # so the queue gets a new one, which is copied below
+            for widget in self.widgets.values():
+                widget.hooks_to_trigger = [
+                    (
+                        hook,
+                        StringIO(fp_or_f_obj_or_f_content_to_content(value))
+                        if readable(value)
+                        else value,
+                    )
+                    for hook, value in widget.hooks_to_trigger
+                ]
         result.widgets = deepcopy(
             self.widgets,
             {
                 id(value): value
                 for widget in self.widgets.values()
-                for value in vars(widget).values()
+                for value in (
+                    *vars(widget).values(),
+                    *vars(widget)["_committed_values"].values(),
+                )
                 if readable(value)
             },
         )
@@ -1752,8 +1771,9 @@ class PdfWrapper:
         field, such as the kids of a named field, share its name, so they must be given the same new
         key. Once every queued rename is made, a new key must not be the key of fields of different
         types, since a key gives access only to the field that comes last; fields of one type can
-        share a key, and fields can swap their keys. If committing raises, the PDF, widgets, and
-        queue are restored.
+        share a key, and fields can swap their keys. Form actions that name a renamed field get its
+        new name, but JavaScript doesn't. If committing raises, the PDF, widgets, and queue are
+        restored.
 
         Returns:
             PdfWrapper: The PdfWrapper object.
@@ -2007,9 +2027,9 @@ class PdfArray(list):
 
         If the key is a slice, it merges the PdfWrapper objects in the slice
         and returns the merged PdfWrapper. Unlike `merge`, which also compares
-        root names, it renames only the fields whose key an earlier item has,
-        by the last part of their own name, so pages of one form that share a
-        root field keep their other names.
+        root names, it renames only the fields whose key or full name an
+        earlier item has, by the last part of their own name, so pages of one
+        form that share a root field keep their other names.
         If the key is an index, it returns the PdfWrapper at that index.
 
         Args:
@@ -2042,23 +2062,24 @@ class PdfArray(list):
         aren't empty must all use full widget names or all not. Links to
         internal pages keep pointing to the same pages in the merged PDF.
 
-        A field of a wrapper collides when an earlier wrapper has its key, or
-        a root field with its name. Below a root field without a name, the
-        outermost fields with one count as root fields, and so do the root
-        fields of the widgets on the pages, so every full name in the result
-        is unique.
+        A field of a wrapper collides when an earlier wrapper has its key, a
+        root field with its name, or a field with its full name. Below a root
+        field without a name, the outermost fields with one count as root
+        fields, and so do the root fields of the widgets on the pages, so
+        every full name in the result is unique.
 
         Colliding fields are renamed: the first part between periods of a
-        colliding key or root name that isn't empty, such as `a` of `a.x` or
-        `x` of `.x`, is replaced by `<part>-<n>` wherever it is a part of a
-        field name of the wrapper. The fields below a renamed root field move
+        colliding key or name that isn't empty, such as `a` of `a.x` or `x`
+        of `.x`, is replaced by `<part>-<n>` wherever it is a part of a field
+        name of the wrapper. Form actions that name a renamed field get its
+        new name, but JavaScript doesn't. The fields below a renamed root field move
         with it, and the fields that a key reaches keep one key. `n` counts
         the wrappers that rename the part, so the first of them gets
         `<part>-1` and the next `<part>-2`, skipping a number that would give
         a part of a name or key that a wrapper has, such as `a-1` of a field
-        named `a-1.x`, so no new key is one that a wrapper has. A field without a name keeps it,
-        and a colliding key or root name with only periods, such as `.`, can't
-        be renamed.
+        named `a-1.x`, so no new key is one that a wrapper has. A field
+        without a name keeps it, and a colliding key or name with only
+        periods, such as `.`, can't be renamed.
 
         With `fail_on_duplicate_names`, a collision raises instead. Each
         wrapper is compared with the earlier wrappers as they are, so the
@@ -2088,10 +2109,11 @@ class PdfArray(list):
             InvalidOperationError: If `fail_on_duplicate_names` is True and
                 fields collide. The error lists the colliding keys of each wrapper,
                 then the colliding root names that aren't the start of one of
-                them, and is also a `ValueError`.
+                them and the other colliding full names, and is also a
+                `ValueError`.
             UnsupportedFeatureError: If fields are renamed and a colliding
-                key or root name has only periods, such as `.`, so it has no
-                part to rename. It is also a `ValueError`.
+                key or name has only periods, such as `.`, so it has no part
+                to rename. It is also a `ValueError`.
         """
 
         Boolean().check(
@@ -2109,8 +2131,8 @@ class PdfArray(list):
         Args:
             fail_on_duplicate_names (bool): Whether to raise when fields
                 collide, rather than renaming them. Defaults to False.
-            keys_only (bool): Whether only keys collide, not root names, as for
-                a slice. Defaults to False.
+            keys_only (bool): Whether only the keys and full names of widgets
+                collide, not root names, as for a slice. Defaults to False.
 
         Returns:
             MergeResult: The merged PDF and the keys in it.

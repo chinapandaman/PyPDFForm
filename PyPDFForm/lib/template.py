@@ -45,6 +45,7 @@ from .errors import (
     name_field,
     naming_field,
 )
+from .field_tree import keep_action_targets
 from .middleware import WIDGET_TYPES
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
@@ -818,7 +819,8 @@ def update_widget_keys(
     Non-radio widgets use the occurrence index to disambiguate duplicate
     field names, so each widget of a key can be given its own new key. Radio
     widgets update every option of the radio group, as
-    `_apply_widget_key_updates` describes.
+    `_apply_widget_key_updates` describes. Form actions that name a renamed
+    field get its new name, as `keep_action_targets` describes.
 
     Args:
         template (bytes): The PDF template to update.
@@ -838,7 +840,8 @@ def update_widget_keys(
     """
     out = PdfWriter(BytesIO(template))
 
-    renamed = _apply_widget_key_updates(out, widgets, updates)
+    with keep_action_targets(out):
+        renamed = _apply_widget_key_updates(out, widgets, updates)
 
     with BytesIO() as f:
         out.write(f)

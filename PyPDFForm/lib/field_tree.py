@@ -4,13 +4,14 @@ Module for maintaining the AcroForm field tree.
 
 It removes form fields by key from page annotations, the field tree, the
 calculation order, and the form actions that name them, lists the keys that
-removal can match, and detaches fields and widgets from the tree. It also
-shares widget annotations and parent fields stored inline, as earlier versions
+removal can match, and detaches fields and widgets from the tree. While fields
+are renamed, it keeps the form actions that name them in sync. It also shares widget annotations and parent fields stored inline, as earlier versions
 of PyPDFForm could save them, with their copies in the field tree, so that a
 page and the field tree refer to one object.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from functools import lru_cache
 from io import BytesIO
 from typing import Dict, List, NamedTuple, Optional, TypeGuard, cast
@@ -22,6 +23,7 @@ from pypdf.generic import (
     IndirectObject,
     NameObject,
     NullObject,
+    TextStringObject,
 )
 
 from .constants import (
@@ -349,13 +351,108 @@ def _get_field_names(writer: PdfWriter) -> set:
     for page in writer.pages:
         for annot in get_array(page, Annots):
             widget = annot.get_object()
-            if is_widget_annotation(widget) and (name := _get_full_name(widget)):
+            if is_widget_annotation(widget) and (name := get_full_name(widget)):
                 result.add(name)
 
     return result
 
 
-def _get_full_name(obj: DictionaryObject) -> str:
+def get_page_widgets(pages: Sequence) -> List[DictionaryObject]:
+    """
+    Gets the widget annotations of a PDF's pages.
+
+    Args:
+        pages (Sequence): The pages, such as a `PdfWriter`'s.
+
+    Returns:
+        List[DictionaryObject]: The annotations that `is_widget_annotation`
+            accepts, in page order.
+    """
+    return [
+        annot
+        for page in pages
+        for annot in (each.get_object() for each in get_array(page, Annots))
+        if is_widget_annotation(annot)
+    ]
+
+
+def get_fields(pdf: PdfReader | PdfWriter) -> List[DictionaryObject]:
+    """
+    Gets the fields and widgets of a PDF.
+
+    These are the fields in the AcroForm's `/Fields` and below them, and the
+    widgets on the pages and the fields above them, each once.
+
+    Args:
+        pdf (PdfReader | PdfWriter): The PDF.
+
+    Returns:
+        List[DictionaryObject]: The fields and widgets.
+    """
+    acroform = get_dictionary(pdf.root_object, AcroForm)
+    pending = list(get_array(acroform, Fields)) if acroform is not None else []
+    pending.extend(get_page_widgets(pdf.pages))
+
+    result: Dict[int, DictionaryObject] = {}
+    while pending:
+        obj = pending.pop().get_object()
+        if isinstance(obj, DictionaryObject) and id(obj) not in result:
+            result[id(obj)] = obj
+            pending.extend(get_array(obj, Kids))
+            parent = get_dictionary(obj, Parent)
+            if parent is not None:
+                pending.append(parent)
+
+    return list(result.values())
+
+
+@contextmanager
+def keep_action_targets(writer: PdfWriter) -> Iterator[None]:
+    """
+    Keeps the form actions of a PDF acting on the same fields while its fields are renamed.
+
+    ResetForm and SubmitForm actions name fields in `/Fields`, and Hide
+    actions in `/T`, by reference or by fully qualified name. When the block
+    ends, a name that a field had before it becomes the field's new name. A
+    name that several fields had becomes the new name of each, so it can
+    become several names. Other names, and references, are kept. An action
+    whose names change gets a new array of targets, so an array shared with
+    other objects is not changed. JavaScript is not changed.
+
+    Args:
+        writer (PdfWriter): The PDF, whose fields the block renames.
+
+    Yields:
+        None: Control returns to the block.
+    """
+    fields = [(field, get_full_name(field)) for field in get_fields(writer)]
+    yield
+
+    # an ordered dict for each old name, whose keys are its new names
+    names: Dict[str, Dict[str, None]] = {}
+    for field, name in fields:
+        names.setdefault(name, {})[get_full_name(field)] = None
+    if all(list(new) == [old] for old, new in names.items()):
+        return
+
+    for action, key, targets in _find_actions(writer.root_object).targets:
+        renamed = []
+        for target in targets:
+            name = target.get_object()
+            # an unknown name stays, as a target that isn't a name does
+            new = list(names.get(name, [name])) if isinstance(name, str) else [name]
+            renamed.extend(
+                [target] if new == [name] else [TextStringObject(each) for each in new]
+            )
+        if renamed != targets:
+            action[NameObject(key)] = (
+                ArrayObject(renamed)
+                if isinstance(action[key], ArrayObject) or len(renamed) > 1
+                else renamed[0]
+            )
+
+
+def get_full_name(obj: DictionaryObject) -> str:
     """
     Gets the fully qualified name of a field or widget from its ancestors.
 

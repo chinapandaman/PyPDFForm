@@ -146,7 +146,7 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 
     The inputs don't change, and [field name changes](style.md#change-field-name) that aren't committed are left out of the merged PDF. The merged PDF uses the settings and registered fonts of the first input that isn't empty. All inputs must either use [full names](basic.md#use-full-name-for-pdf-form-fields) or not; otherwise, an [`InvalidInputError`](basic.md#handle-errors) is raised.
 
-    ???+ note
+    ???+ warning
         Adding `PdfWrapper` objects with `+` is no longer supported. Replace `pdf_one + pdf_two` with `PdfArray([pdf_one, pdf_two]).merge().pdf`.
 === "CLI"
     For CLI merges, pass the input PDFs to `create merge`:
@@ -182,8 +182,10 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 
 * **Skipped names:** A new name is skipped if an input already uses it, even as a part between periods of a longer name, such as `a-1` in `a-1.x`.
 * **Fields inside other fields:** A top-level field with a duplicate name is renamed with the fields below it. With [full names](basic.md#use-full-name-for-pdf-form-fields), `outer.name` becomes `outer-1.name`. Without full names, a field below is renamed too when its own name is a duplicate, so `outer.name` becomes `outer-1.name-1`.
+* **Names with periods:** A field named `a.b` and a field `b` inside `a` have the same full name, so they count as duplicates.
 * **Fields filled together:** A duplicate name is replaced in every field name of that input, also as a part between periods of a name such as `a.x`. So fields that one name fills together stay together.
-* **Slices and extracted page ranges:** Pages joined by a slice, such as `pages[1:]`, or by `create extract` rename a field only if an earlier page has the same key. With full names, `outer.name` becomes `outer.name-1`. Other fields keep their names.
+* **Slices and extracted page ranges:** Pages joined by a slice, such as `pages[1:]`, or by `create extract` rename a field only if an earlier page has the same key or full name. With full names, `outer.name` becomes `outer.name-1`. Other fields keep their names.
+* **Buttons and links that act on fields:** An action that resets, submits, or hides a renamed field by name uses its new name. JavaScript isn't changed.
 * **Fields that can't be renamed:** Fields without a name keep it. Merging raises an [`UnsupportedFeatureError`](basic.md#handle-errors) for a duplicate name made only of periods, such as `.`.
 * **Fields that aren't listed:** Fields that PyPDFForm doesn't give access to, such as push buttons, are renamed by `merge` the same way, but aren't in the returned or printed names.
 * **Fields that can be lost:** Merging two or more PDFs can drop fields that have no widget on a page, such as a top-level field without one.

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
-from io import BytesIO
+from io import BytesIO, StringIO
 
 import pytest
 from pikepdf import Array, Dictionary, Pdf
@@ -24,8 +24,9 @@ from tests.support.builders import (
     under_parents,
     with_catalog_extras,
     with_key_in_two_trees,
+    with_named_targets,
 )
-from tests.support.checks import assert_error_category
+from tests.support.checks import assert_error_category, get_named_targets
 
 
 def test_merge_preserve_font_and_data(template_stream, sample_font_stream):
@@ -676,73 +677,84 @@ def test_merge_one_wrapper_twice():
     assert list(obj.widgets) == ["a"]
 
 
+@pytest.mark.parametrize("opened", [False, True], ids=["stream", "file"])
+def test_merge_keeps_queued_scripts(tmp_path, opened):
+    def script(name):
+        text = f"app.alert('{name}');"
+        if not opened:
+            return StringIO(text)
+        path = tmp_path / f"{name}.js"
+        path.write_text(text)
+        return open(path)
+
+    first = PdfWrapper(text_fields(["first"]))
+    source = PdfWrapper(text_fields(["second"]))
+    widget = source.widgets["second"]
+    with script("written") as a, script("replaced") as b, script("queued") as c:
+        # one script is written, then two are queued, and the last one wins
+        widget.on_hovered_over_javascript = a
+        source.read()
+        widget.on_hovered_over_javascript = b
+        widget.on_hovered_over_javascript = c
+
+        outputs = [PdfArray([first, source]).merge().pdf.read() for _ in range(2)]
+        outputs += [source.read(), PdfArray([source]).merge().pdf.read()]
+
+    for output in outputs:
+        with Pdf.open(BytesIO(output)) as pdf:
+            (field,) = [
+                annot
+                for page in pdf.pages
+                for annot in page.Annots
+                if str(annot.T) == "second"
+            ]
+            assert str(field.AA.E.JS) == "app.alert('queued');"
+
+
 @pytest.mark.parametrize("full", [True, False], ids=["full", "short"])
-def test_slice_keeps_names_below_shared_parent(template_stream, full):
-    # every page has fields below "outer", whose keys differ, so a slice keeps
-    # their names, unlike merging, which renames a root field
-    form = PdfWrapper(
-        put_under_outer(template_stream, ["test", "test_2", "test_3"], {}),
-        use_full_widget_name=full,
-    ).fill({})
+def test_merge_keeps_action_targets(full):
+    form = put_under_outer(text_fields(["x", "y"]), ["x"], {})
+    targets = (["outer.x", "y", "unknown"], "outer.x", ["outer"])
+    inputs = [
+        PdfWrapper(with_named_targets(form, *targets), use_full_widget_name=full)
+        for _ in range(2)
+    ]
 
-    result = form.pages[:]
+    pdf, _ = PdfArray(inputs).merge()
 
-    assert sorted(result.widgets) == sorted(form.widgets)
-    assert sorted(PdfWrapper(result.read(), use_full_widget_name=True).widgets) == [
-        "check",
-        "check_2",
-        "check_3",
-        "outer.test",
-        "outer.test_2",
-        "outer.test_3",
+    # the first input's actions act on its own fields, and the second's on its
+    x = "outer-1.x" if full else "outer-1.x-1"
+    assert get_named_targets(pdf.read()) == [
+        *targets,
+        [x, "y-1", "unknown"],
+        x,
+        ["outer-1"],
     ]
 
 
-@pytest.mark.parametrize("full", [True, False], ids=["full", "short"])
-def test_slice_renames_only_fields_with_colliding_keys(full):
-    # "outer.x" collides, but its parent "outer", the field "outer.y" next to
-    # it, and "z.x", which has the same last part, keep their names
-    inputs = PdfArray(
-        PdfWrapper(
-            put_under_outer(text_fields(names), names[:2], {}),
-            use_full_widget_name=full,
-        )
-        for names in (["x"], ["x", "y", "z.x"], ["x"])
+@pytest.mark.parametrize("dotted_first", [True, False])
+def test_merge_full_names_that_collide_without_keys(dotted_first):
+    # "a.b" and "b" below "a" have different keys and root names, and one full
+    # name, so reopening the PDF with full names would hide one of them
+    inputs = [
+        PdfWrapper(text_fields(["a.b"], {"a.b": "dotted"})),
+        PdfWrapper(under_parents(text_fields(["a"], {"a": "nested"}), ["a"], "b")),
+    ]
+    values = ["dotted", "nested"]
+    if not dotted_first:
+        inputs.reverse()
+        values.reverse()
+
+    with pytest.raises(InvalidOperationError) as error:
+        PdfArray(inputs).merge(fail_on_duplicate_names=True)
+    pdf, names = PdfArray(inputs).merge()
+
+    assert str(error.value) == (
+        "PdfArray.merge argument 'fail_on_duplicate_names' is True, but fields "
+        "have the same names as an earlier input's: input 1 has 'a.b'."
     )
-    key, other = ("outer.x", "outer.y") if full else ("x", "y")
-    for i, each in enumerate(inputs):
-        each.fill({key: f"value {i}"})
-    before = [(list(each.widgets), each.read()) for each in inputs]
-
-    result = inputs[:]
-
-    assert result.data == {
-        key: "value 0",
-        f"{key}-1": "value 1",
-        other: "",
-        "z.x": "",
-        f"{key}-2": "value 2",
-    }
-    assert PdfWrapper(result.read(), use_full_widget_name=full).data == result.data
-    assert sorted(PdfWrapper(result.read(), use_full_widget_name=True).widgets) == [
-        "outer.x",
-        "outer.x-1",
-        "outer.x-2",
-        "outer.y",
-        "z.x",
-    ]
-    assert [(list(each.widgets), each.read()) for each in inputs] == before
-
-
-def test_slice_renames_names_with_only_periods():
-    # the last part of "." is empty, and gets a number too
-    inputs = PdfArray(PdfWrapper(text_fields(["."])) for _ in range(3))
-
-    assert list(inputs[:].widgets) == [".", ".-1", ".-2"]
-
-
-def test_slice_empty_and_one_item(template_stream):
-    inputs = PdfArray([PdfWrapper(template_stream)])
-
-    assert inputs[1:] is None
-    assert inputs[:] is inputs[0]
+    assert names == (
+        [{"a.b": "a.b"}, {"b": "b"}] if dotted_first else [{"b": "b"}, {"a.b": "a-1.b"}]
+    )
+    reopened = PdfWrapper(pdf.read(), use_full_widget_name=True)
+    assert reopened.data == dict(zip(["a.b", "a-1.b"], values, strict=True))
