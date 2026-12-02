@@ -7,7 +7,8 @@ import pytest
 from PyPDFForm import InvalidInputError, PdfArray, PdfWrapper
 from PyPDFForm.lib.constants import DA, UNIQUE_SUFFIX_LENGTH, T, V
 from PyPDFForm.lib.template import get_widgets_by_page
-from tests.support.checks import assert_error_category
+from tests.support.builders import under_parents, with_split_widgets
+from tests.support.checks import assert_error_category, get_widget_states
 
 
 def test_addition_operator_3_times(template_stream, data_dict):
@@ -132,6 +133,45 @@ def test_merge_empty_and_one_item(template_stream, sample_font_stream, data_dict
     result.commit_widget_key_updates()
     assert "renamed" in result.widgets
     assert "test_2" in source.widgets
+
+
+@pytest.mark.parametrize(
+    ("build_left", "build_right", "key", "widgets", "kept"),
+    [
+        (
+            # "test" is one field with two widgets, so renaming widget 0 for
+            # the collision replaces the pending rename of widget 1
+            lambda s: s,
+            lambda s: with_split_widgets(s, "test", 2),
+            "test",
+            2,
+            False,
+        ),
+        (
+            # "name" is two fields, so the pending rename of the second is made
+            lambda s: under_parents(s, ["test"], "name"),
+            lambda s: under_parents(s, ["test", "test_2"], "name"),
+            "name",
+            1,
+            True,
+        ),
+    ],
+    ids=["one_field", "two_fields"],
+)
+def test_merge_with_pending_rename_by_index(
+    template_stream, build_left, build_right, key, widgets, kept
+):
+    left = PdfWrapper(build_left(template_stream))
+    right = PdfWrapper(build_right(template_stream))
+    right.update_widget_key(key, "manual", 1)
+    merged = PdfWrapper((left + right).read())
+
+    (suffixed,) = [each for each in right.widgets if each.startswith(f"{key}-")]
+    assert key not in right.widgets
+    assert len(get_widget_states(right.read(), suffixed)) == widgets
+    for keys in (right.widgets, merged.widgets):
+        assert ("manual" in keys) is kept
+    assert {key, suffixed} <= set(merged.widgets)
 
 
 @pytest.mark.parametrize("version", ["1.7", "2.0"])
