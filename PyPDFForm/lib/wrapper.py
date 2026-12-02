@@ -320,8 +320,9 @@ class PdfWrapper:
 
         Field-name conflicts are resolved by adding a unique suffix to names in the right-hand
         wrapper. Renames are committed only when queued, modifying that wrapper. A suffix rename
-        replaces the renames pending on that wrapper for the field it renames, while its pending
-        renames of other fields are made. If committing the renames raises, that wrapper is left
+        of a key replaces the renames pending on that wrapper for the field it renames. Pending
+        renames of the key's other fields are made, and get the suffix too when their new key is
+        a key of the left-hand wrapper. If committing the renames raises, that wrapper is left
         as it was, with only the renames pending before the merge queued. The result uses
         the left-hand wrapper's user parameters and inherits its registered custom fonts. Links
         to internal pages keep pointing to the same pages in the merged PDF. When either wrapper
@@ -366,6 +367,13 @@ class PdfWrapper:
                     # it replaces pending renames of the field it renames
                     other._keys_to_update[-1] = other._keys_to_update[-1]._replace(
                         supersedes=True
+                    )
+            # a pending rename of another field with a colliding key is made,
+            # so it gets the suffix when its new key would collide too
+            for i, update in enumerate(pending):
+                if update.old_key in self.widgets and update.new_key in self.widgets:
+                    other._keys_to_update[i] = update._replace(
+                        new_key=f"{update.new_key}-{unique_suffix}"
                     )
 
             if other._keys_to_update:

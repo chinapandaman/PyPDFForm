@@ -4,8 +4,9 @@ import os
 
 import pytest
 
-from PyPDFForm import InvalidInputError, PdfArray, PdfWrapper
+from PyPDFForm import Fields, InvalidInputError, PdfArray, PdfWrapper
 from PyPDFForm.lib.constants import DA, UNIQUE_SUFFIX_LENGTH, T, V
+from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.template import get_widgets_by_page
 from tests.support.builders import text_fields, under_parents, with_split_widgets
 from tests.support.checks import assert_error_category, get_widget_states
@@ -172,6 +173,26 @@ def test_merge_with_pending_rename_by_index(
     for keys in (right.widgets, merged.widgets):
         assert ("manual" in keys) is kept
     assert {key, suffixed} <= set(merged.widgets)
+
+
+def test_merge_suffixes_pending_rename_to_key_of_left(template_stream):
+    left = PdfWrapper(text_fields(["name"])).bulk_create_fields(
+        [Fields.CheckBoxField(name="manual", page_number=1, x=300, y=100)]
+    )
+    # "name" collides, and the pending rename of its second field gives that
+    # field the key of the left-hand checkbox
+    right = PdfWrapper(under_parents(template_stream, ["test", "test_2"], "name"))
+    right.update_widget_key("name", "manual", 1)
+    merged = PdfWrapper((left + right).read())
+
+    (suffixed,) = [each for each in right.widgets if each.startswith("name-")]
+    suffix = suffixed[len("name") :]
+    assert right.widgets[suffixed].page_number == 1
+    assert right.widgets[f"manual{suffix}"].page_number == 2
+    assert "manual" not in right.widgets
+    # the key still gives access to the checkbox
+    assert type(merged.widgets["manual"]) is Checkbox
+    assert merged.fill({"manual": True}).widgets["manual"].value is True
 
 
 def test_merge_restores_pending_renames_when_commit_fails(template_stream):
