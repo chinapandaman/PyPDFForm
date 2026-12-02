@@ -649,7 +649,9 @@ PyPDFForm lets you rename existing fields by updating their keys.
 
         form.write("output.pdf")
         ```
-    Each key and index must name a widget of the PDF: committing raises an [`InvalidInputError`](basic.md#handle-errors), which is also a `ValueError`, for a key that isn't the key of a field, or an index past the field's widgets with that key, and nothing is renamed. A radio group renames all its options, whatever the index.
+    Each key and index must name a widget of the PDF: committing raises an [`InvalidInputError`](basic.md#handle-errors), which is also a `ValueError`, for a key that isn't the key of a field, or an index past the field's widgets with that key, and nothing is renamed. A radio group renames all its options, whatever the index, and a field of another type with its key, such as a checkbox with the same short name, keeps it.
+
+    A new key can't be empty, which raises an [`InvalidInputError`](basic.md#handle-errors) when the rename is queued. Once every queued rename is made, a new key also can't be the key of a field of another type, since only one of them could then be filled and changed by it. Committing then raises an `InvalidInputError`, and nothing is renamed. Fields of the same type can share a key and are filled and changed together, and two fields can swap their keys.
 
 === "CLI"
     Provide the old field keys and their `new_key` values to `update rename`:

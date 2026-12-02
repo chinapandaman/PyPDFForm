@@ -8,8 +8,10 @@ from pikepdf import Pdf, String
 
 from PyPDFForm import Fields, InvalidInputError, PdfWrapper
 from PyPDFForm.lib.middleware.checkbox import Checkbox
-from tests.support.builders import save
-from tests.support.checks import assert_error_category
+from PyPDFForm.lib.middleware.radio import Radio
+from PyPDFForm.lib.middleware.text import Text
+from tests.support.builders import name_checkbox_like_radio_group, save
+from tests.support.checks import assert_error_category, get_widget_states
 
 
 @pytest.mark.parametrize(
@@ -93,19 +95,162 @@ def test_rename_dropdown_by_index(
     assert_widgets_match_output(obj)
 
 
-def test_rename_to_key_of_field_of_another_type(
+def test_rename_to_key_of_field_of_same_type(template_stream):
+    obj = PdfWrapper(template_stream)
+    obj.update_widget_key("test_2", "test").commit_widget_key_updates()
+
+    # the text fields share the key, so they are filled together
+    assert "test_2" not in obj.widgets
+    filled = obj.fill({"test": "both"}).read()
+    assert get_widget_states(filled, "test") == [[None, "both"], [None, "both"]]
+
+
+def test_rename_swaps_keys_of_fields_of_different_types(
     template_stream, assert_widgets_match_output
 ):
     obj = PdfWrapper(template_stream)
     obj.widgets["check"].value = True
-    obj.update_widget_key("check", "test").commit_widget_key_updates()
+    # each key covers one field once both are renamed
+    obj.update_widget_key("check", "test").update_widget_key("test", "check")
+    obj.commit_widget_key_updates()
 
-    # the key gives access to the checkbox, which comes after the text field,
-    # as after reopening, and its value not filled yet stays with it
     assert type(obj.widgets["test"]) is Checkbox
+    assert type(obj.widgets["check"]) is Text
+    # the value not filled yet stays with the checkbox
     assert obj.widgets["test"].value is True
     obj.fill({})
     assert_widgets_match_output(obj)
+
+
+@pytest.mark.parametrize(
+    "renames",
+    [
+        [("radio_1", "radio_2"), ("radio_2", "radio_1")],
+        [("radio_1", "radio_2"), ("radio_2", "radio_3"), ("radio_3", "radio_1")],
+    ],
+    ids=["swap", "rotation"],
+)
+def test_rename_radio_groups_to_each_others_keys(
+    template_with_radiobutton_stream, renames
+):
+    # a group's options share the field whose name is written, so the second
+    # option doesn't rename it again with the key the first one gave it
+    obj = PdfWrapper(template_with_radiobutton_stream)
+    keys = ("radio_1", "radio_2", "radio_3")
+    pages = {key: obj.widgets[key].page_number for key in keys}
+    expected = dict(pages)
+    for old_key, new_key in renames:
+        obj.update_widget_key(old_key, new_key)
+        expected[new_key] = pages[old_key]
+    obj.commit_widget_key_updates()
+
+    for widgets in (obj.widgets, PdfWrapper(obj.read()).widgets):
+        assert {key: widgets[key].page_number for key in expected} == expected
+
+
+def test_rename_superseded_by_later_rename_of_key(template_with_radiobutton_stream):
+    # "group" already names a radio group and a checkbox; only the last rename
+    # queued for "test" is made, so the first one's new key isn't checked
+    stream = name_checkbox_like_radio_group(template_with_radiobutton_stream, "last")
+    obj = PdfWrapper(stream)
+    obj.update_widget_key("test", "group").update_widget_key("test", "fresh")
+    obj.commit_widget_key_updates()
+
+    assert type(obj.widgets["fresh"]) is Text
+    assert type(obj.widgets["group"]) is Checkbox
+    assert "test" not in PdfWrapper(obj.read()).widgets
+
+
+@pytest.mark.parametrize(
+    ("renames", "message"),
+    [
+        (
+            [("check", "test")],
+            (
+                "update_widget_key argument 'new_key' of Checkbox field 'check' "
+                "must not be the key of a field of another type, such as Text "
+                "field 'test'."
+            ),
+        ),
+        (
+            # each new key is free, but the renames give it to both fields
+            [("check", "new"), ("test", "new")],
+            (
+                "update_widget_key argument 'new_key' of Checkbox field 'check' "
+                "must not be the key of a field of another type, such as Text "
+                "field 'new'."
+            ),
+        ),
+    ],
+)
+def test_reject_rename_to_key_of_field_of_another_type(
+    template_stream, renames, message
+):
+    # the key would give access to only one of the fields
+    obj = PdfWrapper(template_stream)
+    obj.widgets["check"].value = True
+    keys = list(obj.widgets)
+    output = obj.read()
+    for old_key, new_key in renames:
+        obj.update_widget_key(old_key, new_key)
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.commit_widget_key_updates()
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == message
+    assert list(obj.widgets) == keys
+    assert obj.widgets["check"].value is True
+    assert obj.read() == output
+    # the queue is kept
+    with pytest.raises(InvalidInputError):
+        obj.commit_widget_key_updates()
+
+
+@pytest.mark.parametrize(
+    ("radio_name", "new_key"),
+    [
+        ("radio", "group"),
+        # "group" gives access to the checkbox, and index 0 is the radio
+        # group's first option, so the error names the radio group
+        ("group", "check_2"),
+    ],
+)
+def test_reject_rename_of_radio_group_to_key_of_checkbox(
+    template_with_radiobutton_stream, radio_name, new_key
+):
+    # the radio group "outer.<radio_name>" comes before the checkbox "group"
+    stream = name_checkbox_like_radio_group(
+        template_with_radiobutton_stream, "last", radio_name=radio_name
+    )
+    obj = PdfWrapper(stream)
+    output = obj.read()
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.update_widget_key(radio_name, new_key, 0).commit_widget_key_updates()
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == (
+        f"update_widget_key argument 'new_key' of Radio field '{radio_name}' must "
+        "not be the key of a field of another type, such as Checkbox field "
+        f"'{new_key}'."
+    )
+    assert obj.read() == output
+
+
+def test_rename_radio_group_keeps_field_of_another_type_with_its_key(
+    template_with_radiobutton_stream,
+):
+    # the checkbox "group" comes before the radio group "outer.group", so the
+    # key gives access to the radio group, whose options are renamed alone
+    stream = name_checkbox_like_radio_group(template_with_radiobutton_stream, "first")
+    obj = PdfWrapper(stream)
+    obj.update_widget_key("group", "fresh").commit_widget_key_updates()
+
+    for widgets in (obj.widgets, PdfWrapper(obj.read()).widgets):
+        assert type(widgets["group"]) is Checkbox
+        assert isinstance(widgets["fresh"], Radio)
+        assert widgets["fresh"].number_of_options == 2
 
 
 def test_commit_widget_key_updates_without_pdf():
@@ -127,6 +272,7 @@ def test_commit_widget_key_updates_without_pdf():
     [
         ((5, "x"), TypeError, "argument 'old_key' must be a string, not int."),
         (("test", 5), TypeError, "argument 'new_key' must be a string, not int."),
+        (("test", ""), ValueError, "argument 'new_key' must not be empty."),
         (("test", "x", "0"), TypeError, "argument 'index' must be an integer, not str."),
         (("test", "x", True), TypeError, "argument 'index' must be an integer, not bool."),
         (("test", "x", -1), ValueError, "argument 'index' must be at least 0, not -1."),
