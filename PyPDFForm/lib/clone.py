@@ -50,7 +50,7 @@ from .constants import (
     V,
     Widget,
 )
-from .errors import UnsupportedFeatureValueError, field_label
+from .errors import UnsupportedFeatureValueError, field_label, name_field
 
 
 def _get_entry(obj: DictionaryObject, key: str) -> object:
@@ -73,6 +73,25 @@ def _get_entry(obj: DictionaryObject, key: str) -> object:
     return None if isinstance(value, NullObject) else value
 
 
+class ParentCycleError(UnsupportedFeatureValueError):
+    """
+    A `/Parent` chain with a cycle, reached while copying a page.
+
+    It is an `UnsupportedFeatureError` and also a `ValueError`. Its message
+    names a field with a name by its name, its key without full names.
+    `full_name_message` names the field by its full name instead, so a caller
+    whose keys are full names can give that message without copying the page
+    again.
+
+    Attributes:
+        full_name_message (Optional[str]): The message naming the field by the
+            full name that `ClonePlan`'s `get_full_name` gives, or None when
+            the field has no name or `get_full_name` wasn't given.
+    """
+
+    full_name_message: Optional[str] = None
+
+
 class ClonePlan:
     """
     Keeps the objects cloned with the annotations of selected pages within those pages.
@@ -90,9 +109,9 @@ class ClonePlan:
       and fields whose widgets are all not cloned, so a field shared with other
       pages keeps only the cloned part of its hierarchy. A button field's
       `/Opt` and positional on-states are updated to match its remaining kids.
-      Pruning a field raises `ValueError` when an entry it needs, such as an
-      inherited `/Opt`, is looked up along a `/Parent` chain that reaches a
-      cycle before the entry is found.
+      Pruning a field raises a `ParentCycleError`, also a `ValueError`, when
+      an entry it needs, such as an inherited `/Opt`, is looked up along a
+      `/Parent` chain that reaches a cycle before the entry is found.
     * GoTo actions whose explicit destination is an excluded page are removed,
       together with any actions chained after them.
     * Any other reference to an excluded page, the page tree, the AcroForm
@@ -110,6 +129,7 @@ class ClonePlan:
         writer: PdfWriter,
         page_references: Dict[int, IndirectObject],
         select: Optional[Callable[[DictionaryObject], bool]] = None,
+        get_full_name: Optional[Callable[[DictionaryObject], str]] = None,
     ) -> None:
         """
         Plans which annotations of a source reader are cloned into a writer.
@@ -122,10 +142,15 @@ class ClonePlan:
                 source pages. Other pages are excluded.
             select (Optional[Callable[[DictionaryObject], bool]]): Decides which
                 annotations of selected pages are cloned. Defaults to all.
+            get_full_name (Optional[Callable[[DictionaryObject], str]]): Gives
+                the full name of a source field with a name, for a
+                `ParentCycleError`'s `full_name_message`. It is called only
+                when that error is raised. Defaults to None.
         """
         super().__init__()
         self._reader = reader
         self._writer = writer
+        self._get_full_name = get_full_name
         self._pages = set(page_references)
         self._references = dict(page_references)
         self._visited: Dict[int, Any] = {}
@@ -445,23 +470,18 @@ class ClonePlan:
             Any: The entry's value, or `default`.
 
         Raises:
-            UnsupportedFeatureError: If the `/Parent` chain has a cycle before
-                the entry is found. The error names the field by its name when
-                it has one, and is also a `ValueError`.
+            ParentCycleError: If the `/Parent` chain has a cycle before the
+                entry is found. It doesn't name the field yet.
         """
         seen = set()
         node: Any = field
         while isinstance(node, DictionaryObject):
             if id(node) in seen:
-                # by its name, its key without full names, since extraction
-                # doesn't know which key the wrapper uses
-                name = _get_entry(field, T)
-                label = f"{field_label(name)}: " if name is not None else ""
                 msg = (
-                    f"{label}Cannot copy page {page_number}: the /Parent chain "
-                    "of the field has a cycle."
+                    f"Cannot copy page {page_number}: the /Parent chain of the "
+                    "field has a cycle."
                 )
-                raise UnsupportedFeatureValueError(msg)
+                raise ParentCycleError(msg)
             seen.add(id(node))
             if _get_entry(node, key) is not None:
                 return node[key]
@@ -485,24 +505,40 @@ class ClonePlan:
             page_number (int): The 1-based source page being guarded.
 
         Raises:
-            ValueError: If an inherited entry the field needs is looked up
-                along a `/Parent` chain with a cycle before it is found.
+            ParentCycleError: If an inherited entry the field needs is looked
+                up along a `/Parent` chain with a cycle before it is found.
+                When the field has a name, the message names it by its name,
+                and `full_name_message` by its full name if `get_full_name`
+                was given.
         """
         kids = field[Kids]
         keep = [index for index, kid in enumerate(kids) if not self._is_excluded(kid)]
         if len(keep) == len(kids):
             return
 
-        options = self._get_inherited(field, Opt, page_number, ArrayObject())
-        if (
-            self._get_inherited(field, FT, page_number) == Btn
-            and len(options) == len(kids)
-            and all(kid.get_object().get(Subtype) == Widget for kid in kids)
-        ):
-            self._renumber_states(
-                field, [kids[index].get_object() for index in keep], keep, page_number
-            )
-            field[NameObject(Opt)] = ArrayObject(options[index] for index in keep)
+        try:
+            options = self._get_inherited(field, Opt, page_number, ArrayObject())
+            if (
+                self._get_inherited(field, FT, page_number) == Btn
+                and len(options) == len(kids)
+                and all(kid.get_object().get(Subtype) == Widget for kid in kids)
+            ):
+                self._renumber_states(
+                    field,
+                    [kids[index].get_object() for index in keep],
+                    keep,
+                    page_number,
+                )
+                field[NameObject(Opt)] = ArrayObject(options[index] for index in keep)
+        except ParentCycleError as error:
+            name = _get_entry(field, T)
+            if name is not None:
+                if self._get_full_name is not None:
+                    # before the message names the field by its name
+                    full_label = field_label(self._get_full_name(field))
+                    error.full_name_message = f"{full_label}: {error}"
+                name_field(error, field_label(name))
+            raise
         self._original_kids[id(field)] = kids
         field[NameObject(Kids)] = ArrayObject(kids[index] for index in keep)
 

@@ -15,6 +15,7 @@ from PyPDFForm import (
     PdfWrapper,
     RawElements,
 )
+from PyPDFForm.lib import wrapper
 from tests.support.builders import build_cross_page_form, with_null_entry
 from tests.support.checks import (
     assert_error_category,
@@ -31,6 +32,49 @@ def test_pages_inherit_attributes(template_stream):
 
     for page in obj.pages:
         assert getattr(page, "use_full_widget_name")
+
+
+def test_pages_share_split_between_key_modes(template_stream, monkeypatch):
+    splits = []
+    split = wrapper.get_page_streams
+    monkeypatch.setattr(
+        wrapper, "get_page_streams", lambda *args: splits.append(args) or split(*args)
+    )
+    PdfWrapper._get_page_streams_with_widgets.cache_clear()  # type: ignore # noqa: SLF001
+
+    pages = [
+        [page.read() for page in PdfWrapper(template_stream, **kwargs).pages]
+        for kwargs in ({}, {"use_full_widget_name": True}, {})
+    ]
+
+    # use_full_widget_name only names a field in an error, so the PDF is split once
+    assert len(splits) == 1
+    assert pages[0] == pages[1] == pages[2]
+
+
+@pytest.mark.parametrize("use_full_widget_name", [False, True])
+def test_pages_split_once_when_raising(monkeypatch, use_full_widget_name):
+    with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
+        pdf.pages[0].Annots[7].A = Dictionary(
+            S=Name.ResetForm, Fields=[pdf.Root.AcroForm.Fields[2]]
+        )
+        stream = BytesIO()
+        pdf.save(stream)
+    splits = []
+    split = wrapper.get_page_streams
+    monkeypatch.setattr(
+        wrapper, "get_page_streams", lambda *args: splits.append(args) or split(*args)
+    )
+    form = PdfWrapper(stream.getvalue(), use_full_widget_name=use_full_widget_name)
+
+    with pytest.raises(
+        ValueError, match=r"^Cannot copy page 1: /Annots\[7\]/A/Fields\[0\] refers"
+    ) as error:
+        form.pages  # noqa: B018 # pylint: disable=W0104
+
+    # the error has no field to name, and it is raised once
+    assert len(splits) == 1
+    assert error.value.__context__ is None
 
 
 def test_blank_page():

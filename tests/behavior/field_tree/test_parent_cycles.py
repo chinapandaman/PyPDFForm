@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import re
 from io import BytesIO
 
 import pytest
@@ -178,28 +179,53 @@ def test_fill_consumed_widget_in_parent_cycle(
         ]
 
 
-@pytest.mark.parametrize("shape", ["group", "listing", "three"])
+@pytest.mark.parametrize(
+    ("shape", "names"),
+    [
+        ("group", {False: "group", True: "test.group"}),
+        ("listing", {False: "test", True: "test_2.test"}),
+        ("three", {False: "test", True: "test_3.test_2.test"}),
+    ],
+)
 @pytest.mark.parametrize("use_full_widget_name", [False, True])
-def test_pages_in_parent_cycle(template_stream, shape, use_full_widget_name):
+def test_pages_in_parent_cycle(template_stream, shape, names, use_full_widget_name):
     obj = PdfWrapper(
         with_field_cycle(template_stream, shape),
         use_full_widget_name=use_full_widget_name,
     )
     original = obj.read()
     keys = list(obj.widgets)
+    name = names[use_full_widget_name]
 
     # page 1 keeps only part of a field in the cycle, and the cycle is reached
-    # before the field's /Opt is found; the error names that field
-    name = "group" if shape == "group" else "test"
+    # before the field's /Opt is found; the error names that field by its key,
+    # or "group", which has none, by its name in the same mode. Changing
+    # use_full_widget_name keeps the widgets' keys, and so the name
+    assert (name in keys) == (shape != "group")
+    for each in (use_full_widget_name, not use_full_widget_name):
+        obj.use_full_widget_name = each
+        with pytest.raises(
+            ValueError,
+            match=f"^Field '{re.escape(name)}': Cannot copy page 1: the /Parent "
+            "chain of the field has a cycle",
+        ) as error:
+            obj.pages  # noqa: B018 # pylint: disable=W0104
+
+        # the error is named in place, not raised again while handling another
+        assert error.value.__context__ is None
+        assert obj.read() == original
+        assert list(obj.widgets) == keys
+
+    # once the widgets are built again, they and the error use the new mode
+    obj.remove_fields(["check"])
+    name = names[not use_full_widget_name]
+    assert (name in obj.widgets) == (shape != "group")
     with pytest.raises(
         ValueError,
-        match=f"^Field '{name}': Cannot copy page 1: the /Parent chain of the "
-        "field has a cycle",
+        match=f"^Field '{re.escape(name)}': Cannot copy page 1: the /Parent chain "
+        "of the field has a cycle",
     ):
         obj.pages  # noqa: B018 # pylint: disable=W0104
-
-    assert obj.read() == original
-    assert list(obj.widgets) == keys
 
 
 @pytest.mark.parametrize(
@@ -221,18 +247,25 @@ def test_pages_in_parent_cycle(template_stream, shape, use_full_widget_name):
     ],
     ids=["default", "value", "found"],
 )
+@pytest.mark.parametrize("use_full_widget_name", [False, True])
 def test_pages_with_radio_group_in_parent_cycle(
-    template_stream, group, other, expected
+    template_stream, group, other, expected, use_full_widget_name
 ):
     group = {"/Opt": Array([String("x"), String("y")]), **group}
-    obj = PdfWrapper(with_radio_group_in_parent_cycle(template_stream, group, other))
+    obj = PdfWrapper(
+        with_radio_group_in_parent_cycle(template_stream, group, other),
+        use_full_widget_name=use_full_widget_name,
+    )
     original = obj.read()
 
     if expected is None:
+        # the error names the group by its key
+        name = "b.a" if use_full_widget_name else "a"
+        assert name in obj.widgets
         with pytest.raises(
             ValueError,
-            match="^Field 'a': Cannot copy page 1: the /Parent chain of the field "
-            "has a cycle",
+            match=f"^Field '{re.escape(name)}': Cannot copy page 1: the /Parent "
+            "chain of the field has a cycle",
         ):
             obj.pages  # noqa: B018 # pylint: disable=W0104
         assert obj.read() == original
