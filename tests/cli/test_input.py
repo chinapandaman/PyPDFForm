@@ -13,8 +13,13 @@ from PyPDFForm import Annotations, Fields, InvalidInputError, PdfWrapper
 from PyPDFForm.cli.common import load_data_options
 from PyPDFForm.cli.root import cli_app
 from PyPDFForm.cli.schemas.create import ANNOTATION_TYPES, FIELD_TYPES, RAW_TYPES
-from PyPDFForm.cli.schemas.update import WIDGET_TYPES, property_schemas
+from PyPDFForm.cli.schemas.update import (
+    WIDGET_TYPES,
+    property_schemas,
+    rename_options_schema,
+)
 from PyPDFForm.lib.middleware.rules import Number, Page
+from PyPDFForm.lib.wrapper import RENAME_ARGUMENT_RULES
 from tests.support.builders import change_widgets
 from tests.support.checks import assert_cli_error
 
@@ -96,6 +101,12 @@ def test_update_field_schema_agrees_with_rules():
         for name, rule in cls.PROPERTY_RULES.items():
             if name in schemas:
                 _assert_agree(schemas[name], rule, name in cls.CLEARABLE_PROPERTIES)
+
+
+def test_rename_schema_agrees_with_rules():
+    schema = rename_options_schema()["properties"]
+    for name, rule in RENAME_ARGUMENT_RULES.items():
+        _assert_agree(schema[name], rule, False)
 
 
 @pytest.mark.parametrize(

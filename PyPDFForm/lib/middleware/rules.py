@@ -515,6 +515,44 @@ class String(PropertyRule):
         return {"type": "string"}
 
 
+class FieldName(String):
+    """
+    The name a field is created or renamed with: a string that isn't empty,
+    since a field with an empty name has no key.
+    """
+
+    def check(self, value: Any, subject: str) -> str:
+        """
+        Checks that a value is a string that isn't empty.
+
+        Args:
+            value (Any): The given value.
+            subject (str): What the value is, for errors.
+
+        Returns:
+            str: The value.
+
+        Raises:
+            InvalidInputError: If the value isn't a string, which is also a
+                `TypeError`, or is empty, which is also a `ValueError`.
+        """
+        value = super().check(value, subject)
+        if not value:
+            msg = f"{subject} must not be empty."
+            raise InvalidInputValueError(msg)
+
+        return value
+
+    def json_schema(self) -> dict:
+        """
+        Describes a string that isn't empty as JSON Schema.
+
+        Returns:
+            dict: The schema.
+        """
+        return {"type": "string", "minLength": 1}
+
+
 class Script(String):
     """
     A JavaScript property: the script, a path to a file with it, or an object

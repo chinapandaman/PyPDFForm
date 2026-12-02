@@ -94,6 +94,7 @@ from .middleware.rules import (
     BinarySource,
     Boolean,
     Color,
+    FieldName,
     Integer,
     Number,
     OneOf,
@@ -107,6 +108,7 @@ from .template import (
     build_widgets,
     count_widget_occurrences,
     create_annotations,
+    get_key_types,
     get_on_open_javascript,
     get_title,
     get_widget_positions,
@@ -145,7 +147,7 @@ from .widgets import (
 if TYPE_CHECKING:
     from .assets.blank import BlankPage
 
-RENAME_ARGUMENT_RULES = {"new_key": String(), "index": Integer(minimum=0)}
+RENAME_ARGUMENT_RULES = {"new_key": FieldName(), "index": Integer(minimum=0)}
 """The rules of `update_widget_key`'s new key and index, which the CLI's rename schema uses."""
 
 MERGE_COLLISIONS_RULE = OneOf("rename", "error")
@@ -1491,7 +1493,10 @@ class PdfWrapper:
         and radio groups are grouped together because they share ReportLab button
         handling; multiple dropdown fields are routed through the general creation
         path. Every argument of every field, including its page, is checked
-        before any field is created. Changes that apply to created fields, such
+        before any field is created. A field's name must not be empty or the
+        key of a field of another type, including a field created before it,
+        since a key gives access only to the field that comes last; fields of
+        one type can share a key. Changes that apply to created fields, such
         as their fonts, are then applied, so a font that isn't available fails
         here rather than in `read()`. If creating any group or applying these
         changes raises, the PDF and widgets are restored, so no field is
@@ -1506,7 +1511,8 @@ class PdfWrapper:
 
         Raises:
             InvalidInputError: If an item isn't a field, an argument is of the
-                wrong type or out of range, a page isn't a page of the PDF, a
+                wrong type or out of range, a name is empty or the key of a
+                field of another type, a page isn't a page of the PDF, a
                 radio group's `x` and `y` have different lengths, or a font
                 isn't a registered font, a font of the PDF, or the resource name
                 of a font of the PDF. The error names the field and is also a
@@ -1521,6 +1527,7 @@ class PdfWrapper:
             "a field, such as Fields.TextField",
             self._page_count,
         )
+        self._check_created_names(fields)
 
         needs_separate_creation = [
             CheckBoxField,
@@ -1558,6 +1565,42 @@ class PdfWrapper:
             self._read()
 
         return self
+
+    def _check_created_names(self, fields: list) -> None:
+        """
+        Checks that each field to create shares its key only with fields of its type.
+
+        A created field has no parent, so its key is its name, with or without
+        full names. A key gives access only to the field that comes last in the
+        PDF, so the fields of another type with that key couldn't be filled or
+        changed by it. Fields of one type that share a key are filled and
+        changed together, so they are allowed. Each field is compared with the
+        fields of the PDF and the fields before it in `fields`.
+
+        Args:
+            fields (list): The checked fields to create.
+
+        Raises:
+            InvalidInputError: If a field's name is the key of a field of
+                another type. It is also a `ValueError`.
+        """
+        types = None
+        for i, field in enumerate(fields):
+            if types is None:
+                # a field to create is on a page, so the PDF isn't empty
+                types = get_key_types(
+                    self._stream, getattr(self, "use_full_widget_name")
+                )
+            kinds = types.setdefault(field.name, {})
+            other = next((each for each in kinds if each is not field.MIDDLEWARE), None)
+            if other is not None:
+                msg = (
+                    f"{field.describe(i)} argument 'name' must not be the key of a "
+                    f"field of another type, such as {other.__name__} field "
+                    f"'{field.name}'."
+                )
+                raise InvalidInputValueError(msg)
+            kinds[field.MIDDLEWARE] = None
 
     def _check_font_resources(self, widgets: list) -> None:
         """
@@ -1713,8 +1756,9 @@ class PdfWrapper:
         Raises:
             InvalidInputError: Raised when `old_key` is neither a string nor None, the key of a field
                 without a name, `new_key` isn't a string, or `index` isn't an integer, which is also
-                a `TypeError`, or `index` is negative, which is also a `ValueError`. Nothing is
-                queued. Whether the key and index name a widget is checked by
+                a `TypeError`, or `new_key` is empty or `index` is negative, which is also a
+                `ValueError`. Nothing is queued. Whether the key and index name a widget, and
+                whether `new_key` is the key of a field of another type, are checked by
                 `commit_widget_key_updates`.
             InvalidOperationError: Raised when full widget names are used for
                 lookup. It is also a `NotImplementedError`.
@@ -1742,17 +1786,20 @@ class PdfWrapper:
         gave access to that the PDF doesn't hold, such as a value not filled yet or JavaScript, without
         queuing hooks again, when it is that widget's field. A key that gives access to another field
         after the rename, such as one whose field was renamed by index, gets a widget read from the PDF,
-        so that state stays with the field it was set on. If committing raises, the PDF, widgets, and
-        queue are restored.
+        so that state stays with the field it was set on. Once every queued rename is made, a new key
+        must not be the key of fields of different types, since a key gives access only to the field
+        that comes last; fields of one type can share a key, and fields can swap their keys. If
+        committing raises, the PDF, widgets, and queue are restored.
 
         Returns:
             PdfWrapper: The PdfWrapper object.
 
         Raises:
-            InvalidInputError: Raised when a queued old key isn't the key of a field, or its index
-                isn't the index of one of the field's widgets with that key. A radio group renames
-                all its options, whatever the index. It is also a `ValueError`. Nothing is changed,
-                and the queue is kept.
+            InvalidInputError: Raised when a queued old key isn't the key of a field, its index
+                isn't the index of one of the field's widgets with that key, or its new key would
+                be the key of a field of another type. A radio group renames all its options,
+                whatever the index. It is also a `ValueError`. Nothing is changed, and the queue is
+                kept.
             InvalidOperationError: Raised when full widget names are used for
                 lookup. It is also a `NotImplementedError`.
         """
@@ -1767,9 +1814,11 @@ class PdfWrapper:
         with self._restore_on_failure():
             self._check_key_updates()
             before = get_widget_positions(self._stream)
-            self._stream = update_widget_keys(
+            renamed = update_widget_keys(
                 self._stream, self.widgets, old_keys, new_keys, indices
             )
+            self._check_renamed_types(renamed)
+            self._stream = renamed
             after = get_widget_positions(self._stream)
 
             for old_key, new_key, _ in self._keys_to_update:
@@ -1815,6 +1864,37 @@ class PdfWrapper:
                     f"{'widget' if count == 1 else 'widgets'} with its key, so "
                     f"update_widget_key argument 'index' must be {described}, "
                     f"not {index}."
+                )
+                raise InvalidInputValueError(msg)
+
+    def _check_renamed_types(self, renamed: bytes) -> None:
+        """
+        Checks that each queued new key covers fields of one type once renamed.
+
+        A key gives access only to the field that comes last in the PDF, so
+        the fields of another type with that key couldn't be filled or changed
+        by it. Fields of one type that share a key are filled and changed
+        together, so they are allowed. The PDF is checked with every queued
+        rename applied, so fields can swap their keys.
+
+        Args:
+            renamed (bytes): The PDF with the queued renames applied.
+
+        Raises:
+            InvalidInputError: If a new key is the key of fields of different
+                types. It is also a `ValueError`.
+        """
+        types = get_key_types(renamed, False)
+        for old_key, new_key, _ in self._keys_to_update:
+            kinds = types.get(new_key, {})
+            if len(kinds) > 1:
+                widget = self.widgets[old_key]
+                other = next(each for each in kinds if each is not type(widget))
+                msg = (
+                    "update_widget_key argument 'new_key' of "
+                    f"{field_label(old_key, widget)} must not be the key of a "
+                    f"field of another type, such as {other.__name__} field "
+                    f"'{new_key}'."
                 )
                 raise InvalidInputValueError(msg)
 

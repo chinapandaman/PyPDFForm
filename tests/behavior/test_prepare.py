@@ -9,7 +9,10 @@ from pypdf import PdfReader
 
 from PyPDFForm import Annotations, BlankPage, Fields, InvalidInputError, PdfWrapper
 from PyPDFForm.lib.constants import Annots, Subtype, Widget
-from tests.support.checks import assert_error_category
+from PyPDFForm.lib.middleware.checkbox import Checkbox
+from PyPDFForm.lib.middleware.text import Text
+from tests.support.builders import nest_fields
+from tests.support.checks import assert_error_category, get_widget_states
 
 
 def test_create_checkbox_complex_fill(template_stream):
@@ -531,6 +534,12 @@ def test_bulk_create_fields_failure_creates_nothing(
             TypeError,
             "Image field 'new' argument 'width' must be an integer or float, not str",
         ),
+        (
+            # named by its position, since it has no name
+            Fields.TextField("", 1, 100, 100),
+            ValueError,
+            "Text field at index 1 argument 'name' must not be empty",
+        ),
     ],
 )
 def test_reject_field_argument(
@@ -550,6 +559,86 @@ def test_reject_field_argument(
     assert obj.widgets == widgets
     assert obj.read() == original
     assert_widgets_match_output(obj)
+
+
+@pytest.mark.parametrize(
+    ("fields", "use_full_widget_name", "message"),
+    [
+        (
+            [Fields.CheckBoxField("test", 1, 100, 100)],
+            False,
+            (
+                "Checkbox field 'test' argument 'name' must not be the key of a "
+                "field of another type, such as Text field 'test'."
+            ),
+        ),
+        (
+            # a created field's full name is its name
+            [Fields.CheckBoxField("test", 1, 100, 100)],
+            True,
+            (
+                "Checkbox field 'test' argument 'name' must not be the key of a "
+                "field of another type, such as Text field 'test'."
+            ),
+        ),
+        (
+            # the fields before it are compared too
+            [
+                Fields.TextField("new", 1, 100, 100),
+                Fields.ImageField("new", 1, 300, 300),
+            ],
+            False,
+            (
+                "Image field 'new' argument 'name' must not be the key of a "
+                "field of another type, such as Text field 'new'."
+            ),
+        ),
+    ],
+)
+def test_reject_field_name_of_another_type(
+    template_stream, fields, use_full_widget_name, message
+):
+    # the key would give access to only one of the fields
+    obj = PdfWrapper(template_stream, use_full_widget_name=use_full_widget_name)
+    original = obj.read()
+    widgets = dict(obj.widgets)
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.bulk_create_fields(fields)
+
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert str(error.value) == message
+    assert obj.widgets == widgets
+    assert obj.read() == original
+
+
+@pytest.mark.parametrize("use_full_widget_name", [False, True])
+def test_create_field_with_key_of_field_of_same_type(
+    template_stream, use_full_widget_name
+):
+    # text fields that share a key are filled together
+    obj = PdfWrapper(
+        template_stream, use_full_widget_name=use_full_widget_name
+    ).bulk_create_fields(
+        [Fields.TextField("test", 1, 100, 100), Fields.TextField("test", 1, 300, 300)]
+    )
+
+    filled = obj.fill({"test": "all"}).read()
+    assert get_widget_states(filled, "test") == [[None, "all"]] * 3
+
+
+def test_create_field_with_short_name_of_field_of_another_type(template_stream):
+    # the text field "test" becomes "outer.inner.test"
+    stream = nest_fields(template_stream, {})
+    field = Fields.CheckBoxField("test", 1, 100, 100)
+
+    with pytest.raises(InvalidInputError, match="such as Text field 'test'"):
+        PdfWrapper(stream).bulk_create_fields([field])
+
+    # full names tell them apart
+    obj = PdfWrapper(stream, use_full_widget_name=True).bulk_create_fields([field])
+    assert type(obj.widgets["test"]) is Checkbox
+    assert type(obj.widgets["outer.inner.test"]) is Text
 
 
 @pytest.mark.parametrize(

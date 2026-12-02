@@ -767,26 +767,3 @@ def test_fill_checkbox_with_short_name_of_radio_group_again(
         "outer.group": ["/Off", "/1"],
         "outer.group /V": "/1",
     }
-
-
-def test_fill_checkbox_after_rename_gives_radio_group_its_name(
-    template_with_radiobutton_stream,
-):
-    # the radio group "outer.radio" comes before the checkbox "group"
-    stream = name_checkbox_like_radio_group(
-        template_with_radiobutton_stream, "last", radio_name="radio"
-    )
-    obj = PdfWrapper(stream)
-    obj.update_widget_key("radio", "group").commit_widget_key_updates()
-    assert type(obj.widgets["group"]) is Checkbox
-
-    # the checkbox kept under the name fills only itself, as after reopening
-    expected = {
-        "group": ["/Yes", "/Yes"],
-        "outer.group": ["/Off", "/Off"],
-        "outer.group /V": None,
-    }
-    renamed = obj.read()
-    assert get_checkbox_and_radio_states(obj.fill({"group": True}).read()) == expected
-    filled = PdfWrapper(renamed).fill({"group": True}).read()
-    assert get_checkbox_and_radio_states(filled) == expected

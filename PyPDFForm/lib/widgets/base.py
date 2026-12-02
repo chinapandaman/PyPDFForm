@@ -26,7 +26,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 from ..constants import fieldFlags, required
 from ..middleware.base import Widget as MiddlewareWidget
-from ..middleware.rules import Arguments, Integer, String
+from ..middleware.rules import Arguments, FieldName, Integer
 
 REQUIRED_FIELD_ARGUMENTS = frozenset({"name", "page_number", "x", "y"})
 """The arguments every field needs. Field types make their others nullable."""
@@ -282,7 +282,7 @@ class Field(Arguments):
 
     MIDDLEWARE = MiddlewareWidget
     ARGUMENT_RULES = {
-        "name": String(),
+        "name": FieldName(),
         "page_number": Integer(minimum=1),
         **{
             name: MiddlewareWidget.PROPERTY_RULES[name]
@@ -300,13 +300,18 @@ class Field(Arguments):
 
     def describe(self, index: int) -> str:
         """
-        Describes the field for an error message by its type and name.
+        Describes the field for an error message by its type and name, or by
+        its position when the name is empty.
 
         Args:
             index (int): The position of the field among those given to
-                `bulk_create_fields`, which the name makes unnecessary.
+                `bulk_create_fields`, which only an empty name needs.
 
         Returns:
-            str: The description, such as `Text field 'name'`.
+            str: The description, such as `Text field 'name'`, or
+                `Text field at index 0` for an empty name.
         """
+        if self.name == "":
+            return f"{self.MIDDLEWARE.__name__} field at index {index}"
+
         return f"{self.MIDDLEWARE.__name__} field '{self.name}'"

@@ -209,20 +209,23 @@ def build_widgets(
         Dict[str, WIDGET_TYPES]: A dictionary of widgets, where keys are widget
             keys and values are widget objects.
     """
-    return deepcopy(_build_widget_cache(pdf_stream, use_full_widget_name))
+    widgets, _ = _build_widget_cache(pdf_stream, use_full_widget_name)
+    return deepcopy(widgets)
 
 
 @lru_cache(maxsize=8)
 def _build_widget_cache(
     pdf_stream: bytes,
     use_full_widget_name: bool,
-) -> Dict[str, WIDGET_TYPES]:
+) -> Tuple[Dict[str, WIDGET_TYPES], Dict[str, Dict[type, None]]]:
     """
     Builds and caches reusable widget objects from a PDF stream.
 
     The cached widgets must be treated as prototypes only. Use `build_widgets`
     to get independent copies that are safe to mutate. An error raised while
-    reading a widget names its field, as `naming_field` describes.
+    reading a widget names its field, as `naming_field` describes. The types
+    of the widgets of each key are recorded too, for `get_key_types`, since a
+    key gives access only to its last widget.
 
     Args:
         pdf_stream (bytes): The PDF stream to parse.
@@ -230,10 +233,13 @@ def _build_widget_cache(
             (including parent names) as the widget key.
 
     Returns:
-        Dict[str, WIDGET_TYPES]: Cached widget prototypes keyed by widget name.
+        Tuple[Dict[str, WIDGET_TYPES], Dict[str, Dict[type, None]]]: Cached
+            widget prototypes keyed by widget name, and the types of the
+            widgets of each key, as `get_key_types` describes them.
     """
     results = {}
     radios = {}
+    types: Dict[str, Dict[type, None]] = defaultdict(dict)
     reader = PdfReader(BytesIO(pdf_stream))
     acroform = get_dictionary(reader.root_object, AcroForm)
 
@@ -245,8 +251,10 @@ def _build_widget_cache(
             # the type isn't known until the widget is read
             with naming_field(field_label(key)):
                 _process_widget(widget, key, page_num, results, radios, acroform, index)
+            # the widget just read, or the radio group it is an option of
+            types[key][type(results[key])] = None
 
-    return results
+    return results, dict(types)
 
 
 def get_widget_positions(
@@ -270,10 +278,8 @@ def get_widget_positions(
     if not pdf_stream:
         return {}
 
-    return {
-        key: widget.__dict__["_position"]
-        for key, widget in _build_widget_cache(pdf_stream, use_full_widget_name).items()
-    }
+    widgets, _ = _build_widget_cache(pdf_stream, use_full_widget_name)
+    return {key: widget.__dict__["_position"] for key, widget in widgets.items()}
 
 
 def get_keyed_widgets(
@@ -729,6 +735,32 @@ def count_widget_occurrences(template: bytes) -> Dict[str, int]:
                 result[get_widget_key(annot, False)] += 1
 
     return dict(result)
+
+
+def get_key_types(
+    pdf_stream: bytes, use_full_widget_name: bool
+) -> Dict[str, Dict[type, None]]:
+    """
+    Gets the types of the widgets of each key, in page order.
+
+    A key can give access to fields of different types, but only to the one
+    that comes last in the PDF, as `build_widgets` describes, so creating or
+    renaming a field checks that its key covers fields of one type. The types
+    are recorded when the widgets are built, so a PDF whose widgets were
+    built isn't read again.
+
+    Args:
+        pdf_stream (bytes): The PDF, which isn't empty.
+        use_full_widget_name (bool): Whether the keys are full names.
+
+    Returns:
+        Dict[str, Dict[type, None]]: The middleware types of the widgets with
+            each key, such as `Text`, as the keys of a dictionary, in the
+            order a widget of each type first comes in the PDF. They are
+            copies, which callers can change.
+    """
+    _, types = _build_widget_cache(pdf_stream, use_full_widget_name)
+    return {key: dict(kinds) for key, kinds in types.items()}
 
 
 def update_widget_keys(
