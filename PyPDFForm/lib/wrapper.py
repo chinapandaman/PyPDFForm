@@ -245,6 +245,8 @@ class PdfWrapper:
             template_stream = fp_or_f_obj_or_stream_to_stream(template)
         self._stream = share_inline_fields(template_stream)
         self.widgets = {}
+        # use_full_widget_name as of building the widgets, since it can change
+        self._full_widget_keys = False
 
         self._version = get_version(self._stream)  # before PDF writers rewrite it
         # what the template's own content requires; read() raises the version
@@ -408,6 +410,7 @@ class PdfWrapper:
                 if readable(value)
             },
         )
+        result._full_widget_keys = self._full_widget_keys
         result._version = self._version
         result._baseline_version = self._baseline_version
         result._available_fonts = dict(self._available_fonts)
@@ -441,10 +444,11 @@ class PdfWrapper:
 
         self._available_fonts_loaded = False
         stream = self._read()
+        full_widget_keys = getattr(self, "use_full_widget_name")
         new_widgets = (
             build_widgets(
                 stream,
-                getattr(self, "use_full_widget_name"),
+                full_widget_keys,
             )
             if stream
             else {}
@@ -460,6 +464,7 @@ class PdfWrapper:
         self._key_update_tracker = {}
 
         self.widgets = new_widgets
+        self._full_widget_keys = full_widget_keys
 
     @property
     def _generates_appearances(self) -> bool:
@@ -555,9 +560,7 @@ class PdfWrapper:
 
     @staticmethod
     @lru_cache(maxsize=8)
-    def _get_page_streams_with_widgets(
-        stream: bytes, use_full_widget_name: bool
-    ) -> tuple[bytes, ...]:
+    def _get_page_streams_with_widgets(stream: bytes) -> tuple[bytes, ...]:
         """
         Extracts page streams while preserving the original page widgets.
 
@@ -566,8 +569,6 @@ class PdfWrapper:
 
         Args:
             stream (bytes): The PDF stream to split into pages.
-            use_full_widget_name (bool): Whether an error names a field by its
-                full name rather than by its name.
 
         Returns:
             tuple[bytes, ...]: Single-page PDF streams with widgets preserved.
@@ -576,17 +577,11 @@ class PdfWrapper:
             UnsupportedFeatureError: If a page refers to content of another
                 page in a way that cannot be removed, or a field shared with
                 another page has a `/Parent` cycle before an entry it
-                inherits. It is also a `ValueError`.
+                inherits. The error names such a field by its name. It is also
+                a `ValueError`.
         """
 
-        return tuple(
-            get_page_streams(
-                stream,
-                (lambda field: get_widget_key(field, True))
-                if use_full_widget_name
-                else None,
-            )
-        )
+        return tuple(get_page_streams(stream))
 
     @property
     def title(self) -> str | None:
@@ -756,7 +751,7 @@ class PdfWrapper:
                 such as an action that resets a field on another page, or a
                 field shared with another page has a `/Parent` cycle before an
                 entry it inherits. The error names such a field by its full
-                name when `use_full_widget_name` is True. It is also a
+                name when `widgets` is keyed by full names. It is also a
                 `ValueError`.
         """
 
@@ -764,15 +759,23 @@ class PdfWrapper:
         version = self._recorded_version()
         # pages don't keep the catalog, so a /Version override moves to the header
         version = get_newest_version([version, get_catalog_version(stream)]) or version
+        try:
+            streams = self._get_page_streams_with_widgets(stream)
+        except UnsupportedFeatureValueError:
+            if not self._full_widget_keys:
+                raise
+            # a split that raises isn't cached, and splitting again names a
+            # field by its full name, as the widgets are keyed
+            streams = tuple(
+                get_page_streams(stream, lambda field: get_widget_key(field, True))
+            )
         result = [
             self.__class__(
                 # the stored stream's header may be a PDF writer's default
                 set_version(each, get_version(each), version),
                 **{param: getattr(self, param) for param, _ in self.USER_PARAMS},
             )
-            for each in self._get_page_streams_with_widgets(
-                stream, getattr(self, "use_full_widget_name")
-            )
+            for each in streams
         ]
         for page in result:
             # so features that operations added still raise the page's version

@@ -15,6 +15,7 @@ from PyPDFForm import (
     PdfWrapper,
     RawElements,
 )
+from PyPDFForm.lib import wrapper
 from tests.support.builders import build_cross_page_form, with_null_entry
 from tests.support.checks import (
     assert_error_category,
@@ -31,6 +32,24 @@ def test_pages_inherit_attributes(template_stream):
 
     for page in obj.pages:
         assert getattr(page, "use_full_widget_name")
+
+
+def test_pages_share_split_between_key_modes(template_stream, monkeypatch):
+    splits = []
+    split = wrapper.get_page_streams
+    monkeypatch.setattr(
+        wrapper, "get_page_streams", lambda *args: splits.append(args) or split(*args)
+    )
+    PdfWrapper._get_page_streams_with_widgets.cache_clear()  # type: ignore # noqa: SLF001
+
+    pages = [
+        [page.read() for page in PdfWrapper(template_stream, **kwargs).pages]
+        for kwargs in ({}, {"use_full_widget_name": True}, {})
+    ]
+
+    # use_full_widget_name only names a field in an error, so the PDF is split once
+    assert len(splits) == 1
+    assert pages[0] == pages[1] == pages[2]
 
 
 def test_blank_page():
