@@ -301,11 +301,12 @@ class PdfWrapper:
         Merges PDF wrappers together, creating a new `PdfWrapper` containing the combined content.
 
         Field-name conflicts are resolved by adding a unique suffix to names in the right-hand
-        wrapper. Renames are committed only when queued, modifying that wrapper. A suffix rename
-        of a key replaces the renames pending on that wrapper for the field it renames. Pending
-        renames of the key's other fields are made, and get the suffix too when their new key is
-        a key of the left-hand wrapper. If committing the renames raises, that wrapper is left
-        as it was, with only the renames pending before the merge queued. The result uses
+        wrapper, queued with its `update_widget_key`, so an override of that method applies.
+        Renames are committed only when queued, modifying that wrapper. A suffix rename of a key
+        replaces the renames pending on that wrapper for the field it renames. Pending renames of
+        the key's other fields are made, and get the suffix too when their new key is a key of the
+        left-hand wrapper. If committing the renames raises, that wrapper is left as it was, with
+        only the renames pending before the merge queued. The result uses
         the left-hand wrapper's user parameters and inherits its registered custom fonts. Links
         to internal pages keep pointing to the same pages in the merged PDF. When either wrapper
         is empty, the other one is returned itself, not a copy. `PdfArray.merge_forms` merges
@@ -345,8 +346,14 @@ class PdfWrapper:
             unique_suffix = generate_unique_suffix()
             for k in self.widgets:
                 if k in other.widgets:
-                    # it replaces pending renames of the field it renames
-                    other._queue_key_update(k, f"{k}-{unique_suffix}", supersedes=True)
+                    other.update_widget_key(k, f"{k}-{unique_suffix}")
+            # the renames queued for the collisions, however an override of
+            # update_widget_key queues them, replace pending renames of the
+            # fields they rename
+            for i in range(len(pending), len(other._keys_to_update)):
+                other._keys_to_update[i] = other._keys_to_update[i]._replace(
+                    supersedes=True
+                )
             # a pending rename of another field with a colliding key is made,
             # so it gets the suffix when its new key would collide too
             for i, update in enumerate(pending):
@@ -1797,30 +1804,6 @@ class PdfWrapper:
                 lookup. It is also a `NotImplementedError`.
         """
 
-        return self._queue_key_update(old_key, new_key, index)
-
-    def _queue_key_update(
-        self, old_key: str, new_key: str, index: int = 0, supersedes: bool = False
-    ) -> PdfWrapper:
-        """
-        Queues a rename, as `update_widget_key` describes.
-
-        Args:
-            old_key (str): The old key of the widget to rename.
-            new_key (str): The new key to assign to the widget.
-            index (int): Which widget with the key to rename. Defaults to 0.
-            supersedes (bool): Whether the rename replaces the other queued
-                renames of the field it renames, as the collision renames of
-                `__add__` do. Defaults to False.
-
-        Returns:
-            PdfWrapper: The PdfWrapper object.
-
-        Raises:
-            InvalidInputError: As `update_widget_key` describes.
-            InvalidOperationError: As `update_widget_key` describes.
-        """
-
         if getattr(self, "use_full_widget_name"):
             raise InvalidOperationNotImplementedError(FULL_NAME_RENAME_MESSAGE)
 
@@ -1830,7 +1813,7 @@ class PdfWrapper:
             RENAME_ARGUMENT_RULES[name].check(
                 value, f"update_widget_key argument '{name}'"
             )
-        self._keys_to_update.append(KeyUpdate(old_key, new_key, index, supersedes))
+        self._keys_to_update.append(KeyUpdate(old_key, new_key, index))
         return self
 
     def commit_widget_key_updates(self) -> PdfWrapper:

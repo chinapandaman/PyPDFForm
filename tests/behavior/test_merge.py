@@ -195,6 +195,26 @@ def test_merge_suffixes_pending_rename_to_key_of_left(template_stream):
     assert merged.fill({"manual": True}).widgets["manual"].value is True
 
 
+def test_merge_renames_through_update_widget_key():
+    class Protected(PdfWrapper):
+        def update_widget_key(self, old_key, new_key, index=0):
+            if old_key == "test":
+                msg = "'test' is protected"
+                raise ValueError(msg)
+            return super().update_widget_key(old_key, new_key, index)
+
+    left = PdfWrapper(text_fields(["test"]))
+    right = Protected(text_fields(["test"]))
+    output = right.read()
+
+    # the collision rename goes through the override, which rejects it
+    with pytest.raises(ValueError, match="'test' is protected"):
+        _ = left + right
+
+    assert right.read() == output
+    assert list(right.commit_widget_key_updates().widgets) == ["test"]
+
+
 def test_merge_restores_pending_renames_when_commit_fails(template_stream):
     left = PdfWrapper(text_fields(["test"]))
     # "test" is one field with two widgets
