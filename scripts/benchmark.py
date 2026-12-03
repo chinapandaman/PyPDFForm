@@ -8,13 +8,14 @@ warm. The worker task repeats in one process instead. Each run opens its
 inputs, does its work, and writes its output to a file. Importing PyPDFForm
 isn't timed.
 
-Each output is reopened and checked by this checkout, outside the measured
-process. A failed check stops the benchmark with exit status 1, and the output
-is kept.
+Each distinct output is reopened and checked by this checkout, outside the
+measured process. The checks are assertions, so `run` stops if Python skips
+them. A failed check stops the benchmark with exit status 1, and the output is
+kept.
 
 `compare` shows what changed between two saved results. They must be from the
-same machine, dependencies, inputs, and settings. Otherwise, it stops with exit
-status 1.
+same machine, available CPUs, Python, dependencies, inputs, and settings.
+Otherwise, it stops with exit status 1.
 
 Usage:
     python scripts/benchmark.py run [--output FILE] [--source DIR]
@@ -43,13 +44,18 @@ from pikepdf import Array, Dictionary, Name, Stream, String
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK_DIR = ROOT / "temp" / "benchmark_work"
+INPUTS = WORK_DIR / "inputs"
+OUTPUTS = WORK_DIR / "outputs"
 SAMPLES = ROOT / "pdf_samples" / "input"
 STYLED_FORM = SAMPLES / "scenario" / "issues" / "1087.pdf"
 IMAGE_FORM = SAMPLES / "sample_template_with_image_field.pdf"
 IMAGE = ROOT / "image_samples" / "sample_image.jpg"
+IMAGE_FIELD = "image_1"
 FONT = ROOT / "font_samples" / "LiberationSerif-Regular.ttf"
 PACKAGES = ("cryptography", "fonttools", "pikepdf", "pillow", "pypdf", "reportlab")
 
+# the task that repeats in one process
+WORKER = "worker"
 EXTRACT_PAGES = (10, 50, 100)
 MERGE_FORMS = (10, 100)
 FIELDS_PER_PAGE = 10
@@ -61,23 +67,24 @@ PLACEMENT_TOLERANCE = 0.05
 FONT_SIZE = 9
 FONT_COLOR = (0, 0, 1)
 
-# metrics of a run, and whether they vary between runs of the same code
+# the metrics of a run, in the order they are shown
 METRICS = {
-    "seconds": ("Time", True),
-    "peak_bytes": ("Peak memory", True),
-    "resident_bytes": ("Memory in use", True),
-    "output_bytes": ("Output size", False),
-    "parses": ("Parses", False),
-    "writes": ("Writes", False),
-    "objects": ("Objects", False),
-    "fonts": ("Fonts", False),
-    "font_files": ("Font files", False),
-    "images": ("Images", False),
-    "forms": ("Form XObjects", False),
+    "seconds": "Time",
+    "peak_bytes": "Peak memory",
+    "resident_bytes": "Memory in use",
+    "output_bytes": "Output size",
+    "parses": "Parses",
+    "writes": "Writes",
+    "objects": "Objects",
+    "fonts": "Fonts",
+    "font_files": "Font files",
+    "images": "Images",
+    "forms": "Form XObjects",
 }
 MEMORY = ("peak_bytes", "resident_bytes")
-MACHINE_TABLE = ("seconds", "peak_bytes", "resident_bytes")
-COUNT_TABLE = tuple(each for each in METRICS if each not in MACHINE_TABLE)
+# these vary between runs of the same code, and the others don't
+VARYING = ("seconds", *MEMORY)
+COUNTS = tuple(each for each in METRICS if each not in VARYING)
 
 
 class ScriptError(Exception):
@@ -159,26 +166,26 @@ def merge_field_name(_page, index):
     return f"field_{index}"
 
 
-def extract_input(work_dir, pages):
+def extract_input(pages):
     """Returns the path of the form that a page is extracted from."""
-    return work_dir / "inputs" / f"extract_{pages}.pdf"
+    return INPUTS / f"extract_{pages}.pdf"
 
 
-def merge_input(work_dir, index):
+def merge_input(index):
     """Returns the path of one of the merged forms."""
-    return work_dir / "inputs" / f"merge_{index}.pdf"
+    return INPUTS / f"merge_{index}.pdf"
 
 
-def build_inputs(work_dir):
+def build_inputs():
     """Writes the generated forms, and returns the checksum of every input."""
-    (work_dir / "inputs").mkdir(parents=True)
+    INPUTS.mkdir(parents=True)
     for pages in EXTRACT_PAGES:
-        build_form(extract_input(work_dir, pages), "form", pages, extract_field_name)
+        build_form(extract_input(pages), "form", pages, extract_field_name)
     for index in range(max(MERGE_FORMS)):
-        build_form(merge_input(work_dir, index), f"form {index}", 1, merge_field_name)
+        build_form(merge_input(index), f"form {index}", 1, merge_field_name)
 
     paths = [STYLED_FORM, IMAGE_FORM, IMAGE, FONT]
-    paths += sorted((work_dir / "inputs").iterdir())
+    paths += sorted(INPUTS.iterdir())
     return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
 
@@ -200,36 +207,41 @@ def get_fill_data(widgets, turn):
     return data
 
 
-def style_fill_write(_work_dir, output, turn):
-    """Styles the text fields of a form, fills its fields, and writes it."""
-    from PyPDFForm import PdfWrapper
-
-    pdf = PdfWrapper(str(STYLED_FORM))
+def set_style(pdf):
+    """Sets the font, font size, and font color of the text fields of a form."""
     pdf.register_font("custom", str(FONT))
     for widget in pdf.widgets.values():
         if type(widget).__name__ == "Text":
             widget.font = "custom"
             widget.font_size = FONT_SIZE
             widget.font_color = FONT_COLOR
+
+
+def style_fill_write(output, turn):
+    """Styles the text fields of a form, fills its fields, and writes it."""
+    from PyPDFForm import PdfWrapper
+
+    pdf = PdfWrapper(str(STYLED_FORM))
+    set_style(pdf)
     pdf.fill(get_fill_data(pdf.widgets, turn)).write(output)
 
 
-def image_and_text(_work_dir, output, turn):
+def image_and_text(output, turn):
     """Fills an image field alongside text fields and checkboxes."""
     from PyPDFForm import PdfWrapper
 
     pdf = PdfWrapper(str(IMAGE_FORM))
     data = get_fill_data(pdf.widgets, turn)
-    pdf.fill({**data, "image_1": str(IMAGE)}).write(output)
+    pdf.fill({**data, IMAGE_FIELD: str(IMAGE)}).write(output)
 
 
 def extract(pages):
     """Returns the task that extracts the first page of a form."""
 
-    def task(work_dir, output, _turn):
+    def task(output, _turn):
         from PyPDFForm import PdfWrapper
 
-        PdfWrapper(str(extract_input(work_dir, pages))).pages[0].write(output)
+        PdfWrapper(str(extract_input(pages))).pages[0].write(output)
 
     return task
 
@@ -237,17 +249,13 @@ def extract(pages):
 def merge(count):
     """Returns the task that merges forms with colliding names and a custom font."""
 
-    def task(work_dir, output, _turn):
+    def task(output, _turn):
         from PyPDFForm import PdfArray, PdfWrapper
 
         forms = PdfArray()
         for index in range(count):
-            pdf = PdfWrapper(str(merge_input(work_dir, index)))
-            pdf.register_font("custom", str(FONT))
-            for widget in pdf.widgets.values():
-                widget.font = "custom"
-                widget.font_size = FONT_SIZE
-                widget.font_color = FONT_COLOR
+            pdf = PdfWrapper(str(merge_input(index)))
+            set_style(pdf)
             forms.append(pdf)
         result = forms.merge()
         result.pdf.write(output)
@@ -289,7 +297,7 @@ def get_peak_memory():
     return peak
 
 
-def measure(name, source, work_dir, output_dir, runs):
+def measure(name, source, runs):
     """Runs a task several times in this process and prints each run as JSON."""
     import PyPDFForm
     import pypdf
@@ -308,15 +316,15 @@ def measure(name, source, work_dir, output_dir, runs):
     count_calls(calls, pikepdf.Pdf, "save", "writes")
     count_calls(calls, reportlab.pdfgen.canvas.Canvas, "save", "writes")
 
-    task = TASKS[name]["task"]
+    task, _ = TASKS[name]
     for turn in range(runs):
-        output = output_dir / f"{turn}.pdf"
+        output = OUTPUTS / name / f"{turn}.pdf"
         # the cold and warm runs of a task use the same data, and the worker
         # new data each time
-        turn_data = turn if TASKS[name].get("worker") else 0
+        turn_data = turn if name == WORKER else 0
         calls.update(parses=0, writes=0)
         start = time.perf_counter()
-        details = task(work_dir, str(output), turn_data)
+        details = task(str(output), turn_data)
         seconds = time.perf_counter() - start
         run = {
             "seconds": seconds,
@@ -439,6 +447,7 @@ def check_style(stream, widgets):
 
 def get_widgets(stream):
     """Returns the page number, name, type, flags, and box of each widget, sorted."""
+    from tests.support import checks
 
     def inherited(field, key):
         while field is not None:
@@ -453,16 +462,10 @@ def get_widgets(stream):
             for annot in page.get("/Annots", []):
                 if annot.get("/Subtype") != Name.Widget:
                     continue
-                parts = []
-                field = annot
-                while field is not None:
-                    if "/T" in field:
-                        parts.append(str(field.T))
-                    field = field.get("/Parent")
                 widgets.append(
                     (
                         number,
-                        ".".join(reversed(parts)),
+                        checks.get_full_name(annot),
                         str(inherited(annot, "/FT")),
                         int(inherited(annot, "/Ff") or 0),
                         int(annot.get("/F", 0)),
@@ -503,7 +506,7 @@ def check_filled(before, stream, data, removed=()):
     return reopened
 
 
-def check_styled(_work_dir, stream, turn, _details):
+def check_styled(stream, turn, _details):
     """Checks a styled and filled form."""
     from PyPDFForm import PdfWrapper
 
@@ -516,7 +519,7 @@ def check_styled(_work_dir, stream, turn, _details):
     check_style(stream, [w for w in widgets if type(w).__name__ == "Text"])
 
 
-def check_image(_work_dir, stream, turn, _details):
+def check_image(stream, turn, _details):
     """Checks a form with a filled image and text fields."""
     from PIL import Image
     from PyPDFForm import PdfWrapper
@@ -524,8 +527,8 @@ def check_image(_work_dir, stream, turn, _details):
     before = IMAGE_FORM.read_bytes()
     data = get_fill_data(PdfWrapper(before).widgets, turn)
     # the image is drawn on the page in place of its field
-    check_filled(before, stream, data, {"image_1"})
-    ((page, *_, field_box),) = [e for e in get_widgets(before) if e[1] == "image_1"]
+    check_filled(before, stream, data, {IMAGE_FIELD})
+    ((page, *_, field_box),) = [e for e in get_widgets(before) if e[1] == IMAGE_FIELD]
     drawn = get_drawn_images(stream)
     for each in get_drawn_images(before):
         drawn.remove(each)
@@ -548,12 +551,12 @@ def check_image(_work_dir, stream, turn, _details):
 def check_extracted(pages):
     """Returns the check of a page extracted from a form."""
 
-    def check(work_dir, stream, _turn, _details):
+    def check(stream, _turn, _details):
         from PyPDFForm import PdfWrapper
 
         from tests.support import checks
 
-        before = extract_input(work_dir, pages).read_bytes()
+        before = extract_input(pages).read_bytes()
         assert PdfWrapper(stream).data == {
             extract_field_name(1, index): get_value("form", 1, index)
             for index in range(FIELDS_PER_PAGE)
@@ -573,14 +576,14 @@ def check_extracted(pages):
 def check_merged(count):
     """Returns the check of a merged form."""
 
-    def check(work_dir, stream, _turn, names):
+    def check(stream, _turn, names):
         from PyPDFForm import PdfWrapper
 
         data = {}
         widgets = []
         texts = []
         for index in range(count):
-            before = merge_input(work_dir, index).read_bytes()
+            before = merge_input(index).read_bytes()
             texts += get_page_texts(before)
             for _, name, *rest in get_widgets(before):
                 widgets.append((index + 1, names[index][name], *rest))
@@ -618,18 +621,16 @@ def describe_output(stream):
     return {"output_bytes": len(stream), **counts}
 
 
+# each task, and the check of its outputs
 TASKS = {
-    "style_fill_write": {"task": style_fill_write, "check": check_styled},
-    "image_and_text": {"task": image_and_text, "check": check_image},
+    "style_fill_write": (style_fill_write, check_styled),
+    "image_and_text": (image_and_text, check_image),
     **{
-        f"extract_{pages}": {"task": extract(pages), "check": check_extracted(pages)}
-        for pages in EXTRACT_PAGES
+        f"extract_{each}": (extract(each), check_extracted(each))
+        for each in EXTRACT_PAGES
     },
-    **{
-        f"merge_{count}": {"task": merge(count), "check": check_merged(count)}
-        for count in MERGE_FORMS
-    },
-    "worker": {"task": style_fill_write, "check": check_styled, "worker": True},
+    **{f"merge_{each}": (merge(each), check_merged(each)) for each in MERGE_FORMS},
+    WORKER: (style_fill_write, check_styled),
 }
 
 
@@ -726,9 +727,9 @@ def get_source(source):
     }
 
 
-def run_process(name, source, work_dir, runs):
+def run_process(name, source, runs):
     """Measures runs of a task in a new process, then checks each output."""
-    output_dir = work_dir / "outputs" / name
+    output_dir = OUTPUTS / name
     shutil.rmtree(output_dir, ignore_errors=True)
     output_dir.mkdir(parents=True)
     result = subprocess.run(
@@ -738,8 +739,6 @@ def run_process(name, source, work_dir, runs):
             "measure",
             name,
             str(source),
-            str(work_dir),
-            str(output_dir),
             str(runs),
         ],
         capture_output=True,
@@ -752,6 +751,7 @@ def run_process(name, source, work_dir, runs):
         msg = f"{name} failed:\n{result.stderr}"
         raise ScriptError(msg)
 
+    _, check = TASKS[name]
     samples = []
     checked = {}
     for line in result.stdout.splitlines():
@@ -763,7 +763,7 @@ def run_process(name, source, work_dir, runs):
         key = hashlib.sha256(stream).hexdigest(), each["turn"], details
         if key not in checked:
             try:
-                TASKS[name]["check"](work_dir, stream, each["turn"], each["details"])
+                check(stream, each["turn"], each["details"])
             except Exception as error:
                 msg = f"{name} run {len(samples) + 1} failed its check: {error!r}\nThe output is {output}."
                 raise ScriptError(msg) from error
@@ -793,15 +793,15 @@ def run(args):
         "environment": get_environment(),
         "source": get_source(source),
         "settings": {"runs": args.runs, "repeats": args.repeats},
-        "inputs": build_inputs(WORK_DIR),
+        "inputs": build_inputs(),
         "tasks": {},
     }
     for name in names:
         print(f"Measuring {name}", flush=True)
         processes = (
-            [run_process(name, source, WORK_DIR, args.repeats)]
-            if TASKS[name].get("worker")
-            else [run_process(name, source, WORK_DIR, 2) for _ in range(args.runs)]
+            [run_process(name, source, args.repeats)]
+            if name == WORKER
+            else [run_process(name, source, 2) for _ in range(args.runs)]
         )
         results["tasks"][name] = {
             "cold": [samples[0] for samples in processes],
@@ -849,12 +849,10 @@ def get_worker_memory(results, metric):
     The runs follow each other in one process, so their range hides a trend.
     Run 2 is the first one with warm caches.
     """
-    for name, conditions in results["tasks"].items():
-        if TASKS[name].get("worker"):
-            values = get_values(conditions["warm"], metric)
-            if values:
-                return values[-1], values[-1] - values[0]
-    return None
+    if WORKER not in results["tasks"]:
+        return None
+    values = get_values(results["tasks"][WORKER]["warm"], metric)
+    return (values[-1], values[-1] - values[0]) if values else None
 
 
 def format_worker_memory(results):
@@ -864,11 +862,11 @@ def format_worker_memory(results):
         memory = get_worker_memory(results, metric)
         if memory:
             last, growth = (format_value(metric, each) for each in memory)
-            lines.append(f"| {METRICS[metric][0]} | {last} | {growth} |")
+            lines.append(f"| {METRICS[metric]} | {last} | {growth} |")
     if lines:
         lines[:0] = [
             "",
-            "| `worker` | Last run | Growth since run 2 |",
+            f"| `{WORKER}` | Last run | Growth since run 2 |",
             "| --- | ---: | ---: |",
         ]
     return lines
@@ -877,8 +875,8 @@ def format_worker_memory(results):
 def format_results(results):
     """Formats results as Markdown tables."""
     lines = []
-    for metrics in (MACHINE_TABLE, COUNT_TABLE):
-        titles = ["Task", "Cache", "Runs", *(METRICS[each][0] for each in metrics)]
+    for metrics in (VARYING, COUNTS):
+        titles = ["Task", "Cache", "Runs", *(METRICS[each] for each in metrics)]
         lines += ["", f"| {' | '.join(titles)} |"]
         lines.append(f"| --- | --- |{' ---: |' * (len(metrics) + 1)}")
         for name, conditions in results["tasks"].items():
@@ -889,22 +887,30 @@ def format_results(results):
     return "\n".join(lines + format_worker_memory(results))
 
 
+def format_change(old, new, *amounts):
+    """Words how a value changed, such as `higher (+1.0 MiB, +5.0%)`."""
+    direction = "higher" if new > old else "lower"
+    return f"{direction} ({', '.join(amounts)})" if amounts else direction
+
+
+def get_percent(old, new):
+    """Returns a change in percent in a list, which is empty if there is none."""
+    return [f"{(new - old) / old:+.1%}"] if old else []
+
+
 def describe_change(metric, before, after, one_process):
     """Describes how a metric changed, or returns None if it didn't."""
     old, new = statistics.median(before), statistics.median(after)
-    varies = METRICS[metric][1]
+    varies = metric in VARYING
     if not varies and sorted(before) == sorted(after):
         return None
-    change = f" ({(new - old) / old:+.1%})" if old else ""
+    percent = get_percent(old, new)
     # the runs of one process aren't independent, so they don't show variation
     overlap = max(before) >= min(after) and max(after) >= min(before)
     if varies and not one_process and overlap:
-        return f"within variation{change}"
-    if old == new:
-        result = "same median"
-    else:
-        result = f"{'higher' if new > old else 'lower'}{change}"
-    return f"{result}, one process" if varies and one_process else result
+        return f"within variation ({percent[0]})"
+    change = "same median" if old == new else format_change(old, new, *percent)
+    return f"{change}, one process" if varies and one_process else change
 
 
 def compare_worker_memory(before, after):
@@ -919,14 +925,16 @@ def compare_worker_memory(before, after):
             if old == new:
                 change = "same"
             else:
-                amount = format_value(metric, abs(new - old))
                 sign = "+" if new > old else "-"
-                percent = f", {(new - old) / old:+.1%}" if index == 0 else ""
-                change = f"{'higher' if new > old else 'lower'} ({sign}{amount}{percent}), one process"
+                amounts = [f"{sign}{format_value(metric, abs(new - old))}"]
+                # a percentage of growth says little, since growth can be near zero
+                if index == 0:
+                    amounts += get_percent(old, new)
+                change = f"{format_change(old, new, *amounts)}, one process"
             yield [
-                "`worker`",
+                f"`{WORKER}`",
                 "warm",
-                f"{METRICS[metric][0]}, {title}",
+                f"{METRICS[metric]}, {title}",
                 format_value(metric, old),
                 format_value(metric, new),
                 change,
@@ -935,10 +943,10 @@ def compare_worker_memory(before, after):
 
 def compare_task(name, before, after):
     """Yields the rows that compare a task."""
-    worker = TASKS[name].get("worker", False)
+    worker = name == WORKER
     for condition, old in before["tasks"][name].items():
         new = after["tasks"].get(name, {}).get(condition, [])
-        for metric, (title, _) in METRICS.items():
+        for metric, title in METRICS.items():
             if worker and condition == "warm" and metric in MEMORY:
                 continue  # compared across the runs instead
             values = get_values(old, metric), get_values(new, metric)
@@ -973,8 +981,8 @@ def compare(args):
         print(f"\nOnly in one of the results: {', '.join(missing)}")
 
 
-def positive(value):
-    """Parses a number of runs."""
+def at_least_two(value):
+    """Parses a number of runs, which must be at least two."""
     number = int(value)
     if number < 2:
         msg = "must be at least 2"
@@ -994,10 +1002,10 @@ def main():
         "--source", type=Path, default=ROOT, help="the checkout to measure"
     )
     run_parser.add_argument(
-        "--runs", type=positive, default=5, help="processes per task"
+        "--runs", type=at_least_two, default=5, help="processes per task"
     )
     run_parser.add_argument(
-        "--repeats", type=positive, default=50, help="runs of the worker task"
+        "--repeats", type=at_least_two, default=50, help="runs of the worker task"
     )
     run_parser.add_argument(
         "--task", action="append", choices=list(TASKS), help="measure only this task"
@@ -1009,8 +1017,7 @@ def main():
 
     measure_parser = commands.add_parser("measure")
     measure_parser.add_argument("name")
-    for each in ("source", "work_dir", "output_dir"):
-        measure_parser.add_argument(each, type=Path)
+    measure_parser.add_argument("source", type=Path)
     measure_parser.add_argument("runs", type=int)
 
     args = parser.parse_args()
@@ -1020,7 +1027,7 @@ def main():
         elif args.command == "compare":
             compare(args)
         else:
-            measure(args.name, args.source, args.work_dir, args.output_dir, args.runs)
+            measure(args.name, args.source, args.runs)
     except ScriptError as error:
         print(f"Error: {error}", file=sys.stderr)
         sys.exit(1)

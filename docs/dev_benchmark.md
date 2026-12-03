@@ -51,7 +51,14 @@ If a check fails, the benchmark stops, saves no results, and keeps the output.
 
 ## Run the benchmarks
 
-Run `make check-zlib` and choose the environment as for [tests](dev_test.md#expected-pdf-environment). `image_and_text` also needs `pdftoppm`, which is part of [Poppler](https://poppler.freedesktop.org/) and is in the development container. The checks need Python's assertions, so the benchmarks stop if `PYTHONOPTIMIZE` is set or Python runs with `-O`. Close other programs, then run:
+Before you run them:
+
+* Run `make check-zlib`, and choose the environment as for [tests](dev_test.md#expected-pdf-environment).
+* Install `pdftoppm`, which is part of [Poppler](https://poppler.freedesktop.org/) and is in the development container. Only `image_and_text` needs it.
+* Keep Python's assertions on, since the checks use them. The benchmarks stop if `PYTHONOPTIMIZE` is set or Python runs with `-O`.
+* Close other programs.
+
+Then run:
 
 ```shell
 make benchmark
@@ -89,7 +96,7 @@ The comparison stops if the machine, the CPUs the benchmark can use, Python, dep
 
 Results of `worker` are marked `one process`, because its runs follow each other. They don't show how much separate processes vary.
 
-A few runs can miss each other by chance, so run the benchmarks again before you trust a small change in time or memory. Comparing a version with itself has shown changes of about 1%.
+A few runs can miss each other by chance, so run the benchmarks again before you trust a small change in time or memory. Measuring the same version twice, with three runs each, has shown changes of up to 4.5%.
 
 ## Baseline
 
@@ -162,4 +169,3 @@ The main results are:
 * Results from different machines can't be compared.
 * The inputs are small to medium. The largest real form has 8 pages, and the generated forms only have text fields.
 * Every form that is merged uses the same custom font until [#2195](https://github.com/chinapandaman/PyPDFForm/issues/2195) is fixed.
-* `worker` runs in only one process, so its variation is between runs of that process.
