@@ -1,9 +1,14 @@
 # -*- coding: utf-8 -*-
 
+from io import BytesIO
+
 import pytest
+from pikepdf import Name, Pdf, String
 
 from PyPDFForm import PdfArray, PdfWrapper
+from PyPDFForm.lib.constants import PUSHBUTTON
 from tests.support.builders import (
+    change_widgets,
     put_under_outer,
     text_fields,
     under_parents,
@@ -105,6 +110,32 @@ def test_slice_keeps_other_fields_of_key_with_colliding_full_name():
     reopened = PdfWrapper(inputs[:].read(), use_full_widget_name=True)
 
     assert reopened.data == {"a.b": "dotted", "a.b-1": "A", "z.b": "Z"}
+
+
+@pytest.mark.parametrize("full", [True, False], ids=["full", "short"])
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [(["button"], ["x"]), (["x", "button"], ["x-1", "x-1"])],
+    ids=["alone", "with_field"],
+)
+def test_slice_renames_push_button_only_with_field(full, names, expected):
+    # the second page's push button "x" has the name of the first page's field,
+    # and is renamed only with a field "x" of its own page
+    def make_push_button(annot):
+        annot.T = String("x")
+        annot.FT = Name.Btn
+        annot.Ff = PUSHBUTTON
+
+    inputs = PdfArray(
+        PdfWrapper(stream, use_full_widget_name=full)
+        for stream in (
+            text_fields(["x"]),
+            change_widgets(text_fields(names), {"button": make_push_button}),
+        )
+    )
+
+    with Pdf.open(BytesIO(inputs[:].read())) as pdf:
+        assert [str(annot.T) for annot in pdf.pages[1].Annots] == expected
 
 
 @pytest.mark.parametrize("full", [True, False], ids=["full", "short"])

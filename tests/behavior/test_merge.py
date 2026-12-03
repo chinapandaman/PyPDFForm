@@ -304,8 +304,8 @@ def test_merge_raises_for_collisions(template_stream):
 @pytest.mark.parametrize("full", [False, True], ids=["short", "full"])
 def test_merge_raises_for_collisions_renaming_would_avoid(full):
     # renaming the second input's "a" also renames its field "a.x" to "a-1.x",
-    # so the third input's "a.x" no longer collides; the error policy compares
-    # the inputs as they are, so it reports both collisions
+    # so the third input's "a.x" no longer collides; failing compares the
+    # inputs as they are, so the error lists both collisions
     inputs = [
         PdfWrapper(text_fields(names), use_full_widget_name=full)
         for names in (["a"], ["a", "a.x"], ["a.x"])

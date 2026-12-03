@@ -21,6 +21,7 @@ from PyPDFForm.lib.constants import (
 from tests.support.builders import (
     get_field,
     save,
+    text_fields,
     with_catalog_extras,
     without_default_appearance,
     without_test_name,
@@ -178,6 +179,27 @@ def test_cli_merge_names_of_widget_keys(template_stream, tmp_path, hidden_in_gro
     assert {"submit_button", "submit_button-1"} <= set(roots)
     assert "hidden_business_id" not in roots
     assert hidden == (["12345", "12345"] if hidden_in_group else [])
+
+
+@pytest.mark.cli_test
+def test_cli_merge_fail_on_duplicate_names_without_duplicates(
+    template_stream, tmp_path
+):
+    paths = [tmp_path / "first.pdf", tmp_path / "second.pdf"]
+    paths[0].write_bytes(text_fields(["other"]))
+    paths[1].write_bytes(template_stream)
+    output_path = tmp_path / "output.pdf"
+
+    result = CliRunner().invoke(
+        cli_app,
+        ["create", "merge", *map(str, paths), "-o", str(output_path)]
+        + ["--fail-on-duplicate-names"],
+    )
+
+    assert result.exit_code == 0, result.output
+    keys = [list(PdfWrapper(str(path)).widgets) for path in paths]
+    assert json.loads(result.output) == [{key: key for key in each} for each in keys]
+    assert sorted(PdfWrapper(str(output_path)).widgets) == sorted([*keys[0], *keys[1]])
 
 
 @pytest.mark.cli_test

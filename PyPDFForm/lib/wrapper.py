@@ -44,7 +44,9 @@ from typing import (
 from .adapter import (
     fp_or_f_obj_or_f_content_to_content,
     fp_or_f_obj_or_stream_to_stream,
+    get_position,
     readable,
+    set_position,
 )
 from .annotations import AnnotationTypes
 from .clone import ParentCycleError
@@ -401,14 +403,14 @@ class PdfWrapper:
                 for index, (_, value) in enumerate(widget.hooks_to_trigger):
                     if readable(value):
                         if id(value) not in positions:
-                            positions[id(value)] = (value, _get_position(value))
+                            positions[id(value)] = (value, get_position(value))
                         text = fp_or_f_obj_or_f_content_to_content(value)
                         result.append((key, index, text))
         finally:
             kept = {
                 each
                 for each, (value, position) in positions.items()
-                if _set_position(value, position)
+                if set_position(value, position)
             }
             for key, index, text in result:
                 hooks = self.widgets[key].hooks_to_trigger
@@ -2076,7 +2078,7 @@ class PdfArray(list):
         if isinstance(key, slice):
             wrappers = super().__getitem__(key)
             if len(wrappers) > 1:
-                merged = PdfArray(wrappers)._merge(keys_only=True)  # noqa: SLF001
+                merged = PdfArray(wrappers)._merge(widgets_only=True)  # noqa: SLF001
                 return merged.pdf
             return wrappers[0] if wrappers else None
         return super().__getitem__(key)
@@ -2102,12 +2104,12 @@ class PdfArray(list):
         colliding key or name that isn't empty, such as `a` of `a.x` or `x`
         of `.x`, is replaced by `<part>-<n>` wherever it is a part of a field
         name of the wrapper. Form actions that name a renamed field get its
-        new name, but JavaScript doesn't. The fields below a renamed root field move
-        with it, and the fields that a key reaches keep one key. `n` counts
-        the wrappers that rename the part, so the first of them gets
-        `<part>-1` and the next `<part>-2`, skipping a number that would give
-        a part of a name or key that a wrapper has, such as `a-1` of a field
-        named `a-1.x`, so no new key is one that a wrapper has. A field
+        new name, but JavaScript doesn't. The fields below a renamed root
+        field move with it, and the fields that a key reaches keep one key.
+        `n` counts the wrappers that rename the part, so the first of them
+        gets `<part>-1` and the next `<part>-2`, skipping a number that would
+        give a part of a name or key that a wrapper has, such as `a-1` of a
+        field named `a-1.x`, so no new key is one that a wrapper has. A field
         without a name keeps it, and a colliding key or name with only
         periods, such as `.`, can't be renamed.
 
@@ -2153,7 +2155,7 @@ class PdfArray(list):
         return self._merge(fail_on_duplicate_names=fail_on_duplicate_names)
 
     def _merge(
-        self, *, fail_on_duplicate_names: bool = False, keys_only: bool = False
+        self, *, fail_on_duplicate_names: bool = False, widgets_only: bool = False
     ) -> MergeResult:
         """
         Merges the wrappers, as `merge` describes.
@@ -2161,7 +2163,7 @@ class PdfArray(list):
         Args:
             fail_on_duplicate_names (bool): Whether to raise when fields
                 collide, rather than renaming them. Defaults to False.
-            keys_only (bool): Whether only the keys and full names of widgets
+            widgets_only (bool): Whether only the keys and full names of widgets
                 collide, not root names, as for a slice. Defaults to False.
 
         Returns:
@@ -2198,7 +2200,7 @@ class PdfArray(list):
         ]
         streams = [each._read() for each in read]  # noqa: SLF001
         renamed = rename_collisions(
-            streams, use_full_widget_name, not fail_on_duplicate_names, keys_only
+            streams, use_full_widget_name, not fail_on_duplicate_names, widgets_only
         )
         if fail_on_duplicate_names and any(renamed.collisions):
             msg = (
@@ -2223,45 +2225,6 @@ class PdfArray(list):
         else:
             pdf = first._copy()  # noqa: SLF001
         return MergeResult(pdf, renamed.names)
-
-
-def _get_position(source: Any) -> Any:
-    """
-    Gets the position of a readable object.
-
-    Args:
-        source (Any): The object, which a caller can define, so finding its
-            position can raise any error.
-
-    Returns:
-        Any: The position, or None when the object doesn't give one.
-    """
-    try:
-        return source.tell()
-    except Exception:  # noqa: BLE001 # pylint: disable=W0718
-        return None
-
-
-def _set_position(source: Any, position: Any) -> bool:
-    """
-    Moves a readable object to a position.
-
-    Args:
-        source (Any): The object, which a caller can define, so moving it can
-            raise any error.
-        position (Any): The position, as `_get_position` gives it.
-
-    Returns:
-        bool: Whether the object was moved.
-    """
-    if position is None:
-        return False
-    try:
-        source.seek(position)
-    except Exception:  # noqa: BLE001 # pylint: disable=W0718
-        return False
-
-    return True
 
 
 def _describe_by_input(names: List[List[str]]) -> str:

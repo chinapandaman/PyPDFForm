@@ -242,12 +242,7 @@ def test_merge_duplicate_names(static_pdfs, tmp_path):
 
 
 @pytest.mark.cli_test
-def test_merge_fail_on_duplicate_names(
-    static_pdfs, pdf_samples, tmp_path, expected_pdfs, expect_pdf
-):
-    expected_path = os.path.join(
-        expected_pdfs, "doc_examples", "lib", "test_utils", "test_merge.pdf"
-    )
+def test_merge_fail_on_duplicate_names(static_pdfs, tmp_path):
     output_path = os.path.join(tmp_path, "output.pdf")
 
     result = runner.invoke(
@@ -255,17 +250,15 @@ def test_merge_fail_on_duplicate_names(
         [
             "create",
             "merge",
-            os.path.join(pdf_samples, "dummy.pdf"),
+            os.path.join(static_pdfs, "sample_template.pdf"),
             os.path.join(static_pdfs, "sample_template.pdf"),
             "-o",
             output_path,
             "--fail-on-duplicate-names",
         ],
     )
-    assert result.exit_code == 0
-
-    with open(output_path, "rb") as f:
-        expect_pdf(f.read(), same_as=expected_path)
+    assert result.exit_code == 2
+    assert not os.path.exists(output_path)
 
 
 @pytest.mark.cli_test

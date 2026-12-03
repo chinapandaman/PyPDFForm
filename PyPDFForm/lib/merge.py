@@ -2,13 +2,13 @@
 """
 Renames the fields of PDFs that are merged, so that their names don't collide.
 
-`PdfArray.merge` merges the PDFs that `rename_collisions` returns. A
-field of a PDF collides when an earlier PDF has its key, an outermost field
-with its name, or a field with its full name. The first part between periods of a colliding key or name that
-isn't empty, such as `a` of `a.x`, is then replaced by `<part>-<n>` wherever it
-is a part of a field name of the PDF. `n` counts the PDFs that rename the part,
-so the first of them gets `<part>-1` and the next `<part>-2`, skipping a new
-name that is already a part of a name or key of a PDF.
+`PdfArray.merge` merges the PDFs that `rename_collisions` returns. A field of a
+PDF collides when an earlier PDF has its key, an outermost field with its name,
+or a field with its full name. The first part between periods of a colliding key
+or name that isn't empty, such as `a` of `a.x`, is then replaced by `<part>-<n>`
+wherever it is a part of a field name of the PDF. `n` counts the PDFs that rename
+the part, so the first of them gets `<part>-1` and the next `<part>-2`, skipping
+a new name that is already a part of a name or key of a PDF.
 
 A slice of a `PdfArray`, such as pages of one form, is compared by the keys and
 full names of its widgets only, since its pages can share an outermost field,
@@ -161,7 +161,7 @@ def rename_collisions(
     streams: Sequence[bytes],
     use_full_widget_name: bool,
     rename: bool,
-    keys_only: bool = False,
+    widgets_only: bool = False,
 ) -> RenamedFields:
     """
     Renames the fields of PDFs whose names collide with an earlier PDF's.
@@ -177,7 +177,7 @@ def rename_collisions(
     compared with the earlier PDFs as given, so every collision is reported,
     even one that renaming an earlier PDF would avoid.
 
-    With `keys_only`, only the keys and full names of the widgets are
+    With `widgets_only`, only the keys and full names of the widgets are
     compared, so outermost names can be the same in different PDFs, and only
     the fields that collide are renamed, as `_replace_widgets` describes.
 
@@ -186,7 +186,7 @@ def rename_collisions(
             fields.
         use_full_widget_name (bool): Whether the keys are full names.
         rename (bool): Whether to rename the colliding fields.
-        keys_only (bool): Whether to compare only widgets. Defaults to False.
+        widgets_only (bool): Whether to compare only widgets. Defaults to False.
 
     Returns:
         RenamedFields: The PDFs, the new keys of their fields, and the names
@@ -202,11 +202,11 @@ def rename_collisions(
         if stream:
             writer = PdfWriter(BytesIO(stream))
             collisions = _find_collisions(
-                writer, earlier, use_full_widget_name, keys_only
+                writer, earlier, use_full_widget_name, widgets_only
             )
             if rename and (collisions.reported or collisions.full_names):
                 with keep_action_targets(writer):
-                    if keys_only:
+                    if widgets_only:
                         _replace_widgets(
                             writer, collisions, names, use_full_widget_name
                         )
@@ -222,7 +222,7 @@ def rename_collisions(
             new_keys = dict(get_keyed_widgets(writer.pages, use_full_widget_name))
             earlier.keys.update(key for key in new_keys.values() if key)
             earlier.tops.update(_get_name(field) for field in _get_tops(writer))
-            earlier.full_names.update(_get_full_names(writer, keys_only))
+            earlier.full_names.update(_get_full_names(writer, widgets_only))
 
         result.streams.append(renamed)
         result.names.append(
@@ -404,7 +404,7 @@ def _get_starts(keys: Iterable[str], names: Container[str]) -> Set[str]:
 
 
 def _find_collisions(
-    writer: PdfWriter, earlier: _Earlier, use_full_widget_name: bool, keys_only: bool
+    writer: PdfWriter, earlier: _Earlier, use_full_widget_name: bool, widgets_only: bool
 ) -> _Collisions:
     """
     Finds the fields of a PDF whose names collide with an earlier PDF's.
@@ -417,14 +417,14 @@ def _find_collisions(
     is the whole name without periods. A key or name with only periods, such
     as `.`, has none.
 
-    With `keys_only`, only the keys and full names of widgets are compared, and
+    With `widgets_only`, only the keys and full names of widgets are compared, and
     the parts to replace aren't needed.
 
     Args:
         writer (PdfWriter): The PDF.
         earlier (_Earlier): The names of the fields of earlier PDFs.
         use_full_widget_name (bool): Whether the keys are full names.
-        keys_only (bool): Whether to compare only widgets.
+        widgets_only (bool): Whether to compare only widgets.
 
     Returns:
         _Collisions: The colliding keys and names, and the parts to replace.
@@ -438,9 +438,9 @@ def _find_collisions(
     ):
         if key in earlier.keys:
             collided[key] = None
-        elif keys_only and key and full_name in earlier.full_names:
+        elif widgets_only and key and full_name in earlier.full_names:
             full[full_name] = None
-    if keys_only:
+    if widgets_only:
         return _Collisions(list(collided), [], [], list(full))
 
     roots: Dict[str, None] = {}  # the colliding outermost names, in order
