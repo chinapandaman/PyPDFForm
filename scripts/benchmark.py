@@ -54,6 +54,9 @@ EXTRACT_PAGES = (10, 50, 100)
 MERGE_FORMS = (10, 100)
 FIELDS_PER_PAGE = 10
 LINES_PER_PAGE = 40
+RENDER_SCALE = 2
+TILES = 8
+MAX_DIFFERENCE = 20
 FONT_SIZE = 9
 FONT_COLOR = (0, 0, 1)
 
@@ -375,6 +378,43 @@ def get_drawn_images(stream):
     return sorted(images)
 
 
+def get_visible_difference(stream, number, box, image):
+    """
+    Returns how much a box of a page differs from an image when Poppler draws
+    the page, from 0 to 255.
+
+    The box is compared in tiles and the worst one counts, so hiding a part of
+    the image isn't averaged away.
+    """
+    from PIL import Image, ImageChops
+
+    result = subprocess.run(
+        ["pdftoppm", "-png", "-singlefile", "-r", str(72 * RENDER_SCALE)]
+        + ["-f", str(number), "-l", str(number), "-"],
+        input=stream,
+        capture_output=True,
+        check=True,
+    )
+    with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
+        page_left, _, _, page_top = [
+            float(each) for each in pdf.pages[number - 1].mediabox
+        ]
+    left, bottom, right, top = box
+    # without the edges, whose pixels are partly outside the image
+    area = (
+        round((left - page_left) * RENDER_SCALE) + 1,
+        round((page_top - top) * RENDER_SCALE) + 1,
+        round((right - page_left) * RENDER_SCALE) - 1,
+        round((page_top - bottom) * RENDER_SCALE) - 1,
+    )
+    with Image.open(BytesIO(result.stdout)) as page:
+        drawn = page.convert("RGB").crop(area)
+    expected = image.convert("RGB").resize(drawn.size, Image.Resampling.BOX)
+    difference = ImageChops.difference(drawn, expected).convert("L")
+    tiles = difference.resize((TILES, TILES), Image.Resampling.BOX)
+    return max(tiles.tobytes())
+
+
 def get_fonts(stream):
     """Returns the base font of each font that the fields of a form can use."""
     with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
@@ -490,8 +530,6 @@ def check_image(_work_dir, stream, turn, _details):
         drawn.remove(each)
     ((number, pixels, box),) = drawn
     assert number == page
-    with Image.open(IMAGE) as image:
-        assert pixels == get_pixels(image)
     left, bottom, right, top = box
     assert right - left > 1, box
     assert top - bottom > 1, box
@@ -500,6 +538,11 @@ def check_image(_work_dir, stream, turn, _details):
     assert bottom >= field_box[1] - 1, (box, field_box)
     assert right <= field_box[2] + 1, (box, field_box)
     assert top <= field_box[3] + 1, (box, field_box)
+    # clips, other content, and layers can hide an image that is drawn
+    with Image.open(IMAGE) as image:
+        assert pixels == get_pixels(image)
+        difference = get_visible_difference(stream, page, box, image)
+    assert difference <= MAX_DIFFERENCE, difference
 
 
 def check_extracted(pages):
@@ -715,15 +758,17 @@ def run_process(name, source, work_dir, runs):
         each = json.loads(line)
         output = output_dir / f"{len(samples)}.pdf"
         stream = output.read_bytes()
-        digest = hashlib.sha256(stream).hexdigest(), each["turn"]
-        if digest not in checked:
+        # everything the check is given, so nothing unchecked is reused
+        details = json.dumps(each["details"], sort_keys=True)
+        key = hashlib.sha256(stream).hexdigest(), each["turn"], details
+        if key not in checked:
             try:
                 TASKS[name]["check"](work_dir, stream, each["turn"], each["details"])
             except Exception as error:
                 msg = f"{name} run {len(samples) + 1} failed its check: {error!r}\nThe output is {output}."
                 raise ScriptError(msg) from error
-            checked[digest] = describe_output(stream)
-        samples.append({**each["run"], **checked[digest]})
+            checked[key] = describe_output(stream)
+        samples.append({**each["run"], **checked[key]})
         output.unlink()
     return samples
 
@@ -735,6 +780,9 @@ def run(args):
     names = args.task or list(TASKS)
     if output.is_relative_to(WORK_DIR):
         msg = f"{WORK_DIR} is emptied by each run, so save the results elsewhere"
+        raise ScriptError(msg)
+    if "image_and_text" in names and shutil.which("pdftoppm") is None:
+        msg = "image_and_text needs pdftoppm, which is part of Poppler"
         raise ScriptError(msg)
     shutil.rmtree(WORK_DIR, ignore_errors=True)
     results = {
