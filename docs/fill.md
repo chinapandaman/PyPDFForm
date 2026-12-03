@@ -6,6 +6,61 @@ Most fields use flat, non-nested values. Image and signature fields can also use
 
 Filled forms stay editable by default. Pass `readonly=True` to the library's `fill` method, or add `--readonly` to the CLI `fill` command, to prevent further edits to the filled fields.
 
+## Values each field accepts
+
+Every value is checked before any field is filled. If one value is wrong, no field is filled.
+
+This table shows Python values:
+
+| Field | Accepts in Python | Rejected, for example |
+| --- | --- | --- |
+| Text field | A string, an integer, or a float that isn't NaN or infinity | `True`, `b"text"`, `["a"]`, `float("nan")`, `10**400` |
+| Text field with a maximum length | A string or an integer that fits in the maximum length. Write a float as a string. | `1.0`, `1.5`, a string that is too long |
+| Checkbox | `True` or `False` | `1`, `0`, `"yes"` |
+| Radio button group | The [index of an option](#option-indices) | `1.0`, `"1"`, `True` |
+| Dropdown | The [index of an option](#option-indices), or a string | `1.0`, `True` |
+| Signature or image field | A file path, an open binary file object, or bytes | `5`, a file opened in text mode |
+
+An integer that is too large for a float, such as `10**400`, is rejected in every text field. Give it as a string instead, if it fits the field's maximum length.
+
+The CLI follows the same rules, with one difference: a fill value can be a whole number with a decimal point, such as `1.0`, where an integer is needed. For example, `1.0` selects option `1` of a radio button group or dropdown, and fills a text field that has a maximum length with `1`.
+
+`None`, or `null` in the CLI, leaves a field as it is.
+
+In the library, you can also assign `None` to a field's `value`, as in `pdf.widgets["test"].value = None`. This brings back the value in the PDF:
+
+* A value you assigned but haven't filled yet is canceled.
+* Dropdown options you added by assigning a string to `value` are removed. They stay if they were already written to the PDF, for example by `fill()` or `read()`, or if you assigned the dropdown's choices after adding them.
+
+Values already in a PDF aren't checked. For example, a PDF whose text is longer than its field's maximum length still opens and fills.
+
+The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) follows the same rules, with a few exceptions listed there. The CLI checks fill data against it.
+
+???+ note
+    Earlier versions accepted other values. Any value that Python treats as true, such as `1` or `"yes"`, checked a checkbox, and a text field kept text longer than its maximum length. Convert such values first, for example with `bool(value)` for a checkbox.
+
+### Option indices
+
+An index is the position of an option, counting from `0`. For example, a radio button group or dropdown with three options accepts `0`, `1`, and `2`.
+
+* Any other index is rejected, including a negative one.
+* A field with no options rejects every index. A dropdown with no options still accepts a string, which adds and selects a new option.
+* [Changing a dropdown's choices](style.md#change-dropdown-field-choices) keeps or clears its selection, so the selected index is always valid.
+
+### When a value is rejected
+
+A rejected value raises an [`InvalidInputError`](basic.md#handle-errors) that names the field, such as `Checkbox field 'check' value must be True or False, not int.` The same error can also be caught as another type:
+
+| Problem | Can also be caught as |
+| --- | --- |
+| A value of the wrong type | `TypeError` |
+| An index out of range, text or an integer that is too long, or a number that is NaN, infinity, or too large for a float | `ValueError` |
+| An image that can't be read, such as a path that doesn't exist, data that isn't an image, or a truncated image | The error from reading it, such as `FileNotFoundError` |
+
+Assigning a wrong value to `pdf.widgets[name].value` raises the same errors. An image is the exception: it is only read when it is filled. The CLI reports all of these problems as invalid input.
+
+`fill()` checks the values you pass and the options that are already selected. If one is wrong, field values, pending updates, and the PDF stay as they were. If filling fails later, for example because an image can't be read, field values and the PDF are put back to how they were.
+
 ## CLI input methods
 
 The `fill` command can read field values from a YAML or JSON file supplied with `--file` / `-f`:
@@ -41,7 +96,7 @@ When `--file` and field options are supplied together, `--file` takes precedence
 
 ## Fill text field and checkbox
 
-Fill a text field with a string, or with an integer or float, which is written as its text. Fill a checkbox with `True` or `False`. The following example fills [this PDF](pdfs/sample_template.pdf):
+Fill a text field with a string or a number. A number is written as text. Fill a checkbox with `True` or `False`. The following example fills [this PDF](pdfs/sample_template.pdf):
 
 === "Library"
     ```python
@@ -76,30 +131,11 @@ Fill a text field with a string, or with an integer or float, which is written a
         pypdfform fill sample_template.pdf -f data.yaml -o output.pdf
         ```
 
-## Values each field accepts
-
-Each value is checked before anything is filled, so a batch with one wrong value fills nothing:
-
-| Field | Accepts | Rejected, for example |
-| --- | --- | --- |
-| Text field | A string, or a finite integer or float. With a maximum length, the text can't be longer, and a number must be an integer, so give a float as a string. | `True`, `b"text"`, `["a"]`, `float("nan")` |
-| Checkbox | `True` or `False` | `1`, `0`, `"yes"` |
-| Radio button group | The index of an option, an `int` | `1.0`, `"1"`, `True` |
-| Dropdown | The index of an option, or a string | `1.0`, `True` |
-| Signature or image field | A file path, an open binary file object, or bytes | `5`, a file opened in text mode |
-
-`None`, or `null` in the CLI, leaves a field as it is. Assigning `None` to a field's `value`, as in `pdf.widgets["test"].value = None`, puts back the value the PDF holds, which cancels a value assigned but not filled yet, and the dropdown options that string values added since its choices were last assigned. A value of the wrong type raises an [`InvalidInputError`](basic.md#handle-errors) that is also a `TypeError`, and a text value longer than the field's maximum length one that is also a `ValueError`. The error names the field, such as `Checkbox field 'check' value must be True or False, not int.` Values that a PDF already holds aren't checked, so a PDF whose text is longer than its field's maximum length still opens and fills.
-
-!!! note
-    Earlier versions accepted other values: a checkbox was checked by any value that Python treats as true, such as `1` or `"yes"`, and a text field longer than its maximum length kept the whole value. Convert such values first, for example with `bool(value)` for a checkbox.
-
-The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) is made from the same rules, and the CLI validates fill data against it.
-
 ## Fill radio button group
 
 A radio button group is a collection of radio buttons sharing the same name on a PDF form. A radio button field with only one button is a group with one option, so fill it with `0`, not `True`.
 
-Fill each radio button group with the zero-based index of the option to select. The index must satisfy the [choice-index bounds](#choice-index-validation). An option that the PDF gives no selected appearance can't be selected: filling it raises an [`UnsupportedFeatureError`](basic.md#handle-errors), which is also a `ValueError`, and nothing is changed. The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) leaves such an option out, so the CLI rejects its index as invalid input. For example, to fill [this PDF](pdfs/sample_template_with_radio_button.pdf):
+Fill each radio button group with the [index](#option-indices) of the option to select. For example, to fill [this PDF](pdfs/sample_template_with_radio_button.pdf):
 
 === "Library"
     ```python
@@ -128,9 +164,11 @@ Fill each radio button group with the zero-based index of the option to select. 
         pypdfform fill sample_template_with_radio_button.pdf -f data.yaml -o output.pdf
         ```
 
+Some PDFs don't define how an option looks when it is selected. Such an option can't be selected. Filling it raises an [`UnsupportedFeatureError`](basic.md#handle-errors), which is also a `ValueError`, and nothing is changed. The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) leaves it out, so the CLI rejects its index as invalid input.
+
 ## Fill dropdown field
 
-A dropdown can be filled with either the zero-based option index or the option text. For example, to fill [this PDF](pdfs/sample_template_with_dropdown.pdf):
+A dropdown can be filled with either the [index](#option-indices) or the text of an option. For example, to fill [this PDF](pdfs/sample_template_with_dropdown.pdf):
 
 === "Library"
     === "Using Option Index"
@@ -174,17 +212,7 @@ A dropdown can be filled with either the zero-based option index or the option t
 ???+ note
     If you fill a dropdown field with a `string` value that is not one of its existing options, the new value is added as the last option in the dropdown and automatically selected.
 
-If a `string` value matches more than one different option, for example two options with the same displayed text but different export values, it is rejected with an [`InvalidInputError`](basic.md#handle-errors), which is also a `ValueError`, and nothing is changed. Use the option index instead. The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) rejects these values too.
-
-### Choice-index validation
-
-Dropdown and radio indices must satisfy `0 <= index < option_count`: zero selects the first option, and `option_count - 1` selects the last. Negative indices and indices equal to or greater than the option count are rejected. A field with no options rejects every integer index. An empty dropdown can still accept a string, which adds and selects a new option.
-
-The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) enforces these integer bounds, and the CLI validates fill data against that schema. In the Python API, an out-of-range integer passed to `fill()` or assigned to `pdf.widgets[name].value` raises an `InvalidInputError`, which is also a `ValueError`.
-
-`fill()` checks both supplied and retained selections before applying values or pending field updates. If an index is invalid, existing widget values, queued updates, and PDF data remain unchanged. [Changing a dropdown's choices](style.md#change-dropdown-field-choices) keeps or clears its selection, so it never leaves an index out of range. If filling fails later, for example because an image can't be read, the widget values and PDF data are restored before the error is raised.
-
-An image that can't be read, such as a path that doesn't exist, data that isn't an image, or a truncated image, raises an [`InvalidInputError`](basic.md#handle-errors) that names the field and is also the error that reading it raised, such as `FileNotFoundError`. The CLI reports it as invalid input.
+A `string` value that matches several different options is rejected. For example, two options can have the same displayed text but different export values. Filling such a value raises an [`InvalidInputError`](basic.md#handle-errors), which is also a `ValueError`, and nothing is changed. Use the option index instead. The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) rejects these values too.
 
 ## Fill signature field
 
@@ -231,7 +259,7 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and [
         signed.write("output.pdf")
         ```
     === "Aspect Ratio"
-        By default, PyPDFForm preserves a signature image's aspect ratio. To stretch the image to the field bounds, set the `preserve_aspect_ratio` property, which takes `True` or `False`, to `False` on the signature field:
+        By default, PyPDFForm preserves a signature image's aspect ratio. To stretch the image to the field bounds, set the `preserve_aspect_ratio` property to `False` on the signature field:
 
         ```python
         from PyPDFForm import PdfWrapper

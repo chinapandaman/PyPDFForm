@@ -22,7 +22,9 @@ To generate a coordinate grid view for [this PDF](pdfs/sample_template.pdf):
     grid_view_pdf.write("output.pdf")
     ```
 
-    The `generate_coordinate_grid` method accepts two optional parameters: `color` and `margin`. The `color` parameter sets the grid color (defaulting to red), and the `margin` parameter sets the grid margin in points (defaulting to 100 points). The margin must be greater than 0, and large enough that the grid has at most 100,000 coordinate labels on the PDF and few enough on each page, with the page's own content, for pypdf to read, about 86,000 on a blank US Letter page.
+    The `generate_coordinate_grid` method accepts two optional parameters: `color` and `margin`. The `color` parameter sets the grid color (defaulting to red), and the `margin` parameter sets the grid margin in points (defaulting to 100 points). The margin must be greater than 0.
+
+    A small margin puts many coordinate labels on each page, and there are two limits. The whole PDF can have at most 100,000 labels. Each page must also stay small enough for pypdf to read, counting what is already on it. On a blank US Letter page, that is about 86,000 labels.
 
 === "CLI"
     Use the `create grid` command:
@@ -31,7 +33,7 @@ To generate a coordinate grid view for [this PDF](pdfs/sample_template.pdf):
     pypdfform create grid sample_template.pdf -r 1 -g 0 -b 0 -m 100 -o output.pdf
     ```
 
-    As with the library API, the `-r`, `-g`, and `-b` options are optional and set the grid color. The `-m` option sets the margin, with the same limits.
+    As with the library API, the `-r`, `-g`, and `-b` options are optional and set the grid color. The `-m` option sets the margin, which has the same limits.
 
 ## Inspect form field locations & dimensions
 
