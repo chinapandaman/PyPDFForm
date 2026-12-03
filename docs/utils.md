@@ -171,7 +171,7 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
     To exit with an error instead of renaming, use `--fail-on-duplicate-names`. No file is written if names clash:
 
     ```shell
-    pypdfform create merge dummy.pdf sample_template.pdf \
+    pypdfform create merge sample_template.pdf sample_template.pdf \
         -o output.pdf \
         --fail-on-duplicate-names
     ```
