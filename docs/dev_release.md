@@ -2,7 +2,7 @@
 
 The PyPDFForm release process involves these initial steps:
 
-1. A [version bump commit](https://github.com/chinapandaman/PyPDFForm/commit/97ccaa34e7ee48d69fd3807ccd93c0af5ef8869d) that bumps the version and formats the codebase with [ruff](https://docs.astral.sh/ruff/).
+1. A [version bump commit](https://github.com/chinapandaman/PyPDFForm/commit/6cc7852420d3160a18197b020ae0a6f61359ba65) that bumps the version and formats the codebase with [ruff](https://docs.astral.sh/ruff/).
 2. A new [GitHub release](https://github.com/chinapandaman/PyPDFForm/releases) with auto-generated changelogs.
 
 These steps trigger the deployment CI.
