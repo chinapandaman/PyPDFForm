@@ -61,7 +61,7 @@ FONT_COLOR = (0, 0, 1)
 METRICS = {
     "seconds": ("Time", True),
     "peak_bytes": ("Peak memory", True),
-    "resident_bytes": ("Memory after the run", True),
+    "resident_bytes": ("Memory in use", True),
     "output_bytes": ("Output size", False),
     "parses": ("Parses", False),
     "writes": ("Writes", False),
@@ -71,6 +71,7 @@ METRICS = {
     "images": ("Images", False),
     "forms": ("Form XObjects", False),
 }
+MEMORY = ("peak_bytes", "resident_bytes")
 MACHINE_TABLE = ("seconds", "peak_bytes", "resident_bytes")
 COUNT_TABLE = tuple(each for each in METRICS if each not in MACHINE_TABLE)
 
@@ -334,25 +335,43 @@ def get_page_texts(stream):
     return [page.extract_text() for page in PdfReader(BytesIO(stream)).pages]
 
 
-def get_page_images(stream):
-    """Returns the page number and size of each image that a page uses, sorted."""
+def get_pixels(image):
+    """Returns a checksum of the size and pixels of an image."""
+    pixels = image.convert("RGB").tobytes()
+    return (*image.size, hashlib.sha256(pixels).hexdigest())
+
+
+def get_drawn_images(stream):
+    """Returns the page number, pixels, and box of each image that a page draws."""
     images = []
+
+    def walk(number, content, resources, matrix):
+        stack = []
+        for instruction in pikepdf.parse_content_stream(content):
+            operator = str(instruction.operator)
+            if operator == "q":
+                stack.append(matrix)
+            elif operator == "Q" and stack:
+                matrix = stack.pop()
+            elif operator == "cm":
+                values = [float(each) for each in instruction.operands]
+                matrix = pikepdf.Matrix(*values) @ matrix
+            elif operator == "Do":
+                each = resources.XObject[str(instruction.operands[0])]
+                if each.get("/Subtype") == Name.Image:
+                    box = matrix.transform(pikepdf.Rectangle(0, 0, 1, 1))
+                    corners = (box.llx, box.lly, box.urx, box.ury)
+                    pixels = get_pixels(pikepdf.PdfImage(each).as_pil_image())
+                    images.append((number, pixels, tuple(round(c, 2) for c in corners)))
+                else:
+                    values = [float(v) for v in each.get("/Matrix", [1, 0, 0, 1, 0, 0])]
+                    inner = each.get("/Resources", resources)
+                    walk(number, each, inner, pikepdf.Matrix(*values) @ matrix)
+
     with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
         for number, page in enumerate(pdf.pages, 1):
-            seen = set()
-            pending = [page.obj.get("/Resources")]
-            while pending:
-                resources = pending.pop()
-                if resources is None:
-                    continue
-                for each in resources.get("/XObject", Dictionary()).values():
-                    if each.objgen in seen:
-                        continue
-                    seen.add(each.objgen)
-                    if each.get("/Subtype") == Name.Image:
-                        images.append((number, int(each.Width), int(each.Height)))
-                    else:
-                        pending.append(each.get("/Resources"))
+            resources = page.obj.get("/Resources", Dictionary())
+            walk(number, page, resources, pikepdf.Matrix())
     return sorted(images)
 
 
@@ -377,20 +396,19 @@ def check_style(stream, widgets):
         assert widget.font_color == FONT_COLOR, (widget.name, widget.font_color)
 
 
-def check_valid(stream, names):
-    """Checks the structure of an output that has the fields of these names."""
-    from tests.support import checks
+def get_widgets(stream):
+    """Returns the page number, name, type, flags, and box of each widget, sorted."""
 
-    checks.assert_page_ownership(stream)
-    checks.assert_catalog_fields(stream, names)
-    checks.assert_valid_appearances(stream)
+    def inherited(field, key):
+        while field is not None:
+            if key in field:
+                return field[key]
+            field = field.get("/Parent")
+        return None
 
-
-def get_field_names(stream):
-    """Returns the full names of the fields on the pages."""
-    names = set()
+    widgets = []
     with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
-        for page in pdf.pages:
+        for number, page in enumerate(pdf.pages, 1):
             for annot in page.get("/Annots", []):
                 if annot.get("/Subtype") != Name.Widget:
                     continue
@@ -400,11 +418,35 @@ def get_field_names(stream):
                     if "/T" in field:
                         parts.append(str(field.T))
                     field = field.get("/Parent")
-                names.add(".".join(reversed(parts)))
-    return names
+                widgets.append(
+                    (
+                        number,
+                        ".".join(reversed(parts)),
+                        str(inherited(annot, "/FT")),
+                        int(inherited(annot, "/Ff") or 0),
+                        int(annot.get("/F", 0)),
+                        tuple(round(float(each), 2) for each in annot.Rect),
+                    )
+                )
+    return sorted(widgets)
 
 
-def check_filled(before, stream, data):
+def get_names(widgets):
+    """Returns the full names of widgets."""
+    return {name for _, name, *_ in widgets}
+
+
+def check_fields(stream, widgets):
+    """Checks that an output has these widgets and that its catalog lists them."""
+    from tests.support import checks
+
+    assert get_widgets(stream) == sorted(widgets)
+    checks.assert_page_ownership(stream)
+    checks.assert_catalog_fields(stream, get_names(widgets))
+    checks.assert_valid_appearances(stream)
+
+
+def check_filled(before, stream, data, removed=()):
     """Checks that only the values and styles of fields changed."""
     from PyPDFForm import PdfWrapper
 
@@ -413,13 +455,14 @@ def check_filled(before, stream, data):
     reopened = PdfWrapper(stream)
     for key, value in data.items():
         assert reopened.data[key] == value, (key, reopened.data[key], value)
-    checks.assert_page_ownership(stream)
-    checks.assert_valid_appearances(stream)
-    checks.assert_annotations_preserved(before, stream, get_field_names(before))
+    widgets = get_widgets(before)
+    check_fields(stream, [each for each in widgets if each[1] not in removed])
+    checks.assert_annotations_preserved(before, stream, get_names(widgets))
+    assert get_page_texts(stream) == get_page_texts(before)
     return reopened
 
 
-def check_styled(stream, turn, _details):
+def check_styled(_work_dir, stream, turn, _details):
     """Checks a styled and filled form."""
     from PyPDFForm import PdfWrapper
 
@@ -427,45 +470,53 @@ def check_styled(stream, turn, _details):
     template = PdfWrapper(before)
     reopened = check_filled(before, stream, get_fill_data(template.widgets, turn))
     assert list(reopened.widgets) == list(template.widgets)
-    assert get_field_names(stream) == get_field_names(before)
-    assert get_page_texts(stream) == get_page_texts(before)
+    assert get_drawn_images(stream) == get_drawn_images(before)
     widgets = reopened.widgets.values()
     check_style(stream, [w for w in widgets if type(w).__name__ == "Text"])
 
 
-def check_image(stream, turn, _details):
+def check_image(_work_dir, stream, turn, _details):
     """Checks a form with a filled image and text fields."""
     from PIL import Image
     from PyPDFForm import PdfWrapper
 
     before = IMAGE_FORM.read_bytes()
-    template = PdfWrapper(before)
-    check_filled(before, stream, get_fill_data(template.widgets, turn))
-    assert get_page_texts(stream) == get_page_texts(before)
+    data = get_fill_data(PdfWrapper(before).widgets, turn)
     # the image is drawn on the page in place of its field
-    assert get_field_names(stream) == get_field_names(before) - {"image_1"}
+    check_filled(before, stream, data, {"image_1"})
+    ((page, *_, field_box),) = [e for e in get_widgets(before) if e[1] == "image_1"]
+    drawn = get_drawn_images(stream)
+    for each in get_drawn_images(before):
+        drawn.remove(each)
+    ((number, pixels, box),) = drawn
+    assert number == page
     with Image.open(IMAGE) as image:
-        added = (template.widgets["image_1"].page_number, *image.size)
-    assert get_page_images(stream) == sorted([*get_page_images(before), added])
+        assert pixels == get_pixels(image)
+    left, bottom, right, top = box
+    assert right - left > 1, box
+    assert top - bottom > 1, box
+    # inside the box of the field
+    assert left >= field_box[0] - 1, (box, field_box)
+    assert bottom >= field_box[1] - 1, (box, field_box)
+    assert right <= field_box[2] + 1, (box, field_box)
+    assert top <= field_box[3] + 1, (box, field_box)
 
 
 def check_extracted(pages):
     """Returns the check of a page extracted from a form."""
 
-    def check(stream, _turn, _details):
+    def check(work_dir, stream, _turn, _details):
         from PyPDFForm import PdfWrapper
 
         from tests.support import checks
 
-        data = {
+        before = extract_input(work_dir, pages).read_bytes()
+        assert PdfWrapper(stream).data == {
             extract_field_name(1, index): get_value("form", 1, index)
             for index in range(FIELDS_PER_PAGE)
         }
-        reopened = PdfWrapper(stream)
-        assert reopened.data == data
-        check_valid(stream, list(data))
-        (text,) = get_page_texts(stream)
-        assert all(f"form page 1 line {line}" in text for line in range(LINES_PER_PAGE))
+        check_fields(stream, [each for each in get_widgets(before) if each[0] == 1])
+        assert get_page_texts(stream) == get_page_texts(before)[:1]
         markers = [
             marker
             for number in range(2, pages + 1)
@@ -479,26 +530,27 @@ def check_extracted(pages):
 def check_merged(count):
     """Returns the check of a merged form."""
 
-    def check(stream, _turn, names):
+    def check(work_dir, stream, _turn, names):
         from PyPDFForm import PdfWrapper
 
-        expected = {
-            names[index][merge_field_name(1, field)]: get_value(
-                f"form {index}", 1, field
-            )
-            for index in range(count)
-            for field in range(FIELDS_PER_PAGE)
-        }
+        data = {}
+        widgets = []
+        texts = []
+        for index in range(count):
+            before = merge_input(work_dir, index).read_bytes()
+            texts += get_page_texts(before)
+            for _, name, *rest in get_widgets(before):
+                widgets.append((index + 1, names[index][name], *rest))
+            for field in range(FIELDS_PER_PAGE):
+                key = names[index][merge_field_name(1, field)]
+                data[key] = get_value(f"form {index}", 1, field)
         # the colliding names were renamed apart
-        assert len(expected) == count * FIELDS_PER_PAGE
+        assert len(data) == count * FIELDS_PER_PAGE
         reopened = PdfWrapper(stream)
-        assert reopened.data == expected
+        assert reopened.data == data
         check_style(stream, list(reopened.widgets.values()))
-        check_valid(stream, list(expected))
-        texts = get_page_texts(stream)
-        assert len(texts) == count
-        for index, text in enumerate(texts):
-            assert f"form {index} page 1 line 0" in text
+        check_fields(stream, widgets)
+        assert get_page_texts(stream) == texts
 
     return check
 
@@ -556,6 +608,46 @@ def get_cpu():
     return platform.machine()
 
 
+def get_cpu_affinity():
+    """Returns the CPUs that this process can run on, or None if unknown."""
+    if not hasattr(os, "sched_getaffinity"):
+        return None
+    return sorted(os.sched_getaffinity(0))
+
+
+def get_cpu_limit():
+    """Returns how many CPUs a container or other cgroup allows, or None."""
+    try:
+        groups = Path("/proc/self/cgroup").read_text().splitlines()
+    except OSError:
+        return None
+    limits = []
+    for group in groups:
+        _, controllers, path = group.split(":", 2)
+        root = Path("/sys/fs/cgroup")
+        if controllers:
+            if "cpu" not in controllers.split(","):
+                continue
+            # version 1 has a directory for the controllers
+            root = root / controllers if (root / controllers).is_dir() else root / "cpu"
+        # a parent's limit applies too, and a container may not show the path
+        directory = root / path.lstrip("/")
+        for each in (directory, *directory.parents):
+            if not each.is_relative_to(root):
+                break
+            try:
+                if controllers:
+                    quota = (each / "cpu.cfs_quota_us").read_text().strip()
+                    period = (each / "cpu.cfs_period_us").read_text().strip()
+                else:
+                    quota, period = (each / "cpu.max").read_text().split()
+            except OSError:
+                continue
+            if quota not in ("max", "-1"):
+                limits.append(int(quota) / int(period))
+    return min(limits, default=None)
+
+
 def get_environment():
     """Returns what must be the same for two results to be compared."""
     zlib_info = runpy.run_path(str(ROOT / "scripts" / "check_zlib.py"))["zlib_info"]()
@@ -564,6 +656,8 @@ def get_environment():
         "platform": f"{platform.system()}-{platform.machine()}",
         "cpu": get_cpu(),
         "cpu_count": os.cpu_count(),
+        "cpu_affinity": get_cpu_affinity(),
+        "cpu_limit": get_cpu_limit(),
         "memory_bytes": os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"),
         "zlib": f"{zlib_info['zlib_backend']} {zlib_info['zlib_runtime_version']}",
         "qpdf": pikepdf.__libqpdf_version__,
@@ -624,7 +718,7 @@ def run_process(name, source, work_dir, runs):
         digest = hashlib.sha256(stream).hexdigest(), each["turn"]
         if digest not in checked:
             try:
-                TASKS[name]["check"](stream, each["turn"], each["details"])
+                TASKS[name]["check"](work_dir, stream, each["turn"], each["details"])
             except Exception as error:
                 msg = f"{name} run {len(samples) + 1} failed its check: {error!r}\nThe output is {output}."
                 raise ScriptError(msg) from error
@@ -675,7 +769,7 @@ def format_value(metric, value):
     """Formats a value of a metric."""
     if metric == "seconds":
         return f"{value:.3f} s"
-    if metric in ("peak_bytes", "resident_bytes"):
+    if metric in MEMORY:
         return f"{value / 1024**2:.1f} MiB"
     return f"{value:,.0f}"
 
@@ -695,6 +789,39 @@ def format_samples(samples, metric):
     return median if low == high else f"{median} ({low} to {high})"
 
 
+def get_worker_memory(results, metric):
+    """
+    Returns the memory of the worker after its last run, and its growth since
+    run 2, or None if it wasn't measured.
+
+    The runs follow each other in one process, so their range hides a trend.
+    Run 2 is the first one with warm caches.
+    """
+    for name, conditions in results["tasks"].items():
+        if TASKS[name].get("worker"):
+            values = get_values(conditions["warm"], metric)
+            if values:
+                return values[-1], values[-1] - values[0]
+    return None
+
+
+def format_worker_memory(results):
+    """Formats the memory of the worker across its runs as a Markdown table."""
+    lines = []
+    for metric in MEMORY:
+        memory = get_worker_memory(results, metric)
+        if memory:
+            last, growth = (format_value(metric, each) for each in memory)
+            lines.append(f"| {METRICS[metric][0]} | {last} | {growth} |")
+    if lines:
+        lines[:0] = [
+            "",
+            "| `worker` | Last run | Growth since run 2 |",
+            "| --- | ---: | ---: |",
+        ]
+    return lines
+
+
 def format_results(results):
     """Formats results as Markdown tables."""
     lines = []
@@ -707,23 +834,68 @@ def format_results(results):
                 cells = [format_samples(samples, each) for each in metrics]
                 cells = [f"`{name}`", condition, str(len(samples)), *cells]
                 lines.append(f"| {' | '.join(cells)} |")
-    return "\n".join(lines)
+    return "\n".join(lines + format_worker_memory(results))
 
 
-def describe_change(metric, before, after):
+def describe_change(metric, before, after, one_process):
     """Describes how a metric changed, or returns None if it didn't."""
     old, new = statistics.median(before), statistics.median(after)
-    if METRICS[metric][1]:
-        if min(len(before), len(after)) == 1:
-            return "only one run, not judged"
-        if max(before) >= min(after) and max(after) >= min(before):
-            return "within variation"
-    elif sorted(before) == sorted(after):
+    varies = METRICS[metric][1]
+    if not varies and sorted(before) == sorted(after):
         return None
-    elif old == new:
-        return "same median, different runs"
     change = f" ({(new - old) / old:+.1%})" if old else ""
-    return f"{'higher' if new > old else 'lower'}{change}"
+    # the runs of one process aren't independent, so they don't show variation
+    overlap = max(before) >= min(after) and max(after) >= min(before)
+    if varies and not one_process and overlap:
+        return f"within variation{change}"
+    if old == new:
+        result = "same median"
+    else:
+        result = f"{'higher' if new > old else 'lower'}{change}"
+    return f"{result}, one process" if varies and one_process else result
+
+
+def compare_worker_memory(before, after):
+    """Yields the rows that compare the memory of the worker across its runs."""
+    for metric in MEMORY:
+        old_memory = get_worker_memory(before, metric)
+        new_memory = get_worker_memory(after, metric)
+        if old_memory is None or new_memory is None:
+            continue
+        for index, title in enumerate(("last run", "growth since run 2")):
+            old, new = old_memory[index], new_memory[index]
+            if old == new:
+                change = "same"
+            else:
+                amount = format_value(metric, abs(new - old))
+                sign = "+" if new > old else "-"
+                percent = f", {(new - old) / old:+.1%}" if index == 0 else ""
+                change = f"{'higher' if new > old else 'lower'} ({sign}{amount}{percent}), one process"
+            yield [
+                "`worker`",
+                "warm",
+                f"{METRICS[metric][0]}, {title}",
+                format_value(metric, old),
+                format_value(metric, new),
+                change,
+            ]
+
+
+def compare_task(name, before, after):
+    """Yields the rows that compare a task."""
+    worker = TASKS[name].get("worker", False)
+    for condition, old in before["tasks"][name].items():
+        new = after["tasks"].get(name, {}).get(condition, [])
+        for metric, (title, _) in METRICS.items():
+            if worker and condition == "warm" and metric in MEMORY:
+                continue  # compared across the runs instead
+            values = get_values(old, metric), get_values(new, metric)
+            change = describe_change(metric, *values, worker) if all(values) else None
+            if change:
+                cells = [format_samples(each, metric) for each in (old, new)]
+                yield [f"`{name}`", condition, title, *cells, change]
+    if worker and name in after["tasks"]:
+        yield from compare_worker_memory(before, after)
 
 
 def compare(args):
@@ -742,16 +914,8 @@ def compare(args):
     print("| Task | Cache | Metric | Before | After | Change |")
     print("| --- | --- | --- | ---: | ---: | --- |")
     for name in before["tasks"]:
-        for condition, old in before["tasks"][name].items():
-            new = after["tasks"].get(name, {}).get(condition, [])
-            for metric, (title, _) in METRICS.items():
-                values = get_values(old, metric), get_values(new, metric)
-                change = describe_change(metric, *values) if all(values) else None
-                if change:
-                    cells = [format_samples(each, metric) for each in (old, new)]
-                    print(
-                        f"| `{name}` | {condition} | {title} | {' | '.join(cells)} | {change} |"
-                    )
+        for cells in compare_task(name, before, after):
+            print(f"| {' | '.join(cells)} |")
     missing = sorted(before["tasks"].keys() ^ after["tasks"].keys())
     if missing:
         print(f"\nOnly in one of the results: {', '.join(missing)}")

@@ -29,7 +29,7 @@ By default, each task except `worker` runs in 5 processes, which gives 5 cold an
 | --- | --- |
 | Time | How long the run took |
 | Peak memory | The most memory the process has used so far, including Python and the libraries. A warm run's peak includes the cold run before it. |
-| Memory after the run | The memory in use when the run ended. It is only measured on Linux. |
+| Memory in use | The memory in use when the run ended. It is only measured on Linux. |
 | Output size | The size of the output in bytes |
 | Parses | How many times pypdf or pikepdf opened a PDF |
 | Writes | How many times pypdf, pikepdf, or ReportLab wrote a PDF |
@@ -38,7 +38,16 @@ By default, each task except `worker` runs in 5 processes, which gives 5 cold an
 
 ### Checks
 
-Each distinct output is reopened and checked outside the measured process, so the checks don't affect the measurements. The checks cover field names, values, and styles, page text, images, and the structure of the PDF. An extracted page must also have no content of the other pages. If a check fails, the benchmark stops, saves no results, and keeps the output.
+Each distinct output is reopened and checked outside the measured process, so the checks don't affect the measurements. They check that:
+
+* Every field has the right name, value, type, flags, position, and size, and the form lists it.
+* Styled fields have the right font, font size, and font color.
+* Every page has the same text as its input.
+* A filled image is drawn inside its field's box, with the right pixels. Other images are drawn as before.
+* An extracted page has no content of the other pages.
+* The structure of the PDF is valid.
+
+If a check fails, the benchmark stops, saves no results, and keeps the output.
 
 ## Run the benchmarks
 
@@ -72,10 +81,13 @@ git worktree remove ../PyPDFForm-before
 
 The merge tasks need PyPDFForm 7.0.0 or later.
 
-The comparison stops if the machine, Python, dependencies, inputs, or settings are different. Otherwise, it shows:
+The comparison stops if the machine, the CPUs the benchmark can use, Python, dependencies, inputs, or settings are different. The CPUs include container limits on Linux. Otherwise, it shows:
 
-* **Time and memory:** every result. A change is `within variation` if the two sets of runs overlap, and `higher` or `lower` if they don't. `worker` has one cold run, so its cold time and memory aren't judged.
+* **Time and memory:** every result. A change is `within variation` if the two sets of runs overlap, and `higher` or `lower` if they don't.
+* **The memory of `worker`:** the memory after its last run, and how much it grew since run 2, its first warm run. A range would hide steady growth.
 * **Everything else:** only what changed.
+
+Results of `worker` are marked `one process`, because its runs follow each other. They don't show how much separate processes vary.
 
 A few runs can miss each other by chance, so run the benchmarks again before you trust a small change in time or memory. Comparing a version with itself has shown changes of about 1%.
 
@@ -86,6 +98,7 @@ These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chi
 | Environment | |
 | --- | --- |
 | Processor | AMD EPYC 7571, 2 CPUs |
+| CPUs the benchmark can use | 0, 1, with no container limit |
 | Memory | 3.8 GiB |
 | System | Linux-x86_64 |
 | Python | CPython 3.14.4 |
@@ -93,24 +106,24 @@ These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chi
 | Dependencies | cryptography 50.0.2, fonttools 4.69.1, pikepdf 10.18.3, pillow 13.0.0, pypdf 7.2.0, reportlab 5.1.3 |
 | qpdf | 12.4.2 |
 
-| Task | Cache | Runs | Time | Peak memory | Memory after the run |
+| Task | Cache | Runs | Time | Peak memory | Memory in use |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `style_fill_write` | cold | 5 | 3.446 s (3.388 s to 3.492 s) | 112.6 MiB (112.4 MiB to 112.7 MiB) | 110.0 MiB (110.0 MiB to 110.1 MiB) |
-| `style_fill_write` | warm | 5 | 3.124 s (3.064 s to 3.315 s) | 133.1 MiB (132.9 MiB to 133.1 MiB) | 132.8 MiB (132.7 MiB to 132.8 MiB) |
-| `image_and_text` | cold | 5 | 0.650 s (0.644 s to 0.733 s) | 91.3 MiB (91.3 MiB to 91.4 MiB) | 91.3 MiB (91.3 MiB to 91.4 MiB) |
-| `image_and_text` | warm | 5 | 0.530 s (0.526 s to 0.672 s) | 98.6 MiB (98.6 MiB to 98.7 MiB) | 98.6 MiB (98.6 MiB to 98.7 MiB) |
-| `extract_10` | cold | 5 | 0.281 s (0.273 s to 0.303 s) | 59.3 MiB (59.3 MiB to 59.4 MiB) | 59.3 MiB (59.3 MiB to 59.4 MiB) |
-| `extract_10` | warm | 5 | 0.208 s (0.198 s to 0.230 s) | 60.7 MiB | 60.7 MiB |
-| `extract_50` | cold | 5 | 2.084 s (2.042 s to 2.202 s) | 86.6 MiB (86.5 MiB to 86.7 MiB) | 86.6 MiB (86.5 MiB to 86.7 MiB) |
-| `extract_50` | warm | 5 | 1.123 s (1.113 s to 1.142 s) | 86.6 MiB (86.5 MiB to 86.7 MiB) | 86.6 MiB (86.5 MiB to 86.7 MiB) |
-| `extract_100` | cold | 5 | 5.983 s (5.838 s to 6.050 s) | 133.9 MiB (133.8 MiB to 134.0 MiB) | 133.9 MiB (133.8 MiB to 134.0 MiB) |
-| `extract_100` | warm | 5 | 2.660 s (2.645 s to 2.702 s) | 133.9 MiB (133.8 MiB to 134.1 MiB) | 133.9 MiB (133.8 MiB to 134.1 MiB) |
-| `merge_10` | cold | 5 | 1.143 s (1.136 s to 1.166 s) | 73.6 MiB (73.6 MiB to 73.7 MiB) | 73.6 MiB (73.6 MiB to 73.7 MiB) |
-| `merge_10` | warm | 5 | 1.162 s (1.148 s to 1.172 s) | 88.2 MiB (88.1 MiB to 88.3 MiB) | 88.2 MiB (88.1 MiB to 88.3 MiB) |
-| `merge_100` | cold | 5 | 14.719 s (14.627 s to 14.807 s) | 184.5 MiB (182.7 MiB to 184.6 MiB) | 184.5 MiB (182.7 MiB to 184.6 MiB) |
-| `merge_100` | warm | 5 | 15.289 s (15.084 s to 15.578 s) | 192.6 MiB (192.4 MiB to 193.3 MiB) | 192.6 MiB (192.4 MiB to 193.3 MiB) |
-| `worker` | cold | 1 | 3.324 s | 112.8 MiB | 110.1 MiB |
-| `worker` | warm | 49 | 3.457 s (3.079 s to 3.843 s) | 163.0 MiB (133.2 MiB to 175.5 MiB) | 161.3 MiB (132.8 MiB to 175.5 MiB) |
+| `style_fill_write` | cold | 5 | 3.470 s (3.369 s to 3.636 s) | 113.0 MiB (112.9 MiB to 113.2 MiB) | 110.4 MiB (110.4 MiB to 110.5 MiB) |
+| `style_fill_write` | warm | 5 | 3.197 s (3.087 s to 3.301 s) | 134.2 MiB (133.4 MiB to 134.2 MiB) | 134.2 MiB (133.1 MiB to 134.2 MiB) |
+| `image_and_text` | cold | 5 | 0.677 s (0.666 s to 0.700 s) | 91.8 MiB (91.7 MiB to 91.9 MiB) | 91.8 MiB (91.7 MiB to 91.9 MiB) |
+| `image_and_text` | warm | 5 | 0.543 s (0.538 s to 0.557 s) | 99.1 MiB (99.0 MiB to 99.2 MiB) | 99.1 MiB (99.0 MiB to 99.2 MiB) |
+| `extract_10` | cold | 5 | 0.277 s (0.274 s to 0.282 s) | 59.8 MiB (59.7 MiB to 59.9 MiB) | 59.8 MiB (59.7 MiB to 59.9 MiB) |
+| `extract_10` | warm | 5 | 0.202 s (0.198 s to 0.204 s) | 61.1 MiB (61.1 MiB to 61.2 MiB) | 61.1 MiB (61.1 MiB to 61.2 MiB) |
+| `extract_50` | cold | 5 | 2.088 s (2.075 s to 2.142 s) | 86.9 MiB (86.8 MiB to 87.0 MiB) | 86.9 MiB (86.8 MiB to 87.0 MiB) |
+| `extract_50` | warm | 5 | 1.118 s (1.099 s to 1.158 s) | 87.0 MiB (86.8 MiB to 87.0 MiB) | 87.0 MiB (86.8 MiB to 87.0 MiB) |
+| `extract_100` | cold | 5 | 6.003 s (5.910 s to 6.079 s) | 134.3 MiB (134.1 MiB to 134.4 MiB) | 134.3 MiB (134.1 MiB to 134.4 MiB) |
+| `extract_100` | warm | 5 | 2.672 s (2.631 s to 2.719 s) | 134.3 MiB (134.2 MiB to 134.5 MiB) | 134.3 MiB (134.2 MiB to 134.5 MiB) |
+| `merge_10` | cold | 5 | 1.151 s (1.129 s to 1.265 s) | 74.0 MiB (73.9 MiB to 74.1 MiB) | 74.0 MiB (73.9 MiB to 74.1 MiB) |
+| `merge_10` | warm | 5 | 1.135 s (1.131 s to 1.162 s) | 88.5 MiB (88.5 MiB to 88.7 MiB) | 88.5 MiB (88.5 MiB to 88.7 MiB) |
+| `merge_100` | cold | 5 | 14.659 s (14.532 s to 14.950 s) | 184.5 MiB (183.7 MiB to 184.5 MiB) | 184.5 MiB (183.7 MiB to 184.5 MiB) |
+| `merge_100` | warm | 5 | 15.434 s (15.116 s to 15.777 s) | 193.0 MiB (192.9 MiB to 193.7 MiB) | 189.8 MiB (184.1 MiB to 193.7 MiB) |
+| `worker` | cold | 1 | 3.403 s | 113.1 MiB | 110.6 MiB |
+| `worker` | warm | 49 | 3.509 s (3.109 s to 3.961 s) | 163.6 MiB (133.6 MiB to 177.1 MiB) | 163.6 MiB (133.2 MiB to 176.3 MiB) |
 
 | Task | Cache | Runs | Output size | Parses | Writes | Objects | Fonts | Font files | Images | Form XObjects |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -131,13 +144,18 @@ These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chi
 | `worker` | cold | 1 | 1,023,256 | 8 | 4 | 3,032 | 11 | 2 | 1 | 238 |
 | `worker` | warm | 49 | 1,023,259 (1,023,256 to 1,023,259) | 5 | 4 | 3,032 | 11 | 2 | 1 | 238 |
 
+| `worker` | Last run | Growth since run 2 |
+| --- | ---: | ---: |
+| Peak memory | 177.1 MiB | 43.4 MiB |
+| Memory in use | 170.4 MiB | 37.2 MiB |
+
 The main results are:
 
 * **Counts are steady.** Parses, writes, objects, and resources were the same in every run of a task. Output size was too, except in `worker`, whose data changes.
-* **Short tasks vary the most.** The time of `image_and_text` varied by 28% of its median, and of `merge_100` by 3%. Except in `worker`, peak memory varied by 1% or less.
-* **Extraction and merging grow faster than their input.** Ten times as many pages took 21 times as long to extract from, and ten times as many forms took 13 times as long to merge.
+* **Time varies, and peak memory hardly does.** Except in `worker`, the time of a task varied by 3% to 12% of its median, and its peak memory by less than 1%. In an earlier run of the benchmarks, the time of `image_and_text` varied by 28%.
+* **Extraction and merging grow faster than their input.** Ten times as many pages took 22 times as long to extract from, and ten times as many forms took 13 times as long to merge.
 * **Extracting one page does work for every page.** A cold `extract_100` parsed PDFs 508 times and wrote 101.
-* **The memory of `worker` grew.** It was 133 MiB after run 2 and 171 MiB after run 50. Most of the growth was in the first 10 runs. The results don't show whether it would stop.
+* **The memory of `worker` grew.** The memory in use was 133 MiB after run 2, 161 MiB after run 10, and 170 MiB after run 50. The results don't show whether it would stop.
 
 ## Limitations
 
