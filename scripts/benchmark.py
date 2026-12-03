@@ -845,14 +845,24 @@ def get_values(samples, metric):
     return [each[metric] for each in samples if each[metric] is not None]
 
 
+def summarize(metric, values):
+    """
+    Returns the value that stands for several runs, and that budgets check.
+
+    Time and memory vary, so it is their median. Anything else is the same in
+    each run, so it is the highest, and any run that differs counts.
+    """
+    return statistics.median(values) if metric in VARYING else max(values)
+
+
 def format_samples(samples, metric):
-    """Formats the median and range of a metric."""
+    """Formats the value that stands for several runs, and their range."""
     values = get_values(samples, metric)
     if not values:
         return "n/a"
-    median = format_value(metric, statistics.median(values))
+    summary = format_value(metric, summarize(metric, values))
     low, high = (format_value(metric, each) for each in (min(values), max(values)))
-    return median if low == high else f"{median} ({low} to {high})"
+    return summary if low == high else f"{summary} ({low} to {high})"
 
 
 def get_worker_memory(results, metric):
@@ -950,7 +960,7 @@ def format_budget(broken, budget):
 
 def describe_change(metric, before, after, one_process):
     """Describes how a metric changed, or returns None if it didn't."""
-    old, new = statistics.median(before), statistics.median(after)
+    old, new = summarize(metric, before), summarize(metric, after)
     varies = metric in VARYING
     if not varies and sorted(before) == sorted(after):
         return None
@@ -959,7 +969,10 @@ def describe_change(metric, before, after, one_process):
     overlap = max(before) >= min(after) and max(after) >= min(before)
     if varies and not one_process and overlap:
         return add_amounts("within variation", percent)
-    change = "same median" if old == new else format_change(old, new, percent)
+    if old != new:
+        change = format_change(old, new, percent)
+    else:
+        change = "same median" if varies else "same highest run"
     return f"{change}, one process" if varies and one_process else change
 
 
@@ -1010,15 +1023,25 @@ def compare_task(name, before, after):
             change = describe_change(metric, olds, news, worker)
             if not change:
                 continue
-            # any run with a higher count is a real increase
-            summary = statistics.median if metric in VARYING else max
             budget = get_budget(name, condition, metric)
-            broken = is_broken(summary(olds), summary(news), budget)
+            old_summary, new_summary = summarize(metric, olds), summarize(metric, news)
+            broken = is_broken(old_summary, new_summary, budget)
             cells = [format_samples(each, metric) for each in (old, new)]
             cells = [f"`{name}`", condition, title, *cells, change]
             yield [*cells, format_budget(broken, budget)], broken
     if worker:
         yield from compare_worker_memory(before, after)
+
+
+def format_source(source):
+    """Formats which code was measured."""
+    commit = source["commit"][:8] if source["commit"] else "unknown commit"
+    return f"{commit}, with local changes" if source["changed"] else commit
+
+
+def format_environment(environment):
+    """Formats the environment of results in one line."""
+    return ", ".join(f"{key} {value}" for key, value in environment.items())
 
 
 def compare(args):
@@ -1039,6 +1062,10 @@ def compare(args):
         msg = f"the results have different tasks, so they can't be compared: {', '.join(different)}"
         raise ScriptError(msg)
 
+    print(f"Before: {format_source(before['source'])}")
+    print(f"After: {format_source(after['source'])}")
+    print(f"Environment: {format_environment(after['environment'])}")
+    print("\nTime and memory show the median run, and the rest the highest run.\n")
     print("| Task | Cache | Metric | Before | After | Change | Budget |")
     print("| --- | --- | --- | ---: | ---: | --- | --- |")
     broken = []
@@ -1059,7 +1086,7 @@ def compare(args):
         return
     print("\nBroken budgets:\n")
     for task, condition, title, old, new, change, _ in broken:
-        print(f"* {task}, {condition}, {title}: {old} to {new}, {change}")
+        print(f"* {task}, {condition}, {title}: before {old}, after {new}, {change}")
     count = len(broken)
     msg = f"{count} {'budget is' if count == 1 else 'budgets are'} broken"
     raise ScriptError(msg)

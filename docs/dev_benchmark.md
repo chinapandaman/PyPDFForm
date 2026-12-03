@@ -119,7 +119,7 @@ A budget is how much worse the new version may be than the old one. The comparis
 | Parses, writes, objects, fonts, font files, images, Form XObjects | All | No increase |
 
 * Cold and warm runs are checked separately.
-* Time and memory use the median of the runs. Everything else uses the highest run.
+* Time and memory use the median of the runs. Everything else uses the highest run. The comparison shows these same values.
 * `worker` uses its memory after the last run. Its cold time and memory aren't checked, because there is only one cold run.
 * Memory in use has no budget for the other tasks, because it moves too much by chance.
 * The limits are for the default number of runs. The comparison says so if there are fewer.
@@ -143,8 +143,9 @@ The budgets leave room for chance. These are the largest increases from measurin
 A change can be worth breaking a budget. In its pull request:
 
 1. Name each broken budget, the old and new numbers, and why the change is worth it.
-2. Add a row to the table below.
-3. Update the affected rows of the [baseline](#baseline). On a different machine, measure the whole baseline again.
+2. Add a row to the table below for each broken budget. Include the commits and environment that the comparison prints.
+
+Leave the [baseline](#baseline) as it is. It is a snapshot of one version on one machine, so its rows are never changed one by one. To replace it, measure every task again and update its version, date, and environment too.
 
 Maintainers accept the tradeoff by merging the pull request.
 
@@ -152,12 +153,12 @@ Maintainers accept the tradeoff by merging the pull request.
 
 None yet.
 
-| Pull request | Broken budget | Old and new | Why it is worth it |
-| --- | --- | --- | --- |
+| Pull request | Broken budget | Old and new | Commits | Environment | Why it is worth it |
+| --- | --- | --- | --- | --- | --- |
 
 ## Baseline
 
-These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. Each value is the median, followed by the range when the runs differ.
+These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. Time and memory are the median run, and the rest is the highest run. The range follows when the runs differ.
 
 | Environment | |
 | --- | --- |
