@@ -1,5 +1,7 @@
 # Releasing
 
+Before a minor or major release, [compare the benchmarks](dev_benchmark.md#when-to-compare) of `master` with the previous release.
+
 The PyPDFForm release process involves these initial steps:
 
 1. A [version bump commit](https://github.com/chinapandaman/PyPDFForm/commit/6cc7852420d3160a18197b020ae0a6f61359ba65) that bumps the version and formats the codebase with [ruff](https://docs.astral.sh/ruff/).

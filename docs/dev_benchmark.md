@@ -74,6 +74,13 @@ This prints the results as tables and saves every run to `temp/benchmark.json`. 
 | `--runs N` | The number of processes per task, 5 by default |
 | `--repeats N` | The number of runs of `worker`, 50 by default |
 
+## When to compare
+
+Compare two versions:
+
+* **In a pull request**, when it changes how PDFs are opened, filled, styled, merged, split, or written, or how caching works. Compare your branch with `master`.
+* **Before a minor or major release.** Compare `master` with the previous release. Several small slowdowns can each meet the budgets but add up.
+
 ## Compare two versions
 
 Measure both versions on the same machine, one right after the other. For example, to compare your branch with `master`:
@@ -86,9 +93,9 @@ make compare-benchmarks BEFORE=temp/before.json AFTER=temp/after.json
 git worktree remove ../PyPDFForm-before
 ```
 
-The merge tasks need PyPDFForm 7.0.0 or later.
+To compare with a release, use its tag instead of `master`, such as `v7.0.0`. The merge tasks need PyPDFForm 7.0.0 or later.
 
-The comparison stops if the machine, the CPUs the benchmark can use, Python, dependencies, inputs, or settings are different. The CPUs include container limits on Linux. Otherwise, it shows:
+The comparison stops if the machine, the CPUs the benchmark can use, Python, dependencies, inputs, settings, or tasks are different. The CPUs include container limits on Linux. Otherwise, it shows:
 
 * **Time and memory:** every result. A change is `within variation` if the two sets of runs overlap, and `higher` or `lower` if they don't.
 * **The memory of `worker`:** the memory after its last run, and how much it grew since run 2, its first warm run. A range would hide steady growth.
@@ -98,9 +105,61 @@ Results of `worker` are marked `one process`, because its runs follow each other
 
 A few runs can miss each other by chance, so run the benchmarks again before you trust a small change in time or memory. Measuring the same version twice, with three runs each, has shown changes of up to 4.5%.
 
+## Budgets
+
+A budget is how much worse the new version may be than the old one. The comparison checks every budget. If one is broken, it lists it and exits with an error. CI doesn't check the budgets.
+
+| Measurement | Tasks | Budget |
+| --- | --- | ---: |
+| Time | `extract_10` | +20% |
+| Time | `image_and_text` | +15% |
+| Time | All others | +10% |
+| Peak memory | All | +5% |
+| Memory in use | `worker` | +5% |
+| Output size | All | +1% |
+| Parses, writes, objects, fonts, font files, images, Form XObjects | All | No increase |
+
+* Cold and warm runs are checked separately.
+* Time and memory use the median of the runs. Everything else uses the highest run. The comparison shows these same values.
+* `worker` uses its memory after the last run. Its cold time and memory aren't checked, because there is only one cold run.
+* Memory in use has no budget for the other tasks, because it moves too much by chance.
+* The limits are for the default number of runs. The comparison says so if there are fewer.
+
+### How the budgets were chosen
+
+The budgets leave room for chance. These are the largest increases from measuring the same code several times:
+
+| Measurement | Increase by chance |
+| --- | ---: |
+| Time of `extract_10` | 13.5% |
+| Time of all other tasks | About 4% |
+| Peak memory | Less than 1% |
+| Counts | None |
+
+* `extract_10` takes less than 0.3 seconds, so its time varies the most. If only its time breaks a budget, run the benchmarks again.
+* A slowdown of less than 10% can go unnoticed.
+
+### Break a budget on purpose
+
+A change can be worth breaking a budget. In its pull request:
+
+1. Name each broken budget, the old and new numbers, and why the change is worth it.
+2. Add a row to the table below for each broken budget. Include the commits and environment that the comparison prints.
+
+Leave the [baseline](#baseline) as it is. It is a snapshot of one version on one machine, so its rows are never changed one by one. To replace it, measure every task again and update its version, date, and environment too.
+
+Maintainers accept the tradeoff by merging the pull request.
+
+### Accepted tradeoffs
+
+None yet.
+
+| Pull request | Broken budget | Old and new | Commits | Environment | Why it is worth it |
+| --- | --- | --- | --- | --- | --- |
+
 ## Baseline
 
-These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. Each value is the median, followed by the range when the runs differ.
+These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. Time and memory are the median run, and the rest is the highest run. The range follows when the runs differ.
 
 | Environment | |
 | --- | --- |
