@@ -887,10 +887,14 @@ def format_results(results):
     return "\n".join(lines + format_worker_memory(results))
 
 
-def format_change(old, new, *amounts):
-    """Words how a value changed, such as `higher (+1.0 MiB, +5.0%)`."""
-    direction = "higher" if new > old else "lower"
-    return f"{direction} ({', '.join(amounts)})" if amounts else direction
+def add_amounts(label, amounts):
+    """Adds amounts to a label, such as `higher (+1.0 MiB, +5.0%)`."""
+    return f"{label} ({', '.join(amounts)})" if amounts else label
+
+
+def format_change(old, new, amounts):
+    """Words how a value changed, with the amounts if there are any."""
+    return add_amounts("higher" if new > old else "lower", amounts)
 
 
 def get_percent(old, new):
@@ -908,8 +912,8 @@ def describe_change(metric, before, after, one_process):
     # the runs of one process aren't independent, so they don't show variation
     overlap = max(before) >= min(after) and max(after) >= min(before)
     if varies and not one_process and overlap:
-        return f"within variation ({percent[0]})"
-    change = "same median" if old == new else format_change(old, new, *percent)
+        return add_amounts("within variation", percent)
+    change = "same median" if old == new else format_change(old, new, percent)
     return f"{change}, one process" if varies and one_process else change
 
 
@@ -930,7 +934,7 @@ def compare_worker_memory(before, after):
                 # a percentage of growth says little, since growth can be near zero
                 if index == 0:
                     amounts += get_percent(old, new)
-                change = f"{format_change(old, new, *amounts)}, one process"
+                change = f"{format_change(old, new, amounts)}, one process"
             yield [
                 f"`{WORKER}`",
                 "warm",
