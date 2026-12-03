@@ -62,12 +62,15 @@ def test_link_page_destinations(template_stream):
         for page, target, view in targets
     ]
     other = PdfWrapper(template_stream)
-    merged = other + linked
+    merged, _ = PdfArray([other, linked]).merge()
 
     assert get_link_targets(linked.read()) == targets
     assert get_link_targets(merged.read()) == shifted
-    assert get_link_targets((linked + other).read()) == targets
-    assert get_link_targets(PdfArray([other, linked, other]).merge().read()) == shifted
+    for pdfs, expected in (
+        ([linked, other], targets),
+        ([other, linked, other], shifted),
+    ):
+        assert get_link_targets(PdfArray(pdfs).merge().pdf.read()) == expected
     assert get_link_targets(PdfWrapper(merged.read()).pages[3].read()) == [
         (1, "https://example.com/", [])
     ]

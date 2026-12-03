@@ -10,7 +10,6 @@ YAML/JSON input into `PdfWrapper`, `BlankPage`, `Fields`, `RawElements`, and
 """
 
 import json
-from enum import Enum
 from pathlib import Path
 from typing import Annotated
 
@@ -32,21 +31,6 @@ from .schemas.create import ANNOTATION_TYPES, FIELD_TYPES, RAW_TYPES
 create_cli = typer.Typer(
     context_settings={"help_option_names": ["--help", "-h"]}, no_args_is_help=True
 )
-
-
-class MergeCollisions(str, Enum):
-    """
-    What `create merge --collisions` does with fields whose names collide.
-
-    The values are the policies of `PdfArray.merge_forms`.
-
-    Attributes:
-        rename (str): Give the fields predictable new names.
-        error (str): Exit with an error.
-    """
-
-    rename = "rename"
-    error = "error"
 
 
 @create_cli.command(
@@ -183,7 +167,10 @@ def extract(
 
 @create_cli.command(
     no_args_is_help=True,
-    help="Merge multiple PDFs into one.",
+    help=(
+        "Merge multiple PDFs into one and print each input's widget keys in the "
+        "output as JSON."
+    ),
 )
 def merge(
     ctx: typer.Context,
@@ -199,46 +186,39 @@ def merge(
         ),
     ],
     output: REQUIRED_OUTPUT_PDF,
-    collisions: Annotated[
-        MergeCollisions | None,
+    fail_on_duplicate_names: Annotated[
+        bool,
         typer.Option(
-            "--collisions",
-            help=(
-                "Give fields with duplicate names predictable new names, or exit "
-                "with an error, and print each input's widget keys in the output "
-                "as JSON."
-            ),
+            "--fail-on-duplicate-names",
+            help="Exit with an error instead of renaming fields with duplicate names.",
         ),
-    ] = None,
+    ] = False,
 ) -> None:
     """
     Merge input PDFs in the order provided on the command line.
 
     Each path is loaded into a `PdfWrapper` with the global CLI options, passed
-    to `PdfArray`, merged into one document, and written to the required output
-    path. Without `collisions`, the PDFs are merged with `PdfArray.merge`. With
-    it, they are merged with `PdfArray.merge_forms`, and a JSON list is printed
-    with, for each input, the key in the output of each key of its `widgets`,
-    leaving out fields without a name, as `without_unnamed` describes. Only
-    errors from `PdfArray.merge_forms` are reported against `--collisions`.
+    to `PdfArray`, merged into one document with `PdfArray.merge`, and written to
+    the required output path. A JSON list is then printed with, for each input,
+    the key in the output of each key of its `widgets`, leaving out fields
+    without a name, as `without_unnamed` describes. Only errors from
+    `PdfArray.merge` are reported against `--fail-on-duplicate-names`.
 
     Args:
         ctx (typer.Context): Typer context containing global `PdfWrapper`
             options in `ctx.obj`.
         pdfs (list[Path]): Input PDF paths in merge order.
         output (Path): Output PDF path.
-        collisions (MergeCollisions | None): What to do with fields whose names
-            collide, or None to merge as `PdfArray.merge` does. Defaults to None.
+        fail_on_duplicate_names (bool): Whether to exit with an error instead
+            of renaming fields with duplicate names. Defaults to False.
     """
     with library_errors():
         inputs = PdfArray([PdfWrapper(str(pdf), **ctx.obj) for pdf in pdfs])
-        if collisions is None:
-            inputs.merge().write(output)
-            return
-
-        # only merging with merge_forms can fail because of --collisions
-        with library_errors(operation_hint="--collisions"):
-            merged, names = inputs.merge_forms(collisions=collisions.value)
+        # only merging can fail because of --fail-on-duplicate-names
+        with library_errors(operation_hint="--fail-on-duplicate-names"):
+            merged, names = inputs.merge(
+                fail_on_duplicate_names=fail_on_duplicate_names
+            )
         merged.write(output)
 
     typer.echo(json.dumps([without_unnamed(each) for each in names]))

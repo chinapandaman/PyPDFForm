@@ -5,7 +5,7 @@ import os
 import pytest
 from jsonschema import ValidationError, validate
 
-from PyPDFForm import PdfWrapper
+from PyPDFForm import PdfArray, PdfWrapper
 from PyPDFForm.lib.middleware.base import Widget
 from tests.support.builders import change_widgets
 
@@ -182,11 +182,10 @@ def test_sejda_dropdown_values(expected_pdfs):
     assert obj.widgets["dropdown_right"].value == 2
 
 
-def test_addition_operator_3_times_values(template_stream, data_dict):
-    result = PdfWrapper()
-
-    for _ in range(3):
-        result += PdfWrapper(template_stream).fill(data_dict)
+def test_merge_3_times_values(template_stream, data_dict):
+    result, _ = PdfArray(
+        PdfWrapper(template_stream).fill(data_dict) for _ in range(3)
+    ).merge()
 
     obj = PdfWrapper(result.read())
 

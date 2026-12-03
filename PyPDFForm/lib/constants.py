@@ -306,7 +306,6 @@ COORDINATE_GRID_TOKENS_PER_PAGE = 25
 """The content stream tokens pypdf counts for each label, each line, and each page of a grid, as ReportLab writes them and pypdf merges them into a page."""
 DEFAULT_STREAM_PARSING_BUDGET = 2_000_000
 """The most tokens pypdf 7 parses in a content stream, for pypdf versions without such a limit."""
-UNIQUE_SUFFIX_LENGTH = 20
 
 # blank page
 BLANK_PAGE_DEFAULT_WIDTH = 612

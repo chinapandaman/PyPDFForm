@@ -363,7 +363,7 @@ def test_version_raised_for_added_feature(
     assert obj.read().startswith(f"%PDF-{expected}".encode())
     assert obj.pages[0].version == expected_page
     assert obj.pages[0].read().startswith(f"%PDF-{expected_page}".encode())
-    assert PdfArray([obj]).merge().read().startswith(f"%PDF-{expected}".encode())
+    assert PdfArray([obj]).merge().pdf.read().startswith(f"%PDF-{expected}".encode())
 
 
 def test_version_kept_when_template_understates_its_content(pdf_samples):
@@ -391,7 +391,7 @@ def test_change_version_kept_for_existing_features():
     assert obj.version == "1.1"
     assert obj.read().startswith(b"%PDF-1.1")
     assert obj.pages[0].read().startswith(b"%PDF-1.1")
-    assert PdfArray([obj]).merge().read().startswith(b"%PDF-1.1")
+    assert PdfArray([obj]).merge().pdf.read().startswith(b"%PDF-1.1")
 
     obj.annotate([Annotations.RubberStampAnnotation(1, 10, 10)])
     assert obj.version == "1.3"

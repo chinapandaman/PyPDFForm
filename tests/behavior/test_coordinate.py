@@ -5,7 +5,7 @@ from io import BytesIO
 import pytest
 from pypdf import PdfReader, apply_configuration
 
-from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfWrapper
+from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfArray, PdfWrapper
 from PyPDFForm.lib.coordinate import check_coordinate_grid
 from tests.support.builders import blank_pdf, page_with_content
 from tests.support.checks import assert_error_category, requires_parsing_limit
@@ -173,7 +173,11 @@ def test_grid_draws_the_labels_it_counts(size, margin, labels):
             "not 2,300,160 on page 1",
         ),
         (
-            PdfWrapper(BlankPage(width=10, height=10)) + PdfWrapper(BlankPage()),
+            PdfArray(
+                [PdfWrapper(BlankPage(width=10, height=10)), PdfWrapper(BlankPage())]
+            )
+            .merge()
+            .pdf,
             2.36,
             "not 2,002,762 on page 2",
         ),
@@ -274,9 +278,12 @@ def test_grid_tokens_follow_pypdf_configuration(budget, drawn):
 def test_grid_leaves_out_pages_without_grid(budget):
     # a 100 by 100 point page with 640 tokens of content gets no grid with a
     # margin of 150, so only its content counts against the limit
-    obj = PdfWrapper(page_with_content(b"1 w\n" * 320, 100, 100)) + PdfWrapper(
-        BlankPage()
-    )
+    obj, _ = PdfArray(
+        [
+            PdfWrapper(page_with_content(b"1 w\n" * 320, 100, 100)),
+            PdfWrapper(BlankPage()),
+        ]
+    ).merge()
     original = PdfReader(BytesIO(obj.read())).pages[0].get_contents()
     assert original is not None
 

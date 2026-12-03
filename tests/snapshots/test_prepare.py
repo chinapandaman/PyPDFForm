@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from PyPDFForm import Fields, PdfWrapper
+from PyPDFForm import Fields, PdfArray, PdfWrapper
 
 
 def test_create_checkbox_complex_fill(template_stream, expect_pdf):
@@ -436,9 +436,9 @@ def test_bulk_create_fields_stress_max(pdf_samples, expect_pdf):
         y = 0
         x += margin
 
-    obj = PdfWrapper()
-    for _ in range(6):
-        obj += PdfWrapper(os.path.join(pdf_samples, "dummy.pdf"))
+    obj, _ = PdfArray(
+        PdfWrapper(os.path.join(pdf_samples, "dummy.pdf")) for _ in range(6)
+    ).merge()
     obj.bulk_create_fields(fields)
 
     expect_pdf(obj.read())

@@ -10,15 +10,12 @@ It includes functions for:
 - Cloning page annotations with `ClonePlan`, so page references point at the destination pages.
 - Finding and traversing patterns within PDF widgets.
 - Extracting widget properties based on defined patterns.
-- Generating unique suffixes for internal use.
 - Reading and choosing PDF header versions.
 """
 
 from collections.abc import Callable, Sequence
 from functools import lru_cache
 from io import BytesIO
-from secrets import choice
-from string import ascii_letters, digits, punctuation
 from typing import Any, Dict, List, Optional, TypeGuard, cast
 
 from pypdf import PageObject, PdfReader, PdfWriter
@@ -49,7 +46,6 @@ from .constants import (
     NEWEST_FEATURE_VERSION,
     PDF_VERSIONS,
     TITLE_VERSION,
-    UNIQUE_SUFFIX_LENGTH,
     VERSION_IDENTIFIER_PREFIX,
     VERSION_IDENTIFIERS,
     Annots,
@@ -462,25 +458,6 @@ def find_pattern_match(pattern: dict, widget: dict | DictionaryObject) -> bool:
             return True
 
     return False
-
-
-def generate_unique_suffix() -> str:
-    """
-    Generates a unique suffix string for internal use, such as to avoid naming conflicts.
-
-    This function creates a random string of characters with a predefined length
-    (UNIQUE_SUFFIX_LENGTH) using a combination of ASCII letters, digits, and
-    punctuation characters (excluding hyphens).
-
-    Returns:
-        str: A unique suffix string.
-    """
-    return "".join(
-        [
-            choice(ascii_letters + digits + punctuation.replace("-", ""))
-            for _ in range(UNIQUE_SUFFIX_LENGTH)
-        ]
-    )
 
 
 def get_version(pdf: bytes) -> str | None:

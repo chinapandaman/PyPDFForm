@@ -389,6 +389,23 @@ def describe_targets(targets):
     ]
 
 
+def get_named_targets(stream):
+    # the names in each action that with_named_targets makes, in page order
+    result = []
+    with Pdf.open(BytesIO(stream)) as pdf:
+        for page in pdf.pages:
+            for annot in page.get("/Annots", []):
+                action = annot.get("/A", {})
+                names = action.get("/Fields", action.get("/T"))
+                if names is not None:
+                    result.append(
+                        [str(name) for name in names]
+                        if isinstance(names, Array)
+                        else str(names)
+                    )
+    return result
+
+
 def describe_actions(action):
     # the JavaScript or type of the action and the ones after it, in the
     # order they are performed, with "again" for one reached a second time

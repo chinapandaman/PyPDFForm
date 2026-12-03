@@ -759,7 +759,7 @@ def test_fill_checkbox_with_short_name_of_radio_group_again(
     if operation == "rebuild":
         obj.remove_fields(["absent"])
     else:
-        obj = PdfArray([obj]).merge()
+        obj = PdfArray([obj]).merge().pdf
     assert type(obj.widgets["group"]) is Checkbox
 
     assert get_checkbox_and_radio_states(obj.fill({"group": False}).read()) == {

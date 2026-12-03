@@ -11,12 +11,19 @@ from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.middleware.radio import Radio
 from PyPDFForm.lib.middleware.text import Text
 from tests.support.builders import (
+    get_field,
     name_checkbox_like_radio_group,
     save,
+    text_fields,
     under_parents,
+    with_named_targets,
     with_split_widgets,
 )
-from tests.support.checks import assert_error_category, get_widget_states
+from tests.support.checks import (
+    assert_error_category,
+    get_named_targets,
+    get_widget_states,
+)
 
 
 @pytest.mark.parametrize(
@@ -439,3 +446,35 @@ def test_rename_radio_group_with_any_index(template_with_radiobutton_stream):
 
     assert obj.widgets["renamed"].number_of_options == 2
     assert "radio_1" not in PdfWrapper(obj.read()).widgets
+
+
+@pytest.mark.parametrize(
+    ("renames", "expected"),
+    [
+        ([("x", "new", 0)], [["new", "y", "unknown"], "new"]),
+        # the fields swap their names
+        ([("x", "y", 0), ("y", "x", 0)], [["y", "x", "unknown"], "y"]),
+    ],
+    ids=["one", "swap"],
+)
+def test_rename_keeps_action_targets(renames, expected):
+    obj = PdfWrapper(
+        with_named_targets(text_fields(["x", "y"]), ["x", "y", "unknown"], "x")
+    )
+    for old_key, new_key, index in renames:
+        obj.update_widget_key(old_key, new_key, index)
+    obj.commit_widget_key_updates()
+
+    assert get_named_targets(obj.read()) == expected
+
+
+def test_rename_one_of_two_fields_keeps_action_targets():
+    # both fields are named "x", so the action acts on both
+    stream = with_named_targets(text_fields(["x", "y"]), "x")
+    with Pdf.open(BytesIO(stream)) as pdf:
+        get_field(pdf, "y").T = String("x")
+        stream = save(pdf)
+    obj = PdfWrapper(stream).update_widget_key("x", "new", 1)
+
+    (names,) = get_named_targets(obj.commit_widget_key_updates().read())
+    assert sorted(names) == ["new", "x"]

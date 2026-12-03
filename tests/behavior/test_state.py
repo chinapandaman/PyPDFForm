@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 from pikepdf import Pdf, String
 
-from PyPDFForm import InvalidInputError, PdfWrapper
+from PyPDFForm import InvalidInputError, PdfArray, PdfWrapper
 from tests.support.builders import save, without_default_appearance
 
 
@@ -46,7 +46,7 @@ def test_operations_keep_widgets_matching_output(
     assert_widgets_match_output(obj)
 
     other = PdfWrapper(template_stream).fill(data_dict, readonly=True)
-    merged = obj + other
+    merged, _ = PdfArray([obj, other]).merge()
     for each in (merged, obj, other):
         assert_widgets_match_output(each)
 

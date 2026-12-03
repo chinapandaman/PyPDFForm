@@ -653,6 +653,8 @@ PyPDFForm lets you rename existing fields by updating their keys.
 
     A new key can't be empty, which raises an [`InvalidInputError`](basic.md#handle-errors) when the rename is queued. Once every queued rename is made, a new key also can't be the key of a field of another type, since only one of them could then be filled and changed by it. Committing then raises an `InvalidInputError`, and nothing is renamed. Fields of the same type can share a key and are filled and changed together, and two fields can swap their keys.
 
+    If a button or link resets, submits, or hides a renamed field by name, it uses the new name. JavaScript isn't changed, so update scripts that use the old name.
+
 === "CLI"
     Provide the old field keys and their `new_key` values to `update rename`:
 

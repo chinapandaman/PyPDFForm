@@ -34,6 +34,45 @@ def readable(obj: Any) -> bool:
     return callable(getattr(obj, "read", None))
 
 
+def get_position(source: Any) -> Any:
+    """
+    Gets the position of a readable object.
+
+    Args:
+        source (Any): The object, which a caller can define, so finding its
+            position can raise any error.
+
+    Returns:
+        Any: The position, or None when the object doesn't give one.
+    """
+    try:
+        return source.tell()
+    except Exception:  # noqa: BLE001 # pylint: disable=W0718
+        return None
+
+
+def set_position(source: Any, position: Any) -> bool:
+    """
+    Moves a readable object to a position.
+
+    Args:
+        source (Any): The object, which a caller can define, so moving it can
+            raise any error.
+        position (Any): The position, as `get_position` gives it.
+
+    Returns:
+        bool: Whether the object was moved.
+    """
+    if position is None:
+        return False
+    try:
+        source.seek(position)
+    except Exception:  # noqa: BLE001 # pylint: disable=W0718
+        return False
+
+    return True
+
+
 def fp_or_f_obj_or_stream_to_stream(
     fp_or_f_obj_or_stream: bytes | str | PathLike | BinaryIO,
 ) -> bytes:

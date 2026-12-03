@@ -4,14 +4,14 @@ import json
 from io import BytesIO
 
 import pytest
-from pikepdf import Array, Pdf
+from pikepdf import Array, Dictionary, Name, Pdf, String
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm.cli.root import cli_app
 from PyPDFForm.cli.common import load_data_file
+from PyPDFForm.cli.root import cli_app
 from PyPDFForm.cli.schemas.update import RENAME_SCHEMA
 from PyPDFForm.lib.constants import (
     DA,
@@ -19,6 +19,9 @@ from PyPDFForm.lib.constants import (
     T,
 )
 from tests.support.builders import (
+    get_field,
+    save,
+    text_fields,
     with_catalog_extras,
     without_default_appearance,
     without_test_name,
@@ -26,6 +29,7 @@ from tests.support.builders import (
 from tests.support.checks import (
     assert_cli_error,
     describe_catalog,
+    get_named_targets,
     without_duplicate_keys,
 )
 
@@ -128,7 +132,7 @@ def test_cli_merge_names_of_field_without_name(
     result = CliRunner().invoke(
         cli_app,
         [*options, "create", "merge", str(path), str(path)]
-        + ["-o", str(tmp_path / "output.pdf"), "--collisions", "rename"],
+        + ["-o", str(tmp_path / "output.pdf")],
     )
 
     # without full names, JSON can't name the field, so it is left out; with
@@ -158,8 +162,7 @@ def test_cli_merge_names_of_widget_keys(template_stream, tmp_path, hidden_in_gro
 
     result = CliRunner().invoke(
         cli_app,
-        ["create", "merge", str(path), str(path), "-o", str(output_path)]
-        + ["--collisions", "rename"],
+        ["create", "merge", str(path), str(path), "-o", str(output_path)],
     )
 
     assert result.exit_code == 0, result.output
@@ -176,6 +179,60 @@ def test_cli_merge_names_of_widget_keys(template_stream, tmp_path, hidden_in_gro
     assert {"submit_button", "submit_button-1"} <= set(roots)
     assert "hidden_business_id" not in roots
     assert hidden == (["12345", "12345"] if hidden_in_group else [])
+
+
+@pytest.mark.cli_test
+def test_cli_merge_fail_on_duplicate_names_without_duplicates(
+    template_stream, tmp_path
+):
+    paths = [tmp_path / "first.pdf", tmp_path / "second.pdf"]
+    paths[0].write_bytes(text_fields(["other"]))
+    paths[1].write_bytes(template_stream)
+    output_path = tmp_path / "output.pdf"
+
+    result = CliRunner().invoke(
+        cli_app,
+        ["create", "merge", *map(str, paths), "-o", str(output_path)]
+        + ["--fail-on-duplicate-names"],
+    )
+
+    assert result.exit_code == 0, result.output
+    keys = [list(PdfWrapper(str(path)).widgets) for path in paths]
+    assert json.loads(result.output) == [{key: key for key in each} for each in keys]
+    assert sorted(PdfWrapper(str(output_path)).widgets) == sorted([*keys[0], *keys[1]])
+
+
+@pytest.mark.cli_test
+def test_cli_extract_keeps_action_targets(template_stream, tmp_path):
+    # the field "shared" has a widget on each page, and the second page resets
+    # it, so its widget and the action's target get the same new name
+    source = PdfWrapper(template_stream)
+    with Pdf.open(BytesIO(source.read())) as pdf:
+        kids = [get_field(pdf, "test"), get_field(pdf, "test_2")]
+        shared = pdf.make_indirect(
+            Dictionary({"/T": String("shared"), "/FT": Name.Tx, "/Kids": Array(kids)})
+        )
+        for kid in kids:
+            del kid["/T"]
+            kid.Parent = shared
+        pdf.Root.AcroForm.Fields = Array(
+            [each for each in pdf.Root.AcroForm.Fields if each not in kids] + [shared]
+        )
+        kids[1].A = Dictionary(S=Name.ResetForm, Fields=Array([String("shared")]))
+        path = tmp_path / "input.pdf"
+        path.write_bytes(save(pdf))
+    output_path = tmp_path / "output.pdf"
+
+    result = CliRunner().invoke(
+        cli_app,
+        ["--use-full-widget-name", "create", "extract", str(path)]
+        + ["--start", "1", "--end", "2", "-o", str(output_path)],
+    )
+
+    assert result.exit_code == 0, result.output
+    keys = PdfWrapper(str(output_path), use_full_widget_name=True).widgets
+    assert {"shared", "shared-1"} <= set(keys)
+    assert get_named_targets(output_path.read_bytes()) == [["shared-1"]]
 
 
 @pytest.mark.cli_test

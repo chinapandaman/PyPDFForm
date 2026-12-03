@@ -778,27 +778,19 @@ def test_library_errors_invalid_operation_defaults_to_input_hint():
 
 
 @pytest.mark.cli_test
-@pytest.mark.parametrize(
-    ("before", "after", "messages"),
-    [
-        (
-            [],
-            ["--collisions", "error"],
-            ["Invalid value for --collisions", "collide with an earlier input's"],
-        ),
-        # merge() can't rename fields with full names, and the error doesn't
-        # name --collisions, which wasn't given
-        (["--use-full-widget-name"], [], ["Invalid value: Renaming form fields"]),
-    ],
-    ids=["collisions", "default"],
-)
-def test_create_merge_errors(pdf_samples, tmp_path, before, after, messages):
+def test_create_merge_errors(pdf_samples, tmp_path):
     template = os.path.join(pdf_samples, "sample_template.pdf")
     output_path = os.path.join(tmp_path, "output.pdf")
 
     result = runner.invoke(
         cli_app,
-        [*before, "create", "merge", template, template, "-o", output_path, *after],
+        ["create", "merge", template, template, "-o", output_path]
+        + ["--fail-on-duplicate-names"],
     )
 
-    assert_cli_error(result, *messages, output_path=output_path)
+    assert_cli_error(
+        result,
+        "Invalid value for --fail-on-duplicate-names",
+        "input 1 has 'test'",
+        output_path=output_path,
+    )
