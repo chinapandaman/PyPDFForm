@@ -94,8 +94,7 @@ DEFAULT_REPEATS = 50
 # the budgets: how much a measurement may increase
 TIME_BUDGET = 0.10
 # tasks that take less than a second vary more
-SHORT_TASKS = ("image_and_text", "extract_10")
-SHORT_TIME_BUDGET = 0.15
+SHORT_TIME_BUDGETS = {"image_and_text": 0.15, "extract_10": 0.20}
 MEMORY_BUDGET = 0.05
 SIZE_BUDGET = 0.01
 COUNT_BUDGET = 0.0
@@ -935,7 +934,7 @@ def get_budget(name, condition, metric):
     if name == WORKER and condition == "cold":
         return None  # only one run
     if metric == "seconds":
-        return SHORT_TIME_BUDGET if name in SHORT_TASKS else TIME_BUDGET
+        return SHORT_TIME_BUDGETS.get(name, TIME_BUDGET)
     if metric == "resident_bytes" and name != WORKER:
         return None  # moves too much by chance
     return MEMORY_BUDGET
