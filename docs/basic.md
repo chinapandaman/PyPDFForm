@@ -31,7 +31,7 @@ This section covers the basic entry points for PyPDFForm's Python API and CLI, a
     ???+ tip
         PyPDFForm provides an adapter for different file interaction methods in Python, which allows you to pass your PDF form to `PdfWrapper` as a file path, an open file object, or a `bytes` file stream. File paths can be strings or path objects such as `pathlib.Path`. This file adaptation applies to all PyPDFForm APIs. You can replace file path parameters with file objects or streams throughout the documentation.
 
-        A path that does not exist raises `FileNotFoundError`. To start without a template, use `PdfWrapper()`.
+        A path that does not exist raises an [`InvalidInputError`](#handle-errors), which is also a `FileNotFoundError`. To start without a template, use `PdfWrapper()`.
 === "CLI"
     To see CLI help, run:
 
@@ -233,7 +233,7 @@ This enables accessing fields by their full names. For instance, you can access 
         print(error)  # Checkbox field 'check' does not support property 'max_length'.
     ```
 
-    A file that can't be read, such as an image path that doesn't exist or data that isn't an image, is an `InvalidInputError`, and a file that can't be written is an `OutputError`. Such an error is also the error that reading or writing raised, such as `FileNotFoundError`, `PermissionError`, or PIL's `UnidentifiedImageError`, and that error is its cause:
+    A file that can't be read, such as an image path that doesn't exist or data that isn't an image, raises an `InvalidInputError`. A file that can't be written raises an `OutputError`. You can also catch these as the original error, such as `FileNotFoundError`, `PermissionError`, or PIL's `UnidentifiedImageError`, which is kept as the cause:
 
     ```python
     from PyPDFForm import InvalidInputError, PdfWrapper
@@ -243,9 +243,8 @@ This enables accessing fields by their full names. For instance, you can access 
     try:
         pdf.fill({"image_1": "missing.png"})
     except InvalidInputError as error:
-        print(
-            error
-        )  # Image field 'image_1': [Errno 2] No such file or directory: 'missing.png'
+        # Image field 'image_1': [Errno 2] No such file or directory: 'missing.png'
+        print(error)
         print(isinstance(error, FileNotFoundError))  # True
     ```
 

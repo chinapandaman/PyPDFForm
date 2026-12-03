@@ -2,7 +2,7 @@
 
 PyPDFForm lets you modify PDF-level metadata and form field settings in code. You can update document titles, field appearances, and field behavior without altering the PDF form template.
 
-Changes to a field's properties are written to the PDF the next time it is read, for example by `read()` or `write()`. A value of the wrong type or out of range raises an `InvalidInputError` right away and leaves the field unchanged. For example:
+Changes to a field's properties are written to the PDF the next time it is read, for example by `read()` or `write()`. A value of the wrong type or out of range raises an [`InvalidInputError`](basic.md#handle-errors) right away and leaves the field unchanged. For example:
 
 * Properties that turn a setting on or off, such as `readonly`, take only `True` or `False`.
 * Font sizes, coordinates, and dimensions take only numbers, not strings such as `"12"`. Only coordinates can be negative.
@@ -39,7 +39,7 @@ pypdfform update field sample_template.pdf \
 
 When `--file` is supplied, it takes precedence over `--field` and the field property options.
 
-The CLI accepts the same values as the library. A property that can be cleared, such as `tooltip`, is cleared with `null`, as in `--tooltip null`, so write a tooltip of `null` as `--tooltip "'null'"`.
+The CLI accepts the same values as the library. To clear a property that can be cleared, such as `tooltip`, use `null`, as in `--tooltip null`. For a tooltip that reads "null", use `--tooltip "'null'"`.
 
 ## Change PDF title
 
@@ -649,9 +649,15 @@ PyPDFForm lets you rename existing fields by updating their keys.
 
         form.write("output.pdf")
         ```
-    Each key and index must name a widget of the PDF: committing raises an [`InvalidInputError`](basic.md#handle-errors), which is also a `ValueError`, for a key that isn't the key of a field, or an index past the field's widgets with that key, and nothing is renamed. Widgets of one field share its name, so giving them different new keys by index also raises an `InvalidInputError` when committing. A radio group renames all its options, whatever the index, and a field of another type with its key, such as a checkbox with the same short name, keeps it.
 
-    A new key can't be empty, which raises an [`InvalidInputError`](basic.md#handle-errors) when the rename is queued. Once every queued rename is made, a new key also can't be the key of a field of another type, since only one of them could then be filled and changed by it. Committing then raises an `InvalidInputError`, and nothing is renamed. Fields of the same type can share a key and are filled and changed together, and two fields can swap their keys.
+    `update_widget_key` only queues a rename. The renames happen when you call `commit_widget_key_updates`. If one of them breaks a rule below, an [`InvalidInputError`](basic.md#handle-errors), which is also a `ValueError`, is raised and nothing is renamed:
+
+    * **Old key and index:** The key must belong to a field, and the index must be one of the widgets with that key.
+    * **Empty new key:** A new key can't be empty. This is checked right away, when you queue the rename.
+    * **New key already used:** After all renames, a new key can't be the key of a field of another type. Otherwise, only one of them could be filled and changed by it. Fields of the same type can share a key, and are then filled and changed together. Two fields can also swap keys.
+    * **Several widgets of one field:** Except in radio groups, you can't give the widgets of one field different new keys by index, because they share the field's name.
+
+    Radio groups ignore the index: all options of the group are renamed together. If you rename a group more than once before committing, the last name is used. If a field of another type has the same key, such as a checkbox with the same short name, it keeps its key.
 
     If a button or link resets, submits, or hides a renamed field by name, it uses the new name. JavaScript isn't changed, so update scripts that use the old name.
 
@@ -785,7 +791,7 @@ You can also remove fields that aren't on any page, such as hidden fields. Remov
 In a damaged PDF, the parent fields of a field can loop back on themselves, for example when two fields are each other's parent. If that's the case for any field to remove, no fields are removed: `remove_fields()` raises an [`UnsupportedFeatureError`](basic.md#handle-errors), which is also a `ValueError`, and the CLI exits with an error without writing a PDF.
 
 === "Library"
-    Use `PdfWrapper.remove_fields()` to remove form fields by their keys, given as a list or another iterable of strings. A single string is rejected rather than read as its characters, and keys that match no field are ignored:
+    Use `PdfWrapper.remove_fields()` to remove form fields by their keys. Pass the keys as a list or another iterable of strings, not as a single string. Keys that match no field are ignored:
 
     ```python
     from PyPDFForm import PdfWrapper

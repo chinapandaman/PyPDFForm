@@ -66,6 +66,8 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 
     In a damaged PDF, the parent fields of a field can loop back on themselves, for example when two fields are each other's parent. Extracting a page that keeps only part of such a field can also raise an `UnsupportedFeatureError`.
 
+    Extracting a range of pages can rename fields. See [how fields are renamed](#how-fields-are-renamed).
+
     Extraction is not redaction. Content the extracted page uses itself, including resources it shares with other pages, is kept.
 
 === "Library"
@@ -192,7 +194,9 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 
 ## Change PDF version
 
-PyPDFForm allows you to set the PDF version to any supported value up to 2.0: one of `"1.0"` to `"1.7"`, or `"2.0"`. Another value, such as `"9.9"` or the number `1.7`, raises an [`InvalidInputError`](basic.md#handle-errors):
+PyPDFForm allows you to set the PDF version to `"1.0"` through `"1.7"`, or `"2.0"`. In the library, the version must be a string. Any other value, such as `"9.9"` or the number `1.7`, raises an [`InvalidInputError`](basic.md#handle-errors).
+
+For example, to set the version to 2.0:
 
 === "Library"
     ```python

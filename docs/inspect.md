@@ -76,11 +76,15 @@ PyPDFForm can describe the data needed to fill a PDF form as a JSON schema:
 
 In this example, `sample_template.pdf` contains three text fields (`test`, `test_2`, and `test_3`), which take a string or a number, and three checkboxes (`check`, `check_2`, and `check_3`) of type `boolean`. Every field also takes `null`, which leaves it as it is.
 
-You can use the PyPDFForm-generated JSON schema to validate the data used for filling a PDF form. The schema is made from the same rules that `fill()` checks values with, so data it accepts can be filled, and the CLI validates fill data against it.
+You can use this JSON schema to check the data for filling a PDF form. The schema follows the same rules as `fill()`, and the CLI checks fill data against it:
 
-A text field with a maximum length takes a string of at most that many characters, or an integer with at most that many characters. For dropdowns and radio groups, the schema restricts integer selections to `0 <= index < option_count`, and leaves out radio options that [can't be selected](fill.md#fill-radio-button-group). Fields with no options reject every integer index; dropdowns still accept strings to add an option. Dropdowns reject strings that match more than one different option. See [choice-index validation](fill.md#choice-index-validation) for runtime rejection behavior.
+* A text field with a maximum length takes a string or an integer with at most that many characters.
+* A radio button group or dropdown takes an [index of an option](fill.md#option-indices). Radio options that [can't be selected](fill.md#fill-radio-button-group) are left out.
+* A dropdown also takes a string, but not one that matches several different options.
 
-`fill()` also rejects numbers that aren't finite, such as `float("nan")`, which JSON Schema can't express. The CLI rejects them too.
+There is one exception: JSON Schema can't rule out NaN and infinity, such as `float("nan")`. `fill()` and the CLI still reject them.
+
+See [the values each field accepts](fill.md#values-each-field-accepts) for the full rules, and [what happens when a value is rejected](fill.md#when-a-value-is-rejected).
 
 ## Inspect PDF form data
 
@@ -113,7 +117,7 @@ To inspect the current values in a filled PDF form, use the `.data` attribute. F
 
 ## Generate sample data
 
-PyPDFForm can also generate sample fill data for a PDF form. Dropdowns and radio groups use the last valid option index, which for a radio group is the last option that can be selected. Fields without a usable sample value, including dropdowns and radio groups with no options, are omitted so the generated data remains valid against the form's schema.
+PyPDFForm can also generate sample fill data for a PDF form. Dropdowns use their last option, and radio groups use the last option that can be selected. Fields without a usable sample value, including dropdowns and radio groups with no options, are omitted so the generated data remains valid against the form's schema.
 
 For example:
 

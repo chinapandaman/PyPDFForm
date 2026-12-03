@@ -4,7 +4,14 @@ The most common tool for creating PDF form fields is Adobe Acrobat, and a tutori
 
 PyPDFForm also allows creating PDF form fields on existing PDFs programmatically.
 
-Every field is checked before any field is created. A page the PDF doesn't have, or a value of the wrong type or out of range, raises an `InvalidInputError` that names the field, and no field is created. So does an empty name, or the name of a field of another type, including another field being created, since only one of them could then be filled and changed by that name. With [full names](basic.md#use-full-name-for-pdf-form-fields), the full names of the existing fields are compared. Fields of the same type can share a name and are filled and changed together. Values follow the same rules as [field properties](style.md), so `max_length` takes only an integer and `required` only `True` or `False`. A `font` must be [registered](font.md) before the field is created, unless it is a font of the PDF. The CLI accepts the same arguments and values, and `null` for an optional argument, which leaves it at its default.
+Every field is checked before any field is created. If one is wrong, an [`InvalidInputError`](basic.md#handle-errors) names it, and no field is created. The rules are:
+
+* **Page:** The PDF must have the page.
+* **Name:** The name can't be empty, or the name of a field of another type, including one you are creating. Otherwise, only one of them could be filled and changed by that name. Fields of the same type can share a name, and are then filled and changed together. With [full names](basic.md#use-full-name-for-pdf-form-fields), the name is compared with the full names of the existing fields.
+* **Values:** Values follow the same rules as [field properties](style.md). For example, `max_length` takes only an integer, and `required` only `True` or `False`.
+* **Font:** A `font` must be [registered](font.md) before the field is created, unless the PDF already has it.
+
+The CLI accepts the same arguments and values. It also accepts `null` for an optional argument, which keeps its default.
 
 === "Library"
     Field creation is done with `PdfWrapper.bulk_create_fields`, which accepts a list of field definitions. Use the same method whether you are adding one field or several:
