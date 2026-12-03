@@ -15,7 +15,8 @@ kept.
 
 `compare` shows what changed between two saved results. They must be from the
 same machine, available CPUs, Python, dependencies, inputs, and settings.
-Otherwise, it stops with exit status 1.
+Otherwise, it stops with exit status 1. It also checks the budgets, and exits
+with status 1 if one is broken.
 
 Usage:
     python scripts/benchmark.py run [--output FILE] [--source DIR]
@@ -26,6 +27,7 @@ Usage:
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import resource
@@ -85,6 +87,18 @@ MEMORY = ("peak_bytes", "resident_bytes")
 # these vary between runs of the same code, and the others don't
 VARYING = ("seconds", *MEMORY)
 COUNTS = tuple(each for each in METRICS if each not in VARYING)
+
+DEFAULT_RUNS = 5
+DEFAULT_REPEATS = 50
+
+# the budgets: how much a measurement may increase
+TIME_BUDGET = 0.10
+# tasks that take less than a second vary more
+SHORT_TASKS = ("image_and_text", "extract_10")
+SHORT_TIME_BUDGET = 0.15
+MEMORY_BUDGET = 0.05
+SIZE_BUDGET = 0.01
+COUNT_BUDGET = 0.0
 
 
 class ScriptError(Exception):
@@ -902,6 +916,38 @@ def get_percent(old, new):
     return [f"{(new - old) / old:+.1%}"] if old else []
 
 
+def get_budget(name, condition, metric):
+    """Returns how much a measurement may increase, or None if it has no budget."""
+    if metric == "output_bytes":
+        return SIZE_BUDGET
+    if metric not in VARYING:
+        return COUNT_BUDGET
+    if name == WORKER and condition == "cold":
+        return None  # only one run
+    if metric == "seconds":
+        return SHORT_TIME_BUDGET if name in SHORT_TASKS else TIME_BUDGET
+    if metric == "resident_bytes" and name != WORKER:
+        return None  # moves too much by chance
+    return MEMORY_BUDGET
+
+
+def is_broken(old, new, budget):
+    """Returns whether a measurement increased by more than its budget."""
+    if budget is None:
+        return False
+    limit = old * (1 + budget)
+    # an increase of exactly the budget is allowed
+    return new > limit and not math.isclose(new, limit)
+
+
+def format_budget(broken, budget):
+    """Words whether a budget is met."""
+    if budget is None:
+        return "none"
+    limit = f"+{budget:.0%}" if budget else "no increase"
+    return f"{limit}: {'broken' if broken else 'met'}"
+
+
 def describe_change(metric, before, after, one_process):
     """Describes how a metric changed, or returns None if it didn't."""
     old, new = statistics.median(before), statistics.median(after)
@@ -935,35 +981,48 @@ def compare_worker_memory(before, after):
                 if index == 0:
                     amounts += get_percent(old, new)
                 change = f"{format_change(old, new, amounts)}, one process"
-            yield [
+            # the last run includes the growth
+            budget = get_budget(WORKER, "warm", metric) if index == 0 else None
+            broken = is_broken(old, new, budget)
+            cells = [
                 f"`{WORKER}`",
                 "warm",
                 f"{METRICS[metric]}, {title}",
                 format_value(metric, old),
                 format_value(metric, new),
                 change,
+                format_budget(broken, budget),
             ]
+            yield cells, broken
 
 
 def compare_task(name, before, after):
-    """Yields the rows that compare a task."""
+    """Yields the rows that compare a task, and whether each breaks a budget."""
     worker = name == WORKER
     for condition, old in before["tasks"][name].items():
-        new = after["tasks"].get(name, {}).get(condition, [])
+        new = after["tasks"][name][condition]
         for metric, title in METRICS.items():
             if worker and condition == "warm" and metric in MEMORY:
                 continue  # compared across the runs instead
-            values = get_values(old, metric), get_values(new, metric)
-            change = describe_change(metric, *values, worker) if all(values) else None
-            if change:
-                cells = [format_samples(each, metric) for each in (old, new)]
-                yield [f"`{name}`", condition, title, *cells, change]
-    if worker and name in after["tasks"]:
+            olds, news = get_values(old, metric), get_values(new, metric)
+            if not (olds and news):
+                continue
+            change = describe_change(metric, olds, news, worker)
+            if not change:
+                continue
+            # any run with a higher count is a real increase
+            summary = statistics.median if metric in VARYING else max
+            budget = get_budget(name, condition, metric)
+            broken = is_broken(summary(olds), summary(news), budget)
+            cells = [format_samples(each, metric) for each in (old, new)]
+            cells = [f"`{name}`", condition, title, *cells, change]
+            yield [*cells, format_budget(broken, budget)], broken
+    if worker:
         yield from compare_worker_memory(before, after)
 
 
 def compare(args):
-    """Prints what changed between two results."""
+    """Prints what changed between two results, and checks the budgets."""
     before, after = (json.loads(path.read_text()) for path in (args.before, args.after))
     for part in ("environment", "settings", "inputs"):
         different = sorted(
@@ -975,14 +1034,35 @@ def compare(args):
             msg = f"the results have different {part}, so they can't be compared: {', '.join(different)}"
             raise ScriptError(msg)
 
-    print("| Task | Cache | Metric | Before | After | Change |")
-    print("| --- | --- | --- | ---: | ---: | --- |")
+    different = sorted(before["tasks"].keys() ^ after["tasks"].keys())
+    if different:
+        msg = f"the results have different tasks, so they can't be compared: {', '.join(different)}"
+        raise ScriptError(msg)
+
+    print("| Task | Cache | Metric | Before | After | Change | Budget |")
+    print("| --- | --- | --- | ---: | ---: | --- | --- |")
+    broken = []
     for name in before["tasks"]:
-        for cells in compare_task(name, before, after):
+        for cells, is_over in compare_task(name, before, after):
             print(f"| {' | '.join(cells)} |")
-    missing = sorted(before["tasks"].keys() ^ after["tasks"].keys())
+            if is_over:
+                broken.append(cells)
+
+    missing = [name for name in TASKS if name not in before["tasks"]]
     if missing:
-        print(f"\nOnly in one of the results: {', '.join(missing)}")
+        print(f"\nNot compared: {', '.join(missing)}")
+    settings = before["settings"]
+    if settings["runs"] < DEFAULT_RUNS or settings["repeats"] < DEFAULT_REPEATS:
+        print("\nThere are fewer runs than the default, so the result may be chance.")
+    if not broken:
+        print("\nEvery budget is met.")
+        return
+    print("\nBroken budgets:\n")
+    for task, condition, title, old, new, change, _ in broken:
+        print(f"* {task}, {condition}, {title}: {old} to {new}, {change}")
+    count = len(broken)
+    msg = f"{count} {'budget is' if count == 1 else 'budgets are'} broken"
+    raise ScriptError(msg)
 
 
 def at_least_two(value):
@@ -1006,10 +1086,13 @@ def main():
         "--source", type=Path, default=ROOT, help="the checkout to measure"
     )
     run_parser.add_argument(
-        "--runs", type=at_least_two, default=5, help="processes per task"
+        "--runs", type=at_least_two, default=DEFAULT_RUNS, help="processes per task"
     )
     run_parser.add_argument(
-        "--repeats", type=at_least_two, default=50, help="runs of the worker task"
+        "--repeats",
+        type=at_least_two,
+        default=DEFAULT_REPEATS,
+        help="runs of the worker task",
     )
     run_parser.add_argument(
         "--task", action="append", choices=list(TASKS), help="measure only this task"
