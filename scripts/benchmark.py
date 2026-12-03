@@ -98,6 +98,8 @@ SHORT_TIME_BUDGETS = {"image_and_text": 0.15, "extract_10": 0.20}
 MEMORY_BUDGET = 0.05
 SIZE_BUDGET = 0.01
 COUNT_BUDGET = 0.0
+# the most digits that a change in percent shows
+MAX_DIGITS = 9
 
 
 class ScriptError(Exception):
@@ -920,9 +922,22 @@ def format_change(old, new, amounts):
     return add_amounts("higher" if new > old else "lower", amounts)
 
 
-def get_percent(old, new):
-    """Returns a change in percent in a list, which is empty if there is none."""
-    return [f"{(new - old) / old:+.1%}"] if old else []
+def get_percent(old, new, budget):
+    """
+    Returns a change in percent in a list, which is empty if there is none.
+
+    It has more digits when it would otherwise look the same as its budget.
+    """
+    if not old:
+        return []
+    change = (new - old) / old
+    digits = 1
+    if budget is not None and not math.isclose(new, old * (1 + budget)):
+        while (
+            digits < MAX_DIGITS and f"{change:+.{digits}%}" == f"{budget:+.{digits}%}"
+        ):
+            digits += 1
+    return [f"{change:+.{digits}%}"]
 
 
 def get_budget(name, condition, metric):
@@ -957,13 +972,13 @@ def format_budget(broken, budget):
     return f"{limit}: {'broken' if broken else 'met'}"
 
 
-def describe_change(metric, before, after, one_process):
+def describe_change(metric, before, after, one_process, budget):
     """Describes how a metric changed, or returns None if it didn't."""
     old, new = summarize(metric, before), summarize(metric, after)
     varies = metric in VARYING
     if not varies and sorted(before) == sorted(after):
         return None
-    percent = get_percent(old, new)
+    percent = get_percent(old, new, budget)
     # the runs of one process aren't independent, so they don't show variation
     overlap = max(before) >= min(after) and max(after) >= min(before)
     if varies and not one_process and overlap:
@@ -984,6 +999,8 @@ def compare_worker_memory(before, after):
             continue
         for index, title in enumerate(("last run", "growth since run 2")):
             old, new = old_memory[index], new_memory[index]
+            # the last run includes the growth
+            budget = get_budget(WORKER, "warm", metric) if index == 0 else None
             if old == new:
                 change = "same"
             else:
@@ -991,10 +1008,8 @@ def compare_worker_memory(before, after):
                 amounts = [f"{sign}{format_value(metric, abs(new - old))}"]
                 # a percentage of growth says little, since growth can be near zero
                 if index == 0:
-                    amounts += get_percent(old, new)
+                    amounts += get_percent(old, new, budget)
                 change = f"{format_change(old, new, amounts)}, one process"
-            # the last run includes the growth
-            budget = get_budget(WORKER, "warm", metric) if index == 0 else None
             broken = is_broken(old, new, budget)
             cells = [
                 f"`{WORKER}`",
@@ -1019,10 +1034,10 @@ def compare_task(name, before, after):
             olds, news = get_values(old, metric), get_values(new, metric)
             if not (olds and news):
                 continue
-            change = describe_change(metric, olds, news, worker)
+            budget = get_budget(name, condition, metric)
+            change = describe_change(metric, olds, news, worker, budget)
             if not change:
                 continue
-            budget = get_budget(name, condition, metric)
             old_summary, new_summary = summarize(metric, olds), summarize(metric, news)
             broken = is_broken(old_summary, new_summary, budget)
             cells = [format_samples(each, metric) for each in (old, new)]
