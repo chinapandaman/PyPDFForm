@@ -57,6 +57,7 @@ LINES_PER_PAGE = 40
 RENDER_SCALE = 2
 TILES = 8
 MAX_DIFFERENCE = 20
+PLACEMENT_TOLERANCE = 0.05
 FONT_SIZE = 9
 FONT_COLOR = (0, 0, 1)
 
@@ -345,7 +346,7 @@ def get_pixels(image):
 
 
 def get_drawn_images(stream):
-    """Returns the page number, pixels, and box of each image that a page draws."""
+    """Returns the page number, pixels, and placement of each image that is drawn."""
     images = []
 
     def walk(number, content, resources, matrix):
@@ -362,10 +363,10 @@ def get_drawn_images(stream):
             elif operator == "Do":
                 each = resources.XObject[str(instruction.operands[0])]
                 if each.get("/Subtype") == Name.Image:
-                    box = matrix.transform(pikepdf.Rectangle(0, 0, 1, 1))
-                    corners = (box.llx, box.lly, box.urx, box.ury)
                     pixels = get_pixels(pikepdf.PdfImage(each).as_pil_image())
-                    images.append((number, pixels, tuple(round(c, 2) for c in corners)))
+                    # the matrix that maps the unit square to the page
+                    placement = tuple(round(v, 2) for v in matrix.shorthand)
+                    images.append((number, pixels, placement))
                 else:
                     values = [float(v) for v in each.get("/Matrix", [1, 0, 0, 1, 0, 0])]
                     inner = each.get("/Resources", resources)
@@ -528,20 +529,19 @@ def check_image(_work_dir, stream, turn, _details):
     drawn = get_drawn_images(stream)
     for each in get_drawn_images(before):
         drawn.remove(each)
-    ((number, pixels, box),) = drawn
+    ((number, pixels, placement),) = drawn
     assert number == page
-    left, bottom, right, top = box
-    assert right - left > 1, box
-    assert top - bottom > 1, box
-    # inside the box of the field
-    assert left >= field_box[0] - 1, (box, field_box)
-    assert bottom >= field_box[1] - 1, (box, field_box)
-    assert right <= field_box[2] + 1, (box, field_box)
-    assert top <= field_box[3] + 1, (box, field_box)
+    # stretched to the field's bounds, and neither turned nor mirrored
+    left, bottom, right, top = field_box
+    expected = (right - left, 0, 0, top - bottom, left, bottom)
+    assert all(
+        abs(actual - each) <= PLACEMENT_TOLERANCE
+        for actual, each in zip(placement, expected, strict=True)
+    ), (placement, expected)
     # clips, other content, and layers can hide an image that is drawn
     with Image.open(IMAGE) as image:
         assert pixels == get_pixels(image)
-        difference = get_visible_difference(stream, page, box, image)
+        difference = get_visible_difference(stream, page, field_box, image)
     assert difference <= MAX_DIFFERENCE, difference
 
 

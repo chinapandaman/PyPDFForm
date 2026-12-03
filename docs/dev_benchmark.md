@@ -43,7 +43,7 @@ Each distinct output is reopened and checked outside the measured process, so th
 * Every field has the right name, value, type, flags, position, and size, and the form lists it.
 * Styled fields have the right font, font size, and font color.
 * Every page has the same text as its input.
-* A filled image is drawn inside its field's box, with the right pixels, and can be seen when Poppler draws the page. Other images are drawn as before.
+* A filled image covers its field's box exactly, isn't turned or mirrored, has the right pixels, and can be seen when Poppler draws the page. Other images are drawn as before.
 * An extracted page has no content of the other pages.
 * The structure of the PDF is valid.
 
