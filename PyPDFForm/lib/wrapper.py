@@ -334,10 +334,10 @@ class PdfWrapper:
         Args:
             pending (bool): Whether queued widget changes stay queued on the copy,
                 which starts from the stored stream, so this wrapper doesn't
-                change. A queued script that is a readable object is read, so
-                that each wrapper has its text. Otherwise the changes are
-                committed to this wrapper first, as `read()` does. Defaults to
-                False.
+                change. The copy has the text of each queued script that is a
+                readable object, as `_read_queued_scripts` describes. Otherwise
+                the changes are committed to this wrapper first, as `read()`
+                does. Defaults to False.
 
         Returns:
             PdfWrapper: The copied `PdfWrapper` object.
@@ -352,19 +352,7 @@ class PdfWrapper:
                 if each[0] != "title"
             },
         )
-        if pending:
-            # applying a script reads its object, which can be read only once,
-            # so the queue gets a new one, which is copied below
-            for widget in self.widgets.values():
-                widget.hooks_to_trigger = [
-                    (
-                        hook,
-                        StringIO(fp_or_f_obj_or_f_content_to_content(value))
-                        if readable(value)
-                        else value,
-                    )
-                    for hook, value in widget.hooks_to_trigger
-                ]
+        scripts = self._read_queued_scripts() if pending else []
         result.widgets = deepcopy(
             self.widgets,
             {
@@ -373,10 +361,14 @@ class PdfWrapper:
                 for value in (
                     *vars(widget).values(),
                     *vars(widget)["_committed_values"].values(),
+                    *(value for _, value in widget.hooks_to_trigger),
                 )
                 if readable(value)
             },
         )
+        for key, index, text in scripts:
+            hooks = result.widgets[key].hooks_to_trigger
+            hooks[index] = (hooks[index][0], StringIO(text))
         result._full_widget_keys = self._full_widget_keys
         result._version = self._version
         result._baseline_version = self._baseline_version
@@ -385,6 +377,44 @@ class PdfWrapper:
         result._font_register_events = list(self._font_register_events)
         result._fonts_without_metrics = dict(self._fonts_without_metrics)
         result._keys_to_update = list(self._keys_to_update)
+
+        return result
+
+    def _read_queued_scripts(self) -> List[Tuple[str, int, str]]:
+        """
+        Reads the queued scripts that are readable objects, leaving them queued.
+
+        Each object is moved back to its position before reading. One that
+        can't be moved back, such as a pipe, can't be read again, so the text
+        that was read is queued in its place. Both are done even when reading
+        another object raises, so reading can be tried again.
+
+        Returns:
+            List[Tuple[str, int, str]]: For each script, the key of its
+                widget, its index in the widget's queue, and its text.
+        """
+
+        positions = {}
+        result = []
+        try:
+            for key, widget in self.widgets.items():
+                for index, (_, value) in enumerate(widget.hooks_to_trigger):
+                    if readable(value):
+                        if id(value) not in positions:
+                            positions[id(value)] = (value, _get_position(value))
+                        text = fp_or_f_obj_or_f_content_to_content(value)
+                        result.append((key, index, text))
+        finally:
+            kept = {
+                each
+                for each, (value, position) in positions.items()
+                if _set_position(value, position)
+            }
+            for key, index, text in result:
+                hooks = self.widgets[key].hooks_to_trigger
+                hook, value = hooks[index]
+                if id(value) not in kept:
+                    hooks[index] = (hook, StringIO(text))
 
         return result
 
@@ -2193,6 +2223,45 @@ class PdfArray(list):
         else:
             pdf = first._copy()  # noqa: SLF001
         return MergeResult(pdf, renamed.names)
+
+
+def _get_position(source: Any) -> Any:
+    """
+    Gets the position of a readable object.
+
+    Args:
+        source (Any): The object, which a caller can define, so finding its
+            position can raise any error.
+
+    Returns:
+        Any: The position, or None when the object doesn't give one.
+    """
+    try:
+        return source.tell()
+    except Exception:  # noqa: BLE001 # pylint: disable=W0718
+        return None
+
+
+def _set_position(source: Any, position: Any) -> bool:
+    """
+    Moves a readable object to a position.
+
+    Args:
+        source (Any): The object, which a caller can define, so moving it can
+            raise any error.
+        position (Any): The position, as `_get_position` gives it.
+
+    Returns:
+        bool: Whether the object was moved.
+    """
+    if position is None:
+        return False
+    try:
+        source.seek(position)
+    except Exception:  # noqa: BLE001 # pylint: disable=W0718
+        return False
+
+    return True
 
 
 def _describe_by_input(names: List[List[str]]) -> str:

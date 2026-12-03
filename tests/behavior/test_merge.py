@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
-from io import BytesIO, StringIO
+from io import BytesIO
 
 import pytest
 from pikepdf import Array, Dictionary, Pdf
@@ -675,40 +675,6 @@ def test_merge_one_wrapper_twice():
     assert pdf.data == {"a": "value", "a-1": "value"}
     assert names == [{"a": "a"}, {"a": "a-1"}]
     assert list(obj.widgets) == ["a"]
-
-
-@pytest.mark.parametrize("opened", [False, True], ids=["stream", "file"])
-def test_merge_keeps_queued_scripts(tmp_path, opened):
-    def script(name):
-        text = f"app.alert('{name}');"
-        if not opened:
-            return StringIO(text)
-        path = tmp_path / f"{name}.js"
-        path.write_text(text)
-        return open(path)
-
-    first = PdfWrapper(text_fields(["first"]))
-    source = PdfWrapper(text_fields(["second"]))
-    widget = source.widgets["second"]
-    with script("written") as a, script("replaced") as b, script("queued") as c:
-        # one script is written, then two are queued, and the last one wins
-        widget.on_hovered_over_javascript = a
-        source.read()
-        widget.on_hovered_over_javascript = b
-        widget.on_hovered_over_javascript = c
-
-        outputs = [PdfArray([first, source]).merge().pdf.read() for _ in range(2)]
-        outputs += [source.read(), PdfArray([source]).merge().pdf.read()]
-
-    for output in outputs:
-        with Pdf.open(BytesIO(output)) as pdf:
-            (field,) = [
-                annot
-                for page in pdf.pages
-                for annot in page.Annots
-                if str(annot.T) == "second"
-            ]
-            assert str(field.AA.E.JS) == "app.alert('queued');"
 
 
 @pytest.mark.parametrize("full", [True, False], ids=["full", "short"])

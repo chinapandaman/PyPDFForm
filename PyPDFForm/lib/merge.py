@@ -94,11 +94,14 @@ class _Collisions(NamedTuple):
         unrenamable (List[str]): The colliding keys and names with only
             periods, such as `.`, which have no part to replace.
         parts (List[str]): The parts to replace, in the order they are found.
+        full_names (List[str]): When only widgets are compared, the colliding
+            full names of widgets whose keys don't collide.
     """
 
     reported: List[str]
     unrenamable: List[str]
     parts: List[str]
+    full_names: List[str]
 
 
 class _Names:
@@ -176,7 +179,7 @@ def rename_collisions(
 
     With `keys_only`, only the keys and full names of the widgets are
     compared, so outermost names can be the same in different PDFs, and only
-    the fields that collide are renamed, as `_replace_keys` describes.
+    the fields that collide are renamed, as `_replace_widgets` describes.
 
     Args:
         streams (Sequence[bytes]): The PDFs, in merge order. An empty one has no
@@ -193,7 +196,7 @@ def rename_collisions(
     earlier = _Earlier(set(), set(), set())
     result = RenamedFields([], [], [], [])
     for stream in streams:
-        collisions = _Collisions([], [], [])
+        collisions = _Collisions([], [], [], [])
         renamed = stream
         new_keys = {}
         if stream:
@@ -201,11 +204,11 @@ def rename_collisions(
             collisions = _find_collisions(
                 writer, earlier, use_full_widget_name, keys_only
             )
-            if rename and collisions.reported:
+            if rename and (collisions.reported or collisions.full_names):
                 with keep_action_targets(writer):
                     if keys_only:
-                        _replace_keys(
-                            writer, collisions.reported, names, use_full_widget_name
+                        _replace_widgets(
+                            writer, collisions, names, use_full_widget_name
                         )
                     else:
                         _replace(
@@ -414,9 +417,8 @@ def _find_collisions(
     is the whole name without periods. A key or name with only periods, such
     as `.`, has none.
 
-    With `keys_only`, a key collides when an earlier PDF has it or the full
-    name of one of its widgets, and nothing else does. The parts to replace
-    aren't needed.
+    With `keys_only`, only the keys and full names of widgets are compared, and
+    the parts to replace aren't needed.
 
     Args:
         writer (PdfWriter): The PDF.
@@ -428,17 +430,18 @@ def _find_collisions(
         _Collisions: The colliding keys and names, and the parts to replace.
     """
     collided: Dict[str, None] = {}  # the colliding keys, in page order
+    full: Dict[str, None] = {}  # the other colliding full names, in order
     for (_, key), (_, full_name) in zip(
         get_keyed_widgets(writer.pages, use_full_widget_name),
         get_keyed_widgets(writer.pages, True),
         strict=True,
     ):
-        if key in earlier.keys or (
-            keys_only and key and full_name in earlier.full_names
-        ):
+        if key in earlier.keys:
             collided[key] = None
+        elif keys_only and key and full_name in earlier.full_names:
+            full[full_name] = None
     if keys_only:
-        return _Collisions(list(collided), [], [])
+        return _Collisions(list(collided), [], [], list(full))
 
     roots: Dict[str, None] = {}  # the colliding outermost names, in order
     for field in _get_tops(writer):
@@ -446,9 +449,7 @@ def _find_collisions(
         if name and name in earlier.tops:
             roots[name] = None
     starts = _get_starts(collided, roots) if roots else set()
-    # the other colliding full names, which aren't below a colliding outermost
-    # name
-    full: Dict[str, None] = {}
+    # a full name below a colliding outermost name is renamed with it
     for name in _get_full_names(writer, widgets_only=False):
         if (
             name in earlier.full_names
@@ -470,6 +471,7 @@ def _find_collisions(
         [*collided, *(name for name in roots if name not in starts), *full],
         list(unrenamable),
         list(parts),
+        [],
     )
 
 
@@ -494,29 +496,39 @@ def _replace(writer: PdfWriter, new_names: Dict[str, str]) -> None:
             field[NameObject(T)] = TextStringObject(renamed)
 
 
-def _replace_keys(
-    writer: PdfWriter, keys: Sequence[str], names: _Names, use_full_widget_name: bool
+def _replace_widgets(
+    writer: PdfWriter,
+    collisions: _Collisions,
+    names: _Names,
+    use_full_widget_name: bool,
 ) -> None:
     """
-    Replaces the last part of the names of the fields with the given keys.
+    Replaces the last part of the names of the fields whose widgets collide.
 
-    Only the field that each widget with such a key belongs to is renamed, so
-    the fields above and next to it keep their names. The fields of a key get
-    the same new name, which no PDF has, so they keep one key.
+    Only the field that each widget with a colliding key or full name belongs
+    to is renamed, so the other fields keep their names, such as those above
+    and next to it, or with its key and another full name. The fields of a key
+    that are renamed get the same new name, which no PDF has.
 
     Args:
         writer (PdfWriter): The PDF.
-        keys (Sequence[str]): The keys.
+        collisions (_Collisions): The colliding keys and full names.
         names (_Names): Gives the new names.
         use_full_widget_name (bool): Whether the keys are full names.
     """
+    keys = set(collisions.reported)
+    full_names = set(collisions.full_names)
     new_names: Dict[str, str] = {}
-    # every key is read before a name is written, since it can change them
-    for widget, key in [
-        (widget, get_widget_key(widget, use_full_widget_name))
+    # every name is read before one is written, since it can change them
+    for widget, key, full_name in [
+        (
+            widget,
+            get_widget_key(widget, use_full_widget_name),
+            get_widget_key(widget, True),
+        )
         for widget in get_page_widgets(writer.pages)
     ]:
-        if key in keys:
+        if key in keys or (key and full_name in full_names):
             parts = _get_name(get_widget_field(widget)).split(".")
             if key not in new_names:
                 new_names[key] = names.give(key.split(".")[-1])

@@ -91,6 +91,22 @@ def test_slice_renames_fields_with_colliding_full_names(dotted_first):
     assert reopened.data == dict(zip(["a.b", "a.b-1"], expected, strict=True))
 
 
+def test_slice_keeps_other_fields_of_key_with_colliding_full_name():
+    # both fields of the second input have the key "b", and only one of them
+    # has the full name of the first input's field
+    nested = text_fields(["a", "z"], {"a": "A", "z": "Z"})
+    inputs = PdfArray(
+        [
+            PdfWrapper(text_fields(["a.b"], {"a.b": "dotted"})),
+            PdfWrapper(under_parents(nested, ["a", "z"], "b")),
+        ]
+    )
+
+    reopened = PdfWrapper(inputs[:].read(), use_full_widget_name=True)
+
+    assert reopened.data == {"a.b": "dotted", "a.b-1": "A", "z.b": "Z"}
+
+
 @pytest.mark.parametrize("full", [True, False], ids=["full", "short"])
 def test_slice_keeps_action_targets(full):
     form = put_under_outer(text_fields(["x", "y"]), ["x", "y"], {})
