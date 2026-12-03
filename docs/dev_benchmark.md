@@ -129,12 +129,12 @@ A budget is how much worse the new version may be than the old one. The comparis
 
 The budgets leave room for chance. These are the largest increases from measuring the same code several times:
 
-| Measurement | Increase by chance | Budget |
-| --- | ---: | ---: |
-| Time of `extract_10` | 13.5% | +20% |
-| Time of all other tasks | About 4% | +10%, or +15% for `image_and_text` |
-| Peak memory | Less than 1% | +5% |
-| Counts | None | No increase |
+| Measurement | Increase by chance |
+| --- | ---: |
+| Time of `extract_10` | 13.5% |
+| Time of all other tasks | About 4% |
+| Peak memory | Less than 1% |
+| Counts | None |
 
 * `extract_10` takes less than 0.3 seconds, so its time varies the most. If only its time breaks a budget, run the benchmarks again.
 * A slowdown of less than 10% can go unnoticed.

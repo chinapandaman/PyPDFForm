@@ -14,9 +14,9 @@ them. A failed check stops the benchmark with exit status 1, and the output is
 kept.
 
 `compare` shows what changed between two saved results. They must be from the
-same machine, available CPUs, Python, dependencies, inputs, and settings.
-Otherwise, it stops with exit status 1. It also checks the budgets, and exits
-with status 1 if one is broken.
+same machine, available CPUs, Python, dependencies, inputs, settings, and
+tasks. Otherwise, it stops with exit status 1. It also checks the budgets, and
+exits with status 1 if one is broken.
 
 Usage:
     python scripts/benchmark.py run [--output FILE] [--source DIR]
@@ -93,13 +93,11 @@ DEFAULT_REPEATS = 50
 
 # the budgets: how much a measurement may increase
 TIME_BUDGET = 0.10
-# tasks that take less than a second vary more
+# the shortest tasks have higher limits
 SHORT_TIME_BUDGETS = {"image_and_text": 0.15, "extract_10": 0.20}
 MEMORY_BUDGET = 0.05
 SIZE_BUDGET = 0.01
 COUNT_BUDGET = 0.0
-# the most digits that a change in percent shows
-MAX_DIGITS = 9
 
 
 class ScriptError(Exception):
@@ -922,6 +920,11 @@ def format_change(old, new, amounts):
     return add_amounts("higher" if new > old else "lower", amounts)
 
 
+def is_at_limit(old, new, budget):
+    """Returns whether a measurement increased by exactly its budget."""
+    return math.isclose(new, old * (1 + budget))
+
+
 def get_percent(old, new, budget):
     """
     Returns a change in percent in a list, which is empty if there is none.
@@ -932,10 +935,8 @@ def get_percent(old, new, budget):
         return []
     change = (new - old) / old
     digits = 1
-    if budget is not None and not math.isclose(new, old * (1 + budget)):
-        while (
-            digits < MAX_DIGITS and f"{change:+.{digits}%}" == f"{budget:+.{digits}%}"
-        ):
+    if budget is not None and not is_at_limit(old, new, budget):
+        while f"{change:+.{digits}%}" == f"{budget:+.{digits}%}":
             digits += 1
     return [f"{change:+.{digits}%}"]
 
@@ -959,9 +960,8 @@ def is_broken(old, new, budget):
     """Returns whether a measurement increased by more than its budget."""
     if budget is None:
         return False
-    limit = old * (1 + budget)
     # an increase of exactly the budget is allowed
-    return new > limit and not math.isclose(new, limit)
+    return new > old * (1 + budget) and not is_at_limit(old, new, budget)
 
 
 def format_budget(broken, budget):
@@ -1038,8 +1038,7 @@ def compare_task(name, before, after):
             change = describe_change(metric, olds, news, worker, budget)
             if not change:
                 continue
-            old_summary, new_summary = summarize(metric, olds), summarize(metric, news)
-            broken = is_broken(old_summary, new_summary, budget)
+            broken = is_broken(summarize(metric, olds), summarize(metric, news), budget)
             cells = [format_samples(each, metric) for each in (old, new)]
             cells = [f"`{name}`", condition, title, *cells, change]
             yield [*cells, format_budget(broken, budget)], broken
@@ -1058,24 +1057,37 @@ def format_environment(environment):
     return ", ".join(f"{key} {value}" for key, value in environment.items())
 
 
-def compare(args):
-    """Prints what changed between two results, and checks the budgets."""
-    before, after = (json.loads(path.read_text()) for path in (args.before, args.after))
-    for part in ("environment", "settings", "inputs"):
+def check_comparable(before, after):
+    """Stops the script if two results can't be compared."""
+    for part in ("environment", "settings", "inputs", "tasks"):
+        old, new = before[part], after[part]
+        if part == "tasks":  # their names, since their results may differ
+            old, new = dict.fromkeys(old, True), dict.fromkeys(new, True)
         different = sorted(
-            key
-            for key in before[part].keys() | after[part].keys()
-            if before[part].get(key) != after[part].get(key)
+            key for key in old.keys() | new.keys() if old.get(key) != new.get(key)
         )
         if different:
             msg = f"the results have different {part}, so they can't be compared: {', '.join(different)}"
             raise ScriptError(msg)
 
-    different = sorted(before["tasks"].keys() ^ after["tasks"].keys())
-    if different:
-        msg = f"the results have different tasks, so they can't be compared: {', '.join(different)}"
-        raise ScriptError(msg)
 
+def check_budgets(broken):
+    """Prints the broken budgets, and stops the script if there are any."""
+    if not broken:
+        print("\nEvery budget is met.")
+        return
+    print("\nBroken budgets:\n")
+    for task, condition, title, old, new, change, _ in broken:
+        print(f"* {task}, {condition}, {title}: before {old}, after {new}, {change}")
+    count = len(broken)
+    msg = f"{count} {'budget is' if count == 1 else 'budgets are'} broken"
+    raise ScriptError(msg)
+
+
+def compare(args):
+    """Prints what changed between two results, and checks the budgets."""
+    before, after = (json.loads(path.read_text()) for path in (args.before, args.after))
+    check_comparable(before, after)
     print(f"Before: {format_source(before['source'])}")
     print(f"After: {format_source(after['source'])}")
     print(f"Environment: {format_environment(after['environment'])}")
@@ -1095,15 +1107,7 @@ def compare(args):
     settings = before["settings"]
     if settings["runs"] < DEFAULT_RUNS or settings["repeats"] < DEFAULT_REPEATS:
         print("\nThere are fewer runs than the default, so the result may be chance.")
-    if not broken:
-        print("\nEvery budget is met.")
-        return
-    print("\nBroken budgets:\n")
-    for task, condition, title, old, new, change, _ in broken:
-        print(f"* {task}, {condition}, {title}: before {old}, after {new}, {change}")
-    count = len(broken)
-    msg = f"{count} {'budget is' if count == 1 else 'budgets are'} broken"
-    raise ScriptError(msg)
+    check_budgets(broken)
 
 
 def at_least_two(value):
