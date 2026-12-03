@@ -51,7 +51,7 @@ If a check fails, the benchmark stops, saves no results, and keeps the output.
 
 ## Run the benchmarks
 
-Run `make check-zlib` and choose the environment as for [tests](dev_test.md#expected-pdf-environment). `image_and_text` also needs `pdftoppm`, which is part of [Poppler](https://poppler.freedesktop.org/) and is in the development container. Close other programs, then run:
+Run `make check-zlib` and choose the environment as for [tests](dev_test.md#expected-pdf-environment). `image_and_text` also needs `pdftoppm`, which is part of [Poppler](https://poppler.freedesktop.org/) and is in the development container. The checks need Python's assertions, so the benchmarks stop if `PYTHONOPTIMIZE` is set or Python runs with `-O`. Close other programs, then run:
 
 ```shell
 make benchmark

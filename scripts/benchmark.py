@@ -775,6 +775,10 @@ def run_process(name, source, work_dir, runs):
 
 def run(args):
     """Measures the tasks and saves the results."""
+    if not __debug__:
+        # the checks of the outputs are assertions
+        msg = "the checks need Python's assertions, so unset PYTHONOPTIMIZE and run Python without -O or -OO"
+        raise ScriptError(msg)
     source = args.source.resolve()
     output = args.output.resolve()
     names = args.task or list(TASKS)
