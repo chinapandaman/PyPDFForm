@@ -28,6 +28,12 @@ compare-pdf-diffs-acrobat:
 compare-widget-diffs:
 	bash ./scripts/diff_widget.sh $(F1) $(F2) $(KEY) $(LV)
 
+benchmark:
+	bash ./scripts/benchmark.sh run $(ARGS)
+
+compare-benchmarks:
+	bash ./scripts/benchmark.sh compare $(BEFORE) $(AFTER)
+
 serve-docs:
 	bash ./scripts/serve_docs.sh
 

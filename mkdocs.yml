@@ -23,6 +23,7 @@ nav:
     - dev_changes.md
     - dev_doc.md
     - dev_test.md
+    - dev_benchmark.md
     - dev_release.md
   - 'News':
     - news/2026-10-14.md

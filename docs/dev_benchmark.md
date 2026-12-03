@@ -1,0 +1,171 @@
+# Benchmarks
+
+The benchmarks measure how much time and memory complete workflows take, and what they write. They are run by hand on Linux or macOS, and CI doesn't run them.
+
+## Tasks
+
+| Task | What it does | Input |
+| --- | --- | --- |
+| `style_fill_write` | Sets the font, font size, and font color of every text field, and fills every text field, checkbox, and dropdown | `scenario/issues/1087.pdf`, with 8 pages and 254 fields |
+| `image_and_text` | Fills an image field, the text fields, and the checkboxes | `sample_template_with_image_field.pdf`, with 3 pages and 7 fields |
+| `extract_10`, `extract_50`, `extract_100` | Extracts the first page | A generated form with that many pages and 10 text fields per page |
+| `merge_10`, `merge_100` | Sets a custom font on every field, then merges the forms | That many generated one-page forms, each with the same 10 field names |
+| `worker` | Repeats `style_fill_write` in one process, with new data each time | The same as `style_fill_write` |
+
+The first two inputs are in `pdf_samples/input/`. The generated forms are built with pikepdf rather than PyPDFForm, so a change to PyPDFForm doesn't change them.
+
+Every task opens its inputs, does its work, and writes a file. Importing PyPDFForm isn't timed.
+
+### Cold and warm runs
+
+* A **cold** run is the first run in a new Python process, so PyPDFForm's caches are empty. The operating system may still have the files cached.
+* A **warm** run is the second run in that process, with the same inputs and data.
+
+By default, each task except `worker` runs in 5 processes, which gives 5 cold and 5 warm runs. `worker` runs 50 times in one process. Its first run is cold, and the other 49 are warm.
+
+### Measurements
+
+| Measurement | Meaning |
+| --- | --- |
+| Time | How long the run took |
+| Peak memory | The most memory the process has used so far, including Python and the libraries. A warm run's peak includes the cold run before it. |
+| Memory in use | The memory in use when the run ended. It is only measured on Linux. |
+| Output size | The size of the output in bytes |
+| Parses | How many times pypdf or pikepdf opened a PDF |
+| Writes | How many times pypdf, pikepdf, or ReportLab wrote a PDF |
+| Objects | The number of PDF objects in the output |
+| Fonts, Font files, Images, Form XObjects | How many of each the output has |
+
+### Checks
+
+Each distinct output is reopened and checked outside the measured process, so the checks don't affect the measurements. They check that:
+
+* Every field has the right name, value, type, flags, position, and size, and the form lists it.
+* Styled fields have the right font, font size, and font color.
+* Every page has the same text as its input.
+* A filled image covers its field's box exactly, isn't turned or mirrored, has the right pixels, and can be seen when Poppler draws the page. Other images are drawn as before.
+* An extracted page has no content of the other pages.
+* The structure of the PDF is valid.
+
+If a check fails, the benchmark stops, saves no results, and keeps the output.
+
+## Run the benchmarks
+
+Before you run them:
+
+* Run `make check-zlib`, and choose the environment as for [tests](dev_test.md#expected-pdf-environment).
+* Install `pdftoppm`, which is part of [Poppler](https://poppler.freedesktop.org/) and is in the development container. Only `image_and_text` needs it.
+* Keep Python's assertions on, since the checks use them. The benchmarks stop if `PYTHONOPTIMIZE` is set or Python runs with `-O`.
+* Close other programs.
+
+Then run:
+
+```shell
+make benchmark
+```
+
+This prints the results as tables and saves every run to `temp/benchmark.json`. Use `ARGS` to change how it runs:
+
+| Option | Meaning |
+| --- | --- |
+| `--output FILE` | Where to save the results |
+| `--source DIR` | The checkout to measure, if not this one |
+| `--task NAME` | Run only this task. Repeat it to run several. |
+| `--runs N` | The number of processes per task, 5 by default |
+| `--repeats N` | The number of runs of `worker`, 50 by default |
+
+## Compare two versions
+
+Measure both versions on the same machine, one right after the other. For example, to compare your branch with `master`:
+
+```shell
+git worktree add ../PyPDFForm-before master
+make benchmark ARGS="--source ../PyPDFForm-before --output temp/before.json"
+make benchmark ARGS="--output temp/after.json"
+make compare-benchmarks BEFORE=temp/before.json AFTER=temp/after.json
+git worktree remove ../PyPDFForm-before
+```
+
+The merge tasks need PyPDFForm 7.0.0 or later.
+
+The comparison stops if the machine, the CPUs the benchmark can use, Python, dependencies, inputs, or settings are different. The CPUs include container limits on Linux. Otherwise, it shows:
+
+* **Time and memory:** every result. A change is `within variation` if the two sets of runs overlap, and `higher` or `lower` if they don't.
+* **The memory of `worker`:** the memory after its last run, and how much it grew since run 2, its first warm run. A range would hide steady growth.
+* **Everything else:** only what changed.
+
+Results of `worker` are marked `one process`, because its runs follow each other. They don't show how much separate processes vary.
+
+A few runs can miss each other by chance, so run the benchmarks again before you trust a small change in time or memory. Measuring the same version twice, with three runs each, has shown changes of up to 4.5%.
+
+## Baseline
+
+These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. Each value is the median, followed by the range when the runs differ.
+
+| Environment | |
+| --- | --- |
+| Processor | AMD EPYC 7571, 2 CPUs |
+| CPUs the benchmark can use | 0, 1, with no container limit |
+| Memory | 3.8 GiB |
+| System | Linux-x86_64 |
+| Python | CPython 3.14.4 |
+| zlib | zlib 1.3.1 |
+| Dependencies | cryptography 50.0.2, fonttools 4.69.1, pikepdf 10.18.3, pillow 13.0.0, pypdf 7.2.0, reportlab 5.1.3 |
+| qpdf | 12.4.2 |
+
+| Task | Cache | Runs | Time | Peak memory | Memory in use |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `style_fill_write` | cold | 5 | 3.470 s (3.369 s to 3.636 s) | 113.0 MiB (112.9 MiB to 113.2 MiB) | 110.4 MiB (110.4 MiB to 110.5 MiB) |
+| `style_fill_write` | warm | 5 | 3.197 s (3.087 s to 3.301 s) | 134.2 MiB (133.4 MiB to 134.2 MiB) | 134.2 MiB (133.1 MiB to 134.2 MiB) |
+| `image_and_text` | cold | 5 | 0.677 s (0.666 s to 0.700 s) | 91.8 MiB (91.7 MiB to 91.9 MiB) | 91.8 MiB (91.7 MiB to 91.9 MiB) |
+| `image_and_text` | warm | 5 | 0.543 s (0.538 s to 0.557 s) | 99.1 MiB (99.0 MiB to 99.2 MiB) | 99.1 MiB (99.0 MiB to 99.2 MiB) |
+| `extract_10` | cold | 5 | 0.277 s (0.274 s to 0.282 s) | 59.8 MiB (59.7 MiB to 59.9 MiB) | 59.8 MiB (59.7 MiB to 59.9 MiB) |
+| `extract_10` | warm | 5 | 0.202 s (0.198 s to 0.204 s) | 61.1 MiB (61.1 MiB to 61.2 MiB) | 61.1 MiB (61.1 MiB to 61.2 MiB) |
+| `extract_50` | cold | 5 | 2.088 s (2.075 s to 2.142 s) | 86.9 MiB (86.8 MiB to 87.0 MiB) | 86.9 MiB (86.8 MiB to 87.0 MiB) |
+| `extract_50` | warm | 5 | 1.118 s (1.099 s to 1.158 s) | 87.0 MiB (86.8 MiB to 87.0 MiB) | 87.0 MiB (86.8 MiB to 87.0 MiB) |
+| `extract_100` | cold | 5 | 6.003 s (5.910 s to 6.079 s) | 134.3 MiB (134.1 MiB to 134.4 MiB) | 134.3 MiB (134.1 MiB to 134.4 MiB) |
+| `extract_100` | warm | 5 | 2.672 s (2.631 s to 2.719 s) | 134.3 MiB (134.2 MiB to 134.5 MiB) | 134.3 MiB (134.2 MiB to 134.5 MiB) |
+| `merge_10` | cold | 5 | 1.151 s (1.129 s to 1.265 s) | 74.0 MiB (73.9 MiB to 74.1 MiB) | 74.0 MiB (73.9 MiB to 74.1 MiB) |
+| `merge_10` | warm | 5 | 1.135 s (1.131 s to 1.162 s) | 88.5 MiB (88.5 MiB to 88.7 MiB) | 88.5 MiB (88.5 MiB to 88.7 MiB) |
+| `merge_100` | cold | 5 | 14.659 s (14.532 s to 14.950 s) | 184.5 MiB (183.7 MiB to 184.5 MiB) | 184.5 MiB (183.7 MiB to 184.5 MiB) |
+| `merge_100` | warm | 5 | 15.434 s (15.116 s to 15.777 s) | 193.0 MiB (192.9 MiB to 193.7 MiB) | 189.8 MiB (184.1 MiB to 193.7 MiB) |
+| `worker` | cold | 1 | 3.403 s | 113.1 MiB | 110.6 MiB |
+| `worker` | warm | 49 | 3.509 s (3.109 s to 3.961 s) | 163.6 MiB (133.6 MiB to 177.1 MiB) | 163.6 MiB (133.2 MiB to 176.3 MiB) |
+
+| Task | Cache | Runs | Output size | Parses | Writes | Objects | Fonts | Font files | Images | Form XObjects |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `style_fill_write` | cold | 5 | 1,023,256 | 8 | 4 | 3,032 | 11 | 2 | 1 | 238 |
+| `style_fill_write` | warm | 5 | 1,023,256 | 5 | 4 | 3,032 | 11 | 2 | 1 | 238 |
+| `image_and_text` | cold | 5 | 1,617,083 | 8 | 4 | 151 | 6 | 2 | 4 | 20 |
+| `image_and_text` | warm | 5 | 1,617,083 | 5 | 4 | 151 | 6 | 2 | 4 | 20 |
+| `extract_10` | cold | 5 | 2,988 | 58 | 11 | 16 | 1 | 0 | 0 | 0 |
+| `extract_10` | warm | 5 | 2,988 | 45 | 1 | 16 | 1 | 0 | 0 | 0 |
+| `extract_50` | cold | 5 | 2,988 | 258 | 51 | 16 | 1 | 0 | 0 | 0 |
+| `extract_50` | warm | 5 | 2,988 | 205 | 1 | 16 | 1 | 0 | 0 | 0 |
+| `extract_100` | cold | 5 | 2,988 | 508 | 101 | 16 | 1 | 0 | 0 | 0 |
+| `extract_100` | warm | 5 | 2,988 | 405 | 1 | 16 | 1 | 0 | 0 | 0 |
+| `merge_10` | cold | 5 | 120,467 | 177 | 59 | 137 | 11 | 1 | 0 | 0 |
+| `merge_10` | warm | 5 | 120,467 | 176 | 59 | 137 | 11 | 1 | 0 | 0 |
+| `merge_100` | cold | 5 | 365,027 | 1,707 | 599 | 1,307 | 101 | 1 | 0 | 0 |
+| `merge_100` | warm | 5 | 365,027 | 1,706 | 599 | 1,307 | 101 | 1 | 0 | 0 |
+| `worker` | cold | 1 | 1,023,256 | 8 | 4 | 3,032 | 11 | 2 | 1 | 238 |
+| `worker` | warm | 49 | 1,023,259 (1,023,256 to 1,023,259) | 5 | 4 | 3,032 | 11 | 2 | 1 | 238 |
+
+| `worker` | Last run | Growth since run 2 |
+| --- | ---: | ---: |
+| Peak memory | 177.1 MiB | 43.4 MiB |
+| Memory in use | 170.4 MiB | 37.2 MiB |
+
+The main results are:
+
+* **Counts are steady.** Parses, writes, objects, and resources were the same in every run of a task. Output size was too, except in `worker`, whose data changes.
+* **Time varies, and peak memory hardly does.** Except in `worker`, the time of a task varied by 3% to 12% of its median, and its peak memory by less than 1%. In an earlier run of the benchmarks, the time of `image_and_text` varied by 28%.
+* **Extraction and merging grow faster than their input.** Ten times as many pages took 22 times as long to extract from, and ten times as many forms took 13 times as long to merge.
+* **Extracting one page does work for every page.** A cold `extract_100` parsed PDFs 508 times and wrote 101.
+* **The memory of `worker` grew.** The memory in use was 133 MiB after run 2, 161 MiB after run 10, and 170 MiB after run 50. The results don't show whether it would stop.
+
+## Limitations
+
+* Results from different machines can't be compared.
+* The inputs are small to medium. The largest real form has 8 pages, and the generated forms only have text fields.
+* Every form that is merged uses the same custom font until [#2195](https://github.com/chinapandaman/PyPDFForm/issues/2195) is fixed.
