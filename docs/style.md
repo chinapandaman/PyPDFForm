@@ -650,14 +650,21 @@ PyPDFForm lets you rename existing fields by updating their keys.
         form.write("output.pdf")
         ```
 
-    `update_widget_key` only queues a rename. The renames happen when you call `commit_widget_key_updates`. If one of them breaks a rule below, an [`InvalidInputError`](basic.md#handle-errors), which is also a `ValueError`, is raised and nothing is renamed:
+    `update_widget_key` only queues a rename. The renames happen when you call `commit_widget_key_updates`. If a rename breaks a rule below, an [`InvalidInputError`](basic.md#handle-errors), which is also a `ValueError`, is raised and nothing is renamed.
 
-    * **Old key and index:** The key must belong to a field, and the index must be one of the widgets with that key.
-    * **Empty new key:** A new key can't be empty. This is checked right away, when you queue the rename.
+    These rules are checked right away, when you queue the rename:
+
+    * **Empty new key:** A new key can't be empty.
+    * **Index:** An index must be an integer that is at least 0. If it isn't an integer, the error is also a `TypeError` instead of a `ValueError`.
+
+    These rules are checked when you commit:
+
+    * **Old key:** The key must belong to a field.
+    * **Widget at the index:** The key must have a widget at the index. This rule doesn't apply to radio groups.
     * **New key already used:** After all renames, a new key can't be the key of a field of another type. Otherwise, only one of them could be filled and changed by it. Fields of the same type can share a key, and are then filled and changed together. Two fields can also swap keys.
     * **Several widgets of one field:** Except in radio groups, you can't give the widgets of one field different new keys by index, because they share the field's name.
 
-    Radio groups ignore the index: all options of the group are renamed together. If you rename a group more than once before committing, the last name is used. If a field of another type has the same key, such as a checkbox with the same short name, it keeps its key.
+    Any valid index works for a radio group, because all its options are renamed together. If you rename a group more than once before committing, the last name is used. If a field of another type has the same key, such as a checkbox with the same short name, it keeps its key.
 
     If a button or link resets, submits, or hides a renamed field by name, it uses the new name. JavaScript isn't changed, so update scripts that use the old name.
 

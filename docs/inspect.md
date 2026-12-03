@@ -76,13 +76,17 @@ PyPDFForm can describe the data needed to fill a PDF form as a JSON schema:
 
 In this example, `sample_template.pdf` contains three text fields (`test`, `test_2`, and `test_3`), which take a string or a number, and three checkboxes (`check`, `check_2`, and `check_3`) of type `boolean`. Every field also takes `null`, which leaves it as it is.
 
-You can use this JSON schema to check the data for filling a PDF form. The schema follows the same rules as `fill()`, and the CLI checks fill data against it:
+You can use this JSON schema to check the data for filling a PDF form. The schema follows the same rules as `fill()`, with the exceptions below, and the CLI checks fill data against it:
 
 * A text field with a maximum length takes a string or an integer with at most that many characters.
 * A radio button group or dropdown takes an [index of an option](fill.md#option-indices). Radio options that [can't be selected](fill.md#fill-radio-button-group) are left out.
 * A dropdown also takes a string, but not one that matches several different options.
 
-There is one exception: JSON Schema can't rule out NaN and infinity, such as `float("nan")`. `fill()` and the CLI still reject them.
+The schema accepts a few values that `fill()` rejects:
+
+* **NaN and infinity**, such as `float("nan")`, in a text field without a maximum length. The CLI rejects them too.
+* **Integers too large for a float**, such as `10**400`, in a text field. The CLI rejects them too. Give them as a string instead.
+* **Whole numbers with a decimal point**, such as `1.0`, where an integer is needed. The CLI accepts them and reads `1.0` as `1`.
 
 See [the values each field accepts](fill.md#values-each-field-accepts) for the full rules, and [what happens when a value is rejected](fill.md#when-a-value-is-rejected).
 

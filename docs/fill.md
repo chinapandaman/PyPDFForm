@@ -10,28 +10,36 @@ Filled forms stay editable by default. Pass `readonly=True` to the library's `fi
 
 Every value is checked before any field is filled. If one value is wrong, no field is filled.
 
-| Field | Accepts | Rejected, for example |
+This table shows Python values:
+
+| Field | Accepts in Python | Rejected, for example |
 | --- | --- | --- |
-| Text field | A string, an integer, or a float that isn't NaN or infinity | `True`, `b"text"`, `["a"]`, `float("nan")` |
-| Text field with a maximum length | A string or an integer that fits in the maximum length. Write a float as a string. | `1.5`, a string that is too long |
+| Text field | A string, an integer, or a float that isn't NaN or infinity | `True`, `b"text"`, `["a"]`, `float("nan")`, `10**400` |
+| Text field with a maximum length | A string or an integer that fits in the maximum length. Write a float as a string. | `1.0`, `1.5`, a string that is too long |
 | Checkbox | `True` or `False` | `1`, `0`, `"yes"` |
 | Radio button group | The [index of an option](#option-indices) | `1.0`, `"1"`, `True` |
 | Dropdown | The [index of an option](#option-indices), or a string | `1.0`, `True` |
 | Signature or image field | A file path, an open binary file object, or bytes | `5`, a file opened in text mode |
+
+An integer that is too large for a float, such as `10**400`, is rejected in every text field. Give it as a string instead, if it fits the field's maximum length.
+
+The CLI follows the same rules, with one difference: it accepts a whole number with a decimal point, such as `1.0`, where an integer is needed. For example, `1.0` selects option `1` of a radio button group or dropdown, and fills a text field that has a maximum length with `1`.
 
 `None`, or `null` in the CLI, leaves a field as it is.
 
 In the library, you can also assign `None` to a field's `value`, as in `pdf.widgets["test"].value = None`. This brings back the value in the PDF:
 
 * A value you assigned but haven't filled yet is canceled.
-* Dropdown options added by string values are removed. If you have assigned the dropdown's choices, only options added after that are removed.
+* Dropdown options you added by assigning a string to `value` are removed. They stay if they were already written to the PDF, for example by `fill()` or `read()`, or if you assigned the dropdown's choices after adding them.
 
 Values already in a PDF aren't checked. For example, a PDF whose text is longer than its field's maximum length still opens and fills.
 
-The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) follows the same rules, and the CLI checks fill data against it.
+The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) follows the same rules, with a few exceptions listed there. The CLI checks fill data against it.
 
 ???+ note
     Earlier versions accepted other values. Any value that Python treats as true, such as `1` or `"yes"`, checked a checkbox, and a text field kept text longer than its maximum length. Convert such values first, for example with `bool(value)` for a checkbox.
+
+<span id="choice-index-validation"></span>
 
 ### Option indices
 
@@ -48,7 +56,7 @@ A rejected value raises an [`InvalidInputError`](basic.md#handle-errors) that na
 | Problem | Can also be caught as |
 | --- | --- |
 | A value of the wrong type | `TypeError` |
-| An index out of range, text or an integer that is too long, or a float that is NaN or infinity | `ValueError` |
+| An index out of range, text or an integer that is too long, or a number that is NaN, infinity, or too large for a float | `ValueError` |
 | An image that can't be read, such as a path that doesn't exist, data that isn't an image, or a truncated image | The error from reading it, such as `FileNotFoundError` |
 
 Assigning a wrong value to `pdf.widgets[name].value` raises the same errors. An image is the exception: it is only read when it is filled. The CLI reports all of these problems as invalid input.
