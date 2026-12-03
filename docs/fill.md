@@ -39,8 +39,6 @@ The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-p
 ???+ note
     Earlier versions accepted other values. Any value that Python treats as true, such as `1` or `"yes"`, checked a checkbox, and a text field kept text longer than its maximum length. Convert such values first, for example with `bool(value)` for a checkbox.
 
-<span id="choice-index-validation"></span>
-
 ### Option indices
 
 An index is the position of an option, counting from `0`. For example, a radio button group or dropdown with three options accepts `0`, `1`, and `2`.
