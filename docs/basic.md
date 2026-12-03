@@ -41,8 +41,6 @@ This section covers the basic entry points for PyPDFForm's Python API and CLI, a
 
     The CLI shows help for available commands and usage. Subcommands show their own help when run without arguments or options.
 
-    In CLI input, a whole number with a decimal point, such as `1.0`, can be used where an integer is needed. It is read as `1`.
-
     Structured input passed with `--file/-f` can be JSON or YAML. For example, the [fill](fill.md) command accepts the same field mapping in either format:
 
     === "data.json"
@@ -69,6 +67,8 @@ This section covers the basic entry points for PyPDFForm's Python API and CLI, a
         ```shell
         pypdfform fill sample_template.pdf -f data.json -o output.pdf
         ```
+
+    In this data, a whole number with a decimal point, such as `1.0`, can be used where an integer is needed. It is read as `1`. The same is true for data given as options, such as `--dropdown_1 1.0` for `fill`. For other integer options, such as `--start` of `create extract`, write `1`.
 
 ## Handling appearance streams
 

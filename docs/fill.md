@@ -23,7 +23,7 @@ This table shows Python values:
 
 An integer that is too large for a float, such as `10**400`, is rejected in every text field. Give it as a string instead, if it fits the field's maximum length.
 
-The CLI follows the same rules, with one difference: it accepts a whole number with a decimal point, such as `1.0`, where an integer is needed. For example, `1.0` selects option `1` of a radio button group or dropdown, and fills a text field that has a maximum length with `1`.
+The CLI follows the same rules, with one difference: a fill value can be a whole number with a decimal point, such as `1.0`, where an integer is needed. For example, `1.0` selects option `1` of a radio button group or dropdown, and fills a text field that has a maximum length with `1`.
 
 `None`, or `null` in the CLI, leaves a field as it is.
 
