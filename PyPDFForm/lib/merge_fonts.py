@@ -5,7 +5,11 @@ Keeps the fonts of the fields of PDFs that are merged.
 The default appearance (`/DA`) of a field names its font, such as `/F1`, which
 is a font resource of the AcroForm (`/DR`). `merge_pdfs` keeps the font
 resources of every PDF, and `FontNames` first renames the ones whose name is
-another font in an earlier PDF, so each field keeps its font.
+another font in an earlier PDF, so each field keeps its font. A name that is no
+font of its PDF doesn't become a font of another PDF either.
+
+Viewers compare names by their bytes, and pypdf changes the bytes of names that
+aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
 """
 
 from contextlib import suppress
@@ -152,10 +156,14 @@ class FontNames:
         Returns:
             bool: True if it is another font.
         """
-        earlier = self.fonts.get(name, font)
-        if name == HELVETICA_NAME and _MISSING in (earlier, font):
-            return not (earlier.helvetica or font.helvetica or earlier == font)
-        return earlier != font
+        earlier = self.fonts.get(name)
+        if earlier is None or earlier == font:
+            return False
+
+        # a missing /Helv can be the standard Helvetica
+        one_missing = _MISSING in (earlier, font)
+        one_helvetica = earlier.helvetica or font.helvetica
+        return not (name == HELVETICA_NAME and one_missing and one_helvetica)
 
     def _give(self, font: _NamedFont, own: Dict[str, _NamedFont]) -> str:
         """
@@ -344,8 +352,9 @@ def rename_undecodable_fonts(stream: bytes, writer: PdfWriter) -> bytes:
 
     Args:
         stream (bytes): The PDF.
-        writer (PdfWriter): The PDF, as pypdf reads it. The other names are all
-            ASCII when the ones that it reads are.
+        writer (PdfWriter): The PDF, as pypdf reads it. A name that isn't UTF-8
+            has characters that aren't ASCII when pypdf reads it, so without
+            any, there are none to rename.
 
     Returns:
         bytes: The PDF with its fonts renamed, or `stream` when there are none
@@ -357,16 +366,20 @@ def rename_undecodable_fonts(stream: bytes, writer: PdfWriter) -> bytes:
     with Pdf.open(BytesIO(stream)) as pdf:
         acroform = pdf.Root[AcroForm]
         fonts = dict(acroform[DR][Font].items())
-        owners = [
-            obj
-            for obj in (
+        # pdf.objects doesn't have the ones that aren't objects of their own
+        direct = (
+            each
+            for each in (
                 acroform,
-                *pdf.objects,
                 *(annot for page in pdf.pages for annot in page.get(Annots, [])),
             )
+            if isinstance(each, Dictionary) and not each.is_indirect
+        )
+        used = [
+            (obj, _read_font_name(bytes(obj[DA])))
+            for obj in (*pdf.objects, *direct)
             if isinstance(obj, Dictionary) and isinstance(obj.get(DA), String)
         ]
-        used = [(obj, _read_font_name(bytes(obj[DA]))) for obj in owners]
 
         names = {*fonts, *(name for _, name in used if name is not None)}
         renamed = {}

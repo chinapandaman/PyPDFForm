@@ -19,6 +19,7 @@ from PyPDFForm.lib.constants import (
     MissingWidth,
     Widths,
 )
+from tests.support.builders import text_fields
 
 
 @pytest.fixture
@@ -453,3 +454,21 @@ def full_name_forms():
         .fill({name: f"{name} value"})
         for name in ("left", "right")
     ]
+
+
+@pytest.fixture
+def font_form(font_samples):
+    # builds a form whose text fields have fonts, such as "Bold", and saves and
+    # reopens it by default
+    def build(*styles, reopen=True, names=None, **kwargs):
+        names = names or [f"field_{i}" for i in range(len(styles))]
+        pdf = PdfWrapper(text_fields(names), **kwargs)
+        for style in dict.fromkeys(styles):
+            pdf.register_font(
+                style, os.path.join(font_samples, f"LiberationSerif-{style}.ttf")
+            )
+        for name, style in zip(names, styles, strict=True):
+            pdf.widgets[name].font = style
+        return PdfWrapper(pdf.read(), **kwargs) if reopen else pdf
+
+    return build

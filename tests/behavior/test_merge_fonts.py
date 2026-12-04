@@ -6,82 +6,30 @@ from io import BytesIO
 import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, String
 from pypdf import PdfReader
-from pypdf.generic import NameObject
 
 from PyPDFForm import BlankPage, PdfArray, PdfWrapper
 from PyPDFForm.lib.constants import DR, AcroForm, Font, FontDescriptor, Widths
-from tests.support.builders import save, set_default_appearance, text_fields
-
-
-@pytest.fixture
-def form(font_samples):
-    # a form whose text fields have the fonts, saved and reopened by default
-    def build(*styles, reopen=True, names=None, **kwargs):
-        names = names or [f"field_{i}" for i in range(len(styles))]
-        pdf = PdfWrapper(text_fields(names), **kwargs)
-        for style in dict.fromkeys(styles):
-            pdf.register_font(
-                style, os.path.join(font_samples, f"LiberationSerif-{style}.ttf")
-            )
-        for name, style in zip(names, styles, strict=True):
-            pdf.widgets[name].font = style
-        return PdfWrapper(pdf.read(), **kwargs) if reopen else pdf
-
-    return build
-
-
-def get_fonts(stream):
-    with Pdf.open(BytesIO(stream)) as pdf:
-        fonts = pdf.Root.AcroForm.get("/DR", {}).get("/Font", {})
-        return {name: str(font.BaseFont)[1:] for name, font in fonts.items()}
-
-
-def get_used_names(stream):
-    # the font name in each widget's own /DA, in page order
-    with Pdf.open(BytesIO(stream)) as pdf:
-        return [
-            bytes(annot.DA).decode("latin-1").split(" ")[0]
-            for page in pdf.pages
-            for annot in page.get("/Annots", [])
-        ]
-
-
-def get_used_fonts(stream):
-    # names are compared by the bytes they stand for, as viewers compare them
-    fonts = {
-        NameObject.unnumber(Name(name).unparse()): font
-        for name, font in get_fonts(stream).items()
-    }
-    used = [
-        fonts.get(NameObject.unnumber(name.encode("latin-1")), "")
-        for name in get_used_names(stream)
-    ]
-    return [font.removeprefix("LiberationSerif-") or None for font in used]
-
-
-def count_font_files(stream):
-    with Pdf.open(BytesIO(stream)) as pdf:
-        return len(
-            {
-                obj.FontFile2.objgen
-                for obj in pdf.objects
-                if isinstance(obj, Dictionary) and "/FontFile2" in obj
-            }
-        )
-
-
-def edit(stream, change):
-    with Pdf.open(BytesIO(stream)) as pdf:
-        change(pdf)
-        return save(pdf)
+from tests.support.builders import (
+    edit_pdf,
+    rename_font,
+    set_default_appearance,
+    text_fields,
+    with_names_of_same_text,
+)
+from tests.support.checks import (
+    count_font_files,
+    get_font_resources,
+    get_used_font_names,
+    get_used_fonts,
+)
 
 
 @pytest.mark.parametrize("reopen", [False, True])
 @pytest.mark.parametrize("fail_on_duplicate_names", [False, True])
-def test_merge_keep_fonts(form, reopen, fail_on_duplicate_names):
+def test_merge_keep_fonts(font_form, reopen, fail_on_duplicate_names):
     styles = ["Regular", "Bold", "Italic", "Bold", "Regular"]
     pdfs = PdfArray(
-        form(style, reopen=reopen, names=[f"field_{i}"])
+        font_form(style, reopen=reopen, names=[f"field_{i}"])
         for i, style in enumerate(styles)
     )
     before = [pdf.read() for pdf in pdfs]
@@ -91,53 +39,57 @@ def test_merge_keep_fonts(form, reopen, fail_on_duplicate_names):
     output = merged.read()
     assert get_used_fonts(output) == styles
     # a font has one name, and is stored once
-    assert get_used_names(output) == ["/F1", "/F2", "/F3", "/F2", "/F1"]
-    assert count_font_files(output) == len(get_fonts(output)) == 3
+    assert get_used_font_names(output) == ["/F1", "/F2", "/F3", "/F2", "/F1"]
+    assert count_font_files(output) == len(get_font_resources(output)) == 3
     assert [pdf.read() for pdf in pdfs] == before
 
 
-def test_merge_keep_fonts_of_slice(form):
+def test_merge_keep_fonts_of_slice(font_form):
     styles = ["Regular", "Bold", "Italic"]
 
-    assert get_used_fonts(PdfArray(map(form, styles))[0:3].read()) == styles
+    assert get_used_fonts(PdfArray(map(font_form, styles))[0:3].read()) == styles
 
 
-def test_merge_keep_fonts_in_other_order(form):
-    first = form("Regular", "Bold")
-    second = form("Bold", "Regular")
+def test_merge_keep_fonts_in_other_order(font_form):
+    first = font_form("Regular", "Bold")
+    second = font_form("Bold", "Regular")
     output = PdfArray([first, second]).merge().pdf.read()
 
     assert get_used_fonts(output) == ["Regular", "Bold", "Bold", "Regular"]
     # /F1 and /F2 are other fonts in the second form, and its fields'
     # appearances can have them too, so they aren't used for it
-    assert get_used_names(output) == ["/F1", "/F2", "/F3", "/F4"]
+    assert get_used_font_names(output) == ["/F1", "/F2", "/F3", "/F4"]
     assert count_font_files(output) == 2
 
 
-def test_merge_keep_font_names_that_do_not_collide(form):
-    output = PdfArray([form("Bold"), form("Regular", "Bold")]).merge().pdf.read()
+def test_merge_keep_font_names_that_do_not_collide(font_form):
+    output = (
+        PdfArray([font_form("Bold"), font_form("Regular", "Bold")]).merge().pdf.read()
+    )
 
-    assert get_used_names(output) == ["/F1", "/F3", "/F2"]
+    assert get_used_font_names(output) == ["/F1", "/F3", "/F2"]
     assert get_used_fonts(output) == ["Bold", "Regular", "Bold"]
     assert count_font_files(output) == 2
 
 
-def test_merge_keep_fonts_of_templates(pdf_samples, form, template_stream):
+def test_merge_keep_fonts_of_templates(pdf_samples, font_form, template_stream):
     path = os.path.join(pdf_samples, "scenario", "tools", "soda.pdf")
     soda = PdfWrapper(path)
-    output = PdfArray([soda, form("Bold"), PdfWrapper(template_stream)]).merge().pdf
+    output = (
+        PdfArray([soda, font_form("Bold"), PdfWrapper(template_stream)]).merge().pdf
+    )
 
-    fonts = get_fonts(output.read())
+    fonts = get_font_resources(output.read())
     assert fonts == {
-        **get_fonts(soda.read()),
+        **get_font_resources(soda.read()),
         "/F3": "LiberationSerif-Bold",
-        **get_fonts(template_stream),
+        **get_font_resources(template_stream),
     }
     assert output.widgets["field_0"].font == "/F3"
     assert output.widgets["test"].font == "/Arial"
 
 
-def test_merge_keep_fonts_of_one_field(form):
+def test_merge_keep_fonts_of_one_field(font_form):
     # a field whose widgets have different fonts
     def join(pdf):
         widgets = list(pdf.pages[0].Annots)
@@ -150,13 +102,13 @@ def test_merge_keep_fonts_of_one_field(form):
             widget.Parent = parent
         pdf.Root.AcroForm.Fields = Array([parent])
 
-    second = PdfWrapper(edit(form("Bold", "Regular").read(), join))
-    output = PdfArray([form("Regular"), second]).merge().pdf.read()
+    second = PdfWrapper(edit_pdf(font_form("Bold", "Regular").read(), join))
+    output = PdfArray([font_form("Regular"), second]).merge().pdf.read()
 
     assert get_used_fonts(output) == ["Regular", "Bold", "Regular"]
 
 
-def test_merge_keep_registered_fonts(form, font_samples):
+def test_merge_keep_registered_fonts(font_form, font_samples):
     def get_path(style):
         return os.path.join(font_samples, f"LiberationSerif-{style}.ttf")
 
@@ -166,7 +118,7 @@ def test_merge_keep_registered_fonts(form, font_samples):
             return super().register_font(font_name, ttf_file)
 
     calls = []
-    source = form("Regular", reopen=False)
+    source = font_form("Regular", reopen=False)
     first = Wrapper(text_fields(["a", "b"]))
     for name, file in (
         ("same", "Italic"),
@@ -192,20 +144,20 @@ def test_merge_keep_registered_fonts(form, font_samples):
 
     # a font registered later is added
     merged.register_font("same", get_path("Bold"))
-    before = len(get_fonts(PdfArray([first, source]).merge().pdf.read()))
-    assert len(get_fonts(merged.read())) == before + 1
+    before = len(get_font_resources(PdfArray([first, source]).merge().pdf.read()))
+    assert len(get_font_resources(merged.read())) == before + 1
 
 
-def test_merge_add_font_metrics(form):
+def test_merge_add_font_metrics(font_form):
     # need_appearances is on in the first input only
-    first = form("Regular", reopen=False, need_appearances=True)
-    second = form("Bold", reopen=False)
+    first = font_form("Regular", reopen=False, need_appearances=True)
+    second = font_form("Bold", reopen=False)
     merged = PdfArray([first, second]).merge().pdf
 
     fonts = PdfReader(BytesIO(merged.read())).root_object[AcroForm][DR][Font]
-    expected = form("Bold", reopen=False, need_appearances=True).read()
+    expected = font_form("Bold", reopen=False, need_appearances=True).read()
     expected = PdfReader(BytesIO(expected)).root_object[AcroForm][DR][Font]["/F1"]
-    assert get_used_names(merged.read()) == ["/F1", "/F2"]
+    assert get_used_font_names(merged.read()) == ["/F1", "/F2"]
     assert fonts["/F2"][Widths] == expected[Widths]
     assert set(fonts["/F2"][FontDescriptor]) == set(expected[FontDescriptor])
 
@@ -227,20 +179,20 @@ def test_merge_keep_document_default(sample_template_with_full_key):
 
 
 @pytest.mark.parametrize("default", [Name("/Helv"), 5])
-def test_merge_ignore_invalid_document_default(form, default):
+def test_merge_ignore_invalid_document_default(font_form, default):
     def change(pdf):
         pdf.Root.AcroForm.DA = default
         for annot in pdf.pages[0].Annots:
             del annot.DA
 
-    second = PdfWrapper(edit(form("Bold").read(), change))
+    second = PdfWrapper(edit_pdf(font_form("Bold").read(), change))
     with Pdf.open(
-        BytesIO(PdfArray([form("Regular"), second]).merge().pdf.read())
+        BytesIO(PdfArray([font_form("Regular"), second]).merge().pdf.read())
     ) as pdf:
         assert "/DA" not in pdf.pages[1].Annots[0]
 
 
-def test_merge_document_default_with_parent_cycle(form):
+def test_merge_document_default_with_parent_cycle(font_form):
     def change(pdf):
         pdf.Root.AcroForm.DA = String("/F1 9 Tf")
         widget = pdf.pages[0].Annots[0]
@@ -248,31 +200,18 @@ def test_merge_document_default_with_parent_cycle(form):
         widget.Parent = pdf.make_indirect(Dictionary(T=String("parent")))
         widget.Parent.Parent = widget.Parent
 
-    second = PdfWrapper(edit(form("Bold", "Bold").read(), change))
-    merged = PdfArray([form("Regular"), second]).merge().pdf
+    second = PdfWrapper(edit_pdf(font_form("Bold", "Bold").read(), change))
+    merged = PdfArray([font_form("Regular"), second]).merge().pdf
 
     assert merged.widgets["field_1"].font == "/F2"
 
 
-def rename(old, new):
-    # renames a font of a form, and the fields that use it
-    def change(pdf):
-        fonts = pdf.Root.AcroForm.DR.Font
-        font = fonts[Name(old)]
-        del fonts[Name(old)]
-        fonts[Name(new)] = font
-        for annot in pdf.pages[0].Annots:
-            annot.DA = String(str(annot.DA).replace(old, new))
-
-    return change
-
-
 @pytest.mark.parametrize("name", ["/F1", "/Arial", "/Helv", "/TiRo"])
-def test_merge_missing_font(form, font_samples, name):
+def test_merge_missing_font(font_form, font_samples, name):
     # a name that isn't a font doesn't become another input's font
     missing = text_fields(["a"])
     missing = PdfWrapper(set_default_appearance(missing, "a", f"{name} 9 Tf"))
-    bold = PdfWrapper(edit(form("Bold").read(), rename("/F1", name)))
+    bold = PdfWrapper(edit_pdf(font_form("Bold").read(), rename_font("/F1", name)))
     for pdfs, expected in (
         ([bold, missing], ["Bold", None]),
         ([missing, bold], [None, "Bold"]),
@@ -294,22 +233,22 @@ def test_merge_missing_helvetica(template_stream):
     template = PdfWrapper(template_stream)
     for pdfs, page in (([created, template], 0), ([template, created], -1)):
         output = PdfArray(pdfs).merge().pdf.read()
-        assert get_fonts(output) == get_fonts(template_stream)
+        assert get_font_resources(output) == get_font_resources(template_stream)
         with Pdf.open(BytesIO(output)) as pdf:
             assert str(pdf.pages[page].Annots[0].DA).startswith("/Helv ")
 
 
-def test_merge_missing_helvetica_among_three(form, template_stream):
+def test_merge_missing_helvetica_among_three(font_form, template_stream):
     # the second input's /Helv is the standard one, and the third's isn't
     created = PdfWrapper(text_fields(["a"]))
-    bold = PdfWrapper(edit(form("Bold").read(), rename("/F1", "/Helv")))
+    bold = PdfWrapper(edit_pdf(font_form("Bold").read(), rename_font("/F1", "/Helv")))
     output = PdfArray([created, PdfWrapper(template_stream), bold]).merge().pdf.read()
 
-    assert get_fonts(output) == {
-        **get_fonts(template_stream),
+    assert get_font_resources(output) == {
+        **get_font_resources(template_stream),
         "/F1": "LiberationSerif-Bold",
     }
-    assert get_used_names(output)[-1] == "/F1"
+    assert get_used_font_names(output)[-1] == "/F1"
 
 
 @pytest.mark.parametrize(
@@ -320,13 +259,15 @@ def test_merge_missing_helvetica_among_three(form, template_stream):
         (b"/My#00Bold", "/F2"),
     ],
 )
-def test_merge_reuse_font_name(form, name, expected):
+def test_merge_reuse_font_name(font_form, name, expected):
     # the second input's font has a name in the first one
-    first = edit(form("Regular", "Bold").read(), rename("/F2", "/SecondOne"))
+    first = edit_pdf(
+        font_form("Regular", "Bold").read(), rename_font("/F2", "/SecondOne")
+    )
     first = PdfWrapper(first.replace(b"/SecondOne", name))
-    output = PdfArray([first, form("Bold")]).merge().pdf.read()
+    output = PdfArray([first, font_form("Bold")]).merge().pdf.read()
 
-    assert get_used_names(output)[-1] == expected
+    assert get_used_font_names(output)[-1] == expected
     assert count_font_files(output) == 2
 
 
@@ -344,17 +285,17 @@ def test_merge_reuse_font_name(form, name, expected):
     ],
 )
 @pytest.mark.parametrize("second", ["none", "other name", "same name"])
-def test_merge_rename_font_with_encoded_name(form, name, second):
+def test_merge_rename_font_with_encoded_name(font_form, name, second):
     def encode(style):
         # as long as the name, so the PDF stays valid
         alias = "/" + "A" * (len(name) - 1)
-        stream = edit(form(style).read(), rename("/F1", alias))
+        stream = edit_pdf(font_form(style).read(), rename_font("/F1", alias))
         assert stream.count(alias.encode()) == 2
         return PdfWrapper(stream.replace(alias.encode(), name))
 
     other, expected = {
         "none": (PdfWrapper(BlankPage()), []),
-        "other name": (form("Bold"), ["Bold"]),
+        "other name": (font_form("Bold"), ["Bold"]),
         "same name": (encode("Bold"), ["Bold"]),
     }[second]
     for pdfs, fonts in (
@@ -368,34 +309,25 @@ def test_merge_rename_font_with_encoded_name(form, name, second):
 @pytest.mark.parametrize(
     "default_appearance", [b"/F\x7f\x00 12 Tf 0 g", "/\u9ed1 12 Tf"]
 )
-def test_merge_font_name_that_is_not_a_resource(form, default_appearance):
+def test_merge_font_name_that_is_not_a_resource(font_form, default_appearance):
     def change(pdf):
         pdf.pages[0].Annots[0].DA = String(default_appearance)
 
-    second = PdfWrapper(edit(form("Bold").read(), change))
+    second = PdfWrapper(edit_pdf(font_form("Bold").read(), change))
     with Pdf.open(
-        BytesIO(PdfArray([form("Regular"), second]).merge().pdf.read())
+        BytesIO(PdfArray([font_form("Regular"), second]).merge().pdf.read())
     ) as pdf:
         assert bytes(pdf.pages[1].Annots[0].DA) == bytes(String(default_appearance))
 
 
-def with_two_spellings(form, change=None):
-    # two fonts whose names pypdf reads as the same text, in GBK and UTF-8
-    stream = form("Regular", "Bold").read()
-    stream = edit(stream, rename("/F1", "/GBK123"))
-    stream = edit(stream, rename("/F2", "/UTF8_1234"))
-    if change:
-        stream = edit(stream, change)
-    return stream.replace(b"/GBK123", b"/#BA#DA").replace(b"/UTF8_1234", b"/#E9#BB#91")
-
-
 @pytest.mark.parametrize("second", ["blank", "form", "itself"])
-def test_merge_keep_fonts_with_names_of_same_text(form, second):
-    source = PdfWrapper(with_two_spellings(form))
+def test_merge_keep_fonts_with_names_of_same_text(font_form, second):
+    stream = with_names_of_same_text(font_form("Regular", "Bold").read())
+    source = PdfWrapper(stream)
     other, expected = {
         "blank": (PdfWrapper(BlankPage()), []),
-        "form": (form("Italic"), ["Italic"]),
-        "itself": (PdfWrapper(with_two_spellings(form)), ["Regular", "Bold"]),
+        "form": (font_form("Italic"), ["Italic"]),
+        "itself": (PdfWrapper(stream), ["Regular", "Bold"]),
     }[second]
 
     output = PdfArray([source, other]).merge().pdf.read()
@@ -404,22 +336,24 @@ def test_merge_keep_fonts_with_names_of_same_text(form, second):
     assert get_used_fonts(output) == [*expected, "Regular", "Bold"]
 
 
-def test_merge_missing_font_with_name_of_same_text(form):
+def test_merge_missing_font_with_name_of_same_text(font_form):
     # the first field's name isn't a font, and the second's is the same text
     def change(pdf):
         del pdf.Root.AcroForm.DR.Font["/GBK123"]
 
-    source = PdfWrapper(with_two_spellings(form, change))
+    source = PdfWrapper(
+        with_names_of_same_text(font_form("Regular", "Bold").read(), change)
+    )
     for pdfs, expected in (
         ([source, PdfWrapper(BlankPage())], [None, "Bold"]),
-        ([source, form("Italic")], [None, "Bold", "Italic"]),
-        ([form("Italic"), source], ["Italic", None, "Bold"]),
+        ([source, font_form("Italic")], [None, "Bold", "Italic"]),
+        ([font_form("Italic"), source], ["Italic", None, "Bold"]),
     ):
         output = PdfArray(pdfs).merge().pdf.read()
         assert get_used_fonts(output) == expected
 
 
-def test_merge_undecodable_font_name_of_unusual_fields(form):
+def test_merge_undecodable_font_name_of_unusual_fields(font_form):
     # the fonts are shared with the page, the first field uses the document
     # default, and the second has a font operator that can't be read
     def change(pdf):
@@ -441,7 +375,9 @@ def test_merge_undecodable_font_name_of_unusual_fields(form):
                 )
             )
 
-    source = PdfWrapper(with_two_spellings(form, change))
+    source = PdfWrapper(
+        with_names_of_same_text(font_form("Regular", "Bold").read(), change)
+    )
     output = PdfArray([source, PdfWrapper(BlankPage())]).merge().pdf.read()
 
     with Pdf.open(BytesIO(output)) as pdf:
@@ -454,7 +390,7 @@ def test_merge_undecodable_font_name_of_unusual_fields(form):
         assert "/F1" not in pdf.pages[0].Resources.Font
 
 
-def test_merge_superseded_registration(form, font_samples):
+def test_merge_superseded_registration(font_form, font_samples):
     first = PdfWrapper(text_fields(["a"]))
     for style in ("Bold", "Regular"):
         first.register_font(
@@ -466,13 +402,13 @@ def test_merge_superseded_registration(form, font_samples):
     merged = PdfArray([first, missing]).merge().pdf
 
     # each font is registered again without embedding it
-    assert get_fonts(merged.read()) == get_fonts(first.read())
+    assert get_font_resources(merged.read()) == get_font_resources(first.read())
     assert get_used_fonts(merged.read()) == ["Regular", None]
     # also when the copy of a wrapper is merged
     copy = PdfArray([first]).merge().pdf
-    assert get_fonts(PdfArray([copy, missing]).merge().pdf.read()) == get_fonts(
-        first.read()
-    )
+    assert get_font_resources(
+        PdfArray([copy, missing]).merge().pdf.read()
+    ) == get_font_resources(first.read())
 
 
 @pytest.mark.parametrize(
@@ -488,17 +424,19 @@ def test_merge_superseded_registration(form, font_samples):
         ("/F1 Tf /F1 12 Tf 0 g", "/F1"),
     ],
 )
-def test_merge_rename_font_in_default_appearance(form, default_appearance, expected):
+def test_merge_rename_font_in_default_appearance(
+    font_form, default_appearance, expected
+):
     def change(pdf):
         pdf.pages[0].Annots[0].DA = String(default_appearance)
 
-    second = PdfWrapper(edit(form("Bold").read(), change))
-    output = PdfArray([form("Regular"), second]).merge().pdf.read()
+    second = PdfWrapper(edit_pdf(font_form("Bold").read(), change))
+    output = PdfArray([font_form("Regular"), second]).merge().pdf.read()
 
-    assert get_used_names(output)[1] == expected
+    assert get_used_font_names(output)[1] == expected
 
 
-def test_merge_keep_font_of_text_annotation(form):
+def test_merge_keep_font_of_text_annotation(font_form):
     def change(pdf):
         pdf.pages[0].Annots.append(
             Dictionary(
@@ -510,13 +448,13 @@ def test_merge_keep_font_of_text_annotation(form):
             )
         )
 
-    second = PdfWrapper(edit(form("Bold").read(), change))
-    output = PdfArray([form("Regular"), second]).merge().pdf.read()
+    second = PdfWrapper(edit_pdf(font_form("Bold").read(), change))
+    output = PdfArray([font_form("Regular"), second]).merge().pdf.read()
 
     assert get_used_fonts(output) == ["Regular", "Bold", "Bold"]
 
 
-def test_merge_keep_fonts_of_pages(form):
+def test_merge_keep_fonts_of_pages(font_form):
     # a page that shares its fonts with the form
     def change(pdf):
         fonts = pdf.make_indirect(pdf.Root.AcroForm.DR.Font)
@@ -524,15 +462,15 @@ def test_merge_keep_fonts_of_pages(form):
         pdf.pages[0].Resources = Dictionary(Font=fonts)
         pdf.pages[0].Contents = pdf.make_stream(b"BT /F1 9 Tf (text) Tj ET")
 
-    second = PdfWrapper(edit(form("Bold").read(), change))
-    output = PdfArray([form("Regular"), second]).merge().pdf.read()
+    second = PdfWrapper(edit_pdf(font_form("Bold").read(), change))
+    output = PdfArray([font_form("Regular"), second]).merge().pdf.read()
 
     assert get_used_fonts(output) == ["Regular", "Bold"]
     with Pdf.open(BytesIO(output)) as pdf:
         assert list(pdf.pages[1].Resources.Font.keys()) == ["/F1"]
 
 
-def test_merge_unusual_font_resources(form):
+def test_merge_unusual_font_resources(font_form):
     # a font that isn't an object of its own, one that contains itself, and an
     # entry that isn't a font
     def change(pdf):
@@ -545,11 +483,11 @@ def test_merge_unusual_font_resources(form):
         fonts.Direct = Dictionary(Type=Name.Font, BaseFont=Name("/Courier"))
         fonts.Number = 5
 
-    pdfs = [PdfWrapper(edit(form("Bold").read(), change)) for _ in range(3)]
-    output = PdfArray([form("Regular"), *pdfs]).merge().pdf.read()
+    pdfs = [PdfWrapper(edit_pdf(font_form("Bold").read(), change)) for _ in range(3)]
+    output = PdfArray([font_form("Regular"), *pdfs]).merge().pdf.read()
 
     assert get_used_fonts(output) == ["Regular", "Bold", "Bold", "Bold"]
-    assert get_fonts(output) == {
+    assert get_font_resources(output) == {
         "/F1": "LiberationSerif-Regular",
         "/F2": "LiberationSerif-Bold",
         "/Glyphs": "Glyphs",

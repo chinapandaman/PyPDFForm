@@ -397,20 +397,25 @@ def get_content_digest(obj: PdfObject) -> bytes:
             seen[value.idnum] = len(seen)
             value = value.get_object()
 
-        if isinstance(value, DictionaryObject):
-            stream = isinstance(value, StreamObject)
-            keys = sorted(key for key in value if not (stream and key == Length))
-            description: Any = ("dictionary", keys)
-            pending.extend(value.raw_get(key) for key in reversed(keys))
-            if isinstance(value, StreamObject):
-                data = value._data  # type: ignore # noqa: SLF001 # pylint: disable=W0212
-                description = ("stream", keys, sha256(data).digest())
+        description: Any
+        children: List[Any] = []
+        if isinstance(value, StreamObject):
+            # its length is the length of its stored bytes
+            keys = sorted(key for key in value if key != Length)
+            data = value._data  # type: ignore # noqa: SLF001 # pylint: disable=W0212
+            description = ("stream", keys, sha256(data).digest())
+            children = [value.raw_get(key) for key in keys]
+        elif isinstance(value, DictionaryObject):
+            keys = sorted(value)
+            description = ("dictionary", keys)
+            children = [value.raw_get(key) for key in keys]
         elif isinstance(value, ArrayObject):
             description = ("array", len(value))
-            pending.extend(reversed(value))
+            children = list(value)
         else:
             description = (type(value).__name__, value)
         digest.update(f"{description!r};".encode("utf-8", "backslashreplace"))
+        pending.extend(reversed(children))
 
     return digest.digest()
 

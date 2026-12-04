@@ -9,6 +9,7 @@ import pikepdf
 import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, Stream
 from pypdf import PdfReader, get_configuration
+from pypdf.generic import NameObject
 
 import PyPDFForm
 from PyPDFForm import PdfWrapper, PyPDFFormError
@@ -588,6 +589,48 @@ def font_of_widget(reader, key):
         if annot.get_object().get("/T") == key
     )
     return reader.root_object[AcroForm][DR][Font][annotation["/DA"].split()[0]]
+
+
+def get_font_resources(stream):
+    # the base font of each font resource of the AcroForm
+    with Pdf.open(BytesIO(stream)) as pdf:
+        fonts = pdf.Root.AcroForm.get("/DR", {}).get("/Font", {})
+        return {name: str(font.BaseFont)[1:] for name, font in fonts.items()}
+
+
+def get_used_font_names(stream):
+    # the font name in each widget's own /DA, in page order
+    with Pdf.open(BytesIO(stream)) as pdf:
+        return [
+            bytes(annot.DA).decode("latin-1").split(" ")[0]
+            for page in pdf.pages
+            for annot in page.get("/Annots", [])
+        ]
+
+
+def get_used_fonts(stream):
+    # the style of each widget's font, or None for a font that is missing;
+    # names are compared by the bytes they stand for, as viewers compare them
+    fonts = {
+        NameObject.unnumber(Name(name).unparse()): font
+        for name, font in get_font_resources(stream).items()
+    }
+    used = [
+        fonts.get(NameObject.unnumber(name.encode("latin-1")), "")
+        for name in get_used_font_names(stream)
+    ]
+    return [font.removeprefix("LiberationSerif-") or None for font in used]
+
+
+def count_font_files(stream):
+    with Pdf.open(BytesIO(stream)) as pdf:
+        return len(
+            {
+                obj.FontFile2.objgen
+                for obj in pdf.objects
+                if isinstance(obj, Dictionary) and "/FontFile2" in obj
+            }
+        )
 
 
 # Typer colors its output in GitHub Actions, which splits the text matched
