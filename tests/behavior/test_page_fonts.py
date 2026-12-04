@@ -199,6 +199,58 @@ def test_pages_exclude_font_of_checkbox(font_samples, merged):
     assert get_font_resources(pages[1].read()) == {"/F1": "LiberationSerif-Bold"}
 
 
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        # a checkbox with one appearance and no state, a radio button below
+        # its group, and a signature
+        ({"FT": Name.Btn}, set()),
+        ({"Parent": {"FT": Name.Btn, "Ff": 1 << 15}}, set()),
+        ({"FT": Name.Sig}, set()),
+        # a pushbutton, and a field whose flags can't be read
+        ({"FT": Name.Btn, "Ff": 1 << 16}, {"/F1"}),
+        ({"FT": Name.Btn, "Ff": String("1")}, {"/F1"}),
+        # a field whose type can't be read, which can't get a /DA either
+        ({"Parent": "cycle"}, set()),
+    ],
+)
+def test_pages_find_fields_without_text(font_samples, field, expected):
+    # the first page's widget uses the document default, as the second page's
+    # text field does
+    def change(pdf):
+        pdf.Root.AcroForm.DA = String("/F1 12 Tf 0 g")
+        del pdf.pages[1].Annots[0].DA
+        widget = pdf.pages[0].Annots[0]
+        for key in ("/DA", "/AS", "/FT", "/Ff", "/V", "/T"):
+            if key in widget:
+                del widget[key]
+        widget.AP = Dictionary(N=pdf.make_stream(b""))
+        for key, value in field.items():
+            if key != "Parent":
+                widget[Name(f"/{key}")] = value
+            elif value == "cycle":
+                widget.Parent = pdf.make_indirect(Dictionary(T=String("cycle")))
+                widget.Parent.Parent = widget.Parent
+            else:
+                widget.Parent = pdf.make_indirect(
+                    Dictionary(T=String("group"), **value)
+                )
+        if "/Parent" in widget:
+            pdf.Root.AcroForm.Fields[0] = widget.Parent
+        else:
+            widget.T = String("widget")
+
+    form = PdfWrapper(BlankPage() * 2).bulk_create_fields(
+        [Fields.TextField("first", 1, 100, 100), Fields.TextField("text", 2, 100, 100)]
+    )
+    path = os.path.join(font_samples, "LiberationSerif-Bold.ttf")
+    form = PdfWrapper(edit_pdf(form.register_font("Bold", path).read(), change))
+
+    pages = form.pages
+    assert set(get_font_resources(pages[0].read())) == expected
+    assert get_font_resources(pages[1].read()) == {"/F1": "LiberationSerif-Bold"}
+
+
 def test_pages_exclude_overridden_font(font_form):
     # both fields are below one that sets /F2, which the first one overrides
     def change(pdf):

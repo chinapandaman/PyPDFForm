@@ -36,21 +36,22 @@ from .constants import (
     DA,
     DEFAULT_FONT,
     DR,
+    FT,
     HELVETICA_NAME,
     MISSING_FONT_PREFIX,
+    PUSHBUTTON,
     AcroForm,
     Annots,
     BaseFont,
+    Btn,
     Font,
     FontDescriptor,
+    Sig,
 )
 from .default_appearance import change_font, read_default_appearance
 from .field_tree import get_fields, get_page_widgets, is_widget_annotation
 from .font import get_new_font_name
-from .middleware.checkbox import Checkbox
-from .middleware.radio import Radio
-from .middleware.signature import Signature
-from .patterns import get_widget_type, resolve_inherited_entry
+from .patterns import check_field_flag, resolve_inherited_entry
 from .utils import (
     get_array,
     get_content_digest,
@@ -58,8 +59,6 @@ from .utils import (
     get_entry,
     get_form_fonts,
 )
-
-TYPES_WITHOUT_TEXT = (Checkbox, Radio, Signature)
 
 
 class KeptFonts(NamedTuple):
@@ -301,12 +300,37 @@ def _get_effective_font(annot: DictionaryObject) -> Optional[str]:
     """
     if not is_widget_annotation(annot):
         return _read_font_name(get_entry(annot, DA))
-    if get_widget_type(annot) in TYPES_WITHOUT_TEXT:
+    if not _shows_text(annot):
         return None
     try:
         return _read_font_name(resolve_inherited_entry(annot, DA, None).value)
     except ValueError:
         return None
+
+
+def _shows_text(widget: DictionaryObject) -> bool:
+    """
+    Checks whether a widget can show text in a font.
+
+    Checkboxes, radio buttons, and signatures can't. They are found by their
+    field type (`/FT`) and the pushbutton flag, rather than by how filling
+    tells them apart, which needs more, such as an appearance state.
+
+    Args:
+        widget (DictionaryObject): The widget annotation.
+
+    Returns:
+        bool: False for a checkbox, radio button, or signature, and True for
+            any other widget, such as one whose type or flags can't be read.
+    """
+    try:
+        field_type = resolve_inherited_entry(widget, FT, None).value
+        if field_type == Btn:
+            return check_field_flag(widget, PUSHBUTTON)
+    except ValueError:
+        return True
+
+    return field_type != Sig
 
 
 def _write_document_defaults(
@@ -329,7 +353,7 @@ def _write_document_defaults(
     result = False
     if isinstance(default, (TextStringObject, ByteStringObject)):
         for widget in get_page_widgets(writer.pages):
-            if text_only and get_widget_type(widget) in TYPES_WITHOUT_TEXT:
+            if text_only and not _shows_text(widget):
                 continue
             # a /Parent cycle, which has no /DA
             with suppress(ValueError):
