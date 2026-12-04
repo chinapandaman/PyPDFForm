@@ -379,6 +379,81 @@ def test_merge_font_name_that_is_not_a_resource(form, default_appearance):
         assert bytes(pdf.pages[1].Annots[0].DA) == bytes(String(default_appearance))
 
 
+def with_two_spellings(form, change=None):
+    # two fonts whose names pypdf reads as the same text, in GBK and UTF-8
+    stream = form("Regular", "Bold").read()
+    stream = edit(stream, rename("/F1", "/GBK123"))
+    stream = edit(stream, rename("/F2", "/UTF8_1234"))
+    if change:
+        stream = edit(stream, change)
+    return stream.replace(b"/GBK123", b"/#BA#DA").replace(b"/UTF8_1234", b"/#E9#BB#91")
+
+
+@pytest.mark.parametrize("second", ["blank", "form", "itself"])
+def test_merge_keep_fonts_with_names_of_same_text(form, second):
+    source = PdfWrapper(with_two_spellings(form))
+    other, expected = {
+        "blank": (PdfWrapper(BlankPage()), []),
+        "form": (form("Italic"), ["Italic"]),
+        "itself": (PdfWrapper(with_two_spellings(form)), ["Regular", "Bold"]),
+    }[second]
+
+    output = PdfArray([source, other]).merge().pdf.read()
+    assert get_used_fonts(output) == ["Regular", "Bold", *expected]
+    output = PdfArray([other, source]).merge().pdf.read()
+    assert get_used_fonts(output) == [*expected, "Regular", "Bold"]
+
+
+def test_merge_missing_font_with_name_of_same_text(form):
+    # the first field's name isn't a font, and the second's is the same text
+    def change(pdf):
+        del pdf.Root.AcroForm.DR.Font["/GBK123"]
+
+    source = PdfWrapper(with_two_spellings(form, change))
+    for pdfs, expected in (
+        ([source, PdfWrapper(BlankPage())], [None, "Bold"]),
+        ([source, form("Italic")], [None, "Bold", "Italic"]),
+        ([form("Italic"), source], ["Italic", None, "Bold"]),
+    ):
+        output = PdfArray(pdfs).merge().pdf.read()
+        assert get_used_fonts(output) == expected
+
+
+def test_merge_undecodable_font_name_of_unusual_fields(form):
+    # the fonts are shared with the page, the first field uses the document
+    # default, and the second has a font operator that can't be read
+    def change(pdf):
+        acroform = pdf.Root.AcroForm
+        acroform.DR.Font = pdf.make_indirect(acroform.DR.Font)
+        acroform.DA = String("/GBK123 9 Tf")
+        page = pdf.pages[0]
+        page.Resources = Dictionary(Font=acroform.DR.Font)
+        del page.Annots[0].DA
+        page.Annots[1].DA = String("/GBK123 Tf /GBK123 9 Tf")
+        # an annotation that isn't an object of its own, and no text
+        for default_appearance in (String("/GBK123 9 Tf"), Name("/GBK123")):
+            page.Annots.append(
+                Dictionary(
+                    Type=Name.Annot,
+                    Subtype=Name.FreeText,
+                    Rect=Array([10, 10, 90, 30]),
+                    DA=default_appearance,
+                )
+            )
+
+    source = PdfWrapper(with_two_spellings(form, change))
+    output = PdfArray([source, PdfWrapper(BlankPage())]).merge().pdf.read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        fonts = pdf.Root.AcroForm.DR.Font
+        annots = pdf.pages[0].Annots
+        for annot in (annots[0], annots[2]):
+            name = bytes(annot.DA).decode().split(" ")[0]
+            assert str(fonts[name].BaseFont) == "/LiberationSerif-Regular"
+        assert bytes(annots[1].DA) == b"/#BA#DA Tf /#BA#DA 9 Tf"
+        assert "/F1" not in pdf.pages[0].Resources.Font
+
+
 def test_merge_superseded_registration(form, font_samples):
     first = PdfWrapper(text_fields(["a"]))
     for style in ("Bold", "Regular"):
