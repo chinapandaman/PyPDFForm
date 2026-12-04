@@ -262,9 +262,10 @@ class PageFonts:
         Chooses the fonts of a page, whose fields then keep their fonts.
 
         Fields that show text and use the AcroForm's `/DA` get it as their own,
-        since the page has none. The font of each widget is the one that its
-        `/DA` sets, or else the nearest field's above it, so a font that only
-        overridden fields set isn't kept.
+        since the page has none. The font of each such widget is the one that
+        its `/DA` sets, or else the nearest field's above it, so a font that
+        only overridden fields set isn't kept. Fields that don't show text,
+        such as checkboxes, use no font, even with a `/DA` of their own.
 
         Args:
             reader (PdfReader): The PDF that the page is extracted from.
@@ -289,6 +290,8 @@ def _get_effective_font(annot: DictionaryObject) -> Optional[str]:
     """
     Gets the name of the font that a widget or other annotation uses.
 
+    A widget of a field that doesn't show text, such as a checkbox, uses none.
+
     Args:
         annot (DictionaryObject): The annotation, such as a text annotation.
 
@@ -298,6 +301,8 @@ def _get_effective_font(annot: DictionaryObject) -> Optional[str]:
     """
     if not is_widget_annotation(annot):
         return _read_font_name(get_entry(annot, DA))
+    if get_widget_type(annot) in TYPES_WITHOUT_TEXT:
+        return None
     try:
         return _read_font_name(resolve_inherited_entry(annot, DA, None).value)
     except ValueError:

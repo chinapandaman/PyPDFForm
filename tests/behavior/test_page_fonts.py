@@ -167,6 +167,38 @@ def test_pages_keep_font_of_document_default_for_text(font_samples, field, expec
     assert count_font_files(first.read()) == len(expected)
 
 
+@pytest.mark.parametrize("merged", [False, True])
+def test_pages_exclude_font_of_checkbox(font_samples, merged):
+    # the text field uses the document default, and the checkbox has none
+    def change(pdf):
+        pdf.Root.AcroForm.DA = String("/F1 12 Tf 0 g")
+        for page in pdf.pages:
+            if "/DA" in page.Annots[0]:
+                del page.Annots[0].DA
+
+    form = PdfWrapper(BlankPage() * 2).bulk_create_fields(
+        [
+            Fields.CheckBoxField("check", 1, 100, 100),
+            Fields.TextField("text", 2, 100, 100),
+        ]
+    )
+    path = os.path.join(font_samples, "LiberationSerif-Bold.ttf")
+    stream = form.register_font("Bold", path).fill({"check": True}).read()
+    stream = edit_pdf(stream, change)
+    if merged:
+        # merging gives the checkbox the document default as its own /DA
+        stream = (
+            PdfArray([PdfWrapper(stream), PdfWrapper(BlankPage())]).merge().pdf.read()
+        )
+        with Pdf.open(BytesIO(stream)) as pdf:
+            assert str(pdf.pages[0].Annots[0].DA) == "/F1 12 Tf 0 g"
+
+    pages = PdfWrapper(stream).pages
+    assert get_font_resources(pages[0].read()) == {}
+    assert count_font_files(pages[0].read()) == 0
+    assert get_font_resources(pages[1].read()) == {"/F1": "LiberationSerif-Bold"}
+
+
 def test_pages_exclude_overridden_font(font_form):
     # both fields are below one that sets /F2, which the first one overrides
     def change(pdf):
