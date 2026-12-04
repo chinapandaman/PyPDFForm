@@ -596,10 +596,10 @@ def test_merge_pages(template_stream, sample_font_stream, data_dict):
     assert names == [{key: key for key in page.widgets} for page in pages]
     assert PdfWrapper(pdf.read()).data == PdfWrapper(form.read()).data
     assert getattr(pdf, "need_appearances")
-    # pages don't keep the fonts of the form's /DR, only registered ones, and
-    # the merged PDF also has the registered font by its own name
-    assert pages[0].fonts == ["new_font"]
-    assert pdf.fonts == ["LiberationSerif-BoldItalic", "new_font"]
+    # pages keep the fonts of the form's /DR that their fields use, and the
+    # registered one, which also has its own name
+    assert set(pages[0].fonts) >= {"Arial", "LiberationSerif-BoldItalic", "new_font"}
+    assert pdf.fonts == pages[0].fonts
 
     # the first page, and a slice that starts with it
     inputs = [pages[0], pages[0:2]]

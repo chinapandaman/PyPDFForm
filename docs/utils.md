@@ -68,6 +68,8 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 
     Extracting a range of pages can rename fields. See [how fields are renamed](#how-fields-are-renamed).
 
+    An extracted page keeps the fonts that its fields use and the fonts registered with [`register_font`](font.md). Other fonts of the form are left out.
+
     Extraction is not redaction. Content the extracted page uses itself, including resources it shares with other pages, is kept.
 
 === "Library"
