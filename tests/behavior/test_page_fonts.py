@@ -7,7 +7,13 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, String
 from pypdf import PdfReader
 
-from PyPDFForm import PdfArray, PdfWrapper, UnsupportedFeatureError
+from PyPDFForm import (
+    BlankPage,
+    Fields,
+    PdfArray,
+    PdfWrapper,
+    UnsupportedFeatureError,
+)
 from PyPDFForm.lib.constants import DR, AcroForm, Font, FontDescriptor, Widths
 from tests.support.builders import (
     edit_pdf,
@@ -127,6 +133,78 @@ def test_pages_keep_font_of_document_default(font_form):
     form = PdfWrapper(edit_pdf(font_form("Bold", "Regular").read(), change))
 
     assert get_used_fonts(form.pages[0].read()) == ["Regular", "Regular"]
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        (Fields.TextField("field", 1, 100, 100), {"/F1"}),
+        (Fields.DropdownField("field", 1, 100, 100, options=["a", "b"]), {"/F1"}),
+        (Fields.ImageField("field", 1, 100, 100), {"/F1"}),
+        # these don't show text
+        (Fields.CheckBoxField("field", 1, 100, 100), set()),
+        (Fields.RadioGroup("field", 1, [100, 150], [100, 100]), set()),
+        (Fields.SignatureField("field", 1, 100, 100), set()),
+    ],
+)
+def test_pages_keep_font_of_document_default_for_text(font_samples, field, expected):
+    # the second page's field uses the document default
+    def change(pdf):
+        pdf.Root.AcroForm.DA = String("/F1 12 Tf 0 g")
+        for annot in (annot for page in pdf.pages for annot in page.Annots):
+            if "/DA" in annot:
+                del annot.DA
+
+    form = PdfWrapper(BlankPage() * 2).bulk_create_fields(
+        [field, Fields.TextField("text", 2, 100, 100)]
+    )
+    path = os.path.join(font_samples, "LiberationSerif-Bold.ttf")
+    form = PdfWrapper(edit_pdf(form.register_font("Bold", path).read(), change))
+
+    first, second = form.pages
+    assert set(get_font_resources(first.read())) == expected
+    assert set(get_font_resources(second.read())) == {"/F1"}
+    assert count_font_files(first.read()) == len(expected)
+
+
+def test_pages_exclude_overridden_font(font_form):
+    # both fields are below one that sets /F2, which the first one overrides
+    def change(pdf):
+        first, second = pdf.pages[0].Annots[0], pdf.pages[1].Annots[0]
+        parent = pdf.make_indirect(
+            Dictionary(
+                T=String("parent"),
+                DA=String("/F2 12 Tf 0 g"),
+                Kids=Array([first, second]),
+            )
+        )
+        for widget in (first, second):
+            widget.Parent = parent
+        del second.DA
+        pdf.Root.AcroForm.Fields = Array([parent])
+
+    merged = PdfArray(map(font_form, STYLES[:2])).merge().pdf
+    form = PdfWrapper(edit_pdf(merged.read(), change))
+
+    first, second = form.pages
+    assert get_font_resources(first.read()) == {"/F1": "LiberationSerif-Regular"}
+    assert get_used_fonts(first.read()) == ["Regular"]
+    assert get_font_resources(second.read()) == {"/F2": "LiberationSerif-Bold"}
+
+
+def test_pages_keep_fonts_with_parent_cycle(font_form):
+    # the first field's /Parent has a cycle and no /DA
+    def change(pdf):
+        widget = pdf.pages[0].Annots[0]
+        del widget.DA
+        widget.Parent = pdf.make_indirect(Dictionary(T=String("parent")))
+        widget.Parent.Parent = widget.Parent
+
+    form = PdfWrapper(edit_pdf(font_form("Bold", "Regular").read(), change))
+
+    assert get_font_resources(form.pages[0].read()) == {
+        "/F2": "LiberationSerif-Regular"
+    }
 
 
 def test_pages_keep_font_of_text_annotation(pages_form):

@@ -45,9 +45,12 @@ from .constants import (
     FontDescriptor,
 )
 from .default_appearance import change_font, read_default_appearance
-from .field_tree import get_fields, get_page_widgets
+from .field_tree import get_fields, get_page_widgets, is_widget_annotation
 from .font import get_new_font_name
-from .patterns import resolve_inherited_entry
+from .middleware.checkbox import Checkbox
+from .middleware.radio import Radio
+from .middleware.signature import Signature
+from .patterns import get_widget_type, resolve_inherited_entry
 from .utils import (
     get_array,
     get_content_digest,
@@ -55,6 +58,8 @@ from .utils import (
     get_entry,
     get_form_fonts,
 )
+
+TYPES_WITHOUT_TEXT = (Checkbox, Radio, Signature)
 
 
 class KeptFonts(NamedTuple):
@@ -256,8 +261,10 @@ class PageFonts:
         """
         Chooses the fonts of a page, whose fields then keep their fonts.
 
-        Fields that use the AcroForm's `/DA` get it as their own, since the
-        page has none.
+        Fields that show text and use the AcroForm's `/DA` get it as their own,
+        since the page has none. The font of each widget is the one that its
+        `/DA` sets, or else the nearest field's above it, so a font that only
+        overridden fields set isn't kept.
 
         Args:
             reader (PdfReader): The PDF that the page is extracted from.
@@ -267,26 +274,58 @@ class PageFonts:
             Set[str]: The names of the registered fonts and the fonts that the
                 page's fields and annotations use.
         """
-        _write_document_defaults(reader, writer)
-        return {*self.registered, *(name for _, name in _get_used_fonts(writer))}
+        _write_document_defaults(reader, writer, text_only=True)
+        names = set(self.registered)
+        for page in writer.pages:
+            for each in get_array(page, Annots):
+                name = _get_effective_font(each.get_object())
+                if name is not None:
+                    names.add(name)
+
+        return names
 
 
-def _write_document_defaults(source: PdfReader | PdfWriter, writer: PdfWriter) -> bool:
+def _get_effective_font(annot: DictionaryObject) -> Optional[str]:
+    """
+    Gets the name of the font that a widget or other annotation uses.
+
+    Args:
+        annot (DictionaryObject): The annotation, such as a text annotation.
+
+    Returns:
+        Optional[str]: The name, or None when it uses no font, such as when its
+            `/Parent` chain has a cycle before a `/DA` is found.
+    """
+    if not is_widget_annotation(annot):
+        return _read_font_name(get_entry(annot, DA))
+    try:
+        return _read_font_name(resolve_inherited_entry(annot, DA, None).value)
+    except ValueError:
+        return None
+
+
+def _write_document_defaults(
+    source: PdfReader | PdfWriter, writer: PdfWriter, text_only: bool = False
+) -> bool:
     """
     Writes an AcroForm's `/DA` to the fields that use it.
 
     Args:
         source (PdfReader | PdfWriter): The PDF with the AcroForm.
         writer (PdfWriter): The PDF with the fields, which can be `source`.
+        text_only (bool): Whether to leave out fields that don't show text, such
+            as checkboxes. Defaults to False.
 
     Returns:
-        bool: Whether a field uses it.
+        bool: Whether a field got it.
     """
     acroform = get_dictionary(source.root_object, AcroForm)
     default = get_entry(acroform, DA) if acroform is not None else None
     result = False
     if isinstance(default, (TextStringObject, ByteStringObject)):
         for widget in get_page_widgets(writer.pages):
+            if text_only and get_widget_type(widget) in TYPES_WITHOUT_TEXT:
+                continue
             # a /Parent cycle, which has no /DA
             with suppress(ValueError):
                 entry = resolve_inherited_entry(widget, DA, None)
