@@ -168,6 +168,8 @@ DEFAULT_ASSUMED_GLYPH_WIDTH = 300
 
 Resources = "/Resources"
 FONT_NAME_PREFIX = "/F"
+HELVETICA_NAME = "/Helv"
+MISSING_FONT_PREFIX = "/Missing"
 
 # For Adobe Acrobat
 AcroForm = "/AcroForm"

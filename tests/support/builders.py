@@ -416,6 +416,38 @@ def add_font_resource(stream, name):
         return save(pdf)
 
 
+def edit_pdf(stream, change):
+    # calls "change" with the PDF
+    with Pdf.open(BytesIO(stream)) as pdf:
+        change(pdf)
+
+        return save(pdf)
+
+
+def rename_font(old, new):
+    # for edit_pdf: renames a font of a form, and the fields that use it
+    def change(pdf):
+        fonts = pdf.Root.AcroForm.DR.Font
+        font = fonts[Name(old)]
+        del fonts[Name(old)]
+        fonts[Name(new)] = font
+        for annot in pdf.pages[0].Annots:
+            annot.DA = String(str(annot.DA).replace(old, new))
+
+    return change
+
+
+def with_names_of_same_text(stream, change=None):
+    # renames /F1 to /GBK123 and /F2 to /UTF8_1234, calls "change", and then
+    # writes both names as bytes that pypdf reads as the same text, which are
+    # as long as the names, so the PDF stays valid
+    stream = edit_pdf(stream, rename_font("/F1", "/GBK123"))
+    stream = edit_pdf(stream, rename_font("/F2", "/UTF8_1234"))
+    if change:
+        stream = edit_pdf(stream, change)
+    return stream.replace(b"/GBK123", b"/#BA#DA").replace(b"/UTF8_1234", b"/#E9#BB#91")
+
+
 def with_null_default_appearance(stream, acroform_null):
     # the field's /DA is null, and the AcroForm's too if acroform_null
     writer = PdfWriter(BytesIO(stream))

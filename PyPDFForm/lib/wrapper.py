@@ -260,6 +260,8 @@ class PdfWrapper:
         self._available_fonts_loaded = None  # for lazy loading fonts
         self._font_register_events = []  # for drawing, font lookups, and new wrappers
         self._fonts_without_metrics = {}  # resource name to TTF, for read()
+        self._font_resources = {}  # registered name and TTF to resource name
+        self._merged_fonts = {}  # fonts a merged PDF has, for register_font
         self._key_update_tracker = {}  # new key to old key, for renamed widgets
         self._keys_to_update = []  # for bulk update keys
 
@@ -294,29 +296,39 @@ class PdfWrapper:
             )
         super().__setattr__(name, value)
 
-    def _from_merged(self, stream: bytes) -> PdfWrapper:
+    def _from_merged(
+        self, stream: bytes, fonts_without_metrics: Dict[str, bytes]
+    ) -> PdfWrapper:
         """
         Creates a wrapper of a merged PDF whose content starts with this wrapper's.
 
         The new wrapper uses this wrapper's user parameters and inherits its
-        registered custom fonts.
+        registered custom fonts, which the merged PDF has under the same
+        resource names, so they are registered without embedding them again.
 
         Args:
             stream (bytes): The merged PDF.
+            fonts_without_metrics (Dict[str, bytes]): The TTF stream of each
+                font of the merged PDF that still needs metrics in `read()`, by
+                its resource name.
 
         Returns:
             PdfWrapper: The new wrapper.
         """
 
+        # pylint: disable=W0212
         # user params are based on the first object
-        result = self.__class__(
+        result: PdfWrapper = self.__class__(
             stream,
             **{each[0]: getattr(self, each[0], each[1]) for each in self.USER_PARAMS},
         )
 
         # inherit fonts
+        result._merged_fonts = self._font_resources
         for event in self._font_register_events:
             result.register_font(event[0], event[1])
+        result._merged_fonts = {}
+        result._fonts_without_metrics.update(fonts_without_metrics)
 
         return result
 
@@ -378,6 +390,7 @@ class PdfWrapper:
         result._available_fonts_loaded = self._available_fonts_loaded
         result._font_register_events = list(self._font_register_events)
         result._fonts_without_metrics = dict(self._fonts_without_metrics)
+        result._font_resources = dict(self._font_resources)
         result._keys_to_update = list(self._keys_to_update)
 
         return result
@@ -1987,7 +2000,8 @@ class PdfWrapper:
         Valid TrueType font data is embedded into the PDF's AcroForm resources and
         recorded under the user-provided `font_name`. The original registration input
         is kept so the font can be used for drawing and registered again on wrappers
-        created from this one, such as pages and merged PDFs. A font registered while
+        created from this one, such as pages and merged PDFs. A merged PDF that already
+        has the font uses it rather than embedding it again. A font registered while
         `need_appearances` is disabled gets the font metrics that appearance generation
         uses in `read()` output once it is enabled. Invalid font streams are ignored,
         but a missing font path raises.
@@ -2017,13 +2031,16 @@ class PdfWrapper:
 
         if validate_font(font_name, ttf_file) if ttf_file is not None else False:
             self._ensure_available_fonts_loaded()
-            self._stream, new_font_name = register_font_acroform(
-                self._read(), ttf_file, getattr(self, "need_appearances")
-            )
+            new_font_name = self._merged_fonts.get((font_name, ttf_file))
+            if new_font_name is None:
+                self._stream, new_font_name = register_font_acroform(
+                    self._read(), ttf_file, getattr(self, "need_appearances")
+                )
+                if not getattr(self, "need_appearances"):
+                    self._fonts_without_metrics[new_font_name] = ttf_file
             self._available_fonts[font_name] = new_font_name
             self._font_register_events.append((font_name, ttf_file))
-            if not getattr(self, "need_appearances"):
-                self._fonts_without_metrics[new_font_name] = ttf_file
+            self._font_resources[(font_name, ttf_file)] = new_font_name
 
         return self
 
@@ -2118,12 +2135,16 @@ class PdfArray(list):
         error also lists a collision that renaming an earlier wrapper would
         avoid.
 
+        The result has the fonts of every form, so fields keep their fonts. A
+        font whose resource name, such as `/F1`, is another font in an earlier
+        wrapper gets a new name.
+
         Empty wrappers are skipped. The result uses the user parameters and
-        custom fonts of the first wrapper that isn't empty. Merging two or
-        more wrappers that aren't empty can drop fields without a widget on a
-        page, such as a root field without one. An empty list gives an empty
-        wrapper, and a list with one wrapper that isn't empty an independent
-        copy of it.
+        the names of the registered fonts of the first wrapper that isn't
+        empty. Merging two or more wrappers that aren't empty can drop fields
+        without a widget on a page, such as a root field without one. An empty
+        list gives an empty wrapper, and a list with one wrapper that isn't
+        empty an independent copy of it.
 
         Args:
             fail_on_duplicate_names (bool): Whether to raise when fields
@@ -2219,7 +2240,14 @@ class PdfArray(list):
 
         merged = [stream for stream in renamed.streams if stream]
         if len(merged) > 1:
-            pdf = first._from_merged(merge_pdfs(merged))  # noqa: SLF001
+            fonts_without_metrics = {
+                fonts.get(name, name): ttf_stream
+                for each, fonts in zip(read, renamed.fonts, strict=True)
+                for name, ttf_stream in each._fonts_without_metrics.items()  # noqa: SLF001
+            }
+            pdf = first._from_merged(  # noqa: SLF001
+                merge_pdfs(merged), fonts_without_metrics
+            )
         elif filled and read[filled[0]] is not first:
             pdf = read[filled[0]]  # the copy, already independent
         else:

@@ -1,0 +1,409 @@
+# -*- coding: utf-8 -*-
+"""
+Keeps the fonts of the fields of PDFs that are merged.
+
+The default appearance (`/DA`) of a field names its font, such as `/F1`, which
+is a font resource of the AcroForm (`/DR`). `merge_pdfs` keeps the font
+resources of every PDF, and `FontNames` first renames the ones whose name is
+another font in an earlier PDF, so each field keeps its font. A name that is no
+font of its PDF doesn't become a font of another PDF either.
+
+Viewers compare names by their bytes, and pypdf changes the bytes of names that
+aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
+"""
+
+from contextlib import suppress
+from io import BytesIO
+from typing import Dict, List, NamedTuple, Optional, Tuple
+
+from pikepdf import Dictionary, Pdf, String
+from pypdf import PdfWriter
+from pypdf.generic import (
+    ByteStringObject,
+    DictionaryObject,
+    NameObject,
+    TextStringObject,
+    encode_pdfdocencoding,
+)
+
+from .constants import (
+    DA,
+    DEFAULT_FONT,
+    DR,
+    HELVETICA_NAME,
+    MISSING_FONT_PREFIX,
+    AcroForm,
+    Annots,
+    BaseFont,
+    Font,
+    FontDescriptor,
+)
+from .default_appearance import change_font, read_default_appearance
+from .field_tree import get_fields, get_page_widgets
+from .font import get_new_font_name
+from .patterns import resolve_inherited_entry
+from .utils import (
+    get_array,
+    get_content_digest,
+    get_dictionary,
+    get_entry,
+    get_form_fonts,
+)
+
+
+class KeptFonts(NamedTuple):
+    """
+    What `FontNames.keep` did to a PDF.
+
+    Attributes:
+        renamed (Dict[str, str]): The new name of each font it renamed, by its
+            name before.
+        changed (bool): Whether it changed the PDF.
+    """
+
+    renamed: Dict[str, str]
+    changed: bool
+
+
+class _NamedFont(NamedTuple):
+    """
+    The font that a name is in a PDF.
+
+    Attributes:
+        digest (Optional[bytes]): The digest of the font's content, or None for
+            a name that fields use but is no font of their PDF.
+        helvetica (bool): Whether the font is the standard Helvetica, which
+            isn't embedded.
+    """
+
+    digest: Optional[bytes]
+    helvetica: bool
+
+
+_MISSING = _NamedFont(None, False)
+
+
+class FontNames:
+    """
+    The names of the fonts of PDFs that are merged, each the name of one font.
+
+    Attributes:
+        fonts (Dict[str, _NamedFont]): The font that each name is in the PDFs
+            so far.
+    """
+
+    def __init__(self) -> None:
+        """
+        Initializes the names, of no PDF yet.
+        """
+        super().__init__()
+        self.fonts: Dict[str, _NamedFont] = {}
+
+    def keep(self, writer: PdfWriter) -> KeptFonts:
+        """
+        Changes a PDF so that its fields keep their fonts in the merged PDF.
+
+        A font whose name is another font in an earlier PDF is renamed, as
+        `_give` describes, and so are the default appearances that name it,
+        except ones that can't be read.
+
+        A name that is no font of its PDF, such as a missing `/Arial`, is drawn
+        in a font that the viewer chooses, so it is no font in the merged PDF
+        either. The exception is `/Helv`, which can become the standard
+        Helvetica of another PDF. That is the font it stands for, and created
+        fields use it in a PDF without fonts.
+
+        Fields that use the AcroForm's `/DA` get it as their own, since the
+        merged PDF has none.
+
+        Args:
+            writer (PdfWriter): The PDF.
+
+        Returns:
+            KeptFonts: The fonts that were renamed, and whether the PDF
+                changed.
+        """
+        changed = _write_document_defaults(writer)
+        used = _get_used_fonts(writer)
+        fonts = {
+            name: _NamedFont(get_content_digest(font), _is_helvetica(font.get_object()))
+            for name, font in get_form_fonts(writer).items()
+        }
+        for _, name in used:
+            fonts.setdefault(name, _MISSING)
+
+        renamed = {}
+        for name, font in fonts.items():
+            if self._collides(name, font):
+                renamed[name] = self._give(font, fonts)
+                self.fonts[renamed[name]] = font
+        for name, font in fonts.items():
+            if name not in renamed and self.fonts.get(name, _MISSING) == _MISSING:
+                self.fonts[name] = font
+
+        if renamed:
+            _rename(writer, used, renamed)
+        return KeptFonts(renamed, changed or bool(renamed))
+
+    def _collides(self, name: str, font: _NamedFont) -> bool:
+        """
+        Checks whether a name is another font in an earlier PDF.
+
+        Args:
+            name (str): The name.
+            font (_NamedFont): The font that it is in this PDF.
+
+        Returns:
+            bool: True if it is another font.
+        """
+        earlier = self.fonts.get(name)
+        if earlier is None or earlier == font:
+            return False
+
+        # a missing /Helv can be the standard Helvetica
+        one_missing = _MISSING in (earlier, font)
+        one_helvetica = earlier.helvetica or font.helvetica
+        return not (name == HELVETICA_NAME and one_missing and one_helvetica)
+
+    def _give(self, font: _NamedFont, own: Dict[str, _NamedFont]) -> str:
+        """
+        Gives a font a name that is no other font.
+
+        It is the name that an earlier PDF has for the font, or else the next
+        unused name such as `/F2`. A name of this PDF isn't used, since the
+        appearances of its fields can have the fonts of the PDF too. A missing
+        font gets a name that fonts registered later don't get.
+
+        Args:
+            font (_NamedFont): The font.
+            own (Dict[str, _NamedFont]): The fonts of its PDF, by name.
+
+        Returns:
+            str: The name.
+        """
+        names = {*self.fonts, *own}
+        if font == _MISSING:
+            number = 1
+            while f"{MISSING_FONT_PREFIX}{number}" in names:
+                number += 1
+            return f"{MISSING_FONT_PREFIX}{number}"
+
+        # a default appearance can't have a NUL in a name
+        known = (
+            name
+            for name, other in self.fonts.items()
+            if other == font and name not in own and "\x00" not in name
+        )
+        return next(known, None) or get_new_font_name(names)
+
+
+def _is_helvetica(font: object) -> bool:
+    """
+    Checks whether a font is the standard Helvetica, which isn't embedded.
+
+    Args:
+        font (object): The font dictionary.
+
+    Returns:
+        bool: True if it is.
+    """
+    return (
+        isinstance(font, DictionaryObject)
+        and get_entry(font, BaseFont) == f"/{DEFAULT_FONT}"
+        and get_entry(font, FontDescriptor) is None
+    )
+
+
+def _write_document_defaults(writer: PdfWriter) -> bool:
+    """
+    Writes the AcroForm's `/DA` to the fields that use it.
+
+    Args:
+        writer (PdfWriter): The PDF.
+
+    Returns:
+        bool: Whether a field uses it.
+    """
+    acroform = get_dictionary(writer.root_object, AcroForm)
+    default = get_entry(acroform, DA) if acroform is not None else None
+    result = False
+    if isinstance(default, (TextStringObject, ByteStringObject)):
+        for widget in get_page_widgets(writer.pages):
+            # a /Parent cycle, which has no /DA
+            with suppress(ValueError):
+                entry = resolve_inherited_entry(widget, DA, None)
+                if entry.value is None:
+                    entry.target[NameObject(DA)] = default
+                    result = True
+
+    return result
+
+
+def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, str]]:
+    """
+    Gets the names of the fonts that fields and annotations use.
+
+    Args:
+        writer (PdfWriter): The PDF.
+
+    Returns:
+        List[Tuple[DictionaryObject, str]]: Each field, widget, or other
+            annotation whose own `/DA` sets a font, such as a text annotation,
+            and the font's name, as `get_form_fonts` gives it.
+    """
+    objects = get_fields(writer)
+    for page in writer.pages:
+        objects.extend(each.get_object() for each in get_array(page, Annots))
+
+    result: Dict[int, Tuple[DictionaryObject, str]] = {}
+    for obj in objects:
+        if isinstance(obj, DictionaryObject) and id(obj) not in result:
+            name = _read_font_name(get_entry(obj, DA))
+            if name is not None:
+                result[id(obj)] = (obj, name)
+
+    return list(result.values())
+
+
+def _read_font_name(default_appearance: object) -> Optional[str]:
+    """
+    Reads the name of the font that a default appearance sets.
+
+    Viewers compare names by their bytes, so a name that isn't UTF-8 gets
+    surrogates for its bytes, as pikepdf reads it, and differs from every other
+    name. pypdf reads such a name in another encoding, so it can be the same
+    text as another name.
+
+    Args:
+        default_appearance (object): The `/DA` value.
+
+    Returns:
+        Optional[str]: The name, such as `/My Font`, or None when the `/DA`
+            sets no font or writes it without a slash, so it isn't a name.
+    """
+    text = read_default_appearance(default_appearance).font
+    if text is None or not text.startswith("/"):
+        return None
+
+    if isinstance(default_appearance, bytes):
+        name = text.encode("latin-1")
+    else:
+        try:
+            name = encode_pdfdocencoding(text)
+        except UnicodeEncodeError:
+            name = text.encode("utf-8", "replace")
+    return NameObject.unnumber(name).decode("utf-8", "surrogateescape")
+
+
+def _rename(
+    writer: PdfWriter,
+    used: List[Tuple[DictionaryObject, str]],
+    renamed: Dict[str, str],
+) -> None:
+    """
+    Renames fonts of a PDF.
+
+    The AcroForm gets new dictionaries of its fonts, since pages can share
+    the ones it has.
+
+    Args:
+        writer (PdfWriter): The PDF.
+        used (List[Tuple[DictionaryObject, str]]): The fonts that fields and
+            annotations use, as `_get_used_fonts` gives them.
+        renamed (Dict[str, str]): The new name of each font to rename.
+    """
+    for obj, name in used:
+        if name in renamed:
+            # a /DA with a font operator that can't be read, left as it is
+            with suppress(ValueError):
+                # written as a PDF name, such as with #20 for a space
+                new_name = NameObject(renamed[name]).renumber().decode()
+                result = change_font(get_entry(obj, DA), new_name)
+                obj[NameObject(DA)] = (
+                    ByteStringObject(result)
+                    if isinstance(result, bytes)
+                    else TextStringObject(result)
+                )
+
+    fonts = get_form_fonts(writer)
+    acroform = get_dictionary(writer.root_object, AcroForm)
+    if fonts and acroform is not None:
+        acroform[NameObject(DR)] = DictionaryObject(
+            {
+                NameObject(Font): DictionaryObject(
+                    {
+                        NameObject(renamed.get(name, name)): font
+                        for name, font in fonts.items()
+                    }
+                )
+            }
+        )
+
+
+def rename_undecodable_fonts(stream: bytes, writer: PdfWriter) -> bytes:
+    """
+    Renames the fonts of a PDF whose names aren't UTF-8.
+
+    pypdf reads such a name in another encoding and writes it in UTF-8, so it
+    isn't the name that fields use anymore, and it can become the name of
+    another font, which is lost. They get unused names such as `/F2`, and so
+    do the default appearances that name them. They are renamed with pikepdf,
+    which keeps the bytes of names.
+
+    Args:
+        stream (bytes): The PDF.
+        writer (PdfWriter): The PDF, as pypdf reads it. A name that isn't UTF-8
+            has characters that aren't ASCII when pypdf reads it, so without
+            any, there are none to rename.
+
+    Returns:
+        bytes: The PDF with its fonts renamed, or `stream` when there are none
+            to rename.
+    """
+    if all(name.isascii() for name in get_form_fonts(writer)):
+        return stream
+
+    with Pdf.open(BytesIO(stream)) as pdf:
+        acroform = pdf.Root[AcroForm]
+        fonts = dict(acroform[DR][Font].items())
+        # pdf.objects doesn't have the ones that aren't objects of their own
+        direct = (
+            each
+            for each in (
+                acroform,
+                *(annot for page in pdf.pages for annot in page.get(Annots, [])),
+            )
+            if isinstance(each, Dictionary) and not each.is_indirect
+        )
+        used = [
+            (obj, _read_font_name(bytes(obj[DA])))
+            for obj in (*pdf.objects, *direct)
+            if isinstance(obj, Dictionary) and isinstance(obj.get(DA), String)
+        ]
+
+        names = {*fonts, *(name for _, name in used if name is not None)}
+        renamed = {}
+        for name in fonts:
+            # surrogates are bytes that aren't UTF-8
+            if any("\udc80" <= each <= "\udcff" for each in name):
+                renamed[name] = get_new_font_name(names)
+                names.add(renamed[name])
+        if not renamed:
+            return stream
+
+        for obj, name in used:
+            if name in renamed:
+                # a /DA with a font operator that can't be read, left as it is
+                with suppress(ValueError):
+                    obj[DA] = String(change_font(bytes(obj[DA]), renamed[name]))
+        # new dictionaries, since pages can share the ones it has
+        acroform[DR] = Dictionary(
+            {
+                Font: Dictionary(
+                    {renamed.get(name, name): font for name, font in fonts.items()}
+                )
+            }
+        )
+        with BytesIO() as f:
+            pdf.save(f, deterministic_id=True)
+            return f.getvalue()
