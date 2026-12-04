@@ -42,7 +42,7 @@ from .field_tree import (
     get_page_widgets,
     keep_action_targets,
 )
-from .merge_fonts import FontNames, KeptFonts, rename_undecodable_fonts
+from .form_fonts import FontNames, KeptFonts, rename_undecodable_fonts
 from .patterns import get_widget_field, get_widget_key, update_annotation_name
 from .template import get_keyed_widgets, get_widget_positions
 from .utils import get_array, get_dictionary, get_entry, has_name

@@ -86,6 +86,7 @@ from .font import (
     temporary_font_registration,
     validate_font,
 )
+from .form_fonts import PageFonts
 from .hooks import (
     ClearedSelection,
     FontChange,
@@ -261,7 +262,7 @@ class PdfWrapper:
         self._font_register_events = []  # for drawing, font lookups, and new wrappers
         self._fonts_without_metrics = {}  # resource name to TTF, for read()
         self._font_resources = {}  # registered name and TTF to resource name
-        self._merged_fonts = {}  # fonts a merged PDF has, for register_font
+        self._embedded_fonts = {}  # fonts the PDF already has, for register_font
         self._key_update_tracker = {}  # new key to old key, for renamed widgets
         self._keys_to_update = []  # for bulk update keys
 
@@ -303,8 +304,7 @@ class PdfWrapper:
         Creates a wrapper of a merged PDF whose content starts with this wrapper's.
 
         The new wrapper uses this wrapper's user parameters and inherits its
-        registered custom fonts, which the merged PDF has under the same
-        resource names, so they are registered without embedding them again.
+        registered custom fonts, as `_register_fonts_of` describes.
 
         Args:
             stream (bytes): The merged PDF.
@@ -316,21 +316,38 @@ class PdfWrapper:
             PdfWrapper: The new wrapper.
         """
 
-        # pylint: disable=W0212
         # user params are based on the first object
-        result: PdfWrapper = self.__class__(
+        result = self.__class__(
             stream,
             **{each[0]: getattr(self, each[0], each[1]) for each in self.USER_PARAMS},
         )
 
-        # inherit fonts
-        result._merged_fonts = self._font_resources
-        for event in self._font_register_events:
-            result.register_font(event[0], event[1])
-        result._merged_fonts = {}
-        result._fonts_without_metrics.update(fonts_without_metrics)
+        self._register_fonts_of(result, fonts_without_metrics)
 
         return result
+
+    def _register_fonts_of(
+        self, other: PdfWrapper, fonts_without_metrics: Dict[str, bytes]
+    ) -> None:
+        """
+        Registers this wrapper's custom fonts on a wrapper created from it.
+
+        The other wrapper's PDF has the fonts under the same resource names, so
+        they are registered without embedding them again.
+
+        Args:
+            other (PdfWrapper): The other wrapper, of a page or a merged PDF.
+            fonts_without_metrics (Dict[str, bytes]): The TTF stream of each
+                font of its PDF that still needs metrics in `read()`, by its
+                resource name.
+        """
+
+        # pylint: disable=W0212
+        other._embedded_fonts = self._font_resources
+        for event in self._font_register_events:
+            other.register_font(event[0], event[1])
+        other._embedded_fonts = {}
+        other._fonts_without_metrics.update(fonts_without_metrics)
 
     def _copy(self, pending: bool = False) -> PdfWrapper:
         """
@@ -565,15 +582,20 @@ class PdfWrapper:
 
     @staticmethod
     @lru_cache(maxsize=8)
-    def _get_page_streams_with_widgets(stream: bytes) -> tuple[bytes, ...]:
+    def _get_page_streams_with_widgets(
+        stream: bytes, registered: frozenset[str] = frozenset()
+    ) -> tuple[bytes, ...]:
         """
         Extracts page streams while preserving the original page widgets.
 
         Each single-page PDF keeps the page's annotations and only the parts of
-        their fields on that page, without copying content of other pages.
+        their fields on that page, without copying content of other pages. It
+        also keeps the fonts they use and the registered fonts.
 
         Args:
             stream (bytes): The PDF stream to split into pages.
+            registered (frozenset[str]): The resource names of the registered
+                fonts. Defaults to none.
 
         Returns:
             tuple[bytes, ...]: Single-page PDF streams with widgets preserved.
@@ -589,7 +611,9 @@ class PdfWrapper:
 
         # the full name is found only for the error, so the result is the same
         return tuple(
-            get_page_streams(stream, lambda field: get_widget_key(field, True))
+            get_page_streams(
+                stream, lambda field: get_widget_key(field, True), PageFonts(registered)
+            )
         )
 
     @property
@@ -749,8 +773,9 @@ class PdfWrapper:
         operations added to the page. A catalog `/Version` override, which the page
         doesn't keep, counts toward that version. Content of other pages is not
         copied: links and GoTo actions to other pages are removed, and a field
-        shared with other pages keeps only its widgets on the page. Custom font
-        registration events are replayed onto the page wrappers when needed.
+        shared with other pages keeps only its widgets on the page. A page keeps
+        the fonts that its fields use and the registered fonts, which are
+        registered again on its wrapper.
 
         Returns:
             Sequence[PdfWrapper]: A list of `PdfWrapper` objects, one for each page in the PDF.
@@ -769,7 +794,9 @@ class PdfWrapper:
         # pages don't keep the catalog, so a /Version override moves to the header
         version = get_newest_version([version, get_catalog_version(stream)]) or version
         try:
-            streams = self._get_page_streams_with_widgets(stream)
+            streams = self._get_page_streams_with_widgets(
+                stream, frozenset(self._font_resources.values())
+            )
         except ParentCycleError as error:
             # by its full name, as the widgets are keyed
             if self._full_widget_keys and error.full_name_message is not None:
@@ -787,11 +814,20 @@ class PdfWrapper:
             # so features that operations added still raise the page's version
             page._baseline_version = self._baseline_version  # noqa: SLF001 # pylint: disable=W0212
 
-        # because page streams do not copy the AcroForm fonts
-        if self._font_register_events:
-            for event in self._font_register_events:
-                for page in result:
-                    page.register_font(event[0], event[1])
+            # a merged PDF can have fonts that the page doesn't keep
+            kept = (
+                get_font_resource_names(page._stream)  # noqa: SLF001 # pylint: disable=W0212
+                if self._fonts_without_metrics
+                else ()
+            )
+            self._register_fonts_of(
+                page,
+                {
+                    name: ttf_stream
+                    for name, ttf_stream in self._fonts_without_metrics.items()
+                    if name in kept
+                },
+            )
 
         return PdfArray(result)
 
@@ -2000,8 +2036,8 @@ class PdfWrapper:
         Valid TrueType font data is embedded into the PDF's AcroForm resources and
         recorded under the user-provided `font_name`. The original registration input
         is kept so the font can be used for drawing and registered again on wrappers
-        created from this one, such as pages and merged PDFs. A merged PDF that already
-        has the font uses it rather than embedding it again. A font registered while
+        created from this one, such as pages and merged PDFs, which use the font they
+        already have rather than embedding it again. A font registered while
         `need_appearances` is disabled gets the font metrics that appearance generation
         uses in `read()` output once it is enabled. Invalid font streams are ignored,
         but a missing font path raises.
@@ -2031,7 +2067,7 @@ class PdfWrapper:
 
         if validate_font(font_name, ttf_file) if ttf_file is not None else False:
             self._ensure_available_fonts_loaded()
-            new_font_name = self._merged_fonts.get((font_name, ttf_file))
+            new_font_name = self._embedded_fonts.get((font_name, ttf_file))
             if new_font_name is None:
                 self._stream, new_font_name = register_font_acroform(
                     self._read(), ttf_file, getattr(self, "need_appearances")

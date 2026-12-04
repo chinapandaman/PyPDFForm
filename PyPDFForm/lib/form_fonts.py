@@ -1,12 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-Keeps the fonts of the fields of PDFs that are merged.
+Keeps the fonts of the fields of PDFs that are merged or split into pages.
 
 The default appearance (`/DA`) of a field names its font, such as `/F1`, which
-is a font resource of the AcroForm (`/DR`). `merge_pdfs` keeps the font
-resources of every PDF, and `FontNames` first renames the ones whose name is
-another font in an earlier PDF, so each field keeps its font. A name that is no
-font of its PDF doesn't become a font of another PDF either.
+is a font resource of the AcroForm (`/DR`). Merging and extracting pages write
+a new AcroForm, so the font resources are copied to it. Fields that use the
+AcroForm's own `/DA` get it as theirs, since the new AcroForm has none.
+
+`merge_pdfs` keeps the font resources of every PDF, and `FontNames` first
+renames the ones whose name is another font in an earlier PDF. A name that is
+no font of its PDF doesn't become a font of another PDF either.
+
+`get_page_streams` keeps the font resources that the fields of each page use,
+and the registered ones, as `PageFonts` chooses them.
 
 Viewers compare names by their bytes, and pypdf changes the bytes of names that
 aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
@@ -14,10 +20,10 @@ aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
 
 from contextlib import suppress
 from io import BytesIO
-from typing import Dict, List, NamedTuple, Optional, Tuple
+from typing import Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple
 
 from pikepdf import Dictionary, Pdf, String
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ByteStringObject,
     DictionaryObject,
@@ -30,18 +36,22 @@ from .constants import (
     DA,
     DEFAULT_FONT,
     DR,
+    FT,
     HELVETICA_NAME,
     MISSING_FONT_PREFIX,
+    PUSHBUTTON,
     AcroForm,
     Annots,
     BaseFont,
+    Btn,
     Font,
     FontDescriptor,
+    Sig,
 )
 from .default_appearance import change_font, read_default_appearance
-from .field_tree import get_fields, get_page_widgets
+from .field_tree import get_fields, get_page_widgets, is_widget_annotation
 from .font import get_new_font_name
-from .patterns import resolve_inherited_entry
+from .patterns import check_field_flag, resolve_inherited_entry
 from .utils import (
     get_array,
     get_content_digest,
@@ -123,7 +133,7 @@ class FontNames:
             KeptFonts: The fonts that were renamed, and whether the PDF
                 changed.
         """
-        changed = _write_document_defaults(writer)
+        changed = _write_document_default(_get_document_default(writer), writer)
         used = _get_used_fonts(writer)
         fonts = {
             name: _NamedFont(get_content_digest(font), _is_helvetica(font.get_object()))
@@ -214,21 +224,152 @@ def _is_helvetica(font: object) -> bool:
     )
 
 
-def _write_document_defaults(writer: PdfWriter) -> bool:
+class PageFonts:
     """
-    Writes the AcroForm's `/DA` to the fields that use it.
+    The fonts that pages extracted from a PDF keep.
+
+    Attributes:
+        registered (FrozenSet[str]): The names of the registered fonts, which
+            every page keeps.
+    """
+
+    def __init__(self, registered: FrozenSet[str]) -> None:
+        """
+        Initializes the fonts.
+
+        Args:
+            registered (FrozenSet[str]): The names of the registered fonts.
+        """
+        super().__init__()
+        self.registered = registered
+
+    def rename(self, stream: bytes, reader: PdfReader) -> bytes:
+        """
+        Renames the fonts of a PDF whose names aren't UTF-8.
+
+        Args:
+            stream (bytes): The PDF that pages are extracted from.
+            reader (PdfReader): The PDF, as pypdf reads it.
+
+        Returns:
+            bytes: The PDF, as `rename_undecodable_fonts` describes.
+        """
+        return rename_undecodable_fonts(stream, reader)
+
+    def keep(self, reader: PdfReader, writer: PdfWriter) -> Set[str]:
+        """
+        Chooses the fonts of a page, whose fields then keep their fonts.
+
+        Fields that show text and use the AcroForm's `/DA` get it as their own,
+        since the page has none. The font of each such widget is the one that
+        its `/DA` sets, or else the nearest field's above it, so a font that
+        only overridden fields set isn't kept. Fields that don't show text,
+        such as checkboxes, use no font, even with a `/DA` of their own.
+
+        Args:
+            reader (PdfReader): The PDF that the page is extracted from.
+            writer (PdfWriter): The PDF of the page, with its annotations.
+
+        Returns:
+            Set[str]: The names of the registered fonts and the fonts that the
+                page's fields and annotations use.
+        """
+        default = _get_document_default(reader)
+        _write_document_default(default, writer, text_only=True)
+        names = set(self.registered)
+        for page in writer.pages:
+            for each in get_array(page, Annots):
+                name = _get_effective_font(each.get_object())
+                if name is not None:
+                    names.add(name)
+
+        return names
+
+
+def _get_effective_font(annot: DictionaryObject) -> Optional[str]:
+    """
+    Gets the name of the font that a widget or other annotation uses.
+
+    A widget of a field that doesn't show text, such as a checkbox, uses none.
 
     Args:
-        writer (PdfWriter): The PDF.
+        annot (DictionaryObject): The annotation, such as a text annotation.
 
     Returns:
-        bool: Whether a field uses it.
+        Optional[str]: The name, or None when it uses no font, such as when its
+            `/Parent` chain has a cycle before a `/DA` is found.
     """
-    acroform = get_dictionary(writer.root_object, AcroForm)
-    default = get_entry(acroform, DA) if acroform is not None else None
+    if not is_widget_annotation(annot):
+        return _read_font_name(get_entry(annot, DA))
+    if not _shows_text(annot):
+        return None
+    try:
+        return _read_font_name(resolve_inherited_entry(annot, DA, None).value)
+    except ValueError:
+        return None
+
+
+def _shows_text(widget: DictionaryObject) -> bool:
+    """
+    Checks whether a widget can show text in a font.
+
+    Checkboxes, radio buttons, and signatures can't. They are found by their
+    field type (`/FT`) and the pushbutton flag, rather than by how filling
+    tells them apart, which needs more, such as an appearance state.
+
+    Args:
+        widget (DictionaryObject): The widget annotation.
+
+    Returns:
+        bool: False for a checkbox, radio button, or signature, and True for
+            any other widget, such as one whose type or flags can't be read.
+    """
+    try:
+        field_type = resolve_inherited_entry(widget, FT, None).value
+        if field_type == Btn:
+            return check_field_flag(widget, PUSHBUTTON)
+    except ValueError:
+        return True
+
+    return field_type != Sig
+
+
+def _get_document_default(pdf: PdfReader | PdfWriter) -> object:
+    """
+    Gets the AcroForm's `/DA`, the default appearance of the document.
+
+    Args:
+        pdf (PdfReader | PdfWriter): The PDF.
+
+    Returns:
+        object: The `/DA` value, or None when the PDF has none.
+    """
+    acroform = get_dictionary(pdf.root_object, AcroForm)
+    return get_entry(acroform, DA) if acroform is not None else None
+
+
+def _write_document_default(
+    default: object, writer: PdfWriter, text_only: bool = False
+) -> bool:
+    """
+    Writes the document's default appearance to the fields that use it.
+
+    Args:
+        default (object): The AcroForm's `/DA` value, as
+            `_get_document_default` gets it. One that isn't a string is left
+            out.
+        writer (PdfWriter): The PDF with the fields.
+        text_only (bool): Whether to leave out fields that don't show text, such
+            as checkboxes. Defaults to False.
+
+    Returns:
+        bool: Whether a field got it.
+    """
     result = False
     if isinstance(default, (TextStringObject, ByteStringObject)):
         for widget in get_page_widgets(writer.pages):
+            if text_only and not _shows_text(widget):
+                continue
             # a /Parent cycle, which has no /DA
             with suppress(ValueError):
                 entry = resolve_inherited_entry(widget, DA, None)
@@ -340,7 +481,7 @@ def _rename(
         )
 
 
-def rename_undecodable_fonts(stream: bytes, writer: PdfWriter) -> bytes:
+def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes:
     """
     Renames the fonts of a PDF whose names aren't UTF-8.
 
@@ -352,32 +493,32 @@ def rename_undecodable_fonts(stream: bytes, writer: PdfWriter) -> bytes:
 
     Args:
         stream (bytes): The PDF.
-        writer (PdfWriter): The PDF, as pypdf reads it. A name that isn't UTF-8
-            has characters that aren't ASCII when pypdf reads it, so without
-            any, there are none to rename.
+        pdf (PdfReader | PdfWriter): The PDF, as pypdf reads it. A name that
+            isn't UTF-8 has characters that aren't ASCII when pypdf reads it,
+            so without any, there are none to rename.
 
     Returns:
         bytes: The PDF with its fonts renamed, or `stream` when there are none
             to rename.
     """
-    if all(name.isascii() for name in get_form_fonts(writer)):
+    if all(name.isascii() for name in get_form_fonts(pdf)):
         return stream
 
-    with Pdf.open(BytesIO(stream)) as pdf:
-        acroform = pdf.Root[AcroForm]
+    with Pdf.open(BytesIO(stream)) as file:
+        acroform = file.Root[AcroForm]
         fonts = dict(acroform[DR][Font].items())
-        # pdf.objects doesn't have the ones that aren't objects of their own
+        # file.objects doesn't have the ones that aren't objects of their own
         direct = (
             each
             for each in (
                 acroform,
-                *(annot for page in pdf.pages for annot in page.get(Annots, [])),
+                *(annot for page in file.pages for annot in page.get(Annots, [])),
             )
             if isinstance(each, Dictionary) and not each.is_indirect
         )
         used = [
             (obj, _read_font_name(bytes(obj[DA])))
-            for obj in (*pdf.objects, *direct)
+            for obj in (*file.objects, *direct)
             if isinstance(obj, Dictionary) and isinstance(obj.get(DA), String)
         ]
 
@@ -405,5 +546,5 @@ def rename_undecodable_fonts(stream: bytes, writer: PdfWriter) -> bytes:
             }
         )
         with BytesIO() as f:
-            pdf.save(f, deterministic_id=True)
+            file.save(f, deterministic_id=True)
             return f.getvalue()

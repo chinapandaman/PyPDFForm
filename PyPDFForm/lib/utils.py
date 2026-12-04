@@ -13,11 +13,11 @@ It includes functions for:
 - Reading and choosing PDF header versions.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Container, Sequence
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
-from typing import Any, Dict, List, Optional, TypeGuard, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypeGuard, cast
 
 from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
@@ -68,6 +68,9 @@ from .constants import (
     Version,
     ca,
 )
+
+if TYPE_CHECKING:
+    from .form_fonts import PageFonts
 
 
 def get_array(obj: DictionaryObject, key: str) -> ArrayObject:
@@ -262,7 +265,9 @@ def get_page_count(pdf: bytes) -> int:
 
 
 def get_page_streams(
-    pdf: bytes, get_full_name: Optional[Callable[[DictionaryObject], str]] = None
+    pdf: bytes,
+    get_full_name: Optional[Callable[[DictionaryObject], str]] = None,
+    page_fonts: "Optional[PageFonts]" = None,
 ) -> List[bytes]:
     """
     Splits a PDF into single-page PDF streams that keep their annotations.
@@ -272,13 +277,16 @@ def get_page_streams(
     page. The page itself is checked by the same rules, so an excluded page reached
     from it, for example through a page action, is not copied either. The
     stream does not contain the source catalog, so document-level structures
-    such as the AcroForm dictionary are not copied.
+    such as the AcroForm dictionary are not copied, except for the AcroForm
+    font resources that `page_fonts` chooses, which are checked too.
 
     Args:
         pdf (bytes): The PDF as a bytes stream.
         get_full_name (Optional[Callable[[DictionaryObject], str]]): Gives the
             full name of a field with a name, for a `ParentCycleError`'s
             `full_name_message`, as `ClonePlan` describes. Defaults to None.
+        page_fonts (Optional[PageFonts]): Chooses the fonts that each page
+            keeps. Defaults to no fonts.
 
     Returns:
         List[bytes]: A list of single-page PDF byte streams, one for each page.
@@ -290,7 +298,10 @@ def get_page_streams(
             inherits, which raises a `ParentCycleError`.
     """
     result = []
-    page_count = len(PdfReader(BytesIO(pdf)).pages)
+    source = PdfReader(BytesIO(pdf))
+    page_count = len(source.pages)
+    if page_fonts is not None:
+        pdf = page_fonts.rename(pdf, source)
     for index in range(page_count):
         reader = PdfReader(BytesIO(pdf))
         writer = PdfWriter()
@@ -308,6 +319,15 @@ def get_page_streams(
         annotations = plan.clone_annotations()[index]
         if annotations:
             output_page[NameObject(Annots)] = ArrayObject(annotations)
+        if page_fonts is not None:
+            names = page_fonts.keep(reader, writer)
+            for name, font in get_form_fonts(reader).items():
+                if name in names:
+                    path = f"{AcroForm}{DR}{Font}{name}"
+                    plan.guard(
+                        cast(DictionaryObject, font.get_object()), path, index + 1
+                    )
+            _copy_form_fonts([reader], writer, names)
 
         with BytesIO() as f:
             writer.write(f)
@@ -420,7 +440,11 @@ def get_content_digest(obj: PdfObject) -> bytes:
     return digest.digest()
 
 
-def _copy_form_fonts(sources: Sequence[PdfReader], output: PdfWriter) -> None:
+def _copy_form_fonts(
+    sources: Sequence[PdfReader],
+    output: PdfWriter,
+    names: Optional[Container[str]] = None,
+) -> None:
     """
     Copies the AcroForm font resources of PDFs into an output PDF.
 
@@ -431,12 +455,14 @@ def _copy_form_fonts(sources: Sequence[PdfReader], output: PdfWriter) -> None:
     Args:
         sources (Sequence[PdfReader]): The PDFs.
         output (PdfWriter): The output PDF, which has no AcroForm.
+        names (Optional[Container[str]]): The names of the fonts to copy.
+            Defaults to all of them.
     """
     fonts = DictionaryObject()
     copies: Dict[bytes, IndirectObject] = {}
     for source in sources:
         for name, font in get_form_fonts(source).items():
-            if name in fonts:
+            if name in fonts or (names is not None and name not in names):
                 continue
             digest = get_content_digest(font)
             if digest not in copies:
