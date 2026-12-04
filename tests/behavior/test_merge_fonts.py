@@ -6,6 +6,7 @@ from io import BytesIO
 import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, String
 from pypdf import PdfReader
+from pypdf.generic import NameObject
 
 from PyPDFForm import BlankPage, PdfArray, PdfWrapper
 from PyPDFForm.lib.constants import DR, AcroForm, Font, FontDescriptor, Widths
@@ -41,16 +42,21 @@ def get_used_names(stream):
         return [
             bytes(annot.DA).decode("latin-1").split(" ")[0]
             for page in pdf.pages
-            for annot in page.Annots
+            for annot in page.get("/Annots", [])
         ]
 
 
 def get_used_fonts(stream):
-    fonts = get_fonts(stream)
-    return [
-        fonts[name].removeprefix("LiberationSerif-") if name in fonts else None
+    # names are compared by the bytes they stand for, as viewers compare them
+    fonts = {
+        NameObject.unnumber(Name(name).unparse()): font
+        for name, font in get_fonts(stream).items()
+    }
+    used = [
+        fonts.get(NameObject.unnumber(name.encode("latin-1")), "")
         for name in get_used_names(stream)
     ]
+    return [font.removeprefix("LiberationSerif-") or None for font in used]
 
 
 def count_font_files(stream):
@@ -324,19 +330,53 @@ def test_merge_reuse_font_name(form, name, expected):
     assert count_font_files(output) == 2
 
 
-def test_merge_rename_font_with_encoded_name(form):
-    # a name that isn't UTF-8, which pypdf decodes as GBK
+@pytest.mark.parametrize(
+    "name",
+    [
+        # GBK, escaped and not, since pypdf writes every name in UTF-8
+        b"/#BA#DA",
+        b"/F\xba\xdaabc",
+        # Latin-1 and UTF-8
+        b"/Caf\xe9ab",
+        b"/F\xc3\xa9abc",
+        # other ways to write a name that needs no escape
+        b"/F#61bc",
+    ],
+)
+@pytest.mark.parametrize("second", ["none", "other name", "same name"])
+def test_merge_rename_font_with_encoded_name(form, name, second):
+    def encode(style):
+        # as long as the name, so the PDF stays valid
+        alias = "/" + "A" * (len(name) - 1)
+        stream = edit(form(style).read(), rename("/F1", alias))
+        assert stream.count(alias.encode()) == 2
+        return PdfWrapper(stream.replace(alias.encode(), name))
+
+    other, expected = {
+        "none": (PdfWrapper(BlankPage()), []),
+        "other name": (form("Bold"), ["Bold"]),
+        "same name": (encode("Bold"), ["Bold"]),
+    }[second]
+    for pdfs, fonts in (
+        ([encode("Regular"), other], ["Regular", *expected]),
+        ([other, encode("Regular")], [*expected, "Regular"]),
+    ):
+        output = PdfArray(pdfs).merge().pdf.read()
+        assert get_used_fonts(output) == fonts
+
+
+@pytest.mark.parametrize(
+    "default_appearance", [b"/F\x7f\x00 12 Tf 0 g", "/\u9ed1 12 Tf"]
+)
+def test_merge_font_name_that_is_not_a_resource(form, default_appearance):
     def change(pdf):
-        pdf.pages[0].Annots[0].DA = String("/#BA#DA 12 Tf 0 g")
+        pdf.pages[0].Annots[0].DA = String(default_appearance)
 
-    pdfs = [
-        PdfWrapper(edit(form(style).read().replace(b"/F1 ", b"/#BA#DA "), change))
-        for style in ("Regular", "Bold")
-    ]
-    output = PdfArray(pdfs).merge().pdf.read()
-
-    assert get_used_names(output)[1] == "/F1"
-    assert get_fonts(output)["/F1"] == "LiberationSerif-Bold"
+    second = PdfWrapper(edit(form("Bold").read(), change))
+    with Pdf.open(
+        BytesIO(PdfArray([form("Regular"), second]).merge().pdf.read())
+    ) as pdf:
+        assert bytes(pdf.pages[1].Annots[0].DA) == bytes(String(default_appearance))
 
 
 def test_merge_superseded_registration(form, font_samples):
