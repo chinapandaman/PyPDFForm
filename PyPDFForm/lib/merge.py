@@ -15,6 +15,9 @@ full names of its widgets only, since its pages can share an outermost field,
 and only the names of the fields that collide are replaced.
 
 Form actions that name a renamed field get its new name.
+
+The fonts of the PDFs are renamed too when their names collide, as `FontNames`
+describes, so each field keeps its font.
 """
 
 from io import BytesIO
@@ -39,6 +42,7 @@ from .field_tree import (
     get_page_widgets,
     keep_action_targets,
 )
+from .merge_fonts import FontNames, KeptFonts
 from .patterns import get_widget_field, get_widget_key, update_annotation_name
 from .template import get_keyed_widgets, get_widget_positions
 from .utils import get_array, get_dictionary, get_entry, has_name
@@ -49,8 +53,8 @@ class RenamedFields(NamedTuple):
     The PDFs that `rename_collisions` returns, with what it renamed.
 
     Attributes:
-        streams (List[bytes]): Each PDF, with its fields renamed. A PDF whose
-            fields keep their names is the one given.
+        streams (List[bytes]): Each PDF, with its fields and fonts renamed. A
+            PDF that doesn't change is the one given.
         names (List[dict]): For each PDF, the key of each of its fields after
             renaming, by its key before.
         collisions (List[List[str]]): For each PDF, the colliding keys and
@@ -58,12 +62,15 @@ class RenamedFields(NamedTuple):
         unrenamable (List[List[str]]): For each PDF, the colliding names and
             keys that have no part to rename, such as `.`, which only has
             periods.
+        fonts (List[Dict[str, str]]): For each PDF, the new name of each font
+            that was renamed, by its name before.
     """
 
     streams: List[bytes]
     names: List[dict]
     collisions: List[List[str]]
     unrenamable: List[List[str]]
+    fonts: List[Dict[str, str]]
 
 
 class _Earlier(NamedTuple):
@@ -173,13 +180,16 @@ def rename_collisions(
     outermost names of different PDFs differ in the merged PDF. A field
     without a name, keyed None or `""`, keeps it.
 
-    Without renaming, the PDFs and keys are unchanged, and each PDF is
+    Without renaming, the field names and keys are unchanged, and each PDF is
     compared with the earlier PDFs as given, so every collision is reported,
     even one that renaming an earlier PDF would avoid.
 
     With `widgets_only`, only the keys and full names of the widgets are
     compared, so outermost names can be the same in different PDFs, and only
     the fields that collide are renamed, as `_replace_widgets` describes.
+
+    When two or more PDFs aren't empty, `FontNames` also changes each of them
+    so that its fields keep their fonts, even without renaming fields.
 
     Args:
         streams (Sequence[bytes]): The PDFs, in merge order. An empty one has no
@@ -189,22 +199,28 @@ def rename_collisions(
         widgets_only (bool): Whether to compare only widgets. Defaults to False.
 
     Returns:
-        RenamedFields: The PDFs, the new keys of their fields, and the names
-            that collided.
+        RenamedFields: The PDFs, the new keys of their fields, the names that
+            collided, and the new names of their fonts.
     """
     names = _Names(streams)
+    font_names = FontNames()
+    several = sum(1 for stream in streams if stream) > 1
     earlier = _Earlier(set(), set(), set())
-    result = RenamedFields([], [], [], [])
+    result = RenamedFields([], [], [], [], [])
     for stream in streams:
         collisions = _Collisions([], [], [], [])
+        fonts = KeptFonts({}, False)
         renamed = stream
         new_keys = {}
         if stream:
             writer = PdfWriter(BytesIO(stream))
+            if several:
+                fonts = font_names.keep(writer)
             collisions = _find_collisions(
                 writer, earlier, use_full_widget_name, widgets_only
             )
-            if rename and (collisions.reported or collisions.full_names):
+            renames = rename and bool(collisions.reported or collisions.full_names)
+            if renames:
                 with keep_action_targets(writer):
                     if widgets_only:
                         _replace_widgets(
@@ -215,6 +231,7 @@ def rename_collisions(
                             writer,
                             {part: names.give(part) for part in collisions.parts},
                         )
+            if renames or fonts.changed:
                 with BytesIO() as f:
                     writer.write(f)
                     renamed = f.getvalue()
@@ -235,6 +252,7 @@ def rename_collisions(
         )
         result.collisions.append(collisions.reported)
         result.unrenamable.append(collisions.unrenamable)
+        result.fonts.append(fonts.renamed)
 
     return result
 

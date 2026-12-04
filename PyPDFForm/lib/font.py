@@ -7,6 +7,7 @@ allowing these fonts to be used when filling form fields. The module also provid
 for extracting font information from TTF streams and managing font names within a PDF.
 """
 
+from collections.abc import Iterable
 from contextlib import contextmanager
 from functools import lru_cache
 from io import BytesIO
@@ -417,7 +418,7 @@ def register_font_acroform(
         dr[NameObject(Font)] = DictionaryObject()
     fonts = dr[Font]
 
-    new_font_name = _get_new_font_name(fonts)
+    new_font_name = get_new_font_name(fonts)
     fonts[NameObject(new_font_name)] = font_dict_ref
 
     with BytesIO() as f:
@@ -443,7 +444,7 @@ def _get_base_font_name(ttf_stream: bytes) -> str:
     return f"/{TTFont(name='new_font', filename=BytesIO(ttf_stream)).face.name.ustr}"
 
 
-def _get_new_font_name(fonts: dict) -> str:
+def get_new_font_name(fonts: Iterable[str]) -> str:
     """
     Generates a new unique font name to avoid conflicts with existing fonts in the PDF.
 
@@ -453,7 +454,7 @@ def _get_new_font_name(fonts: dict) -> str:
     and do not reserve a number.
 
     Args:
-        fonts (dict): A dictionary of existing fonts in the PDF.
+        fonts (Iterable[str]): The names of the existing fonts in the PDF.
 
     Returns:
         str: A new unique font name.

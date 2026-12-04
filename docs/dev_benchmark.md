@@ -227,4 +227,4 @@ The main results are:
 
 * Results from different machines can't be compared.
 * The inputs are small to medium. The largest real form has 8 pages, and the generated forms only have text fields.
-* Every form that is merged uses the same custom font until [#2195](https://github.com/chinapandaman/PyPDFForm/issues/2195) is fixed.
+* Every form that is merged uses the same custom font.

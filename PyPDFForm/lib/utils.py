@@ -6,7 +6,7 @@ It includes functions for:
 - Reading array and dictionary entries, treating null entries as absent.
 - Removing all widgets (form fields) from a PDF.
 - Splitting PDFs into single-page streams without content from other pages.
-- Merging PDF byte streams while preserving page annotations.
+- Merging PDF byte streams while preserving page annotations and form fonts.
 - Cloning page annotations with `ClonePlan`, so page references point at the destination pages.
 - Finding and traversing patterns within PDF widgets.
 - Extracting widget properties based on defined patterns.
@@ -15,6 +15,7 @@ It includes functions for:
 
 from collections.abc import Callable, Sequence
 from functools import lru_cache
+from hashlib import sha256
 from io import BytesIO
 from typing import Any, Dict, List, Optional, TypeGuard, cast
 
@@ -28,6 +29,7 @@ from pypdf.generic import (
     NameObject,
     NullObject,
     NumberObject,
+    PdfObject,
     StreamObject,
 )
 
@@ -37,6 +39,7 @@ from .constants import (
     CA,
     COMB,
     COMB_VERSION,
+    DR,
     FEATURE_VERSIONS_BY_ACTION,
     FEATURE_VERSIONS_BY_FIELD_TYPE,
     FEATURE_VERSIONS_BY_FILTER,
@@ -48,11 +51,15 @@ from .constants import (
     TITLE_VERSION,
     VERSION_IDENTIFIER_PREFIX,
     VERSION_IDENTIFIERS,
+    AcroForm,
     Annots,
     B,
     Ff,
+    Fields,
     Filter,
+    Font,
     Info,
+    Length,
     Parent,
     S,
     Subtype,
@@ -338,6 +345,113 @@ def generic_merge(items: list, merger: Callable[[Any, Any], Any]) -> Any:
     return merger(curr_list[0], curr_list[1])
 
 
+def get_form_fonts(pdf: PdfReader | PdfWriter) -> Dict[str, PdfObject]:
+    """
+    Gets the font resources of a PDF's AcroForm, its `/DR` fonts.
+
+    Args:
+        pdf (PdfReader | PdfWriter): The PDF.
+
+    Returns:
+        Dict[str, PdfObject]: Each font dictionary, or the reference to it, by
+            its name, such as `/F1`. An entry that isn't a dictionary is left
+            out.
+    """
+    fonts: Optional[DictionaryObject] = pdf.root_object
+    for key in (AcroForm, DR, Font):
+        fonts = get_dictionary(fonts, key) if fonts is not None else None
+    if fonts is None:
+        return {}
+
+    return {
+        name: fonts.raw_get(name)
+        for name in fonts
+        if get_dictionary(fonts, name) is not None
+    }
+
+
+def get_content_digest(obj: PdfObject) -> bytes:
+    """
+    Gets a digest of an object's content, to compare objects of different PDFs.
+
+    References are followed, so the digest doesn't depend on object numbers,
+    and a reference to an object already reached stands for that object, so a
+    cycle ends. Streams are compared by their stored bytes, so the same data
+    compressed in two ways has two digests.
+
+    Args:
+        obj (PdfObject): The object, or a reference to it.
+
+    Returns:
+        bytes: The digest.
+    """
+    digest = sha256()
+    seen: Dict[int, int] = {}
+    pending: List[Any] = [obj]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, IndirectObject):
+            if value.idnum in seen:
+                digest.update(f"reference {seen[value.idnum]};".encode())
+                continue
+            seen[value.idnum] = len(seen)
+            value = value.get_object()
+
+        if isinstance(value, DictionaryObject):
+            stream = isinstance(value, StreamObject)
+            keys = sorted(key for key in value if not (stream and key == Length))
+            description: Any = ("dictionary", keys)
+            pending.extend(value.raw_get(key) for key in reversed(keys))
+            if isinstance(value, StreamObject):
+                data = value._data  # type: ignore # noqa: SLF001 # pylint: disable=W0212
+                description = ("stream", keys, sha256(data).digest())
+        elif isinstance(value, ArrayObject):
+            description = ("array", len(value))
+            pending.extend(reversed(value))
+        else:
+            description = (type(value).__name__, value)
+        digest.update(f"{description!r};".encode("utf-8", "backslashreplace"))
+
+    return digest.digest()
+
+
+def _copy_form_fonts(sources: Sequence[PdfReader], output: PdfWriter) -> None:
+    """
+    Copies the AcroForm font resources of PDFs into an output PDF.
+
+    A name that several PDFs have must be the same font in each, as
+    `FontNames` makes sure of for forms. A font that PDFs have under several
+    names is copied once. An output without fonts gets no AcroForm.
+
+    Args:
+        sources (Sequence[PdfReader]): The PDFs.
+        output (PdfWriter): The output PDF, which has no AcroForm.
+    """
+    fonts = DictionaryObject()
+    copies: Dict[bytes, IndirectObject] = {}
+    for source in sources:
+        for name, font in get_form_fonts(source).items():
+            if name in fonts:
+                continue
+            digest = get_content_digest(font)
+            if digest not in copies:
+                copy = font.clone(output)
+                copies[digest] = (
+                    copy
+                    if isinstance(copy, IndirectObject)
+                    else output._add_object(copy)  # type: ignore # noqa: SLF001 # pylint: disable=W0212
+                )
+            fonts[NameObject(name)] = copies[digest]
+
+    if fonts:
+        output.root_object[NameObject(AcroForm)] = DictionaryObject(
+            {
+                NameObject(Fields): ArrayObject(),
+                NameObject(DR): DictionaryObject({NameObject(Font): fonts}),
+            }
+        )
+
+
 def merge_pdfs(pdf_list: list[bytes]) -> bytes:
     """
     Merges a list of PDF byte streams into a single PDF byte stream.
@@ -367,7 +481,8 @@ def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
     This function takes two PDF files as byte streams, merges them, and returns the result as a single PDF byte stream.
     It handles the merging of pages from both PDFs and also attempts to preserve form field widgets from both input PDFs
     in the final merged PDF. The annotations are cloned with `clone_page_annotations`, so their page
-    references point at the merged pages, and added to the output pages.
+    references point at the merged pages, and added to the output pages. The font resources of both
+    AcroForms are kept, as `_copy_form_fonts` describes.
 
     Args:
         pdf (bytes): The first PDF file as a byte stream.
@@ -392,6 +507,7 @@ def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
     merged_no_widgets = PdfReader(BytesIO(remove_all_widgets(result.read())))
     output = PdfWriter()
     output.append(merged_no_widgets)
+    _copy_form_fonts((pdf_file, other_file), output)
 
     widgets_to_copy = {}
     for offset, source in ((0, pdf_file), (len(pdf_file.pages), other_file)):
