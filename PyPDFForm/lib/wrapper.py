@@ -260,6 +260,7 @@ class PdfWrapper:
         self._available_fonts_loaded = None  # for lazy loading fonts
         self._font_register_events = []  # for drawing, font lookups, and new wrappers
         self._fonts_without_metrics = {}  # resource name to TTF, for read()
+        self._font_resources = {}  # registered name and TTF to resource name
         self._merged_fonts = {}  # fonts a merged PDF has, for register_font
         self._key_update_tracker = {}  # new key to old key, for renamed widgets
         self._keys_to_update = []  # for bulk update keys
@@ -322,11 +323,8 @@ class PdfWrapper:
             **{each[0]: getattr(self, each[0], each[1]) for each in self.USER_PARAMS},
         )
 
-        # inherit fonts; a name registered twice is its last font
-        result._merged_fonts = {
-            (name, ttf_stream): self._available_fonts[name]
-            for name, ttf_stream in dict(self._font_register_events).items()
-        }
+        # inherit fonts
+        result._merged_fonts = self._font_resources
         for event in self._font_register_events:
             result.register_font(event[0], event[1])
         result._merged_fonts = {}
@@ -392,6 +390,7 @@ class PdfWrapper:
         result._available_fonts_loaded = self._available_fonts_loaded
         result._font_register_events = list(self._font_register_events)
         result._fonts_without_metrics = dict(self._fonts_without_metrics)
+        result._font_resources = dict(self._font_resources)
         result._keys_to_update = list(self._keys_to_update)
 
         return result
@@ -2041,6 +2040,7 @@ class PdfWrapper:
                     self._fonts_without_metrics[new_font_name] = ttf_file
             self._available_fonts[font_name] = new_font_name
             self._font_register_events.append((font_name, ttf_file))
+            self._font_resources[(font_name, ttf_file)] = new_font_name
 
         return self
 

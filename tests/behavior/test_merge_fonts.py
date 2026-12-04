@@ -248,20 +248,116 @@ def test_merge_document_default_with_parent_cycle(form):
     assert merged.widgets["field_1"].font == "/F2"
 
 
-def test_merge_missing_font(form):
-    # a name such as /F1 that isn't a font doesn't become another input's font
-    missing = PdfWrapper(set_default_appearance(text_fields(["a"]), "a", "/F1 9 Tf"))
-    for pdfs, expected in (
-        ([form("Bold"), missing], ["Bold", None]),
-        ([missing, form("Bold")], [None, "Bold"]),
-        ([missing, form("Bold"), missing], [None, "Bold", None]),
-    ):
-        assert get_used_fonts(PdfArray(pdfs).merge().pdf.read()) == expected
+def rename(old, new):
+    # renames a font of a form, and the fields that use it
+    def change(pdf):
+        fonts = pdf.Root.AcroForm.DR.Font
+        font = fonts[Name(old)]
+        del fonts[Name(old)]
+        fonts[Name(new)] = font
+        for annot in pdf.pages[0].Annots:
+            annot.DA = String(str(annot.DA).replace(old, new))
 
-    # another name says which font it is
-    missing = PdfWrapper(set_default_appearance(text_fields(["a"]), "a", "/Arial 9 Tf"))
-    output = PdfArray([missing, form("Bold")]).merge().pdf.read()
-    assert get_used_names(output) == ["/Arial", "/F1"]
+    return change
+
+
+@pytest.mark.parametrize("name", ["/F1", "/Arial", "/Helv", "/TiRo"])
+def test_merge_missing_font(form, font_samples, name):
+    # a name that isn't a font doesn't become another input's font
+    missing = text_fields(["a"])
+    missing = PdfWrapper(set_default_appearance(missing, "a", f"{name} 9 Tf"))
+    bold = PdfWrapper(edit(form("Bold").read(), rename("/F1", name)))
+    for pdfs, expected in (
+        ([bold, missing], ["Bold", None]),
+        ([missing, bold], [None, "Bold"]),
+        ([missing, bold, missing, missing], [None, "Bold", None, None]),
+        ([bold, missing, missing], ["Bold", None, None]),
+    ):
+        merged = PdfArray(pdfs).merge().pdf
+        assert get_used_fonts(merged.read()) == expected
+
+    # nor a font registered later
+    path = os.path.join(font_samples, "LiberationSerif-Italic.ttf")
+    merged.register_font("Italic", path)
+    assert get_used_fonts(merged.read()) == expected
+
+
+def test_merge_missing_helvetica(template_stream):
+    # created fields use /Helv, which a PDF without fonts doesn't have
+    created = PdfWrapper(text_fields(["a"]))
+    template = PdfWrapper(template_stream)
+    for pdfs, page in (([created, template], 0), ([template, created], -1)):
+        output = PdfArray(pdfs).merge().pdf.read()
+        assert get_fonts(output) == get_fonts(template_stream)
+        with Pdf.open(BytesIO(output)) as pdf:
+            assert str(pdf.pages[page].Annots[0].DA).startswith("/Helv ")
+
+
+def test_merge_missing_helvetica_among_three(form, template_stream):
+    # the second input's /Helv is the standard one, and the third's isn't
+    created = PdfWrapper(text_fields(["a"]))
+    bold = PdfWrapper(edit(form("Bold").read(), rename("/F1", "/Helv")))
+    output = PdfArray([created, PdfWrapper(template_stream), bold]).merge().pdf.read()
+
+    assert get_fonts(output) == {
+        **get_fonts(template_stream),
+        "/F1": "LiberationSerif-Bold",
+    }
+    assert get_used_names(output)[-1] == "/F1"
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        (b"/My#20Bold", "/My#20Bold"),
+        # a default appearance can't have this name, so a new one is used
+        (b"/My#00Bold", "/F2"),
+    ],
+)
+def test_merge_reuse_font_name(form, name, expected):
+    # the second input's font has a name in the first one
+    first = edit(form("Regular", "Bold").read(), rename("/F2", "/SecondOne"))
+    first = PdfWrapper(first.replace(b"/SecondOne", name))
+    output = PdfArray([first, form("Bold")]).merge().pdf.read()
+
+    assert get_used_names(output)[-1] == expected
+    assert count_font_files(output) == 2
+
+
+def test_merge_rename_font_with_encoded_name(form):
+    # a name that isn't UTF-8, which pypdf decodes as GBK
+    def change(pdf):
+        pdf.pages[0].Annots[0].DA = String("/#BA#DA 12 Tf 0 g")
+
+    pdfs = [
+        PdfWrapper(edit(form(style).read().replace(b"/F1 ", b"/#BA#DA "), change))
+        for style in ("Regular", "Bold")
+    ]
+    output = PdfArray(pdfs).merge().pdf.read()
+
+    assert get_used_names(output)[1] == "/F1"
+    assert get_fonts(output)["/F1"] == "LiberationSerif-Bold"
+
+
+def test_merge_superseded_registration(form, font_samples):
+    first = PdfWrapper(text_fields(["a"]))
+    for style in ("Bold", "Regular"):
+        first.register_font(
+            "same", os.path.join(font_samples, f"LiberationSerif-{style}.ttf")
+        )
+    first.widgets["a"].font = "same"
+    missing = text_fields(["a"])
+    missing = PdfWrapper(set_default_appearance(missing, "a", "/F1 9 Tf"))
+    merged = PdfArray([first, missing]).merge().pdf
+
+    # each font is registered again without embedding it
+    assert get_fonts(merged.read()) == get_fonts(first.read())
+    assert get_used_fonts(merged.read()) == ["Regular", None]
+    # also when the copy of a wrapper is merged
+    copy = PdfArray([first]).merge().pdf
+    assert get_fonts(PdfArray([copy, missing]).merge().pdf.read()) == get_fonts(
+        first.read()
+    )
 
 
 @pytest.mark.parametrize(
@@ -269,9 +365,10 @@ def test_merge_missing_font(form):
     [
         # bytes that pypdf can't read as text
         (b"/F1 12 Tf\x00 0 g", "/F2"),
-        # an escaped name, and one without a slash
+        # an escaped name
         ("/#461 12 Tf 0 g", "/F2"),
-        ("F1 12 Tf 0 g", "/F2"),
+        # a font written without a slash isn't a name, so it is left as it is
+        ("F1 12 Tf 0 g", "F1"),
         # a font operator that can't be read is left as it is
         ("/F1 Tf /F1 12 Tf 0 g", "/F1"),
     ],
