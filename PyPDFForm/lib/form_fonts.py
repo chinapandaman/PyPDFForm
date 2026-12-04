@@ -133,7 +133,7 @@ class FontNames:
             KeptFonts: The fonts that were renamed, and whether the PDF
                 changed.
         """
-        changed = _write_document_defaults(writer, writer)
+        changed = _write_document_default(_get_document_default(writer), writer)
         used = _get_used_fonts(writer)
         fonts = {
             name: _NamedFont(get_content_digest(font), _is_helvetica(font.get_object()))
@@ -274,7 +274,8 @@ class PageFonts:
             Set[str]: The names of the registered fonts and the fonts that the
                 page's fields and annotations use.
         """
-        _write_document_defaults(reader, writer, text_only=True)
+        default = _get_document_default(reader)
+        _write_document_default(default, writer, text_only=True)
         names = set(self.registered)
         for page in writer.pages:
             for each in get_array(page, Annots):
@@ -333,23 +334,37 @@ def _shows_text(widget: DictionaryObject) -> bool:
     return field_type != Sig
 
 
-def _write_document_defaults(
-    source: PdfReader | PdfWriter, writer: PdfWriter, text_only: bool = False
-) -> bool:
+def _get_document_default(pdf: PdfReader | PdfWriter) -> object:
     """
-    Writes an AcroForm's `/DA` to the fields that use it.
+    Gets the AcroForm's `/DA`, the default appearance of the document.
 
     Args:
-        source (PdfReader | PdfWriter): The PDF with the AcroForm.
-        writer (PdfWriter): The PDF with the fields, which can be `source`.
+        pdf (PdfReader | PdfWriter): The PDF.
+
+    Returns:
+        object: The `/DA` value, or None when the PDF has none.
+    """
+    acroform = get_dictionary(pdf.root_object, AcroForm)
+    return get_entry(acroform, DA) if acroform is not None else None
+
+
+def _write_document_default(
+    default: object, writer: PdfWriter, text_only: bool = False
+) -> bool:
+    """
+    Writes the document's default appearance to the fields that use it.
+
+    Args:
+        default (object): The AcroForm's `/DA` value, as
+            `_get_document_default` gets it. One that isn't a string is left
+            out.
+        writer (PdfWriter): The PDF with the fields.
         text_only (bool): Whether to leave out fields that don't show text, such
             as checkboxes. Defaults to False.
 
     Returns:
         bool: Whether a field got it.
     """
-    acroform = get_dictionary(source.root_object, AcroForm)
-    default = get_entry(acroform, DA) if acroform is not None else None
     result = False
     if isinstance(default, (TextStringObject, ByteStringObject)):
         for widget in get_page_widgets(writer.pages):

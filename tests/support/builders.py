@@ -448,6 +448,29 @@ def with_names_of_same_text(stream, change=None):
     return stream.replace(b"/GBK123", b"/#BA#DA").replace(b"/UTF8_1234", b"/#E9#BB#91")
 
 
+def with_document_default(first_field, font_path, values=None, change=None):
+    # a page with "first_field" and a page with a text field, which both use
+    # the AcroForm's /DA, "/F1 12 Tf 0 g", with the font at "font_path"
+    # registered as /F1; "values" fills the form, and "change" edits it last
+    form = PdfWrapper(BlankPage() * 2).bulk_create_fields(
+        [first_field, Fields.TextField("text", 2, 100, 100)]
+    )
+    form.register_font("Bold", font_path)
+    if values:
+        form.fill(values)
+
+    def edit(pdf):
+        pdf.Root.AcroForm.DA = String("/F1 12 Tf 0 g")
+        for page in pdf.pages:
+            for annot in page.Annots:
+                if "/DA" in annot:
+                    del annot.DA
+        if change:
+            change(pdf)
+
+    return edit_pdf(form.read(), edit)
+
+
 def with_null_default_appearance(stream, acroform_null):
     # the field's /DA is null, and the AcroForm's too if acroform_null
     writer = PdfWriter(BytesIO(stream))

@@ -324,7 +324,9 @@ def get_page_streams(
             for name, font in get_form_fonts(reader).items():
                 if name in names:
                     path = f"{AcroForm}{DR}{Font}{name}"
-                    plan.guard(cast(Any, font.get_object()), path, index + 1)
+                    plan.guard(
+                        cast(DictionaryObject, font.get_object()), path, index + 1
+                    )
             _copy_form_fonts([reader], writer, names)
 
         with BytesIO() as f:

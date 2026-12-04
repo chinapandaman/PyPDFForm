@@ -19,6 +19,7 @@ from tests.support.builders import (
     edit_pdf,
     set_default_appearance,
     text_fields,
+    with_document_default,
     with_names_of_same_text,
 )
 from tests.support.checks import (
@@ -101,12 +102,11 @@ def test_pages_keep_registered_fonts(pdf_samples, font_samples):
 
 def test_pages_keep_missing_font(font_samples, font_form):
     # a name that isn't a font doesn't become a font of the page
-    stream = font_form("Bold", "Regular").read()
-    stream = edit_pdf(
-        stream,
-        lambda pdf: pdf.pages[0].Annots[1].__setattr__("DA", String("/F9 9 Tf")),
-    )
-    page = PdfWrapper(stream).pages[0]
+    def change(pdf):
+        # the second field names a font that the form doesn't have
+        pdf.pages[0].Annots[1].DA = String("/F9 9 Tf")
+
+    page = PdfWrapper(edit_pdf(font_form("Bold", "Regular").read(), change)).pages[0]
 
     assert get_font_resources(page.read()) == {"/F1": "LiberationSerif-Bold"}
     assert get_used_fonts(page.read()) == ["Bold", None]
@@ -148,18 +148,8 @@ def test_pages_keep_font_of_document_default(font_form):
     ],
 )
 def test_pages_keep_font_of_document_default_for_text(font_samples, field, expected):
-    # the second page's field uses the document default
-    def change(pdf):
-        pdf.Root.AcroForm.DA = String("/F1 12 Tf 0 g")
-        for annot in (annot for page in pdf.pages for annot in page.Annots):
-            if "/DA" in annot:
-                del annot.DA
-
-    form = PdfWrapper(BlankPage() * 2).bulk_create_fields(
-        [field, Fields.TextField("text", 2, 100, 100)]
-    )
     path = os.path.join(font_samples, "LiberationSerif-Bold.ttf")
-    form = PdfWrapper(edit_pdf(form.register_font("Bold", path).read(), change))
+    form = PdfWrapper(with_document_default(field, path))
 
     first, second = form.pages
     assert set(get_font_resources(first.read())) == expected
@@ -170,21 +160,9 @@ def test_pages_keep_font_of_document_default_for_text(font_samples, field, expec
 @pytest.mark.parametrize("merged", [False, True])
 def test_pages_exclude_font_of_checkbox(font_samples, merged):
     # the text field uses the document default, and the checkbox has none
-    def change(pdf):
-        pdf.Root.AcroForm.DA = String("/F1 12 Tf 0 g")
-        for page in pdf.pages:
-            if "/DA" in page.Annots[0]:
-                del page.Annots[0].DA
-
-    form = PdfWrapper(BlankPage() * 2).bulk_create_fields(
-        [
-            Fields.CheckBoxField("check", 1, 100, 100),
-            Fields.TextField("text", 2, 100, 100),
-        ]
-    )
     path = os.path.join(font_samples, "LiberationSerif-Bold.ttf")
-    stream = form.register_font("Bold", path).fill({"check": True}).read()
-    stream = edit_pdf(stream, change)
+    checkbox = Fields.CheckBoxField("check", 1, 100, 100)
+    stream = with_document_default(checkbox, path, {"check": True})
     if merged:
         # merging gives the checkbox the document default as its own /DA
         stream = (
@@ -215,13 +193,11 @@ def test_pages_exclude_font_of_checkbox(font_samples, merged):
     ],
 )
 def test_pages_find_fields_without_text(font_samples, field, expected):
-    # the first page's widget uses the document default, as the second page's
-    # text field does
+    # the first page's widget becomes "field", and uses the document default,
+    # as the second page's text field does
     def change(pdf):
-        pdf.Root.AcroForm.DA = String("/F1 12 Tf 0 g")
-        del pdf.pages[1].Annots[0].DA
         widget = pdf.pages[0].Annots[0]
-        for key in ("/DA", "/AS", "/FT", "/Ff", "/V", "/T"):
+        for key in ("/AS", "/FT", "/Ff", "/V", "/T"):
             if key in widget:
                 del widget[key]
         widget.AP = Dictionary(N=pdf.make_stream(b""))
@@ -240,13 +216,9 @@ def test_pages_find_fields_without_text(font_samples, field, expected):
         else:
             widget.T = String("widget")
 
-    form = PdfWrapper(BlankPage() * 2).bulk_create_fields(
-        [Fields.TextField("first", 1, 100, 100), Fields.TextField("text", 2, 100, 100)]
-    )
     path = os.path.join(font_samples, "LiberationSerif-Bold.ttf")
-    form = PdfWrapper(edit_pdf(form.register_font("Bold", path).read(), change))
-
-    pages = form.pages
+    first = Fields.TextField("first", 1, 100, 100)
+    pages = PdfWrapper(with_document_default(first, path, change=change)).pages
     assert set(get_font_resources(pages[0].read())) == expected
     assert get_font_resources(pages[1].read()) == {"/F1": "LiberationSerif-Bold"}
 
