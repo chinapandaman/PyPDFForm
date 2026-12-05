@@ -44,7 +44,6 @@ from pypdf.generic import (
     DictionaryObject,
     NameObject,
     TextStringObject,
-    encode_pdfdocencoding,
 )
 
 from .constants import (
@@ -64,7 +63,7 @@ from .constants import (
     FontDescriptor,
     Sig,
 )
-from .default_appearance import change_font, read_default_appearance
+from .default_appearance import change_font, get_name_bytes, read_default_appearance
 from .field_tree import get_fields, get_page_widgets, is_widget_annotation
 from .patterns import check_field_flag, resolve_inherited_entry
 from .utils import (
@@ -499,14 +498,9 @@ def _read_font_name(default_appearance: object) -> Optional[str]:
     if text is None or not text.startswith("/"):
         return None
 
-    if isinstance(default_appearance, bytes):
-        name = text.encode("latin-1")
-    else:
-        try:
-            name = encode_pdfdocencoding(text)
-        except UnicodeEncodeError:
-            name = text.encode("utf-8", "replace")
-    return NameObject.unnumber(name).decode("utf-8", "surrogateescape")
+    # the same bytes that renaming compares names by
+    name = get_name_bytes(default_appearance, text)
+    return name.decode("utf-8", "surrogateescape")
 
 
 def _rename(

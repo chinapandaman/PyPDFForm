@@ -36,7 +36,7 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import List, NamedTuple, Optional
 
-from pypdf.generic import NameObject
+from pypdf.generic import NameObject, encode_pdfdocencoding
 
 from .errors import InvalidInputValueError, UnsupportedFeatureValueError
 
@@ -419,6 +419,7 @@ def _get_font_operations(
     operations: List[_Operation],
     change: str,
     relaxed: bool = False,
+    value: object = None,
 ) -> List[_Operation]:
     """
     Gets the `Tf` operations of a default appearance string.
@@ -434,6 +435,9 @@ def _get_font_operations(
             last `Tf`, so renaming them keeps it on the same font. Sizes can be
             any operand. `Tf` operations that name other fonts, or that are
             broken, are left out. Defaults to False.
+        value (object): The resolved `/DA` value that the string was read
+            from. With `relaxed`, names are compared by their bytes, as
+            `get_name_bytes` gives them for this value. Defaults to None.
 
     Returns:
         List[_Operation]: The `Tf` operations, each with a font and a size.
@@ -464,39 +468,64 @@ def _get_font_operations(
             raise UnsupportedFeatureValueError(msg)
 
     if relaxed:
-        font = _get_font_name(default_appearance, result[0])
+        font = _get_font_name(value, default_appearance, result[0])
         result = [
             each
             for each in operations
             if each.operator == _FONT_OPERATOR
             and _has_font_and_size(each, relaxed)
-            and _get_font_name(default_appearance, each) == font
+            and _get_font_name(value, default_appearance, each) == font
         ]
 
     return result
 
 
-def _get_font_name(default_appearance: str, operation: _Operation) -> bytes:
+def _get_font_name(value: object, text: str, operation: _Operation) -> bytes:
     """
     Gets the font name of a `Tf` operation, to compare it with another one.
 
-    Escapes such as `#31` are decoded, so `/F1` and `/F#31` are the same
-    font.
-
     Args:
-        default_appearance (str): The `/DA` string.
+        value (object): The resolved `/DA` value.
+        text (str): The `/DA` string, as `_decode` reads the value.
         operation (_Operation): A `Tf` operation with a font.
 
     Returns:
-        bytes: The font name.
+        bytes: The font name, as `get_name_bytes` gives it.
     """
     font = operation.operands[0]
-    text = default_appearance[font.start : font.end]
-    try:
-        name = text.encode("latin-1")
-    except UnicodeEncodeError:
-        name = text.encode("utf-8", "surrogatepass")
-    return NameObject.unnumber(name)
+    return get_name_bytes(value, text[font.start : font.end])
+
+
+def get_name_bytes(default_appearance: object, name: str) -> bytes:
+    """
+    Gets the bytes of a name read from a default appearance.
+
+    Viewers compare names by these bytes. Escapes such as `#31` are decoded,
+    so `/F1` and `/F#31` give the same bytes.
+
+    The name is turned back into the bytes of the PDF string it came from:
+
+    - A byte string was read as Latin-1, so it is encoded as Latin-1.
+    - pypdf reads a text string in PDFDocEncoding, so it is encoded that way.
+      If it has characters that PDFDocEncoding doesn't have, which happens
+      when pypdf read it as UTF-16, it is encoded as UTF-8.
+
+    Args:
+        default_appearance (object): The resolved `/DA` value that the name
+            was read from.
+        name (str): The name, as it is written in the `/DA`, such as `/F#31`.
+
+    Returns:
+        bytes: The name's bytes, such as `/F1`.
+    """
+    if isinstance(default_appearance, bytes):
+        result = name.encode("latin-1")
+    else:
+        try:
+            result = encode_pdfdocencoding(name)
+        except UnicodeEncodeError:
+            result = name.encode("utf-8", "replace")
+    return NameObject.unnumber(result)
 
 
 def _replace(default_appearance: str, replacements: List[tuple]) -> str:
@@ -612,7 +641,9 @@ def _replace_font_operands(
         change,
         lambda text, operations: [
             (each.operands[index].start, each.operands[index].end, replacement)
-            for each in _get_font_operations(text, operations, change, relaxed)
+            for each in _get_font_operations(
+                text, operations, change, relaxed, default_appearance
+            )
         ],
         relaxed,
     )

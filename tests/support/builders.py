@@ -437,6 +437,19 @@ def rename_font(old, new):
     return change
 
 
+def rename_font_with_bytes(name, default_appearance):
+    # for edit_pdf: renames the form's /F1 to "name", such as "/Fà", which
+    # pikepdf writes as UTF-8 with escapes, and sets the first widget's /DA to
+    # the bytes "default_appearance", exactly as given
+    def change(pdf):
+        fonts = pdf.Root.AcroForm.DR.Font
+        fonts[Name(name)] = fonts["/F1"]
+        del fonts["/F1"]
+        pdf.pages[0].Annots[0].DA = String(default_appearance)
+
+    return change
+
+
 def with_names_of_same_text(stream, change=None):
     # renames /F1 to /GBK123 and /F2 to /UTF8_1234, calls "change", and then
     # writes both names as bytes that pypdf reads as the same text, which are

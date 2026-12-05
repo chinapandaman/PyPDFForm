@@ -28,6 +28,7 @@ from tests.support.builders import (
     edit_pdf,
     hide_target_form,
     javascript,
+    rename_font_with_bytes,
     set_default_appearance,
     set_flags,
     text_fields,
@@ -750,6 +751,36 @@ def test_ppf_2210_merge_keeps_font_property(font_form):
     # the field's font is still Italic, before and after the PDF is reopened
     for pdf in (merged, PdfWrapper(merged.read())):
         assert fonts[pdf.widgets["field_0-1"].font] == "LiberationSerif-Italic"
+
+
+@pytest.mark.parametrize(
+    "default_appearance",
+    [
+        b"/F\xc3\xa0 12 Tf q /F#C3#A0 18 Tf Q 0 g",
+        b"/F#C3#A0 12 Tf q /F\xc3\xa0 18 Tf Q 0 g",
+    ],
+    ids=["raw-first", "escaped-first"],
+)
+def test_ppf_2210_merge_renames_font_written_two_ways(font_form, default_appearance):
+    # both forms name their font /Fà, which the PDF writes as /F#C3#A0. The
+    # Italic field names it twice: once with escapes, and once with the raw
+    # UTF-8 bytes, which pypdf reads in PDFDocEncoding as /FÃ€
+    bold = edit_pdf(
+        font_form("Bold").read(),
+        rename_font_with_bytes("/Fà", b"/F#C3#A0 12 Tf 0 g"),
+    )
+    italic = edit_pdf(
+        font_form("Italic").read(),
+        rename_font_with_bytes("/Fà", default_appearance),
+    )
+    output = PdfArray([PdfWrapper(bold), PdfWrapper(italic)]).merge().pdf.read()
+
+    # both names get the Italic font's new name, so the font property, which
+    # reads the last Tf, still points to Italic
+    da = b" ".join(split_default_appearances(output)[1])
+    assert da == b"/F1 12 Tf q /F1 18 Tf Q 0 g"
+    font = PdfWrapper(output).widgets["field_0-1"].font
+    assert get_font_resources(output)[font] == "LiberationSerif-Italic"
 
 
 @ppf_2210_default_appearances
