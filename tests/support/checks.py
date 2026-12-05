@@ -608,6 +608,17 @@ def get_used_font_names(stream):
         ]
 
 
+def split_default_appearances(stream):
+    # each widget's own /DA as bytes, in page order, split into the font name
+    # and the rest after it
+    with Pdf.open(BytesIO(stream)) as pdf:
+        return [
+            tuple(bytes(annot.DA).split(b" ", 1))
+            for page in pdf.pages
+            for annot in page.get("/Annots", [])
+        ]
+
+
 def get_used_fonts(stream):
     # the style of each widget's font, or None for a font that is missing;
     # names are compared by the bytes they stand for, as viewers compare them

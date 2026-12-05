@@ -398,6 +398,7 @@ def _rewrite(
     default_appearance: object,
     change: str,
     get_replacements: Callable[[str, List[_Operation]], List[tuple]],
+    ignore_trailing_operands: bool = False,
 ) -> str | bytes:
     """
     Replaces parts of a resolved `/DA` value, keeping its type.
@@ -411,6 +412,9 @@ def _rewrite(
         get_replacements (Callable[[str, List[_Operation]], List[tuple]]):
             Returns the `(start, end, text)` replacements for the `/DA` string
             and its operations.
+        ignore_trailing_operands (bool): Whether to also change a string that
+            ends with extra operands, which are kept as they are. Defaults to
+            False.
 
     Returns:
         str | bytes: The changed `/DA`, as bytes when it was a byte string.
@@ -424,12 +428,17 @@ def _rewrite(
         # malformed PDF data, raised like every other /DA error
         raise UnsupportedFeatureValueError(msg)
 
-    result = _replace(text, get_replacements(text, _parse(text, change)))
+    operations = _parse(text, change, ignore_trailing_operands)
+    result = _replace(text, get_replacements(text, operations))
     return result.encode("latin-1") if isinstance(default_appearance, bytes) else result
 
 
 def _replace_font_operands(
-    default_appearance: object, change: str, index: int, replacement: str
+    default_appearance: object,
+    change: str,
+    index: int,
+    replacement: str,
+    ignore_trailing_operands: bool = False,
 ) -> str | bytes:
     """
     Replaces an operand of every `Tf` operation of a default appearance.
@@ -439,6 +448,9 @@ def _replace_font_operands(
         change (str): What is being changed, such as `font size`, for errors.
         index (int): The operand to replace: 0 for the font, 1 for the size.
         replacement (str): The operand's new text.
+        ignore_trailing_operands (bool): Whether to also change a string that
+            ends with extra operands, as `_rewrite` describes. Defaults to
+            False.
 
     Returns:
         str | bytes: The changed `/DA`, as bytes when it was a byte string.
@@ -454,16 +466,23 @@ def _replace_font_operands(
             (each.operands[index].start, each.operands[index].end, replacement)
             for each in _get_font_operations(text, operations, change)
         ],
+        ignore_trailing_operands,
     )
 
 
-def change_font(default_appearance: object, font: str) -> str | bytes:
+def change_font(
+    default_appearance: object, font: str, ignore_trailing_operands: bool = False
+) -> str | bytes:
     """
     Changes the font of every `Tf` operation of a default appearance.
 
     Args:
         default_appearance (object): The resolved `/DA` value.
         font (str): The font resource name, such as `/F1`.
+        ignore_trailing_operands (bool): Whether to also change a string that
+            ends with extra operands, such as the `0 0` in
+            `/F1 12 Tf 0 g 0 0`. They are kept as they are. Style changes
+            leave this off and reject such a string. Defaults to False.
 
     Returns:
         str | bytes: The changed `/DA`, as bytes when it was a byte string.
@@ -490,7 +509,9 @@ def change_font(default_appearance: object, font: str) -> str | bytes:
         )
         raise InvalidInputValueError(msg)
 
-    return _replace_font_operands(default_appearance, "font", 0, font)
+    return _replace_font_operands(
+        default_appearance, "font", 0, font, ignore_trailing_operands
+    )
 
 
 def change_font_size(default_appearance: object, font_size: float) -> str | bytes:
