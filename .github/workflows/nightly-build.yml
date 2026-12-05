@@ -78,15 +78,69 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build dev image from latest tag
         run: |
-          git checkout $(git describe --tags `git rev-list --tags --max-count=1`)
+          RELEASE_TAG=$(git describe --tags "$(git rev-list --tags --max-count=1)")
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          git checkout "$RELEASE_TAG"
           docker build -t pypdfform-dev .
       - name: Run nightly tests on newest PDF samples
         run: |
           git checkout master
-          CONTAINER_ID=$(docker run -i -d --rm -v ./pdf_samples:/pypdfform/pdf_samples pypdfform-dev)
-          docker exec -i -u 0 $CONTAINER_ID /bin/bash -c "
+          # the image has the latest tag's pdf_samples, and master's are mounted next to them
+          CONTAINER_ID=$(docker run -i -d --rm -v ./pdf_samples:/master_pdf_samples:ro pypdfform-dev)
+          in_container() {
+            docker exec -i -u 0 "$CONTAINER_ID" /bin/bash -c "$1"
+          }
+          last_failed() {
+            docker exec -u 0 "$CONTAINER_ID" cat .pytest_cache/v/cache/lastfailed | jq -r 'keys[]'
+          }
+          in_container "
+            set -e
             rm -rf PyPDFForm
             pip uninstall PyPDFForm -y
             pip install PyPDFForm
-            PYTHONPATH=. pytest -m 'not cli_test'
+            mv pdf_samples release_pdf_samples
+            cp -R /master_pdf_samples pdf_samples
           "
+
+          STATUS=0
+          in_container "PYTHONPATH=. pytest -m 'not cli_test' --cache-clear" || STATUS=$?
+          # pytest exits with 1 only when tests ran and some failed, so any other
+          # failure, such as an interrupted run, isn't retried
+          if [ "$STATUS" -ne 1 ]; then
+            exit "$STATUS"
+          fi
+
+          # An expected PDF regenerated on master after the release by a code
+          # change still fails, since the release makes the old bytes. Rerun the
+          # failed tests on the latest tag's own pdf_samples.
+          FAILED=$(last_failed)
+          if [ -z "$FAILED" ]; then
+            echo "::error::The tests failed on master's PDF samples, but pytest recorded no failed test."
+            exit 1
+          fi
+          echo "Rerunning the tests that failed on master's PDF samples on those of $RELEASE_TAG:"
+          echo "$FAILED"
+          in_container "
+            set -e
+            rm -rf pdf_samples
+            mv release_pdf_samples pdf_samples
+            PYTHONPATH=. pytest -m 'not cli_test' --last-failed --last-failed-no-failures none
+          "
+          # a failed test that the rerun didn't collect stays recorded
+          NOT_RERUN=$(last_failed)
+          if [ -n "$NOT_RERUN" ]; then
+            echo "::error::Some tests that failed on master's PDF samples weren't rerun."
+            echo "$NOT_RERUN"
+            exit 1
+          fi
+
+          echo "::notice::$(echo "$FAILED" | grep -c .) tests passed only on the PDF samples of $RELEASE_TAG. The run summary lists them."
+          {
+            echo "### Tests that passed only on the PDF samples of $RELEASE_TAG"
+            echo
+            echo "These tests failed on the PDF samples of \`master\` and passed on those of $RELEASE_TAG, usually because a change on \`master\` regenerated their expected PDFs after the release. A test whose expected PDFs haven't changed since then may be flaky."
+            echo
+            while read -r TEST; do
+              echo "- \`$TEST\`"
+            done <<< "$FAILED"
+          } >> "$GITHUB_STEP_SUMMARY"

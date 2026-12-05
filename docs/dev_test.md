@@ -166,6 +166,12 @@ To run the tests with the lowest versions locally, install them into a separate 
 uv pip install --resolution=lowest-direct -r pyproject.toml --all-extras
 ```
 
+### Latest release
+
+The nightly build also checks that new dependency versions don't change the PDFs the latest release makes. It installs the release from PyPI with the newest dependency versions and runs the release's tests, except the CLI tests, against `pdf_samples` on `master`. So regenerating expected PDFs on `master` for a new dependency version makes the check pass again without a release.
+
+A change on `master` that regenerates expected PDFs makes them differ from what the release makes. So the tests that fail run again against the release's own `pdf_samples`, and the check passes if they pass there. The run summary lists these tests. If a new dependency version also changes the PDF of such a test, the check fails until the next release.
+
 ## Generate coverage report
 
 To generate a test coverage report, run:
