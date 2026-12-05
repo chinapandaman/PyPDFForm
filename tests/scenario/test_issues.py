@@ -643,6 +643,67 @@ def test_ppf_2207_pages_keep_undecodable_font_with_extra_operands(font_form):
     assert all(rest.endswith(b" 0 0") for _, rest in after)
 
 
+def test_ppf_2210_register_font_skips_name_in_broken_default_appearance(
+    sample_font_stream,
+):
+    # the field's /DA has a "{", but Poppler still uses its /F1, which the
+    # form doesn't have
+    template = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields([Fields.TextField("a", 1, 100, 600)])
+        .read()
+    )
+    form = PdfWrapper(edit_pdf(template, use_font("field", "/F1 12 Tf {0} 0 g")))
+
+    # the new font gets the next name, so /F1 stays missing
+    form.register_font("BoldItalic", sample_font_stream)
+    assert get_font_resources(form.read()) == {"/F2": "LiberationSerif-BoldItalic"}
+
+
+@pytest.mark.parametrize(
+    ("style", "renamed"),
+    [(None, b"/Missing1"), ("Italic", b"/F2")],
+    ids=["missing", "own-font"],
+)
+def test_ppf_2210_merge_keeps_font_in_broken_default_appearance(
+    font_form, style, renamed
+):
+    # the field's /DA has a "{"; its /F1 is missing, or is its own form's
+    # Italic font
+    form = font_form(style) if style else PdfWrapper(text_fields(["field_0"]))
+    field = PdfWrapper(
+        set_default_appearance(form.read(), "field_0", "/F1 12 Tf {0} 0 g")
+    )
+
+    # the other form's /F1 is Bold, and each field keeps its own font
+    bold = font_form("Bold")
+    output = PdfArray([field, bold]).merge().pdf.read()
+    assert get_used_fonts(output) == [style, "Bold"]
+    assert split_default_appearances(output)[0] == (b"/F1", b"12 Tf {0} 0 g")
+
+    # the field comes second, so its /F1 is renamed; the rest of its /DA,
+    # with the "{0}", stays the same
+    output = PdfArray([bold, field]).merge().pdf.read()
+    assert get_used_fonts(output) == ["Bold", style]
+    assert split_default_appearances(output)[1] == (renamed, b"12 Tf {0} 0 g")
+
+
+def test_ppf_2210_pages_keep_font_in_broken_default_appearance(sample_font_stream):
+    # the form's /F1 is a font, and the field's /DA, which has a "{", uses
+    # it; the form is opened again, so the font isn't registered on it
+    template = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields([Fields.TextField("a", 1, 100, 600)])
+        .register_font("BoldItalic", sample_font_stream)
+        .read()
+    )
+    form = PdfWrapper(edit_pdf(template, use_font("field", "/F1 12 Tf {0} 0 g")))
+
+    # the page keeps the font
+    page = form.pages[0].read()
+    assert get_font_resources(page) == {"/F1": "LiberationSerif-BoldItalic"}
+
+
 def test_get_desc_in_schema(issue_pdf_directory):
     obj = PdfWrapper(os.path.join(issue_pdf_directory, "757.pdf"))
 

@@ -8,8 +8,9 @@ import pytest
 from pikepdf import Dictionary, Name, Object, Pdf, String
 from pypdf import PdfReader
 
-from PyPDFForm import PdfWrapper
+from PyPDFForm import PdfWrapper, UnsupportedFeatureError
 from PyPDFForm.lib import wrapper
+from PyPDFForm.lib.default_appearance import change_font, read_default_appearance
 from tests.support.builders import (
     CHOSEN_DA,
     OTHER_DA,
@@ -295,6 +296,46 @@ def test_read_default_appearance(template_stream, default_appearance, expected):
     widget = PdfWrapper(stream).widgets["test"]
 
     assert (widget.font, widget.font_size, widget.font_color) == expected
+
+
+@pytest.mark.parametrize(
+    ("default_appearance", "expected"),
+    [
+        # extra operands at the end
+        ("/F1 12 Tf 0 g 0 0", "/F1"),
+        # characters that can't start a token are skipped
+        ("/F1 12 Tf {0} 0 g", "/F1"),
+        ("/F1 12 Tf 0 g {", "/F1"),
+        ("/F1 12 Tf { 0 g", "/F1"),
+        ("/F1 12 Tf } 0 g", "/F1"),
+        ("/F1 12 Tf x) 0 g", "/F1"),
+        ("/F1 12 Tf > 0 g", "/F1"),
+        ("/F1 12 Tf <4G> 0 g", "/F1"),
+        # a closing bracket with nothing to close is skipped too
+        ("/F1 12 Tf 2] 0 d", "/F1"),
+        # a Tf uses the two operands just before it
+        ("{0} /F1 12 Tf 0 g", "/F1"),
+        # a string, array, or dictionary that never closes can't be read
+        ("/F1 12 Tf (x 0 g", None),
+        ("/F1 12 Tf [2 3 0 d", None),
+        ("/F1 12 Tf <</A 1 0 g", None),
+        # a Tf still needs a font and a size
+        ("/F1 Tf {0} 0 g", None),
+    ],
+)
+def test_read_font_relaxed(default_appearance, expected):
+    # style changes read each of these strictly, and find no font
+    assert read_default_appearance(default_appearance).font is None
+    assert read_default_appearance(default_appearance, relaxed=True).font == expected
+
+    # renaming the font changes only its name
+    if expected is None:
+        with pytest.raises(UnsupportedFeatureError):
+            change_font(default_appearance, "/F2", relaxed=True)
+    else:
+        assert change_font(
+            default_appearance, "/F2", relaxed=True
+        ) == default_appearance.replace("/F1", "/F2")
 
 
 def test_default_appearance_in_any_decimal_context(template_stream):
