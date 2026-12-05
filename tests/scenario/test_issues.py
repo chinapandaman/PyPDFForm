@@ -1750,14 +1750,17 @@ def test_ppf_2216_renaming_form_fonts_keeps_names_that_unread_content_can_use():
 # an inline image that qpdf can't be sure where it ends, since it doesn't
 # decode DCT
 DCT_IMAGE = b"BI /W 1 /H 1 /CS /G /BPC 8 /F /DCT ID \xff\xd8\xff\xd9 EI"
+# the 52 samples of an inline image, which have EI, and then a color space's
+# name that isn't UTF-8, in cs; qpdf ends the image's data at that EI, and a
+# viewer reads all 52 samples before it looks for EI
+FALSE_EI_SAMPLES = b"abc EI /F#BA#DAabc cs 0 g 0 0 m 1 1 l S abcdefghi012"
 
 
 def test_ppf_2216_renaming_keeps_unread_content_of_other_pages():
     # the first page draws only an inline image, whose 52 samples have EI,
     # and then a color space's name that isn't UTF-8, in cs; the second page
     # has the color space and uses it
-    samples = b"abc EI /F#BA#DAabc cs 0 g 0 0 m 1 1 l S abcdefghi012"
-    image = b"BI /W 52 /H 1 /CS /G /BPC 8 ID " + samples + b" EI"
+    image = b"BI /W 52 /H 1 /CS /G /BPC 8 ID " + FALSE_EI_SAMPLES + b" EI"
 
     def change(pdf):
         first, second = pdf.pages
@@ -1865,11 +1868,10 @@ def test_ppf_2216_renaming_keeps_samples_of_inline_images():
     # an inline image's 52 samples have EI, and then the name of the page's
     # color space, in cs, which isn't UTF-8; qpdf ends the image's data at
     # that EI, and a viewer reads all 52 samples before it looks for EI
-    samples = b"abc EI /F#BA#DAabc cs 0 g 0 0 m 1 1 l S abcdefghi012"
-    assert len(samples) == 52
+    assert len(FALSE_EI_SAMPLES) == 52
     content = (
         b"/Alias1 cs 0 sc 0 0 10 10 re f BI /W 52 /H 1 /CS /G /BPC 8 ID "
-        + samples
+        + FALSE_EI_SAMPLES
         + b" EI"
     )
     change = add_content("page", content, make_resource("/ColorSpace"))
@@ -2104,7 +2106,7 @@ def test_ppf_2216_renaming_keeps_encryption(revision):
     stream = with_raw_names(
         PdfWrapper(BlankPage()).read(), change, {"/Alias1": GBK_NAME}
     )
-    with pikepdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
+    with pikepdf.Pdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
         pdf.save(
             f,
             encryption=pikepdf.Encryption(
@@ -2121,8 +2123,8 @@ def test_ppf_2216_renaming_keeps_encryption(revision):
     output = PdfWrapper(stream).read()
     assert get_resource_uses(output) == [("page", "/Font", b"/F1", True)]
     with (
-        pikepdf.open(BytesIO(stream)) as before,
-        pikepdf.open(BytesIO(output)) as after,
+        pikepdf.Pdf.open(BytesIO(stream)) as before,
+        pikepdf.Pdf.open(BytesIO(output)) as after,
     ):
         assert after.is_encrypted
         assert revision == after.encryption.R

@@ -356,14 +356,6 @@ class ContentNames:
     content of pages, form XObjects, the appearance streams and icons of
     annotations, tiling patterns, the glyphs of Type 3 fonts, and the groups of
     soft masks.
-
-    Attributes:
-        scopes (List[Tuple[Optional[Dictionary], List[Stream]]]): Each content
-            stream: the resource dictionary its names are looked up in, if it
-            has one, and its streams, in order. A page's content can be
-            several streams, and an operator can be in another stream than its
-            operands. A stream can be used with several resource
-            dictionaries.
     """
 
     def __init__(self, pdf: Pdf) -> None:
@@ -386,7 +378,12 @@ class ContentNames:
             for scope in page.content_scopes()
         ]
         scopes = [scope for _, scope in found]
-        self.scopes: List[Tuple[Optional[Dictionary], List[Stream]]] = [
+        # each content stream: the resource dictionary its names are looked up
+        # in, if it has one, and its streams, in order; a page's content can
+        # be several streams, and an operator can be in another stream than
+        # its operands, and a stream can be used with several resource
+        # dictionaries
+        self._scopes: List[Tuple[Optional[Dictionary], List[Stream]]] = [
             (scope.resources, _get_streams(scope.content)) for scope in scopes
         ]
         # the number of the page of each content stream, and whether it is
@@ -395,7 +392,7 @@ class ContentNames:
         self._is_page = [scope.kind == "page" for scope in scopes]
         # the order of streams of each content stream
         self._keys: List[_Key] = [
-            tuple(stream.objgen for stream in streams) for _, streams in self.scopes
+            tuple(stream.objgen for stream in streams) for _, streams in self._scopes
         ]
         # the pages whose content each order of streams is, which can be given
         # copies of streams, and the orders of other content streams
@@ -436,7 +433,7 @@ class ContentNames:
                 `/Font`, in the order they are found.
         """
         result: Dict[str, List[str]] = {kind: [] for kind in RESOURCE_NAME_PREFIXES}
-        for resources, _ in self.scopes:
+        for resources, _ in self._scopes:
             for kind, entries in _get_entries(resources):
                 for name in entries:
                     if (
@@ -473,7 +470,7 @@ class ContentNames:
         """
         found: Dict[_Key, Optional[Dict[str, Set[str]]]] = {}
         with Pdf.new() as scratch:
-            for (_, streams), key in zip(self.scopes, self._keys, strict=True):
+            for (_, streams), key in zip(self._scopes, self._keys, strict=True):
                 if key not in found:
                     found[key] = self._find(scratch, key, streams)
                 used = found[key]
@@ -494,7 +491,7 @@ class ContentNames:
         self._kept = {
             (kind, name)
             for index, ((resources, _), number) in enumerate(
-                zip(self.scopes, self._page_numbers, strict=True)
+                zip(self._scopes, self._page_numbers, strict=True)
             )
             if index in unread or number in pages
             for kind, entries in _get_entries(resources)
@@ -571,7 +568,9 @@ class ContentNames:
             Set[int]: The indexes of the content streams.
         """
         spaces: Dict[int, Dict[str, List[object]]] = {}
-        for (resources, _), number in zip(self.scopes, self._page_numbers, strict=True):
+        for (resources, _), number in zip(
+            self._scopes, self._page_numbers, strict=True
+        ):
             entries = dict(_get_entries(resources)).get(ColorSpace)
             for name, space in entries.items() if entries is not None else ():
                 spaces.setdefault(number, {}).setdefault(name, []).append(space)
@@ -618,7 +617,7 @@ class ContentNames:
         # the names on each page
         pages: Dict[int, Set[str]] = {}
         for (resources, _), number, used in zip(
-            self.scopes, self._page_numbers, self._used, strict=True
+            self._scopes, self._page_numbers, self._used, strict=True
         ):
             names = pages.setdefault(number, set())
             entries = dict(_get_entries(resources)).get(kind)
@@ -662,7 +661,7 @@ class ContentNames:
             }
             for kind, each in renamed.items()
         }
-        for resources, _ in self.scopes:
+        for resources, _ in self._scopes:
             for kind, entries in _get_entries(resources):
                 for name, new_name in renamed[kind].items():
                     # several content streams can use one dictionary

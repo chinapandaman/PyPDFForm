@@ -654,8 +654,8 @@ def _get_acroform_fonts(file: Pdf) -> Dict[str, object]:
         file (Pdf): The PDF, as pikepdf reads it.
 
     Returns:
-        Dict[str, object]: Each font by its name, as pikepdf reads it, or none
-            when the AcroForm has no fonts.
+        Dict[str, object]: Each font by its name, as pikepdf reads it, or an
+            empty dictionary when the AcroForm has no fonts.
     """
     acroform = _get(file.Root, AcroForm)
     resources = _get(acroform, DR) if isinstance(acroform, Dictionary) else None
