@@ -471,6 +471,31 @@ def with_document_default(first_field, font_path, values=None, change=None):
     return edit_pdf(form.read(), edit)
 
 
+def use_missing_font(where):
+    # for edit_pdf: uses /F1, which the form doesn't have, in one place: the
+    # first widget's own /DA ("field"), the AcroForm's /DA after removing the
+    # widget's ("document"), or the /DA of a new free text note ("note")
+    def change(pdf):
+        default_appearance = String("/F1 12 Tf 0 g")
+        widget = pdf.pages[0].Annots[0]
+        if where == "field":
+            widget.DA = default_appearance
+        elif where == "document":
+            del widget.DA
+            pdf.Root.AcroForm.DA = default_appearance
+        else:
+            note = Dictionary(
+                Type=Name.Annot,
+                Subtype=Name.FreeText,
+                Rect=Array([100, 100, 300, 150]),
+                Contents=String("note"),
+                DA=default_appearance,
+            )
+            pdf.pages[0].Annots.append(pdf.make_indirect(note))
+
+    return change
+
+
 def with_null_default_appearance(stream, acroform_null):
     # the field's /DA is null, and the AcroForm's too if acroform_null
     writer = PdfWriter(BytesIO(stream))

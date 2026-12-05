@@ -24,12 +24,18 @@ from tests.support.builders import (
     change_widgets,
     drop_page,
     drop_page_from_copies,
+    edit_pdf,
     hide_target_form,
     javascript,
     set_flags,
+    use_missing_font,
     with_notes,
 )
-from tests.support.checks import describe_annotations, find_widget
+from tests.support.checks import (
+    describe_annotations,
+    find_widget,
+    get_font_resources,
+)
 
 
 def test_encrypted_edit_pdf_form(issue_pdf_directory, expect_pdf):
@@ -526,6 +532,23 @@ def test_ppf_2159_rename_skips_note_with_field_name(
     assert key not in form.widgets
     assert_annotations_preserved(before, after, [key, "renamed"])
     assert_widgets_match_output(form)
+
+
+@pytest.mark.parametrize("where", ["field", "document", "note"])
+def test_ppf_2200_register_font_skips_names_in_use(where, sample_font_stream):
+    # the form has no fonts, but uses /F1, so a viewer draws that text in a
+    # fallback font
+    template = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields([Fields.TextField("a", 1, 100, 600)])
+        .read()
+    )
+    form = PdfWrapper(edit_pdf(template, use_missing_font(where)))
+    assert get_font_resources(form.read()) == {}
+
+    # the new font gets the next name, so /F1 stays missing
+    form.register_font("Bold", sample_font_stream)
+    assert get_font_resources(form.read()) == {"/F2": "LiberationSerif-BoldItalic"}
 
 
 def test_get_desc_in_schema(issue_pdf_directory):

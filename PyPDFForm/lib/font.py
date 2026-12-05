@@ -7,11 +7,10 @@ allowing these fonts to be used when filling form fields. The module also provid
 for extracting font information from TTF streams and managing font names within a PDF.
 """
 
-from collections.abc import Iterable
 from contextlib import contextmanager
 from functools import lru_cache
 from io import BytesIO
-from re import fullmatch, sub
+from re import sub
 from typing import Generator
 from uuid import uuid4
 from zlib import compress
@@ -36,7 +35,6 @@ from .constants import (
     EM_TO_PDF_FACTOR,
     ENCODING_TABLE_SIZE,
     FIRST_CHAR_CODE,
-    FONT_NAME_PREFIX,
     LAST_CHAR_CODE,
     AcroForm,
     BaseFont,
@@ -64,6 +62,7 @@ from .constants import (
     Widths,
     WinAnsiEncoding,
 )
+from .form_fonts import get_font_names_in_use, get_new_font_name
 from .raw.text import RawText
 from .watermark import create_watermarks_and_draw
 
@@ -346,7 +345,10 @@ def register_font_acroform(
     This allows the font to be used when filling form fields within the PDF.
     The function embeds a compressed TTF stream, creates the font descriptor and
     font dictionary, ensures the AcroForm default resources exist, and stores the
-    font under the next available `/F#` key. When `need_appearances` is enabled,
+    font under the lowest `/F#` key that is free. A key is free when it is no font
+    of the AcroForm and no field or annotation uses it. A field can use a font that
+    the AcroForm doesn't have, and a viewer then draws it in a fallback font, so
+    the new font doesn't take that name. When `need_appearances` is enabled,
     descriptor and font dictionary defaults are copied from a temporary watermark
     generated with the same TTF.
 
@@ -418,7 +420,7 @@ def register_font_acroform(
         dr[NameObject(Font)] = DictionaryObject()
     fonts = dr[Font]
 
-    new_font_name = get_new_font_name(fonts)
+    new_font_name = get_new_font_name({*fonts, *get_font_names_in_use(writer)})
     fonts[NameObject(new_font_name)] = font_dict_ref
 
     with BytesIO() as f:
@@ -442,32 +444,6 @@ def _get_base_font_name(ttf_stream: bytes) -> str:
         str: The base font name, prefixed with a forward slash.
     """
     return f"/{TTFont(name='new_font', filename=BytesIO(ttf_stream)).face.name.ustr}"
-
-
-def get_new_font_name(fonts: Iterable[str]) -> str:
-    """
-    Generates a new unique font name to avoid conflicts with existing fonts in the PDF.
-
-    This function inspects existing AcroForm resource keys that exactly match `/F`
-    followed by one or more ASCII decimal digits and returns the lowest unused
-    numbered key with the same prefix. Other resource names are left unchanged
-    and do not reserve a number.
-
-    Args:
-        fonts (Iterable[str]): The names of the existing fonts in the PDF.
-
-    Returns:
-        str: A new unique font name.
-    """
-    existing = set()
-    for key in fonts:
-        if isinstance(key, str) and fullmatch(rf"{FONT_NAME_PREFIX}[0-9]+", key):
-            existing.add(int(key[len(FONT_NAME_PREFIX) :]))
-
-    n = 1
-    while n in existing:
-        n += 1
-    return f"{FONT_NAME_PREFIX}{n}"
 
 
 def get_font_resource_names(pdf: bytes) -> set:

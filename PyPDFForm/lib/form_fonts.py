@@ -1,11 +1,17 @@
 # -*- coding: utf-8 -*-
 """
-Keeps the fonts of the fields of PDFs that are merged or split into pages.
+Keeps the fonts of the fields of PDFs that are merged, split into pages, or
+given a new font.
 
 The default appearance (`/DA`) of a field names its font, such as `/F1`, which
 is a font resource of the AcroForm (`/DR`). Merging and extracting pages write
 a new AcroForm, so the font resources are copied to it. Fields that use the
 AcroForm's own `/DA` get it as theirs, since the new AcroForm has none.
+
+A field can name a font that the AcroForm doesn't have. A viewer then draws
+the field in a fallback font. A registered font gets a name that no field
+uses, as `get_font_names_in_use` finds them, so the field keeps its fallback
+font.
 
 `merge_pdfs` keeps the font resources of every PDF, and `FontNames` first
 renames the ones whose name is another font in an earlier PDF. A name that is
@@ -18,8 +24,10 @@ Viewers compare names by their bytes, and pypdf changes the bytes of names that
 aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
 """
 
+from collections.abc import Iterable
 from contextlib import suppress
 from io import BytesIO
+from re import fullmatch
 from typing import Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple
 
 from pikepdf import Dictionary, Pdf, String
@@ -36,6 +44,7 @@ from .constants import (
     DA,
     DEFAULT_FONT,
     DR,
+    FONT_NAME_PREFIX,
     FT,
     HELVETICA_NAME,
     MISSING_FONT_PREFIX,
@@ -50,7 +59,6 @@ from .constants import (
 )
 from .default_appearance import change_font, read_default_appearance
 from .field_tree import get_fields, get_page_widgets, is_widget_annotation
-from .font import get_new_font_name
 from .patterns import check_field_flag, resolve_inherited_entry
 from .utils import (
     get_array,
@@ -404,6 +412,53 @@ def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, str]]:
                 result[id(obj)] = (obj, name)
 
     return list(result.values())
+
+
+def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
+    """
+    Gets the names of the fonts that fields and annotations use.
+
+    This includes the font of the AcroForm's own `/DA`, which fields without a
+    `/DA` of their own use. A name can be missing from the AcroForm's fonts.
+
+    Args:
+        writer (PdfWriter): The PDF.
+
+    Returns:
+        Set[str]: The names, such as `/F1`, as `get_form_fonts` gives them.
+    """
+    result = {name for _, name in _get_used_fonts(writer)}
+    default = _read_font_name(_get_document_default(writer))
+    if default is not None:
+        result.add(default)
+
+    return result
+
+
+def get_new_font_name(fonts: Iterable[str]) -> str:
+    """
+    Generates a new unique font name to avoid conflicts with existing fonts in the PDF.
+
+    This function inspects existing AcroForm resource keys that exactly match `/F`
+    followed by one or more ASCII decimal digits and returns the lowest unused
+    numbered key with the same prefix. Other resource names are left unchanged
+    and do not reserve a number.
+
+    Args:
+        fonts (Iterable[str]): The names of the existing fonts in the PDF.
+
+    Returns:
+        str: A new unique font name.
+    """
+    existing = set()
+    for key in fonts:
+        if isinstance(key, str) and fullmatch(rf"{FONT_NAME_PREFIX}[0-9]+", key):
+            existing.add(int(key[len(FONT_NAME_PREFIX) :]))
+
+    n = 1
+    while n in existing:
+        n += 1
+    return f"{FONT_NAME_PREFIX}{n}"
 
 
 def _read_font_name(default_appearance: object) -> Optional[str]:
