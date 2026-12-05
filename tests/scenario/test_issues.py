@@ -2093,6 +2093,44 @@ def test_ppf_2216_drawing_keeps_resources_of_pdf_without_fields():
     ]
 
 
+@pytest.mark.parametrize("revision", [4, 6])
+def test_ppf_2216_renaming_keeps_encryption(revision):
+    # the PDF has no fields, opens without a password, and doesn't allow
+    # printing or copying text; its page uses a font whose name isn't UTF-8,
+    # which gets /F1 in a PDF that is encrypted as the input is
+    change = add_content(
+        "page", b"BT /Alias1 24 Tf 50 700 Td (text) Tj ET", make_resource("/Font")
+    )
+    stream = with_raw_names(
+        PdfWrapper(BlankPage()).read(), change, {"/Alias1": GBK_NAME}
+    )
+    with pikepdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
+        pdf.save(
+            f,
+            encryption=pikepdf.Encryption(
+                owner="owner",
+                user="",
+                R=revision,
+                allow=pikepdf.Permissions(
+                    extract=False, print_lowres=False, print_highres=False
+                ),
+            ),
+        )
+        stream = f.getvalue()
+
+    output = PdfWrapper(stream).read()
+    assert get_resource_uses(output) == [("page", "/Font", b"/F1", True)]
+    with (
+        pikepdf.open(BytesIO(stream)) as before,
+        pikepdf.open(BytesIO(output)) as after,
+    ):
+        assert after.is_encrypted
+        assert revision == after.encryption.R
+        assert after.allow == before.allow
+        assert not after.allow.print_highres
+        assert not after.allow.extract
+
+
 @pytest.mark.parametrize(
     ("names", "expected"),
     [({"/Alias1": GBK_NAME}, b"/F1"), ({}, b"/Alias1")],

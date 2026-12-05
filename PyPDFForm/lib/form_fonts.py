@@ -575,7 +575,8 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
     `/Encoding`, are kept. Content streams are renamed as `ContentNames`
     describes, which keeps the names of the resources that a content stream
     that can't be read for sure can use. They are renamed with pikepdf, which
-    keeps the bytes of names.
+    keeps the bytes of names. An encrypted PDF stays encrypted as it was, with
+    its permissions, so its output isn't the same bytes each time.
 
     Args:
         stream (bytes): The PDF.
@@ -636,7 +637,12 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
         with BytesIO() as f, catch_warnings():
             # handled by share_inline_fields and sync_acroform_fields
             filterwarnings("ignore", message=".*/AcroForm.*")
-            file.save(f, deterministic_id=True)
+            if file.is_encrypted:
+                # pikepdf drops the encryption unless told to keep it, and
+                # qpdf can't keep it with deterministic IDs
+                file.save(f, encryption=True)
+            else:
+                file.save(f, deterministic_id=True)
             return f.getvalue()
 
 
