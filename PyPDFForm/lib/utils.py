@@ -362,6 +362,25 @@ def generic_merge(items: list, merger: Callable[[Any, Any], Any]) -> Any:
     return merger(curr_list[0], curr_list[1])
 
 
+def get_form_font_dictionary(pdf: PdfReader | PdfWriter) -> Optional[DictionaryObject]:
+    """
+    Gets the dictionary of a PDF's AcroForm fonts, its `/DR` `/Font`.
+
+    Its entries are left as they are, so a font that is a reference isn't read.
+
+    Args:
+        pdf (PdfReader | PdfWriter): The PDF.
+
+    Returns:
+        Optional[DictionaryObject]: The dictionary, or None when the PDF has
+            none.
+    """
+    fonts: Optional[DictionaryObject] = pdf.root_object
+    for key in (AcroForm, DR, Font):
+        fonts = get_dictionary(fonts, key) if fonts is not None else None
+    return fonts
+
+
 def get_form_fonts(pdf: PdfReader | PdfWriter) -> Dict[str, PdfObject]:
     """
     Gets the font resources of a PDF's AcroForm, its `/DR` fonts.
@@ -374,9 +393,7 @@ def get_form_fonts(pdf: PdfReader | PdfWriter) -> Dict[str, PdfObject]:
             its name, such as `/F1`. An entry that isn't a dictionary is left
             out.
     """
-    fonts: Optional[DictionaryObject] = pdf.root_object
-    for key in (AcroForm, DR, Font):
-        fonts = get_dictionary(fonts, key) if fonts is not None else None
+    fonts = get_form_font_dictionary(pdf)
     if fonts is None:
         return {}
 

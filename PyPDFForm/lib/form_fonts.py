@@ -80,6 +80,7 @@ from .utils import (
     get_content_digest,
     get_dictionary,
     get_entry,
+    get_form_font_dictionary,
     get_form_fonts,
     get_version,
     set_version,
@@ -565,7 +566,10 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
         bytes: The PDF with its fonts renamed, or `stream` when there are none
             to rename.
     """
-    if all(name.isascii() for name in get_form_fonts(pdf)):
+    # only the names, since reading every font raised the peak memory of
+    # merging many forms
+    fonts = get_form_font_dictionary(pdf)
+    if fonts is None or all(name.isascii() for name in fonts):
         return stream
 
     with Pdf.open(BytesIO(stream)) as file:
