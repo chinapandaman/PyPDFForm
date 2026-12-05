@@ -310,17 +310,25 @@ def test_read_default_appearance(template_stream, default_appearance, expected):
         ("/F1 12 Tf } 0 g", "/F1"),
         ("/F1 12 Tf x) 0 g", "/F1"),
         ("/F1 12 Tf > 0 g", "/F1"),
-        ("/F1 12 Tf <4G> 0 g", "/F1"),
         # a closing bracket with nothing to close is skipped too
         ("/F1 12 Tf 2] 0 d", "/F1"),
+        # a "<" starts a string up to the next ">", even if what's inside
+        # isn't hex, so a Tf inside isn't read, and a rename keeps it
+        ("/F1 12 Tf <4G> 0 g", "/F1"),
+        ("/F1 12 Tf 0 g < /F2 12 Tf >", "/F1"),
         # a Tf uses the two operands just before it
         ("{0} /F1 12 Tf 0 g", "/F1"),
+        # only the last Tf counts, and a rename leaves earlier ones as they are
+        ("7 12 Tf /F1 12 Tf {0} 0 g", "/F1"),
+        ("/F3 9 Tf /F1 12 Tf {0} 0 g", "/F1"),
         # a string, array, or dictionary that never closes can't be read
         ("/F1 12 Tf (x 0 g", None),
+        ("/F1 12 Tf < 0 g", None),
         ("/F1 12 Tf [2 3 0 d", None),
         ("/F1 12 Tf <</A 1 0 g", None),
-        # a Tf still needs a font and a size
+        # the last Tf still needs a font and a size
         ("/F1 Tf {0} 0 g", None),
+        ("/F1 12 Tf 7 12 Tf {0} 0 g", None),
     ],
 )
 def test_read_font_relaxed(default_appearance, expected):
