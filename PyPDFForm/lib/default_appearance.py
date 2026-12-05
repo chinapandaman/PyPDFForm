@@ -664,22 +664,23 @@ def rename_fonts(default_appearance: object, renamed: Dict[str, str]) -> str | b
         str | bytes: The `/DA`, as bytes when it was a byte string.
 
     Raises:
-        ValueError: If a new name can't be written in a `/DA`, as
-            `_check_font_name` describes, or the `/DA` can't be read.
+        ValueError: If a new name that it writes can't be written in a `/DA`,
+            as `_check_font_name` describes, or the `/DA` can't be read.
     """
-    for each in renamed.values():
-        _check_font_name(each)
 
-    return _rewrite(
-        default_appearance,
-        "font",
-        lambda text, operations: [
+    def get_replacements(text: str, operations: List[_Operation]) -> List[tuple]:
+        result = [
             (font.start, font.end, renamed[name])
             for font, name in _get_named_fonts(default_appearance, text, operations)
             if name in renamed
-        ],
-        relaxed=True,
-    )
+        ]
+        # only the names it writes, so that the work grows with the fonts that
+        # this /DA names rather than with every font that is renamed
+        for each in dict.fromkeys(new_name for *_, new_name in result):
+            _check_font_name(each)
+        return result
+
+    return _rewrite(default_appearance, "font", get_replacements, relaxed=True)
 
 
 def change_font_size(default_appearance: object, font_size: float) -> str | bytes:

@@ -425,10 +425,15 @@ def test_rename_fonts(default_appearance, names, renamed, expected):
     assert rename_fonts(default_appearance, renamed) == expected
 
 
-def test_rename_fonts_to_name_that_is_not_ascii():
-    # every new name is checked, even one for a font the /DA doesn't name
+def test_rename_fonts_checks_only_names_it_writes():
+    # a new name must be a PDF name written in ASCII
     with pytest.raises(InvalidInputError, match="is not a PDF name"):
-        rename_fonts("/F1 12 Tf 0 g", {"/F1": "/F#C3#A0", "/F2": "/Fà"})
+        rename_fonts("/F1 12 Tf 0 g", {"/F1": "/Fà"})
+
+    # a new name for a font that the /DA doesn't name isn't written, so it
+    # isn't checked
+    renamed = {"/F1": "/F2", "/F3": "/Fà"}
+    assert rename_fonts("/F1 12 Tf 0 g", renamed) == "/F2 12 Tf 0 g"
 
 
 def test_default_appearance_in_any_decimal_context(template_stream):
