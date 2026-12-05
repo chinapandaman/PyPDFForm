@@ -318,6 +318,17 @@ def test_read_default_appearance(template_stream, default_appearance, expected):
         ("/F1 12 Tf 0 g < /F2 12 Tf >", "/F1"),
         # a Tf uses the two operands just before it
         ("{0} /F1 12 Tf 0 g", "/F1"),
+        # the size can be anything, and a rename keeps it
+        ("/F1 + Tf {0} 0 g", "/F1"),
+        ("/F1 - Tf {0} 0 g", "/F1"),
+        ("/F1 . Tf {0} 0 g", "/F1"),
+        ("/F1 abc Tf {0} 0 g", "/F1"),
+        ("/F1 (x) Tf {0} 0 g", "/F1"),
+        ("/F1 /F3 Tf {0} 0 g", "/F1"),
+        ("/F1 [1] Tf {0} 0 g", "/F1"),
+        # a Q brings back the font from before its matching q
+        ("/F1 12 Tf q /F3 18 Tf Q {0} 0 g", "/F1"),
+        ("{0} q /F1 12 Tf Q 0 g", None),
         # only the last Tf counts, and a rename leaves earlier ones as they are
         ("7 12 Tf /F1 12 Tf {0} 0 g", "/F1"),
         ("/F3 9 Tf /F1 12 Tf {0} 0 g", "/F1"),
@@ -344,6 +355,36 @@ def test_read_font_relaxed(default_appearance, expected):
         assert change_font(
             default_appearance, "/F2", relaxed=True
         ) == default_appearance.replace("/F1", "/F2")
+
+
+@pytest.mark.parametrize(
+    ("default_appearance", "expected", "renamed"),
+    [
+        # a Q brings back the font from before its matching q
+        ("/F1 12 Tf q /F1 18 Tf Q 0 g", "/F1", "/F2 12 Tf q /F1 18 Tf Q 0 g"),
+        ("/F1 12 Tf q /F3 18 Tf Q 0 g", "/F1", "/F2 12 Tf q /F3 18 Tf Q 0 g"),
+        ("q /F3 18 Tf Q /F1 12 Tf 0 g", "/F1", "q /F3 18 Tf Q /F2 12 Tf 0 g"),
+        (
+            "/F1 12 Tf q q /F3 18 Tf Q /F4 9 Tf Q 0 g",
+            "/F1",
+            "/F2 12 Tf q q /F3 18 Tf Q /F4 9 Tf Q 0 g",
+        ),
+        # a q without a Q keeps the font set after it
+        ("/F3 12 Tf q /F1 18 Tf 0 g", "/F1", "/F3 12 Tf q /F2 18 Tf 0 g"),
+        # a Q without a q does nothing
+        ("Q /F1 12 Tf 0 g", "/F1", "Q /F2 12 Tf 0 g"),
+        # a Q can take the font away
+        ("q /F1 12 Tf Q 0 g", None, None),
+    ],
+)
+def test_read_font_relaxed_with_save_and_restore(default_appearance, expected, renamed):
+    # only the font in effect at the end is read and renamed
+    assert read_default_appearance(default_appearance, relaxed=True).font == expected
+    if renamed is None:
+        with pytest.raises(UnsupportedFeatureError):
+            change_font(default_appearance, "/F2", relaxed=True)
+    else:
+        assert change_font(default_appearance, "/F2", relaxed=True) == renamed
 
 
 def test_default_appearance_in_any_decimal_context(template_stream):

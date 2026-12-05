@@ -643,17 +643,26 @@ def test_ppf_2207_pages_keep_undecodable_font_with_extra_operands(font_form):
     assert all(rest.endswith(b" 0 0") for _, rest in after)
 
 
-# broken /DA strings whose /F1 Poppler still uses: one with a "{", and one
-# with a "<" whose contents aren't hex, which hide a Tf for /F2
-ppf_2210_broken_default_appearances = pytest.mark.parametrize(
+# /DA strings where Poppler uses /F1, but PyPDFForm used to find no font or
+# another one:
+# - one with a "{"
+# - one with a "<" whose contents aren't hex, which hide a Tf for /F2
+# - one with "+" as the size
+# - one where Q brings back /F1 after a Tf for /F3
+ppf_2210_default_appearances = pytest.mark.parametrize(
     "default_appearance",
-    ["/F1 12 Tf {0} 0 g", "/F1 12 Tf 0 g < /F2 12 Tf >"],
-    ids=["brace", "bad-hex"],
+    [
+        "/F1 12 Tf {0} 0 g",
+        "/F1 12 Tf 0 g < /F2 12 Tf >",
+        "/F1 + Tf {0} 0 g",
+        "/F1 12 Tf q /F3 18 Tf Q 0 g",
+    ],
+    ids=["brace", "bad-hex", "plus-size", "restored-by-Q"],
 )
 
 
-@ppf_2210_broken_default_appearances
-def test_ppf_2210_register_font_skips_name_in_broken_default_appearance(
+@ppf_2210_default_appearances
+def test_ppf_2210_register_font_skips_name_viewers_use(
     sample_font_stream, default_appearance
 ):
     # the field's /DA uses /F1, which the form doesn't have
@@ -669,13 +678,13 @@ def test_ppf_2210_register_font_skips_name_in_broken_default_appearance(
     assert get_font_resources(form.read()) == {"/F2": "LiberationSerif-BoldItalic"}
 
 
-@ppf_2210_broken_default_appearances
+@ppf_2210_default_appearances
 @pytest.mark.parametrize(
     ("style", "renamed"),
     [(None, b"/Missing1"), ("Italic", b"/F2")],
     ids=["missing", "own-font"],
 )
-def test_ppf_2210_merge_keeps_font_in_broken_default_appearance(
+def test_ppf_2210_merge_keeps_font_viewers_use(
     font_form, style, renamed, default_appearance
 ):
     # the field's /DA uses /F1, which is missing, or is its own form's Italic
@@ -699,29 +708,37 @@ def test_ppf_2210_merge_keeps_font_in_broken_default_appearance(
     assert split_default_appearances(output)[1] == (renamed, rest)
 
 
-def test_ppf_2210_merge_renames_only_last_font_operator(font_form):
-    # the field's /DA has a Tf without a font, then a Tf for its own form's
-    # Italic /F1, which is the one viewers use
+@pytest.mark.parametrize(
+    ("default_appearance", "expected"),
+    [
+        # a Tf without a font comes before the Tf that viewers use
+        ("7 12 Tf /F1 12 Tf {0} 0 g", b"7 12 Tf /F2 12 Tf {0} 0 g"),
+        # Q brings back the first Tf, which is the one viewers use
+        ("/F1 12 Tf q /F1 18 Tf Q 0 g", b"/F2 12 Tf q /F1 18 Tf Q 0 g"),
+    ],
+    ids=["broken-first-tf", "restored-by-Q"],
+)
+def test_ppf_2210_merge_renames_only_font_in_effect(
+    font_form, default_appearance, expected
+):
+    # the field's /DA uses its own form's Italic /F1
     field = PdfWrapper(
         set_default_appearance(
-            font_form("Italic").read(), "field_0", "7 12 Tf /F1 12 Tf {0} 0 g"
+            font_form("Italic").read(), "field_0", default_appearance
         )
     )
     output = PdfArray([font_form("Bold"), field]).merge().pdf.read()
 
-    # the Italic font is renamed /F2, and only the last Tf changes
+    # the Italic font is renamed /F2, and only the Tf that viewers use changes
     assert get_font_resources(output) == {
         "/F1": "LiberationSerif-Bold",
         "/F2": "LiberationSerif-Italic",
     }
-    da = split_default_appearances(output)[1]
-    assert b" ".join(da) == b"7 12 Tf /F2 12 Tf {0} 0 g"
+    assert b" ".join(split_default_appearances(output)[1]) == expected
 
 
-@ppf_2210_broken_default_appearances
-def test_ppf_2210_pages_keep_font_in_broken_default_appearance(
-    sample_font_stream, default_appearance
-):
+@ppf_2210_default_appearances
+def test_ppf_2210_pages_keep_font_viewers_use(sample_font_stream, default_appearance):
     # the form's /F1 is a font, and the field's /DA uses it; the form is opened
     # again, so the font isn't registered on it
     template = (

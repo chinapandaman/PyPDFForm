@@ -20,7 +20,9 @@ renamed with `relaxed`. It works like this:
 - A closing bracket with nothing to close is skipped.
 - Extra operands at the end are skipped.
 - A `<` starts a string up to the next `>`, even if what's inside isn't hex.
-- Only the last `Tf` counts, and a rename changes only that one.
+- Only the `Tf` in effect at the end counts, and a rename changes only that
+  one. A `Q` brings back the font from before its matching `q`.
+- The size of a `Tf` can be anything. If it isn't a number, it reads as 0.
 
 Style changes don't use it.
 """
@@ -73,6 +75,9 @@ _OPERATORS = frozenset(
 )
 _FONT_OPERATOR = "Tf"
 _RGB_OPERATOR = "rg"
+# q saves the graphics state, which includes the font, and Q brings it back
+_SAVE_OPERATOR = "q"
+_RESTORE_OPERATOR = "Q"
 # the gray, RGB, and CMYK fill color operators, and the operands each takes
 _COLOR_OPERAND_COUNTS = {"g": 1, _RGB_OPERATOR: 3, "k": 4}
 # every operator that changes the fill color, including through a color space
@@ -343,22 +348,53 @@ def _format_number(value: int | float) -> str:
     return text
 
 
-def _has_font_and_size(operation: _Operation) -> bool:
+def _has_font_and_size(operation: _Operation, relaxed: bool = False) -> bool:
     """
-    Checks whether a `Tf` operation has a font followed by a numeric size.
+    Checks whether a `Tf` operation has a font followed by a size.
 
     Args:
         operation (_Operation): The `Tf` operation.
+        relaxed (bool): Whether the size can be any operand, such as `+` or
+            `(x)`, since viewers such as Poppler still use the font then.
+            Otherwise the size must be a number. Defaults to False.
 
     Returns:
         bool: True if its operands are a font, with or without its slash, and
-            a number.
+            a size.
     """
     return (
         len(operation.operands) == 2
         and operation.operands[0].kind in ("name", "word")
-        and operation.operands[1].kind == "number"
+        and (relaxed or operation.operands[1].kind == "number")
     )
+
+
+def _get_active_font_operation(operations: List[_Operation]) -> Optional[_Operation]:
+    """
+    Gets the `Tf` operation that is in effect at the end of a default appearance.
+
+    This is the last `Tf`, except that a `Q` brings back the `Tf` that was in
+    effect at its matching `q`, as viewers such as Poppler do. A `Q` without a
+    matching `q` does nothing.
+
+    Args:
+        operations (List[_Operation]): The operations of the `/DA` string.
+
+    Returns:
+        Optional[_Operation]: The operation, which may lack a font or a size,
+            or None when no `Tf` is in effect.
+    """
+    active = None
+    saved: List[Optional[_Operation]] = []
+    for each in operations:
+        if each.operator == _FONT_OPERATOR:
+            active = each
+        elif each.operator == _SAVE_OPERATOR:
+            saved.append(active)
+        elif each.operator == _RESTORE_OPERATOR and saved:
+            active = saved.pop()
+
+    return active
 
 
 def _has_color_operands(operation: _Operation) -> bool:
@@ -389,21 +425,25 @@ def _get_font_operations(
         default_appearance (str): The `/DA` string, for errors.
         operations (List[_Operation]): Its operations.
         change (str): What is being changed, such as `font size`, for errors.
-        relaxed (bool): Whether to get only the last `Tf` operation. Viewers
-            use that one, and reading picks it too. Earlier ones are left out,
-            even ones without a font or a size. Defaults to False.
+        relaxed (bool): Whether to get only the `Tf` operation in effect at
+            the end, as `_get_active_font_operation` finds it. Viewers use
+            that one, and reading picks it too. Its size can be any operand.
+            Other `Tf` operations are left out, even broken ones. Defaults to
+            False.
 
     Returns:
-        List[_Operation]: Every `Tf` operation, or only the last one with
+        List[_Operation]: Every `Tf` operation, or only the one in effect with
             `relaxed`, each with a font and a size.
 
     Raises:
-        ValueError: If there is no `Tf` operation, or one that is returned
-            doesn't have a font followed by a numeric size.
+        ValueError: If there is no `Tf` operation to return, or one doesn't
+            have a font followed by a size.
     """
-    result = [each for each in operations if each.operator == _FONT_OPERATOR]
     if relaxed:
-        result = result[-1:]
+        active = _get_active_font_operation(operations)
+        result = [] if active is None else [active]
+    else:
+        result = [each for each in operations if each.operator == _FONT_OPERATOR]
     if not result:
         msg = (
             f"Cannot change the {change}: /DA {default_appearance!r} has no "
@@ -412,7 +452,7 @@ def _get_font_operations(
         raise UnsupportedFeatureValueError(msg)
 
     for each in result:
-        if not _has_font_and_size(each):
+        if not _has_font_and_size(each, relaxed):
             msg = (
                 f"Cannot change the {change}: the {_FONT_OPERATOR} operator of "
                 f"/DA {default_appearance!r} needs a font and a font size."
@@ -520,7 +560,7 @@ def _replace_font_operands(
         index (int): The operand to replace: 0 for the font, 1 for the size.
         replacement (str): The operand's new text.
         relaxed (bool): Whether to read the string as `_parse` describes, and
-            replace the operand of only the last `Tf` operation, as
+            replace the operand of only the `Tf` in effect at the end, as
             `_get_font_operations` describes. Defaults to False.
 
     Returns:
@@ -553,9 +593,9 @@ def change_font(
         relaxed (bool): Whether to also change a string that viewers such as
             Poppler can read but this module can't, such as
             `/F1 12 Tf 0 g 0 0` or `/F1 12 Tf {0} 0 g`. Only the font name of
-            the last `Tf` changes, since viewers use that one. The rest is kept
-            as it is. Style changes leave this off and reject such a string.
-            Defaults to False.
+            the `Tf` in effect at the end changes, since viewers use that one.
+            The rest is kept as it is, including the size. Style changes leave
+            this off and reject such a string. Defaults to False.
 
     Returns:
         str | bytes: The changed `/DA`, as bytes when it was a byte string.
@@ -723,7 +763,14 @@ def read_default_appearance(
     `/F1 12 Tf 0 g 0 0`, which has extra operands at the end, and in
     `/F1 12 Tf {0} 0 g`, which has characters that can't start a token. By
     default, such a string sets none of them here. With `relaxed`, it is read
-    the way those viewers read it, as `_parse` describes.
+    the way those viewers read it:
+
+    - The string is read as `_parse` describes.
+    - The font and size come from the `Tf` in effect at the end, as
+      `_get_active_font_operation` finds it. So a `Q` brings back the font from
+      before its matching `q`.
+    - The size can be anything, such as `+` or `(x)`. If it isn't a number,
+      it reads as 0.
 
     Args:
         default_appearance (object): The resolved `/DA` value, or None.
@@ -743,11 +790,18 @@ def read_default_appearance(
     with suppress(ValueError):
         operations = _parse(text, "default appearance", relaxed)
 
-    fonts = [each for each in operations if each.operator == _FONT_OPERATOR]
-    if fonts and _has_font_and_size(fonts[-1]):
-        name, size = fonts[-1].operands
+    if relaxed:
+        operation = _get_active_font_operation(operations)
+    else:
+        fonts = [each for each in operations if each.operator == _FONT_OPERATOR]
+        operation = fonts[-1] if fonts else None
+    if operation is not None and _has_font_and_size(operation, relaxed):
+        name, size = operation.operands
         font = text[name.start : name.end]
-        font_size = _read_number(text[size.start : size.end])
+        # viewers such as Poppler read a size that isn't a number as 0
+        font_size = (
+            _read_number(text[size.start : size.end]) if size.kind == "number" else 0
+        )
 
     colors = [each for each in operations if each.operator in _FILL_COLOR_OPERATORS]
     if (
