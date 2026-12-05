@@ -447,7 +447,8 @@ def _get_entries(resources: Optional[Dictionary]) -> Iterator[Tuple[str, Diction
     if resources is None:
         return
     for kind in RESOURCE_NAME_PREFIXES:
-        entries = resources.get(kind)
+        # pikepdf's get is many times slower when the key is missing
+        entries = resources[kind] if kind in resources else None  # noqa: SIM401
         if isinstance(entries, Dictionary):
             yield kind, entries
 
@@ -464,7 +465,8 @@ def _get_streams(content: object) -> List[Stream]:
         List[Stream]: The streams, in order.
     """
     if isinstance(content, Dictionary):
-        content = content.get(Contents)
+        # pikepdf's get is many times slower when the key is missing
+        content = content[Contents] if Contents in content else None  # noqa: SIM401
     if isinstance(content, Array):
         return [each for each in content if isinstance(each, Stream)]
     return [content] if isinstance(content, Stream) else []
