@@ -27,14 +27,18 @@ from tests.support.builders import (
     edit_pdf,
     hide_target_form,
     javascript,
+    set_default_appearance,
     set_flags,
+    text_fields,
     use_missing_font,
+    with_names_of_same_text,
     with_notes,
 )
 from tests.support.checks import (
     describe_annotations,
     find_widget,
     get_font_resources,
+    get_used_fonts,
 )
 
 
@@ -556,6 +560,37 @@ def test_ppf_2200_register_font_skips_names_in_use(
     # the new font gets the next name, so /F1 stays missing
     form.register_font("Bold", sample_font_stream)
     assert get_font_resources(form.read()) == {"/F2": "LiberationSerif-BoldItalic"}
+
+
+@pytest.mark.parametrize("style", [None, "Italic"], ids=["missing", "own-font"])
+def test_ppf_2206_merge_keeps_font_with_extra_operands(font_form, style):
+    # the field's /DA ends with an extra "0 0", which viewers such as Poppler
+    # skip; its /F1 is missing, or is its own form's Italic font
+    form = font_form(style) if style else PdfWrapper(text_fields(["field_0"]))
+    field = PdfWrapper(
+        set_default_appearance(form.read(), "field_0", "/F1 12 Tf 0 g 0 0")
+    )
+
+    # the other form's /F1 is Bold, and each field keeps its own font
+    bold = font_form("Bold")
+    output = PdfArray([field, bold]).merge().pdf.read()
+    assert get_used_fonts(output) == [style, "Bold"]
+    output = PdfArray([bold, field]).merge().pdf.read()
+    assert get_used_fonts(output) == ["Bold", style]
+
+
+def test_ppf_2206_merge_keeps_undecodable_font_with_extra_operands(font_form):
+    # the fonts have names that aren't UTF-8, so merging renames them, and
+    # each /DA ends with an extra "0 0"
+    def add_extra_operands(pdf):
+        for annot in pdf.pages[0].Annots:
+            annot.DA = pikepdf.String(f"{annot.DA} 0 0")
+
+    stream = with_names_of_same_text(
+        font_form("Regular", "Bold").read(), add_extra_operands
+    )
+    output = PdfArray([PdfWrapper(stream), PdfWrapper(BlankPage())]).merge().pdf.read()
+    assert get_used_fonts(output) == ["Regular", "Bold"]
 
 
 def test_get_desc_in_schema(issue_pdf_directory):

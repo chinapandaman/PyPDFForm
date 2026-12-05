@@ -22,6 +22,11 @@ and the registered ones, as `PageFonts` chooses them.
 
 Viewers compare names by their bytes, and pypdf changes the bytes of names that
 aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
+
+A `/DA` can end with extra operands, such as the `0 0` in `/F1 12 Tf 0 g 0 0`.
+Viewers such as Poppler skip them and still use the font. So merging and
+registering a font read the font of such a `/DA` too, and merging renames it
+when needed, keeping the extra operands.
 """
 
 from collections.abc import Iterable
@@ -123,7 +128,8 @@ class FontNames:
 
         A font whose name is another font in an earlier PDF is renamed, as
         `_give` describes, and so are the default appearances that name it,
-        except ones that can't be read.
+        except ones that can't be read. A default appearance with extra
+        operands at the end, such as `/F1 12 Tf 0 g 0 0`, is renamed too.
 
         A name that is no font of its PDF, such as a missing `/Arial`, is drawn
         in a font that the viewer chooses, so it is no font in the merged PDF
@@ -388,17 +394,16 @@ def _write_document_default(
     return result
 
 
-def _get_used_fonts(
-    writer: PdfWriter, ignore_trailing_operands: bool = False
-) -> List[Tuple[DictionaryObject, str]]:
+def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, str]]:
     """
     Gets the names of the fonts that fields and annotations use.
 
+    A `/DA` with extra operands at the end, such as `/F1 12 Tf 0 g 0 0`,
+    counts too, since viewers such as Poppler skip the extra operands and
+    still use its font.
+
     Args:
         writer (PdfWriter): The PDF.
-        ignore_trailing_operands (bool): Whether to also read each `/DA` that
-            ends with operands that no operator uses, as `_read_font_name`
-            describes. Defaults to False.
 
     Returns:
         List[Tuple[DictionaryObject, str]]: Each field, widget, or other
@@ -412,7 +417,7 @@ def _get_used_fonts(
     result: Dict[int, Tuple[DictionaryObject, str]] = {}
     for obj in objects:
         if isinstance(obj, DictionaryObject) and id(obj) not in result:
-            name = _read_font_name(get_entry(obj, DA), ignore_trailing_operands)
+            name = _read_font_name(get_entry(obj, DA), ignore_trailing_operands=True)
             if name is not None:
                 result[id(obj)] = (obj, name)
 
@@ -435,8 +440,7 @@ def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
     Returns:
         Set[str]: The names, such as `/F1`, as `get_form_fonts` gives them.
     """
-    used = _get_used_fonts(writer, ignore_trailing_operands=True)
-    result = {name for _, name in used}
+    result = {name for _, name in _get_used_fonts(writer)}
     default = _read_font_name(
         _get_document_default(writer), ignore_trailing_operands=True
     )
@@ -526,11 +530,14 @@ def _rename(
     """
     for obj, name in used:
         if name in renamed:
-            # a /DA with a font operator that can't be read, left as it is
+            # a /DA with a font operator that can't be read is left as it is;
+            # extra operands at the end are kept
             with suppress(ValueError):
                 # written as a PDF name, such as with #20 for a space
                 new_name = NameObject(renamed[name]).renumber().decode()
-                result = change_font(get_entry(obj, DA), new_name)
+                result = change_font(
+                    get_entry(obj, DA), new_name, ignore_trailing_operands=True
+                )
                 obj[NameObject(DA)] = (
                     ByteStringObject(result)
                     if isinstance(result, bytes)
@@ -588,7 +595,7 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
             if isinstance(each, Dictionary) and not each.is_indirect
         )
         used = [
-            (obj, _read_font_name(bytes(obj[DA])))
+            (obj, _read_font_name(bytes(obj[DA]), ignore_trailing_operands=True))
             for obj in (*file.objects, *direct)
             if isinstance(obj, Dictionary) and isinstance(obj.get(DA), String)
         ]
@@ -605,9 +612,13 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
 
         for obj, name in used:
             if name in renamed:
-                # a /DA with a font operator that can't be read, left as it is
+                # a /DA with a font operator that can't be read is left as it
+                # is; extra operands at the end are kept
                 with suppress(ValueError):
-                    obj[DA] = String(change_font(bytes(obj[DA]), renamed[name]))
+                    result = change_font(
+                        bytes(obj[DA]), renamed[name], ignore_trailing_operands=True
+                    )
+                    obj[DA] = String(result)
         # new dictionaries, since pages can share the ones it has
         acroform[DR] = Dictionary(
             {
