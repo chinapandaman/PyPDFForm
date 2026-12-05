@@ -280,18 +280,25 @@ class ContentNames:
 
         The content streams of each page are found, also the ones that pages
         share, which the PDF's `content_scopes` gives only for the first page
-        that has them, since a stream without resources can be looked up in
-        the resources of each page that draws it.
+        that has them, since what a name in them is depends on the page, as
+        `get_names` describes.
 
         Args:
             pdf (Pdf): The PDF, as pikepdf reads it.
         """
         super().__init__()
         self._pdf = pdf
-        scopes = [scope for page in pdf.pages for scope in page.content_scopes()]
+        found = [
+            (number, scope)
+            for number, page in enumerate(pdf.pages)
+            for scope in page.content_scopes()
+        ]
+        scopes = [scope for _, scope in found]
         self.scopes: List[Tuple[Optional[Dictionary], List[Stream]]] = [
             (scope.resources, _get_streams(scope.content)) for scope in scopes
         ]
+        # the number of the page of each content stream
+        self._page_numbers = [number for number, _ in found]
         # the pages whose content each order of streams is, which can be given
         # copies of streams, and the orders of other content streams
         self._pages: Dict[_Key, List[Dictionary]] = {}
@@ -302,19 +309,6 @@ class ContentNames:
                 self._pages.setdefault(key, []).append(scope.content)
             else:
                 self._others.add(key)
-        # the resources of the page of each content stream without resources,
-        # which viewers such as Poppler look its names up in
-        pages = {
-            scope.page.obj.objgen: scope.resources
-            for scope in scopes
-            if scope.kind == "page" and scope.page is not None
-        }
-        self._page_resources: List[Optional[Dictionary]] = [
-            pages.get(scope.page.obj.objgen)
-            if scope.resources is None and scope.page is not None
-            else None
-            for scope in scopes
-        ]
         # the names that each content stream uses, of each kind
         self._used: List[Dict[str, Set[str]]] = []
         # the kind and name of each name of a resource, by where it is, for
@@ -402,11 +396,16 @@ class ContentNames:
 
         These are the names of the resources of its kind, and the names of
         that kind that content streams use, also when they aren't resources,
-        such as a missing font, in every content stream that has or uses the
-        resource's name. A content stream without resources has the names of
-        the resources of each page that draws it, where Poppler looks its
-        names up. Acrobat looks them up in the AcroForm's fonts, which the
-        caller avoids. `read` must be called first.
+        such as a missing font, of every content stream on each page where
+        the resource's name is. A viewer can look a name that a content stream
+        uses up in the resources of any content stream that draws it, up to
+        the page: Poppler looks in each of them in turn, from the content
+        stream's own resources to the page's, also for a name that its own
+        resources don't have, and pikepdf uses the page's for a form XObject
+        without resources. A new name that one of them has would take the
+        place of the old one. Acrobat looks up the names of an appearance
+        stream without resources in the AcroForm's fonts, which the caller
+        avoids. `read` must be called first.
 
         Args:
             kind (str): The kind of the resource, such as `/Font`.
@@ -415,15 +414,19 @@ class ContentNames:
         Returns:
             Set[str]: The names.
         """
-        result = set()
-        for (resources, _), page, used in zip(
-            self.scopes, self._page_resources, self._used, strict=True
+        # the names on each page
+        pages: Dict[int, Set[str]] = {}
+        for (resources, _), number, used in zip(
+            self.scopes, self._page_numbers, self._used, strict=True
         ):
-            looked_up = resources if resources is not None else page
-            entries = dict(_get_entries(looked_up)).get(kind)
-            names = set(entries.keys()) if entries is not None else set()
-            if name in names or name in used[kind]:
-                result.update(names, used[kind])
+            names = pages.setdefault(number, set())
+            entries = dict(_get_entries(resources)).get(kind)
+            names.update(entries.keys() if entries is not None else (), used[kind])
+
+        result = set()
+        for names in pages.values():
+            if name in names:
+                result.update(names)
 
         return result
 

@@ -1193,7 +1193,11 @@ def test_ppf_2216_saving_keeps_each_kind_of_resource(kind, content, new_name):
     ],
 )
 def test_ppf_2216_saving_keeps_resources_of_each_content_stream(place):
-    # a content stream in this place uses a font whose name isn't UTF-8
+    # a content stream in this place uses a font whose name isn't UTF-8; an
+    # annotation's page keeps the form's resources, whose /F1 its content
+    # uses, and a viewer can look an appearance's names up in them
+    annotations = ("widget", "down-state", "icon", "annotation")
+    new_name = b"/F2" if place in annotations else b"/F1"
     change = add_content(
         place, b"BT /Alias1 12 Tf (text) Tj ET", make_resource("/Font")
     )
@@ -1204,7 +1208,7 @@ def test_ppf_2216_saving_keeps_resources_of_each_content_stream(place):
     ]
 
     output = PdfWrapper(stream).read()
-    assert get_resource_uses(output) == rename_uses(before, {GBK_NAME: b"/F1"})
+    assert get_resource_uses(output) == rename_uses(before, {GBK_NAME: new_name})
 
 
 def test_ppf_2216_renaming_keeps_other_bytes():
@@ -1387,6 +1391,58 @@ def test_ppf_2216_renaming_avoids_fonts_of_each_page_of_shared_appearance():
         ] == [{"/F2": "/Helvetica"}, {"/F1": "/Courier"}]
 
 
+@pytest.mark.parametrize(
+    "inner", ["without-resources", "with-other-resources", "missing-font"]
+)
+def test_ppf_2216_renaming_avoids_fonts_of_enclosing_forms(inner):
+    # the page has Helvetica under a name that isn't UTF-8, and draws an outer
+    # form, which draws an inner form; Poppler looks the inner form's names
+    # up in its own resources, then the outer form's, and then the page's.
+    # The inner form uses the page's font, and the outer form has /F1, or
+    # the inner form uses /F1, which no resources have
+    def change(pdf):
+        def font(base):
+            return pikepdf.Dictionary(
+                Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=base
+            )
+
+        name = b"/F1" if inner == "missing-font" else b"/Alias1"
+        inner_form = make_form(pdf, b"BT " + name + b" 24 Tf (text) Tj ET")
+        if inner != "without-resources":
+            inner_form.Resources = pikepdf.Dictionary(
+                Font=pikepdf.Dictionary(F3=font(pikepdf.Name("/Times-Roman")))
+            )
+        outer = make_form(
+            pdf, b"/Fm1 Do", pikepdf.Dictionary(XObject={"/Fm1": inner_form})
+        )
+        if inner != "missing-font":
+            outer.Resources.Font = pikepdf.Dictionary(F1=font(pikepdf.Name.Courier))
+        page = pdf.pages[0]
+        page.Resources = pikepdf.Dictionary(
+            Font=pikepdf.Dictionary(Alias1=font(pikepdf.Name.Helvetica)),
+            XObject=pikepdf.Dictionary(Fm0=outer),
+        )
+        page.Contents = pdf.make_stream(b"/Fm0 Do")
+
+    stream = with_raw_names(
+        PdfWrapper(BlankPage()).read(), change, {"/Alias1": GBK_NAME}
+    )
+
+    # the page's font doesn't become /F1
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        page = pdf.pages[0]
+        fonts = page.Resources.Font
+        assert {name: str(font.BaseFont) for name, font in fonts.items()} == {
+            "/F2": "/Helvetica"
+        }
+        outer = page.Resources.XObject.Fm0
+        name = b"/F1" if inner == "missing-font" else b"/F2"
+        assert outer.Resources.XObject.Fm1.read_bytes() == (
+            b"BT " + name + b" 24 Tf (text) Tj ET"
+        )
+
+
 def test_ppf_2216_renaming_finds_operands_in_other_streams():
     # the page's content is two streams: the first ends with the font's name,
     # and the second starts with the rest of the operation
@@ -1509,7 +1565,7 @@ def test_ppf_2216_keeps_resource_names_in_utf_8():
 
 def test_ppf_2216_renaming_skips_content_it_cannot_read():
     # the page's content has a filter that qpdf can't decode, and the field's
-    # appearance uses a font whose name isn't UTF-8
+    # appearance uses a font whose name isn't UTF-8; the page has /F1
     def change(pdf):
         add_content("widget", b"BT /Alias1 12 Tf (text) Tj ET", make_resource("/Font"))(
             pdf
@@ -1526,13 +1582,14 @@ def test_ppf_2216_renaming_skips_content_it_cannot_read():
         page = pdf.pages[0]
         assert page.Contents.read_raw_bytes() == b"unreadable"
         appearance = page.Annots[0].AP.N
-        assert list(appearance.Resources.Font.keys()) == ["/F1"]
-        assert appearance.read_bytes() == b"BT /F1 12 Tf (text) Tj ET"
+        assert list(appearance.Resources.Font.keys()) == ["/F2"]
+        assert appearance.read_bytes() == b"BT /F2 12 Tf (text) Tj ET"
 
 
 def test_ppf_2216_drawing_keeps_resources_of_pdf_without_fields():
     # the PDF has no fields, and the appearance of an annotation uses a font
-    # whose name isn't UTF-8; drawing writes the PDF with pypdf
+    # whose name isn't UTF-8; drawing writes the PDF with pypdf, and the page
+    # has /F1
     change = add_content(
         "annotation", b"BT /Alias1 12 Tf (text) Tj ET", make_resource("/Font")
     )
@@ -1543,7 +1600,7 @@ def test_ppf_2216_drawing_keeps_resources_of_pdf_without_fields():
     form = PdfWrapper(stream).draw([RawElements.RawText("drawn", 1, 100, 100)])
     uses = get_resource_uses(form.read())
     assert [each for each in uses if each[0] == "appearance"] == [
-        ("appearance", "/Font", b"/F1", True)
+        ("appearance", "/Font", b"/F2", True)
     ]
 
 
