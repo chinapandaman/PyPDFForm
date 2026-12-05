@@ -681,6 +681,51 @@ def test_ppf_2201_renaming_fonts_skips_private_data(font_form, indirect):
         assert bytes(private.DA) == b"/#BA#DA 12 Tf 0 g"
 
 
+def test_ppf_2201_renaming_fonts_keeps_own_fonts_of_annotations(font_form):
+    # a free text annotation can have fonts of its own, which PDFNet looks its
+    # /DA up in first: the first names one of them, and the second names a
+    # font of the AcroForm and has one of its own named /F1; the field's
+    # widget has a copy of the AcroForm's font, as Acrobat writes, and uses
+    # the AcroForm's fonts as fields do
+    def change(pdf):
+        page = pdf.pages[0]
+        courier = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name.Courier,
+            )
+        )
+        for name in ("/GBK123", "/F1"):
+            page.Annots.append(
+                pikepdf.Dictionary(
+                    Type=pikepdf.Name.Annot,
+                    Subtype=pikepdf.Name.FreeText,
+                    Rect=pikepdf.Array([10, 10, 90, 30]),
+                    DA=pikepdf.String("/GBK123 9 Tf 0 g"),
+                    DR=pikepdf.Dictionary(Font=pikepdf.Dictionary({name: courier})),
+                )
+            )
+        font = pdf.Root.AcroForm.DR.Font.GBK123
+        page.Annots[0].DR = pikepdf.Dictionary(
+            Font=pikepdf.Dictionary(GBK123=pikepdf.Dictionary(font))
+        )
+
+    form = PdfWrapper(
+        with_names_of_same_text(font_form("Regular", "Bold").read(), change)
+    )
+    output = form.read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        annots = pdf.pages[0].Annots
+        assert [bytes(annot.DA) for annot in annots[2:]] == [
+            b"/#BA#DA 9 Tf 0 g",
+            b"/F2 9 Tf 0 g",
+        ]
+    assert get_font_resources(output)["/F2"] == "LiberationSerif-Regular"
+    assert form.widgets["field_0"].font == "/F2"
+    assert get_used_fonts(output)[:2] == ["Regular", "Bold"]
+
+
 def test_ppf_2201_renaming_fonts_ends_at_cycles(font_form):
     # the field's parent is its own parent and lists the field as a kid
     def add_cycle(pdf):

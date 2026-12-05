@@ -41,7 +41,7 @@ from re import fullmatch
 from typing import Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple
 from warnings import catch_warnings, filterwarnings
 
-from pikepdf import Array, Dictionary, Pdf, String
+from pikepdf import Array, Dictionary, Name, Pdf, String
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ByteStringObject,
@@ -69,6 +69,8 @@ from .constants import (
     Kids,
     Parent,
     Sig,
+    Subtype,
+    Widget,
 )
 from .default_appearance import read_font_names, rename_fonts
 from .field_tree import (
@@ -556,9 +558,13 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
     another font, which is lost. They get unused names such as `/F2`, and so
     do the default appearances of the form that name them, as
     `_get_form_dictionaries` finds them, including the ones in fields and
-    widgets that aren't objects of their own. The AcroForm's other
-    resources, such as `/Encoding`, are kept. They are renamed with pikepdf,
-    which keeps the bytes of names.
+    widgets that aren't objects of their own. An annotation that isn't a
+    widget, such as a free text annotation, can have fonts of its own in its
+    `/DR`, which PDFNet looks its default appearance up in first, so a name
+    that it has there isn't renamed in it. New names are none of the names
+    of such fonts either. The AcroForm's other resources, such as
+    `/Encoding`, are kept. They are renamed with pikepdf, which keeps the
+    bytes of names.
 
     Args:
         stream (bytes): The PDF.
@@ -586,20 +592,33 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
         if not undecodable:
             return stream
 
-        used = [
-            (obj, read_font_names(bytes(obj[DA])))
-            for obj in _get_form_dictionaries(file)
-            if isinstance(_get(obj, DA), String)
-        ]
-        names = {*fonts, *(name for _, each in used for name in each)}
+        used = []
+        names = set(fonts)
+        for obj in _get_form_dictionaries(file):
+            own = _get_own_font_names(obj)
+            names.update(own)
+            if isinstance(_get(obj, DA), String):
+                each = read_font_names(bytes(obj[DA]))
+                names.update(each)
+                # fields and widgets use the AcroForm's fonts, as Acrobat and
+                # qpdf read them, also when they have copies of their own
+                subtype = _get(obj, Subtype)
+                is_annotation = isinstance(subtype, Name) and subtype != Widget
+                used.append((obj, each, own if is_annotation else set()))
+
         renamed = {}
         for name in undecodable:
             renamed[name] = get_new_font_name(names)
             names.add(renamed[name])
 
-        for obj, each in used:
-            if any(name in renamed for name in each):
-                obj[DA] = String(rename_fonts(bytes(obj[DA]), renamed))
+        for obj, each, kept in used:
+            changes = {
+                name: renamed[name]
+                for name in each
+                if name in renamed and name not in kept
+            }
+            if changes:
+                obj[DA] = String(rename_fonts(bytes(obj[DA]), changes))
         # new dictionaries, since pages can share the ones it has, with its
         # other resources, such as /Encoding
         resources = Dictionary(acroform[DR])
@@ -664,6 +683,23 @@ def _get_array(obj: Dictionary, key: str) -> Array:
     """
     value = _get(obj, key)
     return value if isinstance(value, Array) else Array()
+
+
+def _get_own_font_names(obj: Dictionary) -> Set[str]:
+    """
+    Gets the names of the fonts in a dictionary's own resources (`/DR`).
+
+    Args:
+        obj (Dictionary): The dictionary, such as an annotation read by
+            pikepdf.
+
+    Returns:
+        Set[str]: The names, as pikepdf reads them, or an empty set when it
+            has no fonts of its own.
+    """
+    resources = _get(obj, DR)
+    fonts = _get(resources, Font) if isinstance(resources, Dictionary) else None
+    return set(fonts.keys()) if isinstance(fonts, Dictionary) else set()
 
 
 def _get(obj: Dictionary, key: str) -> object:
