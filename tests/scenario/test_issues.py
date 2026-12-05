@@ -711,16 +711,15 @@ def test_ppf_2210_merge_keeps_font_viewers_use(
 @pytest.mark.parametrize(
     ("default_appearance", "expected"),
     [
-        # a Tf without a font comes before the Tf that viewers use
+        # a broken Tf comes before the Tf that viewers use, and stays as it is
         ("7 12 Tf /F1 12 Tf {0} 0 g", b"7 12 Tf /F2 12 Tf {0} 0 g"),
-        # Q brings back the first Tf, which is the one viewers use
-        ("/F1 12 Tf q /F1 18 Tf Q 0 g", b"/F2 12 Tf q /F1 18 Tf Q 0 g"),
+        # Q brings back the first Tf, which viewers use; the second Tf has the
+        # same font, so it is renamed too
+        ("/F1 12 Tf q /F1 18 Tf Q 0 g", b"/F2 12 Tf q /F2 18 Tf Q 0 g"),
     ],
     ids=["broken-first-tf", "restored-by-Q"],
 )
-def test_ppf_2210_merge_renames_only_font_in_effect(
-    font_form, default_appearance, expected
-):
+def test_ppf_2210_merge_renames_font_in_effect(font_form, default_appearance, expected):
     # the field's /DA uses its own form's Italic /F1
     field = PdfWrapper(
         set_default_appearance(
@@ -729,12 +728,28 @@ def test_ppf_2210_merge_renames_only_font_in_effect(
     )
     output = PdfArray([font_form("Bold"), field]).merge().pdf.read()
 
-    # the Italic font is renamed /F2, and only the Tf that viewers use changes
+    # the Italic font is renamed /F2, and so is each readable Tf that uses it
     assert get_font_resources(output) == {
         "/F1": "LiberationSerif-Bold",
         "/F2": "LiberationSerif-Italic",
     }
     assert b" ".join(split_default_appearances(output)[1]) == expected
+
+
+def test_ppf_2210_merge_keeps_font_property(font_form):
+    # the field's /DA uses its own form's Italic /F1 twice; the font property
+    # reads the last Tf, and viewers use the first, which Q brings back
+    field = PdfWrapper(
+        set_default_appearance(
+            font_form("Italic").read(), "field_0", "/F1 12 Tf q /F1 18 Tf Q 0 g"
+        )
+    )
+    merged = PdfArray([font_form("Bold"), field]).merge().pdf
+    fonts = get_font_resources(merged.read())
+
+    # the field's font is still Italic, before and after the PDF is reopened
+    for pdf in (merged, PdfWrapper(merged.read())):
+        assert fonts[pdf.widgets["field_0-1"].font] == "LiberationSerif-Italic"
 
 
 @ppf_2210_default_appearances

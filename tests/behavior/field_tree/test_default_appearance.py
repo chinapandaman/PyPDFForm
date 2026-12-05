@@ -360,8 +360,18 @@ def test_read_font_relaxed(default_appearance, expected):
 @pytest.mark.parametrize(
     ("default_appearance", "expected", "renamed"),
     [
-        # a Q brings back the font from before its matching q
-        ("/F1 12 Tf q /F1 18 Tf Q 0 g", "/F1", "/F2 12 Tf q /F1 18 Tf Q 0 g"),
+        # a Q brings back the font from before its matching q; a rename also
+        # changes other Tfs with the same font, even if written another way,
+        # but not broken ones or ones with other fonts
+        ("/F1 12 Tf q /F1 18 Tf Q 0 g", "/F1", "/F2 12 Tf q /F2 18 Tf Q 0 g"),
+        ("/F1 12 Tf q /F#31 18 Tf Q 0 g", "/F1", "/F2 12 Tf q /F2 18 Tf Q 0 g"),
+        # a name outside Latin-1, and the same name written with escapes
+        (
+            "/黑 12 Tf q /#E9#BB#91 18 Tf Q 0 g",
+            "/黑",
+            "/F2 12 Tf q /F2 18 Tf Q 0 g",
+        ),
+        ("/F1 12 Tf q /F1 Tf Q 0 g", "/F1", "/F2 12 Tf q /F1 Tf Q 0 g"),
         ("/F1 12 Tf q /F3 18 Tf Q 0 g", "/F1", "/F2 12 Tf q /F3 18 Tf Q 0 g"),
         ("q /F3 18 Tf Q /F1 12 Tf 0 g", "/F1", "q /F3 18 Tf Q /F2 12 Tf 0 g"),
         (
@@ -378,7 +388,7 @@ def test_read_font_relaxed(default_appearance, expected):
     ],
 )
 def test_read_font_relaxed_with_save_and_restore(default_appearance, expected, renamed):
-    # only the font in effect at the end is read and renamed
+    # the font in effect at the end is read and renamed
     assert read_default_appearance(default_appearance, relaxed=True).font == expected
     if renamed is None:
         with pytest.raises(UnsupportedFeatureError):

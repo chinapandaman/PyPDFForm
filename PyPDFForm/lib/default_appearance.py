@@ -20,8 +20,10 @@ renamed with `relaxed`. It works like this:
 - A closing bracket with nothing to close is skipped.
 - Extra operands at the end are skipped.
 - A `<` starts a string up to the next `>`, even if what's inside isn't hex.
-- Only the `Tf` in effect at the end counts, and a rename changes only that
-  one. A `Q` brings back the font from before its matching `q`.
+- Only the `Tf` in effect at the end counts. A `Q` brings back the font from
+  before its matching `q`.
+- A rename changes that `Tf`, and every other `Tf` that names the same font.
+  `Tf`s that name other fonts, or that are broken, stay as they are.
 - The size of a `Tf` can be anything. If it isn't a number, it reads as 0.
 
 Style changes don't use it.
@@ -422,22 +424,24 @@ def _get_font_operations(
     Gets the `Tf` operations of a default appearance string.
 
     Args:
-        default_appearance (str): The `/DA` string, for errors.
+        default_appearance (str): The `/DA` string.
         operations (List[_Operation]): Its operations.
         change (str): What is being changed, such as `font size`, for errors.
-        relaxed (bool): Whether to get only the `Tf` operation in effect at
-            the end, as `_get_active_font_operation` finds it. Viewers use
-            that one, and reading picks it too. Its size can be any operand.
-            Other `Tf` operations are left out, even broken ones. Defaults to
-            False.
+        relaxed (bool): Whether to get only the `Tf` operations that name the
+            font in effect at the end. That font is the one viewers use, and
+            `_get_active_font_operation` finds it. Other `Tf` operations that
+            name the same font are included too. The `font` property reads the
+            last `Tf`, so renaming them keeps it on the same font. Sizes can be
+            any operand. `Tf` operations that name other fonts, or that are
+            broken, are left out. Defaults to False.
 
     Returns:
-        List[_Operation]: Every `Tf` operation, or only the one in effect with
-            `relaxed`, each with a font and a size.
+        List[_Operation]: The `Tf` operations, each with a font and a size.
 
     Raises:
         ValueError: If there is no `Tf` operation to return, or one doesn't
-            have a font followed by a size.
+            have a font followed by a size. With `relaxed`, this applies to
+            the `Tf` in effect.
     """
     if relaxed:
         active = _get_active_font_operation(operations)
@@ -459,7 +463,40 @@ def _get_font_operations(
             )
             raise UnsupportedFeatureValueError(msg)
 
+    if relaxed:
+        font = _get_font_name(default_appearance, result[0])
+        result = [
+            each
+            for each in operations
+            if each.operator == _FONT_OPERATOR
+            and _has_font_and_size(each, relaxed)
+            and _get_font_name(default_appearance, each) == font
+        ]
+
     return result
+
+
+def _get_font_name(default_appearance: str, operation: _Operation) -> bytes:
+    """
+    Gets the font name of a `Tf` operation, to compare it with another one.
+
+    Escapes such as `#31` are decoded, so `/F1` and `/F#31` are the same
+    font.
+
+    Args:
+        default_appearance (str): The `/DA` string.
+        operation (_Operation): A `Tf` operation with a font.
+
+    Returns:
+        bytes: The font name.
+    """
+    font = operation.operands[0]
+    text = default_appearance[font.start : font.end]
+    try:
+        name = text.encode("latin-1")
+    except UnicodeEncodeError:
+        name = text.encode("utf-8", "surrogatepass")
+    return NameObject.unnumber(name)
 
 
 def _replace(default_appearance: str, replacements: List[tuple]) -> str:
@@ -560,8 +597,8 @@ def _replace_font_operands(
         index (int): The operand to replace: 0 for the font, 1 for the size.
         replacement (str): The operand's new text.
         relaxed (bool): Whether to read the string as `_parse` describes, and
-            replace the operand of only the `Tf` in effect at the end, as
-            `_get_font_operations` describes. Defaults to False.
+            replace the operand only in the `Tf` operations that
+            `_get_font_operations` picks. Defaults to False.
 
     Returns:
         str | bytes: The changed `/DA`, as bytes when it was a byte string.
@@ -592,10 +629,11 @@ def change_font(
         font (str): The font resource name, such as `/F1`.
         relaxed (bool): Whether to also change a string that viewers such as
             Poppler can read but this module can't, such as
-            `/F1 12 Tf 0 g 0 0` or `/F1 12 Tf {0} 0 g`. Only the font name of
-            the `Tf` in effect at the end changes, since viewers use that one.
-            The rest is kept as it is, including the size. Style changes leave
-            this off and reject such a string. Defaults to False.
+            `/F1 12 Tf 0 g 0 0` or `/F1 12 Tf {0} 0 g`. The font changes in
+            the `Tf` in effect at the end, which viewers use. It also changes
+            in every other `Tf` that names the same font. Everything else stays
+            as it is, including the sizes. Style changes leave this off and
+            reject such a string. Defaults to False.
 
     Returns:
         str | bytes: The changed `/DA`, as bytes when it was a byte string.
