@@ -24,9 +24,9 @@ Viewers compare names by their bytes, and pypdf changes the bytes of names that
 aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
 
 A `/DA` can end with extra operands, such as the `0 0` in `/F1 12 Tf 0 g 0 0`.
-Viewers such as Poppler skip them and still use the font. So merging and
-registering a font read the font of such a `/DA` too, and merging renames it
-when needed, keeping the extra operands.
+Viewers such as Poppler skip them and still use the font. So merging,
+extracting pages, and registering a font all read the font of such a `/DA`.
+Merging also renames it when needed and keeps the extra operands.
 """
 
 from collections.abc import Iterable
@@ -417,7 +417,7 @@ def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, str]]:
     result: Dict[int, Tuple[DictionaryObject, str]] = {}
     for obj in objects:
         if isinstance(obj, DictionaryObject) and id(obj) not in result:
-            name = _read_font_name(get_entry(obj, DA), ignore_trailing_operands=True)
+            name = _read_font_name(get_entry(obj, DA))
             if name is not None:
                 result[id(obj)] = (obj, name)
 
@@ -441,9 +441,7 @@ def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
         Set[str]: The names, such as `/F1`, as `get_form_fonts` gives them.
     """
     result = {name for _, name in _get_used_fonts(writer)}
-    default = _read_font_name(
-        _get_document_default(writer), ignore_trailing_operands=True
-    )
+    default = _read_font_name(_get_document_default(writer))
     if default is not None:
         result.add(default)
 
@@ -476,11 +474,13 @@ def get_new_font_name(fonts: Iterable[str]) -> str:
     return f"{FONT_NAME_PREFIX}{n}"
 
 
-def _read_font_name(
-    default_appearance: object, ignore_trailing_operands: bool = False
-) -> Optional[str]:
+def _read_font_name(default_appearance: object) -> Optional[str]:
     """
     Reads the name of the font that a default appearance sets.
+
+    A `/DA` with extra operands at the end, such as the `0 0` in
+    `/F1 12 Tf 0 g 0 0`, is read without them. Viewers such as Poppler skip
+    them and still use the font.
 
     Viewers compare names by their bytes, so a name that isn't UTF-8 gets
     surrogates for its bytes, as pikepdf reads it, and differs from every other
@@ -489,15 +489,14 @@ def _read_font_name(
 
     Args:
         default_appearance (object): The `/DA` value.
-        ignore_trailing_operands (bool): Whether to read a `/DA` that ends
-            with operands that no operator uses, such as `/F1 12 Tf 0 g 0 0`,
-            without those operands. Defaults to False.
 
     Returns:
         Optional[str]: The name, such as `/My Font`, or None when the `/DA`
             sets no font or writes it without a slash, so it isn't a name.
     """
-    text = read_default_appearance(default_appearance, ignore_trailing_operands).font
+    text = read_default_appearance(
+        default_appearance, ignore_trailing_operands=True
+    ).font
     if text is None or not text.startswith("/"):
         return None
 
@@ -595,7 +594,7 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
             if isinstance(each, Dictionary) and not each.is_indirect
         )
         used = [
-            (obj, _read_font_name(bytes(obj[DA]), ignore_trailing_operands=True))
+            (obj, _read_font_name(bytes(obj[DA])))
             for obj in (*file.objects, *direct)
             if isinstance(obj, Dictionary) and isinstance(obj.get(DA), String)
         ]
