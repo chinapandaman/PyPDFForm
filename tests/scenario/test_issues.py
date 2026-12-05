@@ -21,6 +21,7 @@ from PyPDFForm.lib.middleware.radio import Radio
 from PyPDFForm.lib.patterns import get_widget_key, is_unchanged
 from PyPDFForm.lib.template import get_widgets_by_page
 from tests.support.builders import (
+    add_extra_operands,
     change_widgets,
     drop_page,
     drop_page_from_copies,
@@ -30,7 +31,7 @@ from tests.support.builders import (
     set_default_appearance,
     set_flags,
     text_fields,
-    use_missing_font,
+    use_font,
     with_names_of_same_text,
     with_notes,
 )
@@ -555,7 +556,7 @@ def test_ppf_2200_register_font_skips_names_in_use(
         .bulk_create_fields([Fields.TextField("a", 1, 100, 600)])
         .read()
     )
-    form = PdfWrapper(edit_pdf(template, use_missing_font(where, default_appearance)))
+    form = PdfWrapper(edit_pdf(template, use_font(where, default_appearance)))
     assert get_font_resources(form.read()) == {}
 
     # the new font gets the next name, so /F1 stays missing
@@ -592,10 +593,6 @@ def test_ppf_2206_merge_keeps_font_with_extra_operands(font_form, style, renamed
 def test_ppf_2206_merge_keeps_undecodable_font_with_extra_operands(font_form):
     # the fonts have names that aren't UTF-8, so merging renames them, and
     # each /DA ends with an extra "0 0"
-    def add_extra_operands(pdf):
-        for annot in pdf.pages[0].Annots:
-            annot.DA = pikepdf.String(f"{annot.DA} 0 0")
-
     stream = with_names_of_same_text(
         font_form("Regular", "Bold").read(), add_extra_operands
     )
@@ -606,6 +603,41 @@ def test_ppf_2206_merge_keeps_undecodable_font_with_extra_operands(font_form):
     # stays the same
     before = split_default_appearances(stream)
     after = split_default_appearances(output)
+    assert after[0][0] != before[0][0]
+    assert [rest for _, rest in after] == [rest for _, rest in before]
+    assert all(rest.endswith(b" 0 0") for _, rest in after)
+
+
+@pytest.mark.parametrize("where", ["field", "document", "note"])
+def test_ppf_2207_pages_keep_font_with_extra_operands(sample_font_stream, where):
+    # the form's /F1 is a font, and a /DA that ends with an extra "0 0" uses
+    # it; the form is opened again, so the font isn't registered on it
+    template = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields([Fields.TextField("a", 1, 100, 600)])
+        .register_font("BoldItalic", sample_font_stream)
+        .read()
+    )
+    form = PdfWrapper(edit_pdf(template, use_font(where, "/F1 12 Tf 0 g 0 0")))
+
+    # the page keeps the font
+    page = form.pages[0].read()
+    assert get_font_resources(page) == {"/F1": "LiberationSerif-BoldItalic"}
+
+
+def test_ppf_2207_pages_keep_undecodable_font_with_extra_operands(font_form):
+    # the fonts have names that aren't UTF-8, so extracting renames them, and
+    # each /DA ends with an extra "0 0"
+    stream = with_names_of_same_text(
+        font_form("Regular", "Bold").read(), add_extra_operands
+    )
+    page = PdfWrapper(stream).pages[0].read()
+    assert get_used_fonts(page) == ["Regular", "Bold"]
+
+    # the first font is renamed; the rest of each /DA, with the extra "0 0",
+    # stays the same
+    before = split_default_appearances(stream)
+    after = split_default_appearances(page)
     assert after[0][0] != before[0][0]
     assert [rest for _, rest in after] == [rest for _, rest in before]
     assert all(rest.endswith(b" 0 0") for _, rest in after)
