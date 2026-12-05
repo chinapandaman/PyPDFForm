@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 
+import base64
 import os
+import zlib
 from io import BytesIO
 
 import pikepdf
@@ -15,12 +17,13 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from PyPDFForm import BlankPage, Fields, PdfArray, PdfWrapper
+from PyPDFForm import BlankPage, Fields, PdfArray, PdfWrapper, RawElements
 from PyPDFForm.lib.constants import TU, Parent, V
 from PyPDFForm.lib.middleware.radio import Radio
 from PyPDFForm.lib.patterns import get_widget_key, is_unchanged
 from PyPDFForm.lib.template import get_widgets_by_page
 from tests.support.builders import (
+    add_content,
     add_extra_operands,
     change_widgets,
     drop_page,
@@ -28,6 +31,8 @@ from tests.support.builders import (
     edit_pdf,
     hide_target_form,
     javascript,
+    make_form,
+    make_resource,
     rename_font,
     set_default_appearance,
     set_flags,
@@ -36,14 +41,22 @@ from tests.support.builders import (
     with_font_name,
     with_names_of_same_text,
     with_notes,
+    with_raw_names,
 )
 from tests.support.checks import (
     describe_annotations,
     find_widget,
     get_font_resources,
+    get_name_bytes,
+    get_resource_uses,
     get_used_fonts,
+    rename_uses,
     split_default_appearances,
 )
+
+# a name that isn't UTF-8, which pypdf reads as GBK and writes in UTF-8; it is
+# as long as /Alias1, which tests write it as first
+GBK_NAME = b"/F\xba\xdaabc"
 
 
 def test_encrypted_edit_pdf_form(issue_pdf_directory, expect_pdf):
@@ -1090,6 +1103,902 @@ def test_ppf_2212_pages_keep_every_font_named(font_samples):
         "/F2": "LiberationSerif-BoldItalic",
     }
     assert fonts[page.widgets["a"].font] == "LiberationSerif-BoldItalic"
+
+
+@pytest.mark.parametrize("change", ["read", "fill"])
+def test_ppf_2216_saving_keeps_resources_with_names_not_in_utf_8(change):
+    # the page's text and the first field's appearance use a font whose name
+    # isn't UTF-8, which pypdf changed in their resources but not in their
+    # content, so a viewer drew neither
+    def add_font(pdf):
+        font = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name.Helvetica,
+            )
+        )
+        page = pdf.pages[0]
+        page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font))
+        page.Contents = pdf.make_stream(b"BT /Alias1 24 Tf 50 700 Td (page text) Tj ET")
+        page.Annots[0].AP = pikepdf.Dictionary(
+            N=make_form(
+                pdf,
+                b"BT /Alias1 12 Tf 2 5 Td (field text) Tj ET",
+                pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font)),
+            )
+        )
+
+    stream = with_raw_names(text_fields(["a", "b"]), add_font, {"/Alias1": GBK_NAME})
+    before = get_resource_uses(stream)
+    assert before == [
+        ("appearance", "/Font", GBK_NAME, True),
+        ("page", "/Font", GBK_NAME, True),
+    ]
+
+    # the font gets a plain name, in the resources and the content
+    form = PdfWrapper(stream)
+    if change == "fill":
+        form.fill({"b": "filled"})
+    assert get_resource_uses(form.read()) == rename_uses(before, {GBK_NAME: b"/F1"})
+
+
+@pytest.mark.parametrize(
+    ("kind", "content", "new_name"),
+    [
+        ("/Font", b"BT /Alias1 12 Tf (text) Tj ET", b"/F1"),
+        ("/XObject", b"q 10 0 0 10 0 0 cm /Alias1 Do Q", b"/X1"),
+        ("/ExtGState", b"/Alias1 gs 0 0 10 10 re f", b"/GS1"),
+        ("/ColorSpace", b"/Alias1 cs 0 sc 0 0 10 10 re f", b"/CS1"),
+        ("/ColorSpace", b"BI /W 1 /H 1 /CS /Alias1 /BPC 8 ID \x00 EI", b"/CS1"),
+        ("/Pattern", b"/Pattern cs /Alias1 scn 0 0 10 10 re f", b"/P1"),
+        ("/Shading", b"/Alias1 sh", b"/Sh1"),
+        ("/Properties", b"/OC /Alias1 BDC 0 0 10 10 re f EMC", b"/MC1"),
+    ],
+    ids=[
+        "font",
+        "xobject",
+        "graphics-state",
+        "color-space",
+        "inline-image",
+        "pattern",
+        "shading",
+        "properties",
+    ],
+)
+def test_ppf_2216_saving_keeps_each_kind_of_resource(kind, content, new_name):
+    # the page uses a resource of this kind whose name isn't UTF-8
+    change = add_content("page", content, make_resource(kind))
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+    before = get_resource_uses(stream)
+    assert ("page", kind, GBK_NAME, True) in before
+
+    output = PdfWrapper(stream).read()
+    assert get_resource_uses(output) == rename_uses(before, {GBK_NAME: new_name})
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "page",
+        "inherited",
+        "form",
+        "nested-form",
+        "form-without-resources",
+        "widget",
+        "down-state",
+        "icon",
+        "annotation",
+        "pattern",
+        "glyph",
+        "soft-mask",
+    ],
+)
+def test_ppf_2216_saving_keeps_resources_of_each_content_stream(place):
+    # a content stream in this place uses a font whose name isn't UTF-8; an
+    # annotation's page keeps the form's resources, whose /F1 its content
+    # uses, and a viewer can look an appearance's names up in them
+    annotations = ("widget", "down-state", "icon", "annotation")
+    new_name = b"/F2" if place in annotations else b"/F1"
+    change = add_content(
+        place, b"BT /Alias1 12 Tf (text) Tj ET", make_resource("/Font")
+    )
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+    before = get_resource_uses(stream)
+    assert [each[1:] for each in before if each[2] == GBK_NAME] == [
+        ("/Font", GBK_NAME, True)
+    ]
+
+    output = PdfWrapper(stream).read()
+    assert get_resource_uses(output) == rename_uses(before, {GBK_NAME: new_name})
+
+
+def test_ppf_2216_renaming_keeps_other_bytes():
+    # the name is also in a string, a comment, a tag of marked content, a
+    # dictionary, and the operand of an operator that uses no font, which
+    # name no font
+    content = (
+        b"BT /Alias1 12 Tf (/Alias1) Tj ET % /Alias1\n"
+        b"/Alias1 BMC EMC /Tag <</K /Alias1>> BDC EMC /Alias1 Do"
+    )
+    change = add_content("page", content, make_resource("/Font"))
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    # only the font's name is renamed, and the missing image stays missing
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        renamed = pdf.pages[0].Contents.read_bytes()
+    assert renamed == content.replace(b"/Alias1", GBK_NAME).replace(
+        GBK_NAME + b" 12 Tf", b"/F1 12 Tf"
+    )
+    assert get_resource_uses(output) == [
+        ("page", "/Font", b"/F1", True),
+        ("page", "/XObject", GBK_NAME, False),
+    ]
+
+
+def test_ppf_2216_renaming_skips_names_inside_operands():
+    # the name of the property list is also in a property list that the
+    # content stream writes out, where it names no resource
+    content = b"/OC /Alias1 BDC EMC /OC <</MCID 0 /Alt /Alias1>> BDC EMC"
+    change = add_content("page", content, make_resource("/Properties"))
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        renamed = pdf.pages[0].Contents.read_bytes()
+    assert renamed == content.replace(b"/Alias1", GBK_NAME).replace(
+        b"/OC " + GBK_NAME + b" BDC", b"/OC /MC1 BDC"
+    )
+
+
+def test_ppf_2216_saving_keeps_resources_with_different_names_not_in_utf_8():
+    # the page has two fonts whose names aren't UTF-8, which get two names
+    other = b"/F\xba\xdaabd"
+
+    def make_fonts(_pdf):
+        fonts = {
+            alias: pikepdf.Dictionary(
+                Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=base
+            )
+            for alias, base in (
+                ("/Alias1", pikepdf.Name.Helvetica),
+                ("/Alias2", pikepdf.Name.Courier),
+            )
+        }
+        return pikepdf.Dictionary(Font=pikepdf.Dictionary(fonts))
+
+    content = b"BT /Alias1 12 Tf (a) Tj /Alias2 12 Tf (b) Tj ET"
+    change = add_content("page", content, make_fonts)
+    stream = with_raw_names(
+        text_fields(["a"]), change, {"/Alias1": GBK_NAME, "/Alias2": other}
+    )
+    before = get_resource_uses(stream)
+
+    output = PdfWrapper(stream).read()
+    assert get_resource_uses(output) == rename_uses(
+        before, {GBK_NAME: b"/F1", other: b"/F2"}
+    )
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        fonts = pdf.pages[0].Resources.Font
+        assert {name: str(font.BaseFont) for name, font in fonts.items()} == {
+            "/F1": "/Helvetica",
+            "/F2": "/Courier",
+        }
+
+
+@pytest.mark.parametrize("place", ["pages", "page", "form", "page-content"])
+def test_ppf_2216_renaming_keeps_streams_that_content_shares(place):
+    # a stream ends with the name, which the next stream uses as a font, and
+    # the stream is also used elsewhere: before a stream that uses the name
+    # as an image on the second page or later on the same page, or as a form
+    # XObject or all of the second page's content, where the name names
+    # nothing
+    def change(pdf):
+        first, second = pdf.pages
+        shared = pdf.make_stream(b"q /Alias1")
+        text = pdf.make_stream(b" 24 Tf BT 50 700 Td (text) Tj ET Q")
+        image = pdf.make_stream(b" Do Q")
+        resources = make_resource("/Font")(pdf)
+        resources.XObject = make_resource("/XObject")(pdf).XObject
+        first.Resources = resources
+        # blank pages draw text in /F1
+        del second.Contents
+        if place == "pages":
+            first.Contents = pikepdf.Array([shared, text])
+            second.Resources = resources
+            second.Contents = pikepdf.Array([shared, image])
+        elif place == "page":
+            first.Contents = pikepdf.Array([shared, text, shared, image])
+        elif place == "page-content":
+            first.Contents = pikepdf.Array([shared, text])
+            second.Resources = resources
+            second.Contents = shared
+        else:
+            shared.Type = pikepdf.Name.XObject
+            shared.Subtype = pikepdf.Name.Form
+            shared.BBox = pikepdf.Array([0, 0, 100, 100])
+            resources.XObject = pikepdf.Dictionary(Fm0=shared)
+            first.Contents = pikepdf.Array([shared, text, pdf.make_stream(b"/Fm0 Do")])
+
+    stream = with_raw_names(
+        PdfWrapper(BlankPage() * 2).read(), change, {"/Alias1": GBK_NAME}
+    )
+    before = get_resource_uses(stream)
+    assert ("page", "/Font", GBK_NAME, True) in before
+
+    # each place gets the new name of what the name is there
+    output = PdfWrapper(stream).read()
+    if place == "form":
+        assert get_resource_uses(output) == [
+            ("page", "/Font", b"/F1", True),
+            ("page", "/XObject", b"/Fm0", True),
+        ]
+        with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+            form = pdf.pages[0].Resources.XObject.Fm0
+            assert form.read_bytes() == b"q " + GBK_NAME
+    elif place == "page-content":
+        assert get_resource_uses(output) == [("page", "/Font", b"/F1", True)]
+        with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+            assert pdf.pages[1].Contents.read_bytes() == b"q " + GBK_NAME
+    else:
+        assert get_resource_uses(output) == [
+            ("page", "/Font", b"/F1", True),
+            ("page", "/XObject", b"/X1", True),
+        ]
+
+
+def test_ppf_2216_renaming_avoids_fonts_of_each_page_of_shared_appearance():
+    # two pages draw one appearance without resources, whose font only the
+    # first page has, and the second page has /F1, which nothing uses
+    def change(pdf):
+        appearance = make_form(pdf, b"BT /Alias1 12 Tf (text) Tj ET")
+        for page, (name, base) in zip(
+            pdf.pages,
+            (("/Alias1", pikepdf.Name.Helvetica), ("/F1", pikepdf.Name.Courier)),
+            strict=True,
+        ):
+            font = pikepdf.Dictionary(
+                Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=base
+            )
+            page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary({name: font}))
+            # blank pages draw text in /F1
+            del page.Contents
+            page.Annots = pdf.make_indirect(
+                pikepdf.Array(
+                    [
+                        pikepdf.Dictionary(
+                            Type=pikepdf.Name.Annot,
+                            Subtype=pikepdf.Name.Square,
+                            Rect=pikepdf.Array([0, 0, 100, 100]),
+                            AP=pikepdf.Dictionary(N=appearance),
+                        )
+                    ]
+                )
+            )
+
+    stream = with_raw_names(
+        PdfWrapper(BlankPage() * 2).read(), change, {"/Alias1": GBK_NAME}
+    )
+
+    # the second page's /F1 doesn't become the appearance's font there
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        for page in pdf.pages:
+            appearance = page.Annots[0].AP.N
+            assert appearance.read_bytes() == b"BT /F2 12 Tf (text) Tj ET"
+        assert [
+            {name: str(font.BaseFont) for name, font in page.Resources.Font.items()}
+            for page in pdf.pages
+        ] == [{"/F2": "/Helvetica"}, {"/F1": "/Courier"}]
+
+
+@pytest.mark.parametrize(
+    "inner", ["without-resources", "with-other-resources", "missing-font"]
+)
+def test_ppf_2216_renaming_avoids_fonts_of_enclosing_forms(inner):
+    # the page has Helvetica under a name that isn't UTF-8, and draws an outer
+    # form, which draws an inner form; Poppler looks the inner form's names
+    # up in its own resources, then the outer form's, and then the page's.
+    # The inner form uses the page's font, and the outer form has /F1, or
+    # the inner form uses /F1, which no resources have
+    def change(pdf):
+        def font(base):
+            return pikepdf.Dictionary(
+                Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=base
+            )
+
+        name = b"/F1" if inner == "missing-font" else b"/Alias1"
+        inner_form = make_form(pdf, b"BT " + name + b" 24 Tf (text) Tj ET")
+        if inner != "without-resources":
+            inner_form.Resources = pikepdf.Dictionary(
+                Font=pikepdf.Dictionary(F3=font(pikepdf.Name("/Times-Roman")))
+            )
+        outer = make_form(
+            pdf, b"/Fm1 Do", pikepdf.Dictionary(XObject={"/Fm1": inner_form})
+        )
+        if inner != "missing-font":
+            outer.Resources.Font = pikepdf.Dictionary(F1=font(pikepdf.Name.Courier))
+        page = pdf.pages[0]
+        page.Resources = pikepdf.Dictionary(
+            Font=pikepdf.Dictionary(Alias1=font(pikepdf.Name.Helvetica)),
+            XObject=pikepdf.Dictionary(Fm0=outer),
+        )
+        page.Contents = pdf.make_stream(b"/Fm0 Do")
+
+    stream = with_raw_names(
+        PdfWrapper(BlankPage()).read(), change, {"/Alias1": GBK_NAME}
+    )
+
+    # the page's font doesn't become /F1
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        page = pdf.pages[0]
+        fonts = page.Resources.Font
+        assert {name: str(font.BaseFont) for name, font in fonts.items()} == {
+            "/F2": "/Helvetica"
+        }
+        outer = page.Resources.XObject.Fm0
+        name = b"/F1" if inner == "missing-font" else b"/F2"
+        assert outer.Resources.XObject.Fm1.read_bytes() == (
+            b"BT " + name + b" 24 Tf (text) Tj ET"
+        )
+
+
+def test_ppf_2216_renaming_finds_operands_in_other_streams():
+    # the page's content is two streams: the first ends with the font's name,
+    # and the second starts with the rest of the operation
+    def change(pdf):
+        add_content("page", b"", make_resource("/Font"))(pdf)
+        pdf.pages[0].Contents = pikepdf.Array(
+            [pdf.make_stream(b"BT /Alias1"), pdf.make_stream(b"12 Tf (a) Tj ET")]
+        )
+
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        contents = [each.read_bytes() for each in pdf.pages[0].Contents]
+    assert contents == [b"BT /F1", b"12 Tf (a) Tj ET"]
+    assert get_resource_uses(output) == [("page", "/Font", b"/F1", True)]
+
+
+def test_ppf_2216_renaming_skips_names_in_use():
+    # the page also uses /F1, which isn't one of its fonts, so a viewer draws
+    # that text in a fallback font
+    content = b"BT /F1 12 Tf (a) Tj /Alias1 12 Tf (b) Tj ET"
+    change = add_content("page", content, make_resource("/Font"))
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    # the font gets the next name, so /F1 stays missing
+    assert get_resource_uses(PdfWrapper(stream).read()) == [
+        ("page", "/Font", b"/F1", False),
+        ("page", "/Font", b"/F2", True),
+    ]
+
+
+def test_ppf_2216_saving_keeps_resources_with_names_of_same_text():
+    # pypdf reads the names of the page's two fonts as the same text, so the
+    # PDF it wrote kept only one of them
+    def add_fonts(pdf):
+        fonts = {
+            name: pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name(base_font),
+            )
+            for name, base_font in (("/Q1", "/Helvetica"), ("/Q22", "/Courier"))
+        }
+        page = pdf.pages[0]
+        page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(fonts))
+        page.Contents = pdf.make_stream(b"BT /Q1 12 Tf (a) Tj /Q22 12 Tf (b) Tj ET")
+
+    utf_8 = b"/\xe9\xbb\x91"
+    stream = with_raw_names(
+        text_fields(["a"]), add_fonts, {"/Q1": b"/\xba\xda", "/Q22": utf_8}
+    )
+
+    # the font whose name isn't UTF-8 gets a plain name, and both are kept
+    output = PdfWrapper(stream).read()
+    assert get_resource_uses(output) == [
+        ("page", "/Font", b"/F1", True),
+        ("page", "/Font", utf_8, True),
+    ]
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        fonts = pdf.pages[0].Resources.Font
+        assert {
+            get_name_bytes(name): str(font.BaseFont) for name, font in fonts.items()
+        } == {
+            b"/F1": "/Helvetica",
+            utf_8: "/Courier",
+        }
+
+
+def test_ppf_2216_appearances_keep_fonts_of_form(assert_widgets_match_output):
+    # the form's font has a name that isn't UTF-8, which the fields' /DA use,
+    # and so do the first field's appearance, whose resources have the same
+    # font, and the second field's, which has no resources, so Acrobat looks
+    # its names up in the form's fonts
+    def add_font(pdf):
+        font = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name.Helvetica,
+            )
+        )
+        pdf.Root.AcroForm.DR = pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font))
+        first, second = pdf.pages[0].Annots
+        first.AP = pikepdf.Dictionary(
+            N=make_form(
+                pdf,
+                b"BT /Alias1 12 Tf (a) Tj ET",
+                pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font)),
+            )
+        )
+        second.AP = pikepdf.Dictionary(N=make_form(pdf, b"BT /Alias1 12 Tf (b) Tj ET"))
+        for annot in (first, second):
+            annot.DA = pikepdf.String("/Alias1 12 Tf 0 g")
+
+    stream = with_raw_names(text_fields(["a", "b"]), add_font, {"/Alias1": GBK_NAME})
+    before = get_resource_uses(stream)
+    assert ("page", "/Font", b"/F1", True) in before
+
+    # every one of them gets the same name, which isn't /F1, a font of the
+    # page, which Poppler looks the second appearance's names up in
+    form = PdfWrapper(stream)
+    output = form.read()
+    assert get_font_resources(output) == {"/F2": "Helvetica"}
+    assert [form.widgets[key].font for key in ("a", "b")] == ["/F2", "/F2"]
+    assert get_resource_uses(output) == rename_uses(before, {GBK_NAME: b"/F2"})
+    assert_widgets_match_output(form)
+
+
+def test_ppf_2216_keeps_resource_names_in_utf_8():
+    # the name isn't ASCII, but it is UTF-8, which pypdf writes as it was
+    name = b"/F\xc3\xa9abc"
+    change = add_content(
+        "page", b"BT /Alias1 12 Tf (text) Tj ET", make_resource("/Font")
+    )
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": name})
+
+    output = PdfWrapper(stream).read()
+    assert get_resource_uses(output) == [("page", "/Font", name, True)]
+
+
+def test_ppf_2216_renaming_skips_content_it_cannot_read():
+    # the page's content has a filter that qpdf can't decode, and the field's
+    # appearance uses a font whose name isn't UTF-8; the page has /F1
+    def change(pdf):
+        add_content("widget", b"BT /Alias1 12 Tf (text) Tj ET", make_resource("/Font"))(
+            pdf
+        )
+        pdf.pages[0].Contents = pdf.make_stream(
+            b"unreadable", Filter=pikepdf.Name("/Unknown")
+        )
+
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    # the page's content is kept as it is
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        page = pdf.pages[0]
+        assert page.Contents.read_raw_bytes() == b"unreadable"
+        appearance = page.Annots[0].AP.N
+        assert list(appearance.Resources.Font.keys()) == ["/F2"]
+        assert appearance.read_bytes() == b"BT /F2 12 Tf (text) Tj ET"
+
+
+def _read_data(stream):
+    # the data of a stream, decoded unless its filter is unknown
+    if stream.get("/Filter") == pikepdf.Name("/Unknown"):
+        return stream.read_raw_bytes()
+    return stream.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("place", "unread"),
+    [
+        (
+            "page",
+            lambda pdf: pdf.make_stream(
+                b"BI /W 9 /H 1 /CS /G /BPC 8 ID ab EI /Alias1 12 Tf EI"
+            ),
+        ),
+        (
+            "page",
+            lambda pdf: pikepdf.Array(
+                [
+                    pdf.make_stream(b"BI /W 9 /H 1 /CS /G /BPC 8 ID"),
+                    pdf.make_stream(b"ab /Alias1 12 Tf EI"),
+                ]
+            ),
+        ),
+        (
+            "appearance",
+            lambda pdf: pdf.make_stream(b"unreadable", Filter=pikepdf.Name("/Unknown")),
+        ),
+    ],
+    ids=["page-image", "page-image-without-end", "appearance-filter"],
+)
+def test_ppf_2216_renaming_keeps_names_that_unread_content_can_use(place, unread):
+    # the first page's content or its annotation's appearance can't be read
+    # for sure: qpdf can't decode it, or can't be sure where the data of an
+    # inline image ends, whose 9 samples a viewer reads before it looks for
+    # EI; the first page has /Alias1, and the appearance has /Alias3, and
+    # the second page uses /Alias1 and /Alias2; no name is UTF-8
+    names = {
+        "/Alias1": GBK_NAME,
+        "/Alias2": b"/F\xba\xdbabc",
+        "/Alias3": b"/F\xba\xdcabc",
+    }
+
+    def change(pdf):
+        first, second = pdf.pages
+        font = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name.Helvetica,
+            )
+        )
+        content = {
+            "page": pdf.make_stream(b"BT /Alias1 12 Tf (a) Tj ET"),
+            "appearance": pdf.make_stream(b"BT /Alias3 12 Tf (c) Tj ET"),
+        }
+        content[place] = unread(pdf)
+        appearance = content["appearance"]
+        appearance.Type = pikepdf.Name.XObject
+        appearance.Subtype = pikepdf.Name.Form
+        appearance.BBox = pikepdf.Array([0, 0, 100, 100])
+        appearance.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias3=font))
+        first.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font))
+        first.Contents = content["page"]
+        first.Annots = pikepdf.Array(
+            [
+                pdf.make_indirect(
+                    pikepdf.Dictionary(
+                        Type=pikepdf.Name.Annot,
+                        Subtype=pikepdf.Name.Square,
+                        Rect=pikepdf.Array([0, 0, 100, 100]),
+                        AP=pikepdf.Dictionary(N=appearance),
+                    )
+                )
+            ]
+        )
+        second.Resources = pikepdf.Dictionary(
+            Font=pikepdf.Dictionary(Alias1=font, Alias2=font)
+        )
+        second.Contents = pdf.make_stream(
+            b"BT /Alias1 12 Tf (a) Tj /Alias2 12 Tf (b) Tj ET"
+        )
+
+    def read_first_page(stream):
+        # the data of each stream of the first page's content, and of its
+        # appearance
+        with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
+            page = pdf.pages[0]
+            contents = page.Contents
+            streams = contents if isinstance(contents, pikepdf.Array) else [contents]
+            return [_read_data(each) for each in streams], _read_data(
+                page.Annots[0].AP.N
+            )
+
+    stream = with_raw_names(PdfWrapper(BlankPage() * 2).read(), change, names)
+    page_before, appearance_before = read_first_page(stream)
+
+    # what can't be read is kept, and so are the names that it can use: a
+    # page's content uses the page's resources, and an appearance can use
+    # those of each content stream on the page; the second page keeps
+    # /Alias1, and the other names are renamed, /Alias3 first
+    output = PdfWrapper(stream).read()
+    page_after, appearance_after = read_first_page(output)
+    if place == "page":
+        assert page_after == page_before
+        assert appearance_after == b"BT /F1 12 Tf (c) Tj ET"
+        new_name = b"/F2"
+    else:
+        assert page_after == [b"BT " + GBK_NAME + b" 12 Tf (a) Tj ET"]
+        assert appearance_after == appearance_before
+        new_name = b"/F1"
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        second = pdf.pages[1]
+        assert second.Contents.read_bytes() == (
+            b"BT " + GBK_NAME + b" 12 Tf (a) Tj " + new_name + b" 12 Tf (b) Tj ET"
+        )
+        assert new_name.decode() in second.Resources.Font
+
+
+def test_ppf_2216_renaming_form_fonts_keeps_names_that_unread_content_can_use():
+    # the form's font has a name that isn't UTF-8, which the field's /DA and
+    # appearance use, and the page has it too; qpdf can't decode the page's
+    # content, which can use it
+    def change(pdf):
+        font = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name.Helvetica,
+            )
+        )
+        pdf.Root.AcroForm.DR = pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font))
+        page = pdf.pages[0]
+        page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font))
+        page.Contents = pdf.make_stream(b"unreadable", Filter=pikepdf.Name("/Unknown"))
+        widget = page.Annots[0]
+        widget.AP = pikepdf.Dictionary(
+            N=make_form(
+                pdf,
+                b"BT /Alias1 12 Tf (a) Tj ET",
+                pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font)),
+            )
+        )
+        widget.DA = pikepdf.String("/Alias1 12 Tf 0 g")
+
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    # the form's font and the field's /DA are renamed, as on master, and the
+    # appearance keeps the name, as the page does
+    form = PdfWrapper(stream)
+    output = form.read()
+    assert form.widgets["a"].font == "/F1"
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        assert list(pdf.Root.AcroForm.DR.Font.keys()) == ["/F1"]
+        appearance = pdf.pages[0].Annots[0].AP.N
+        assert appearance.read_bytes() == b"BT " + GBK_NAME + b" 12 Tf (a) Tj ET"
+
+
+def test_ppf_2216_renaming_keeps_samples_of_inline_images():
+    # an inline image's 52 samples have EI, and then the name of the page's
+    # color space, in cs, which isn't UTF-8; qpdf ends the image's data at
+    # that EI, and a viewer reads all 52 samples before it looks for EI
+    samples = b"abc EI /F#BA#DAabc cs 0 g 0 0 m 1 1 l S abcdefghi012"
+    assert len(samples) == 52
+    content = (
+        b"/Alias1 cs 0 sc 0 0 10 10 re f BI /W 52 /H 1 /CS /G /BPC 8 ID "
+        + samples
+        + b" EI"
+    )
+    change = add_content("page", content, make_resource("/ColorSpace"))
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    # qpdf can't be sure where the image ends, so the page keeps its names,
+    # and all 52 samples
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        assert pdf.pages[0].Contents.read_bytes() == content.replace(
+            b"/Alias1", GBK_NAME
+        )
+
+
+def test_ppf_2216_renaming_inline_images_keeps_names_of_no_resource():
+    # the page uses its color space in cs, as the base of an inline image's
+    # indexed color space, and as the colorant of a separation color space
+    # that is the base of another one, where the name names no resource
+    separation = (
+        b"[/Separation /Alias1 /DeviceGray"
+        b" <</FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1>>]"
+    )
+    content = (
+        b"/Alias1 cs 0 sc 0 0 10 10 re f"
+        b" BI /W 1 /H 1 /CS [/I /Alias1 0 <00>] /BPC 8 ID \x00 EI"
+        b" BI /W 1 /H 1 /CS [/I " + separation + b" 0 <00>] /BPC 8 ID \x00 EI"
+    )
+    change = add_content("page", content, make_resource("/ColorSpace"))
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        assert pdf.pages[0].Contents.read_bytes() == content.replace(
+            b"/Alias1 cs", b"/CS1 cs"
+        ).replace(b"[/I /Alias1", b"[/I /CS1").replace(b"/Alias1", GBK_NAME)
+
+
+def _make_icc_based(count):
+    # a function that makes an ICC based color space whose /N is "count", or
+    # without /N for None
+    def make(pdf):
+        profile = pdf.make_stream(b"")
+        if count is not None:
+            profile.N = count
+        return pikepdf.Array([pikepdf.Name.ICCBased, profile])
+
+    return make
+
+
+FLATE_DATA = zlib.compress(b"\x00")
+
+
+@pytest.mark.parametrize(
+    ("image", "spaces", "renamed"),
+    [
+        (b"/W 2 /H 1 /CS /G /BPC 8 ID \x00\x00", {}, True),
+        (
+            (
+                b"/Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8"
+                b" ID \x00\x00\x00"
+            ),
+            {},
+            True,
+        ),
+        (b"/IM true /W 16 /H 2 ID \x00\x00\x00\x00", {}, True),
+        (b"/W 2 /H 1 /CS [/I /RGB 1 <000000ffffff>] /BPC 8 ID \x00\x01", {}, True),
+        (b"/W 2 /H 1 /CS /Alias1 /BPC 8 ID \x00\x00", {}, True),
+        (
+            b"/W 1 /H 1 /CS /CS0 /BPC 8 ID \x00\x00\x00",
+            {"/CS0": _make_icc_based(3)},
+            True,
+        ),
+        (
+            b"/W 1 /H 1 /CS /CS0 /BPC 8 ID \x00\x00",
+            {
+                "/CS0": lambda _pdf: pikepdf.Array(
+                    [
+                        pikepdf.Name.DeviceN,
+                        pikepdf.Array([pikepdf.Name.A, pikepdf.Name.B]),
+                        pikepdf.Name.DeviceGray,
+                        pikepdf.Dictionary(FunctionType=2, Domain=[0, 1], N=1),
+                    ]
+                )
+            },
+            True,
+        ),
+        (
+            b"/W 1 /H 1 /CS /RGB /BPC 8 ID \x00\x00\x00\x00",
+            {"/DefaultRGB": lambda _pdf: pikepdf.Name.DeviceCMYK},
+            True,
+        ),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /AHx ID 00>", {}, True),
+        (
+            b"/W 1 /H 1 /CS /G /BPC 8 /F [/A85 /Fl] ID "
+            + base64.a85encode(FLATE_DATA)
+            + b"~>",
+            {},
+            True,
+        ),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /Filter /FlateDecode ID " + FLATE_DATA, {}, True),
+        (b"/L 1 /W 1 /H 1 /CS /G /BPC 8 ID \x00", {}, True),
+        (b"/W 6 /H 1 /CS /G /BPC 8 ID xxEIxx", {}, False),
+        (b"/W 4 /H 1 /CS /G /BPC 8 ID \x00", {}, False),
+        (b"/IM true /W 16 /H 2 ID \x00\x00", {}, False),
+        (b"/W 3 /H 1 /CS [/I /RGB 1 <000000ffffff>] /BPC 8 ID \x00", {}, False),
+        (b"/L 9 /W 1 /H 1 /CS /G /BPC 8 ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /DCT ID \xff\xd8", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F [] ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /AHx ID 00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /A85 ID !!", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /Fl ID \x00\x01", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /Fl ID " + FLATE_DATA[:-6], {}, False),
+        (b"/H 1 /CS /G /BPC 8 ID \x00", {}, False),
+        (b"/W 0 /H 1 /CS /G /BPC 8 ID \x00", {}, False),
+        (b"/W 1 /Width 1 /H 1 /CS /G /BPC 8 ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 1 2 ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /I ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /D [ID \x00", {}, False),
+        (b"/W 1 /H 1 /BPC 8 ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS [/CalGray <<>>] /BPC 8 ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /CS9 /BPC 8 ID \x00", {}, False),
+        (
+            b"/W 1 /H 1 /CS /CS0 /BPC 8 ID \x00",
+            {"/CS0": lambda _pdf: pikepdf.Name.Pattern},
+            False,
+        ),
+        (
+            b"/W 1 /H 1 /CS /CS0 /BPC 8 ID \x00\x00\x00",
+            {"/CS0": _make_icc_based(None)},
+            False,
+        ),
+        (
+            b"/W 1 /H 1 /CS /G /BPC 8 ID \x00",
+            {"/G": lambda _pdf: pikepdf.Name.DeviceRGB},
+            False,
+        ),
+        (
+            b"/W 1 /H 1 /CS /G /BPC 8 ID \x00",
+            {"/DefaultGray": lambda _pdf: pikepdf.Name.DeviceRGB},
+            False,
+        ),
+    ],
+    ids=[
+        "device-gray",
+        "full-keys",
+        "image-mask",
+        "indexed",
+        "resource",
+        "icc-based",
+        "device-n",
+        "default-color-space",
+        "hex",
+        "a85-and-flate",
+        "flate",
+        "length",
+        "samples-with-ei",
+        "too-short",
+        "image-mask-too-short",
+        "indexed-too-short",
+        "longer-length",
+        "unsupported-filter",
+        "no-filter",
+        "hex-without-end",
+        "a85-without-end",
+        "flate-not-zlib",
+        "flate-without-end",
+        "no-width",
+        "zero-width",
+        "key-twice",
+        "key-not-name",
+        "key-without-value",
+        "data-in-array",
+        "no-color-space",
+        "color-space-array",
+        "missing-resource",
+        "uncounted-resource",
+        "icc-based-without-count",
+        "device-name-of-resource",
+        "default-color-space-too-short",
+    ],
+)
+def test_ppf_2216_renaming_checks_where_inline_images_end(image, spaces, renamed):
+    # the page uses its color space, whose name isn't UTF-8, and draws an
+    # inline image after it, which can use the page's other color spaces; a
+    # viewer such as Poppler reads as many bytes as the image needs and then
+    # looks for EI, so the names on the page are renamed only if qpdf's data
+    # of the image has all of them and no other EI
+    content = b"/Alias1 cs 0 sc 0 0 10 10 re f BI " + image + b" EI"
+
+    def make_resources(pdf):
+        resources = make_resource("/ColorSpace")(pdf)
+        for name, make in spaces.items():
+            resources.ColorSpace[name] = make(pdf)
+        return resources
+
+    change = add_content("page", content, make_resources)
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        assert pdf.pages[0].Contents.read_bytes() == content.replace(
+            b"/Alias1", b"/CS1" if renamed else GBK_NAME
+        )
+
+
+def test_ppf_2216_drawing_keeps_resources_of_pdf_without_fields():
+    # the PDF has no fields, and the appearance of an annotation uses a font
+    # whose name isn't UTF-8; drawing writes the PDF with pypdf, and the page
+    # has /F1
+    change = add_content(
+        "annotation", b"BT /Alias1 12 Tf (text) Tj ET", make_resource("/Font")
+    )
+    stream = with_raw_names(
+        PdfWrapper(BlankPage()).read(), change, {"/Alias1": GBK_NAME}
+    )
+
+    form = PdfWrapper(stream).draw([RawElements.RawText("drawn", 1, 100, 100)])
+    uses = get_resource_uses(form.read())
+    assert [each for each in uses if each[0] == "appearance"] == [
+        ("appearance", "/Font", b"/F2", True)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [({"/Alias1": GBK_NAME}, b"/F1"), ({}, b"/Alias1")],
+    ids=["not-utf-8", "ascii"],
+)
+def test_ppf_2216_renaming_ends_at_cycles(names, expected):
+    # the form XObject that the page draws has itself among its resources;
+    # when every name is ASCII, the check for names to rename goes around
+    # the whole cycle
+    def change(pdf):
+        add_content("form", b"BT /Alias1 12 Tf (text) Tj ET", make_resource("/Font"))(
+            pdf
+        )
+        form = pdf.pages[0].Resources.XObject.Fm0
+        form.Resources.XObject = pikepdf.Dictionary(Fm0=form)
+
+    stream = with_raw_names(text_fields(["a"]), change, names)
+
+    output = PdfWrapper(stream).read()
+    assert ("form", "/Font", expected, True) in get_resource_uses(output)
 
 
 def test_get_desc_in_schema(issue_pdf_directory):

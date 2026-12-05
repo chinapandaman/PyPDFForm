@@ -171,6 +171,27 @@ FONT_NAME_PREFIX = "/F"
 HELVETICA_NAME = "/Helv"
 MISSING_FONT_PREFIX = "/Missing"
 
+# resources that content streams name, other than fonts and XObjects, and the
+# entries that lead to more content streams
+ExtGState = "/ExtGState"
+ColorSpace = "/ColorSpace"
+Pattern = "/Pattern"
+Shading = "/Shading"
+Properties = "/Properties"
+G = "/G"
+RI = "/RI"
+IX = "/IX"
+# the prefix of the new name of each kind of resource whose name isn't UTF-8
+RESOURCE_NAME_PREFIXES = {
+    Font: FONT_NAME_PREFIX,
+    XObject: "/X",
+    ExtGState: "/GS",
+    ColorSpace: "/CS",
+    Pattern: "/P",
+    Shading: "/Sh",
+    Properties: "/MC",
+}
+
 # For Adobe Acrobat
 AcroForm = "/AcroForm"
 Fields = "/Fields"
