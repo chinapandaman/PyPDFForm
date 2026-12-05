@@ -12,6 +12,22 @@ the rest of the string as it was, and writes numbers and names that the next
 change can read. A string that can't be read, or that lacks the operation a
 change needs, is rejected with an error rather than rewritten into an invalid
 one; reading such a string gives no value instead.
+
+Viewers such as Poppler are less strict. `read_used_font` reads the font that
+they use, and `change_font` with `relaxed` renames it. Both read the string
+this way, which is called relaxed:
+
+- A character that can't start a token is skipped, such as `{`.
+- A closing bracket with nothing to close is skipped.
+- Extra operands at the end are skipped.
+- A `<` starts a string up to the next `>`, even if what's inside isn't hex.
+- A `Tf` uses the two operands just before it. The size can be anything.
+- Only the `Tf` in effect at the end counts. A `Q` brings back the font from
+  before its matching `q`.
+- A rename changes that `Tf`, and every other `Tf` that names the same font.
+  `Tf`s that name other fonts, or that are broken, stay as they are.
+
+Style changes and `read_default_appearance` don't read this way.
 """
 
 import re
@@ -21,7 +37,7 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import List, NamedTuple, Optional
 
-from pypdf.generic import NameObject
+from pypdf.generic import NameObject, encode_pdfdocencoding
 
 from .errors import InvalidInputValueError, UnsupportedFeatureValueError
 
@@ -38,6 +54,9 @@ _TOKEN_PATTERN = re.compile(
     r"|(?P<hex><[0-9A-Fa-f\x00\t\n\x0c\r ]*>)"
     r"|(?P<string>\()"
 )
+# a hexadecimal string with characters that aren't hex digits, which viewers
+# such as Poppler still read as one string, up to the next >
+_RELAXED_HEX_PATTERN = re.compile(r"(?P<hex><[^>]*>)")
 # the closing bracket of each array or dictionary bracket, and the kind of
 # the operand it encloses
 _CONTAINERS = {"[": ("]", "array"), "<<": (">>", "dictionary")}
@@ -59,6 +78,9 @@ _OPERATORS = frozenset(
 )
 _FONT_OPERATOR = "Tf"
 _RGB_OPERATOR = "rg"
+# q saves the graphics state, which includes the font, and Q brings it back
+_SAVE_OPERATOR = "q"
+_RESTORE_OPERATOR = "Q"
 # the gray, RGB, and CMYK fill color operators, and the operands each takes
 _COLOR_OPERAND_COUNTS = {"g": 1, _RGB_OPERATOR: 3, "k": 4}
 # every operator that changes the fill color, including through a color space
@@ -99,7 +121,9 @@ class _Operation(NamedTuple):
     operands: List[_Token]
 
 
-def _tokenize(default_appearance: str, change: str) -> Iterator[_Token]:
+def _tokenize(
+    default_appearance: str, change: str, relaxed: bool = False
+) -> Iterator[_Token]:
     """
     Reads the tokens of a default appearance string.
 
@@ -109,24 +133,32 @@ def _tokenize(default_appearance: str, change: str) -> Iterator[_Token]:
     Args:
         default_appearance (str): The `/DA` string.
         change (str): What is being changed, such as `font size`, for errors.
+        relaxed (bool): Whether to read the string the way the module
+            docstring describes, instead of raising. Defaults to False.
 
     Yields:
         _Token: Each operator and operand, in order.
 
     Raises:
-        ValueError: If the string has a character that can't start a token,
-            such as `{`, a bracket that doesn't close the innermost open
-            array or dictionary, or an unclosed string, array, or dictionary.
+        ValueError: If the string has an unclosed string, array, or
+            dictionary. Unless `relaxed` is True, also if it has a character
+            that can't start a token, or a bracket that doesn't close the
+            innermost open array or dictionary.
     """
     containers: List[str] = []
     container_start = 0
     position = 0
     while position < len(default_appearance):
         match = _TOKEN_PATTERN.match(default_appearance, position)
+        if match is None and relaxed:
+            match = _match_bad_hex(default_appearance, position, change)
         if match is None or (
             match.lastgroup == "close"
             and (not containers or _CONTAINERS[containers[-1]][0] != match.group())
         ):
+            if relaxed:
+                position += 1 if match is None else len(match.group())
+                continue
             msg = (
                 f"Cannot change the {change}: /DA {default_appearance!r} has an "
                 f"unexpected {default_appearance[position]!r}."
@@ -160,6 +192,43 @@ def _tokenize(default_appearance: str, change: str) -> Iterator[_Token]:
             f"unclosed {containers[-1]!r}."
         )
         raise UnsupportedFeatureValueError(msg)
+
+
+def _match_bad_hex(
+    default_appearance: str, position: int, change: str
+) -> Optional[re.Match[str]]:
+    """
+    Matches a hexadecimal string with characters that aren't hex digits.
+
+    It is a `<` that doesn't start a dictionary or a valid hexadecimal string.
+    Viewers such as Poppler still read it as a string up to the next `>`, so
+    what is inside isn't read as operations.
+
+    Args:
+        default_appearance (str): The `/DA` string.
+        position (int): The index where no other token starts.
+        change (str): What is being changed, such as `font size`, for errors.
+
+    Returns:
+        Optional[re.Match[str]]: The string, or None when the position has no
+            `<`.
+
+    Raises:
+        ValueError: If the `<` has no `>` after it, which is an unclosed
+            string.
+    """
+    if default_appearance[position] != "<":
+        return None
+
+    match = _RELAXED_HEX_PATTERN.match(default_appearance, position)
+    if match is None:
+        msg = (
+            f"Cannot change the {change}: /DA {default_appearance!r} has an "
+            "unclosed '<'."
+        )
+        raise UnsupportedFeatureValueError(msg)
+
+    return match
 
 
 def _skip_literal_string(default_appearance: str, position: int, change: str) -> int:
@@ -214,7 +283,7 @@ def _get_word_kind(text: str) -> str:
 
 
 def _parse(
-    default_appearance: str, change: str, ignore_trailing_operands: bool = False
+    default_appearance: str, change: str, relaxed: bool = False
 ) -> List[_Operation]:
     """
     Reads the operations of a default appearance string.
@@ -222,31 +291,30 @@ def _parse(
     Args:
         default_appearance (str): The `/DA` string.
         change (str): What is being changed, such as `font size`, for errors.
-        ignore_trailing_operands (bool): Whether to drop operands at the end
-            that no operator uses, instead of raising. Defaults to False.
+        relaxed (bool): Whether to read the string the way the module
+            docstring describes, instead of raising. Defaults to False.
 
     Returns:
         List[_Operation]: The operations, in order.
 
     Raises:
-        ValueError: If the string can't be read as tokens, or ends with
-            operands that no operator uses and `ignore_trailing_operands` is
-            False.
+        ValueError: If the string can't be read as tokens. Unless `relaxed` is
+            True, also if it ends with operands that no operator uses.
     """
     operations = []
     operands = []
-    for token in _tokenize(default_appearance, change):
+    for token in _tokenize(default_appearance, change, relaxed):
         if token.kind == "operator":
-            operations.append(
-                _Operation(
-                    default_appearance[token.start : token.end], token.end, operands
-                )
-            )
+            operator = default_appearance[token.start : token.end]
+            # viewers use the font and size just before a Tf
+            if relaxed and operator == _FONT_OPERATOR:
+                operands = operands[-2:]
+            operations.append(_Operation(operator, token.end, operands))
             operands = []
         else:
             operands.append(token)
 
-    if operands and not ignore_trailing_operands:
+    if operands and not relaxed:
         msg = (
             f"Cannot change the {change}: /DA {default_appearance!r} ends with "
             "operands that no operator uses."
@@ -280,22 +348,53 @@ def _format_number(value: int | float) -> str:
     return text
 
 
-def _has_font_and_size(operation: _Operation) -> bool:
+def _has_font_and_size(operation: _Operation, relaxed: bool = False) -> bool:
     """
-    Checks whether a `Tf` operation has a font followed by a numeric size.
+    Checks whether a `Tf` operation has a font followed by a size.
 
     Args:
         operation (_Operation): The `Tf` operation.
+        relaxed (bool): Whether the size can be any operand, such as `+` or
+            `(x)`. Otherwise it must be a number. Defaults to False.
 
     Returns:
         bool: True if its operands are a font, with or without its slash, and
-            a number.
+            a size.
     """
     return (
         len(operation.operands) == 2
         and operation.operands[0].kind in ("name", "word")
-        and operation.operands[1].kind == "number"
+        and (relaxed or operation.operands[1].kind == "number")
     )
+
+
+def _get_font_in_effect(operations: List[_Operation]) -> Optional[_Operation]:
+    """
+    Gets the `Tf` operation that viewers use, the one in effect at the end.
+
+    This is the last `Tf`, except that a `Q` brings back the `Tf` that was in
+    effect at its matching `q`. A `Q` without a matching `q` does nothing.
+
+    Args:
+        operations (List[_Operation]): The operations, read with `relaxed`.
+
+    Returns:
+        Optional[_Operation]: The operation, or None when the `Tf` in effect
+            has no font and size, or there is none.
+    """
+    active = None
+    saved: List[Optional[_Operation]] = []
+    for each in operations:
+        if each.operator == _FONT_OPERATOR:
+            active = each
+        elif each.operator == _SAVE_OPERATOR:
+            saved.append(active)
+        elif each.operator == _RESTORE_OPERATOR and saved:
+            active = saved.pop()
+
+    if active is None or not _has_font_and_size(active, relaxed=True):
+        return None
+    return active
 
 
 def _has_color_operands(operation: _Operation) -> bool:
@@ -350,6 +449,97 @@ def _get_font_operations(
     return result
 
 
+def _get_renamed_font_operations(
+    default_appearance: str, operations: List[_Operation], value: object
+) -> List[_Operation]:
+    """
+    Gets the `Tf` operations that a relaxed font change renames.
+
+    These are the `Tf` in effect, as `_get_font_in_effect` finds it, and every
+    other `Tf` with a font and a size that names the same font. Names are
+    compared by their bytes, as `get_name_bytes` gives them. The `font`
+    property reads the last `Tf`, so renaming them all keeps it on the same
+    font. `Tf` operations that name other fonts, or that are broken, are left
+    out.
+
+    Args:
+        default_appearance (str): The `/DA` string.
+        operations (List[_Operation]): Its operations, read with `relaxed`.
+        value (object): The resolved `/DA` value that the string was read
+            from.
+
+    Returns:
+        List[_Operation]: The `Tf` operations.
+
+    Raises:
+        ValueError: If no `Tf` with a font and a size is in effect.
+    """
+    active = _get_font_in_effect(operations)
+    if active is None:
+        msg = (
+            f"Cannot change the font: /DA {default_appearance!r} has no "
+            f"{_FONT_OPERATOR} operator with a font and a font size in effect."
+        )
+        raise UnsupportedFeatureValueError(msg)
+
+    font = _get_font_name(value, default_appearance, active)
+    return [
+        each
+        for each in operations
+        if each.operator == _FONT_OPERATOR
+        and _has_font_and_size(each, relaxed=True)
+        and _get_font_name(value, default_appearance, each) == font
+    ]
+
+
+def _get_font_name(value: object, text: str, operation: _Operation) -> bytes:
+    """
+    Gets the font name of a `Tf` operation, to compare it with another one.
+
+    Args:
+        value (object): The resolved `/DA` value.
+        text (str): The `/DA` string, as `_decode` reads the value.
+        operation (_Operation): A `Tf` operation with a font.
+
+    Returns:
+        bytes: The font name, as `get_name_bytes` gives it.
+    """
+    font = operation.operands[0]
+    return get_name_bytes(value, text[font.start : font.end])
+
+
+def get_name_bytes(default_appearance: object, name: str) -> bytes:
+    """
+    Gets the bytes of a name read from a default appearance.
+
+    Viewers compare names by these bytes. Escapes such as `#31` are decoded,
+    so `/F1` and `/F#31` give the same bytes.
+
+    The name is turned back into the bytes of the PDF string it came from:
+
+    - A byte string was read as Latin-1, so it is encoded as Latin-1.
+    - pypdf reads a text string in PDFDocEncoding, so it is encoded that way.
+      If it has characters that PDFDocEncoding doesn't have, which happens
+      when pypdf read it as UTF-16, it is encoded as UTF-8.
+
+    Args:
+        default_appearance (object): The resolved `/DA` value that the name
+            was read from.
+        name (str): The name, as it is written in the `/DA`, such as `/F#31`.
+
+    Returns:
+        bytes: The name's bytes, such as `/F1`.
+    """
+    if isinstance(default_appearance, bytes):
+        result = name.encode("latin-1")
+    else:
+        try:
+            result = encode_pdfdocencoding(name)
+        except UnicodeEncodeError:
+            result = name.encode("utf-8", "replace")
+    return NameObject.unnumber(result)
+
+
 def _replace(default_appearance: str, replacements: List[tuple]) -> str:
     """
     Replaces parts of a default appearance string.
@@ -398,7 +588,7 @@ def _rewrite(
     default_appearance: object,
     change: str,
     get_replacements: Callable[[str, List[_Operation]], List[tuple]],
-    ignore_trailing_operands: bool = False,
+    relaxed: bool = False,
 ) -> str | bytes:
     """
     Replaces parts of a resolved `/DA` value, keeping its type.
@@ -412,8 +602,8 @@ def _rewrite(
         get_replacements (Callable[[str, List[_Operation]], List[tuple]]):
             Returns the `(start, end, text)` replacements for the `/DA` string
             and its operations.
-        ignore_trailing_operands (bool): Whether to also change a string that
-            ends with extra operands, which are kept as they are. Defaults to
+        relaxed (bool): Whether to read the string the way the module
+            docstring describes. What it skips stays as it is. Defaults to
             False.
 
     Returns:
@@ -428,7 +618,7 @@ def _rewrite(
         # malformed PDF data, raised like every other /DA error
         raise UnsupportedFeatureValueError(msg)
 
-    operations = _parse(text, change, ignore_trailing_operands)
+    operations = _parse(text, change, relaxed)
     result = _replace(text, get_replacements(text, operations))
     return result.encode("latin-1") if isinstance(default_appearance, bytes) else result
 
@@ -438,7 +628,6 @@ def _replace_font_operands(
     change: str,
     index: int,
     replacement: str,
-    ignore_trailing_operands: bool = False,
 ) -> str | bytes:
     """
     Replaces an operand of every `Tf` operation of a default appearance.
@@ -448,9 +637,6 @@ def _replace_font_operands(
         change (str): What is being changed, such as `font size`, for errors.
         index (int): The operand to replace: 0 for the font, 1 for the size.
         replacement (str): The operand's new text.
-        ignore_trailing_operands (bool): Whether to also change a string that
-            ends with extra operands, as `_rewrite` describes. Defaults to
-            False.
 
     Returns:
         str | bytes: The changed `/DA`, as bytes when it was a byte string.
@@ -466,23 +652,25 @@ def _replace_font_operands(
             (each.operands[index].start, each.operands[index].end, replacement)
             for each in _get_font_operations(text, operations, change)
         ],
-        ignore_trailing_operands,
     )
 
 
 def change_font(
-    default_appearance: object, font: str, ignore_trailing_operands: bool = False
+    default_appearance: object, font: str, relaxed: bool = False
 ) -> str | bytes:
     """
-    Changes the font of every `Tf` operation of a default appearance.
+    Changes the font of the `Tf` operations of a default appearance.
+
+    By default, every `Tf` changes. With `relaxed`, only the ones that
+    `_get_renamed_font_operations` picks change.
 
     Args:
         default_appearance (object): The resolved `/DA` value.
         font (str): The font resource name, such as `/F1`.
-        ignore_trailing_operands (bool): Whether to also change a string that
-            ends with extra operands, such as the `0 0` in
-            `/F1 12 Tf 0 g 0 0`. They are kept as they are. Style changes
-            leave this off and reject such a string. Defaults to False.
+        relaxed (bool): Whether to read the string the way the module
+            docstring describes, so a string that viewers such as Poppler
+            can read changes too, such as `/F1 12 Tf {0} 0 g`. Style changes
+            leave this off. Defaults to False.
 
     Returns:
         str | bytes: The changed `/DA`, as bytes when it was a byte string.
@@ -492,7 +680,7 @@ def change_font(
             as one with a space or a character outside ASCII, which a name
             writes as an escape such as `#20`, or has a `#` that isn't followed
             by two hex digits, or `#00`, or the `/DA` can't be read or has no
-            `Tf` operation with a font and a numeric size.
+            `Tf` operation to change with a font and a size.
     """
     # pypdf writes a /DA with characters outside its text encoding as UTF-16
     match = _TOKEN_PATTERN.fullmatch(font)
@@ -509,9 +697,19 @@ def change_font(
         )
         raise InvalidInputValueError(msg)
 
-    return _replace_font_operands(
-        default_appearance, "font", 0, font, ignore_trailing_operands
-    )
+    if relaxed:
+        return _rewrite(
+            default_appearance,
+            "font",
+            lambda text, operations: [
+                (each.operands[0].start, each.operands[0].end, font)
+                for each in _get_renamed_font_operations(
+                    text, operations, default_appearance
+                )
+            ],
+            relaxed=True,
+        )
+    return _replace_font_operands(default_appearance, "font", 0, font)
 
 
 def change_font_size(default_appearance: object, font_size: float) -> str | bytes:
@@ -631,9 +829,7 @@ class TextStyle(NamedTuple):
     font_color: Optional[tuple]
 
 
-def read_default_appearance(
-    default_appearance: object, ignore_trailing_operands: bool = False
-) -> TextStyle:
+def read_default_appearance(default_appearance: object) -> TextStyle:
     """
     Reads the font, font size, and font color of a default appearance.
 
@@ -648,16 +844,11 @@ def read_default_appearance(
     be read, such as one with `{`, sets none of them. A whole number reads as
     an int, such as `12` or `12.0`, and any other number as a float.
 
-    By default, a string that ends with extra operands, such as the `0 0` in
-    `/F1 12 Tf 0 g 0 0`, also sets none of them. Viewers such as Poppler skip
-    the extra operands and still use the operations before them. With
-    `ignore_trailing_operands`, those operations are read too.
+    Viewers such as Poppler can still use the font of a string that can't be
+    read here. `read_used_font` reads that font.
 
     Args:
         default_appearance (object): The resolved `/DA` value, or None.
-        ignore_trailing_operands (bool): Whether to read a string that ends
-            with operands that no operator uses, without those operands.
-            Defaults to False.
 
     Returns:
         TextStyle: The font, font size, and font color, each None when the
@@ -670,7 +861,7 @@ def read_default_appearance(
 
     operations = []
     with suppress(ValueError):
-        operations = _parse(text, "default appearance", ignore_trailing_operands)
+        operations = _parse(text, "default appearance")
 
     fonts = [each for each in operations if each.operator == _FONT_OPERATOR]
     if fonts and _has_font_and_size(fonts[-1]):
@@ -687,6 +878,37 @@ def read_default_appearance(
         font_color = _read_rgb_color(text, colors[-1])
 
     return TextStyle(font, font_size, font_color)
+
+
+def read_used_font(default_appearance: object) -> Optional[str]:
+    """
+    Reads the font that viewers such as Poppler use for a default appearance.
+
+    The string is read the way the module docstring describes. So
+    `/F1 12 Tf {0} 0 g` uses `/F1`, although `read_default_appearance` reads
+    no font from it.
+
+    Args:
+        default_appearance (object): The resolved `/DA` value, or None.
+
+    Returns:
+        Optional[str]: The font as the `/DA` writes it, such as `/F1` or
+            `/My#20Font`, or None when no `Tf` with a font and a size is in
+            effect, or the value can't be read.
+    """
+    text = _decode(default_appearance)
+    if text is None:
+        return None
+
+    try:
+        operation = _get_font_in_effect(_parse(text, "font", relaxed=True))
+    except ValueError:
+        return None
+    if operation is None:
+        return None
+
+    font = operation.operands[0]
+    return text[font.start : font.end]
 
 
 def _read_rgb_color(default_appearance: str, operation: _Operation) -> tuple:

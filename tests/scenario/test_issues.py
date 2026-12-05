@@ -28,6 +28,7 @@ from tests.support.builders import (
     edit_pdf,
     hide_target_form,
     javascript,
+    rename_font,
     set_default_appearance,
     set_flags,
     text_fields,
@@ -641,6 +642,162 @@ def test_ppf_2207_pages_keep_undecodable_font_with_extra_operands(font_form):
     assert after[0][0] != before[0][0]
     assert [rest for _, rest in after] == [rest for _, rest in before]
     assert all(rest.endswith(b" 0 0") for _, rest in after)
+
+
+# /DA strings where Poppler uses /F1, but PyPDFForm used to find no font or
+# another one:
+# - one with a "{"
+# - one with a "<" whose contents aren't hex, which hide a Tf for /F2
+# - one with "+" as the size
+# - one where Q brings back /F1 after a Tf for /F3
+ppf_2210_default_appearances = pytest.mark.parametrize(
+    "default_appearance",
+    [
+        "/F1 12 Tf {0} 0 g",
+        "/F1 12 Tf 0 g < /F2 12 Tf >",
+        "/F1 + Tf {0} 0 g",
+        "/F1 12 Tf q /F3 18 Tf Q 0 g",
+    ],
+    ids=["brace", "bad-hex", "plus-size", "restored-by-Q"],
+)
+
+
+@ppf_2210_default_appearances
+def test_ppf_2210_register_font_skips_name_viewers_use(
+    sample_font_stream, default_appearance
+):
+    # the field's /DA uses /F1, which the form doesn't have
+    template = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields([Fields.TextField("a", 1, 100, 600)])
+        .read()
+    )
+    form = PdfWrapper(edit_pdf(template, use_font("field", default_appearance)))
+
+    # the new font gets the next name, so /F1 stays missing
+    form.register_font("BoldItalic", sample_font_stream)
+    assert get_font_resources(form.read()) == {"/F2": "LiberationSerif-BoldItalic"}
+
+
+@ppf_2210_default_appearances
+@pytest.mark.parametrize(
+    ("style", "renamed"),
+    [(None, b"/Missing1"), ("Italic", b"/F2")],
+    ids=["missing", "own-font"],
+)
+def test_ppf_2210_merge_keeps_font_viewers_use(
+    font_form, style, renamed, default_appearance
+):
+    # the field's /DA uses /F1, which is missing, or is its own form's Italic
+    # font
+    form = font_form(style) if style else PdfWrapper(text_fields(["field_0"]))
+    field = PdfWrapper(
+        set_default_appearance(form.read(), "field_0", default_appearance)
+    )
+    rest = default_appearance.split(" ", 1)[1].encode()
+
+    # the other form's /F1 is Bold, and each field keeps its own font
+    bold = font_form("Bold")
+    output = PdfArray([field, bold]).merge().pdf.read()
+    assert get_used_fonts(output) == [style, "Bold"]
+    assert split_default_appearances(output)[0] == (b"/F1", rest)
+
+    # the field comes second, so its /F1 is renamed; the rest of its /DA
+    # stays the same
+    output = PdfArray([bold, field]).merge().pdf.read()
+    assert get_used_fonts(output) == ["Bold", style]
+    assert split_default_appearances(output)[1] == (renamed, rest)
+
+
+@pytest.mark.parametrize(
+    ("default_appearance", "expected"),
+    [
+        # a broken Tf comes before the Tf that viewers use, and stays as it is
+        ("7 12 Tf /F1 12 Tf {0} 0 g", b"7 12 Tf /F2 12 Tf {0} 0 g"),
+        # Q brings back the first Tf, which viewers use; the second Tf has the
+        # same font, so it is renamed too
+        ("/F1 12 Tf q /F1 18 Tf Q 0 g", b"/F2 12 Tf q /F2 18 Tf Q 0 g"),
+    ],
+    ids=["broken-first-tf", "restored-by-Q"],
+)
+def test_ppf_2210_merge_renames_font_in_effect(font_form, default_appearance, expected):
+    # the field's /DA uses its own form's Italic /F1
+    field = PdfWrapper(
+        set_default_appearance(
+            font_form("Italic").read(), "field_0", default_appearance
+        )
+    )
+    output = PdfArray([font_form("Bold"), field]).merge().pdf.read()
+
+    # the Italic font is renamed /F2, and so is each readable Tf that uses it
+    assert get_font_resources(output) == {
+        "/F1": "LiberationSerif-Bold",
+        "/F2": "LiberationSerif-Italic",
+    }
+    assert b" ".join(split_default_appearances(output)[1]) == expected
+
+
+def test_ppf_2210_merge_keeps_font_property(font_form):
+    # the field's /DA uses its own form's Italic /F1 twice; the font property
+    # reads the last Tf, and viewers use the first, which Q brings back
+    field = PdfWrapper(
+        set_default_appearance(
+            font_form("Italic").read(), "field_0", "/F1 12 Tf q /F1 18 Tf Q 0 g"
+        )
+    )
+    merged = PdfArray([font_form("Bold"), field]).merge().pdf
+    fonts = get_font_resources(merged.read())
+
+    # the field's font is still Italic, before and after the PDF is reopened
+    for pdf in (merged, PdfWrapper(merged.read())):
+        assert fonts[pdf.widgets["field_0-1"].font] == "LiberationSerif-Italic"
+
+
+@pytest.mark.parametrize(
+    "default_appearance",
+    [
+        b"/F\xc3\xa0 12 Tf q /F#C3#A0 18 Tf Q 0 g",
+        b"/F#C3#A0 12 Tf q /F\xc3\xa0 18 Tf Q 0 g",
+    ],
+    ids=["raw-first", "escaped-first"],
+)
+def test_ppf_2210_merge_renames_font_written_two_ways(font_form, default_appearance):
+    # both forms name their font /Fà, which the PDF writes as /F#C3#A0. The
+    # Italic field names it twice: once with escapes, and once with the raw
+    # UTF-8 bytes, which pypdf reads in PDFDocEncoding as /FÃ€
+    bold = edit_pdf(
+        edit_pdf(font_form("Bold").read(), rename_font("/F1", "/Fà")),
+        use_font("field", b"/F#C3#A0 12 Tf 0 g"),
+    )
+    italic = edit_pdf(
+        edit_pdf(font_form("Italic").read(), rename_font("/F1", "/Fà")),
+        use_font("field", default_appearance),
+    )
+    output = PdfArray([PdfWrapper(bold), PdfWrapper(italic)]).merge().pdf.read()
+
+    # both names get the Italic font's new name, so the font property, which
+    # reads the last Tf, still points to Italic
+    da = b" ".join(split_default_appearances(output)[1])
+    assert da == b"/F1 12 Tf q /F1 18 Tf Q 0 g"
+    font = PdfWrapper(output).widgets["field_0-1"].font
+    assert get_font_resources(output)[font] == "LiberationSerif-Italic"
+
+
+@ppf_2210_default_appearances
+def test_ppf_2210_pages_keep_font_viewers_use(sample_font_stream, default_appearance):
+    # the form's /F1 is a font, and the field's /DA uses it; the form is opened
+    # again, so the font isn't registered on it
+    template = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields([Fields.TextField("a", 1, 100, 600)])
+        .register_font("BoldItalic", sample_font_stream)
+        .read()
+    )
+    form = PdfWrapper(edit_pdf(template, use_font("field", default_appearance)))
+
+    # the page keeps the font
+    page = form.pages[0].read()
+    assert get_font_resources(page) == {"/F1": "LiberationSerif-BoldItalic"}
 
 
 def test_get_desc_in_schema(issue_pdf_directory):

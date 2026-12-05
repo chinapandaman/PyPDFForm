@@ -23,10 +23,10 @@ and the registered ones, as `PageFonts` chooses them.
 Viewers compare names by their bytes, and pypdf changes the bytes of names that
 aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
 
-A `/DA` can end with extra operands, such as the `0 0` in `/F1 12 Tf 0 g 0 0`.
-Viewers such as Poppler skip them and still use the font. So merging,
-extracting pages, and registering a font all read the font of such a `/DA`.
-Merging also renames it when needed and keeps the extra operands.
+Viewers such as Poppler still use the font of some broken `/DA` strings, such
+as `/F1 12 Tf {0} 0 g`. So merging, extracting pages, and registering a font
+all read and rename fonts the relaxed way that `default_appearance`
+describes.
 """
 
 from collections.abc import Iterable
@@ -42,7 +42,6 @@ from pypdf.generic import (
     DictionaryObject,
     NameObject,
     TextStringObject,
-    encode_pdfdocencoding,
 )
 
 from .constants import (
@@ -62,7 +61,7 @@ from .constants import (
     FontDescriptor,
     Sig,
 )
-from .default_appearance import change_font, read_default_appearance
+from .default_appearance import change_font, get_name_bytes, read_used_font
 from .field_tree import get_fields, get_page_widgets, is_widget_annotation
 from .patterns import check_field_flag, resolve_inherited_entry
 from .utils import (
@@ -128,8 +127,8 @@ class FontNames:
 
         A font whose name is another font in an earlier PDF is renamed, as
         `_give` describes, and so are the default appearances that name it,
-        except ones that can't be read. A default appearance with extra
-        operands at the end, such as `/F1 12 Tf 0 g 0 0`, is renamed too.
+        except ones that can't be read. A default appearance that viewers can
+        still read, such as `/F1 12 Tf {0} 0 g`, is renamed too.
 
         A name that is no font of its PDF, such as a missing `/Arial`, is drawn
         in a font that the viewer chooses, so it is no font in the merged PDF
@@ -398,9 +397,8 @@ def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, str]]:
     """
     Gets the names of the fonts that fields and annotations use.
 
-    A `/DA` with extra operands at the end, such as `/F1 12 Tf 0 g 0 0`,
-    counts too, since viewers such as Poppler skip the extra operands and
-    still use its font.
+    A broken `/DA` counts too when viewers can still read its font, as
+    `_read_font_name` describes.
 
     Args:
         writer (PdfWriter): The PDF.
@@ -430,9 +428,8 @@ def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
 
     This includes the font of the AcroForm's own `/DA`, which fields without a
     `/DA` of their own use. A name can be missing from the AcroForm's fonts.
-    A `/DA` that ends with operands that no operator uses, such as
-    `/F1 12 Tf 0 g 0 0`, counts too, since viewers such as Poppler still use
-    its font.
+    A broken `/DA` counts too when viewers can still read its font, as
+    `_read_font_name` describes.
 
     Args:
         writer (PdfWriter): The PDF.
@@ -478,9 +475,8 @@ def _read_font_name(default_appearance: object) -> Optional[str]:
     """
     Reads the name of the font that a default appearance sets.
 
-    A `/DA` with extra operands at the end, such as the `0 0` in
-    `/F1 12 Tf 0 g 0 0`, is read without them. Viewers such as Poppler skip
-    them and still use the font.
+    This is the font that viewers such as Poppler use, as `read_used_font`
+    reads it, even from a broken `/DA` such as `/F1 12 Tf {0} 0 g`.
 
     Viewers compare names by their bytes, so a name that isn't UTF-8 gets
     surrogates for its bytes, as pikepdf reads it, and differs from every other
@@ -494,20 +490,13 @@ def _read_font_name(default_appearance: object) -> Optional[str]:
         Optional[str]: The name, such as `/My Font`, or None when the `/DA`
             sets no font or writes it without a slash, so it isn't a name.
     """
-    text = read_default_appearance(
-        default_appearance, ignore_trailing_operands=True
-    ).font
+    text = read_used_font(default_appearance)
     if text is None or not text.startswith("/"):
         return None
 
-    if isinstance(default_appearance, bytes):
-        name = text.encode("latin-1")
-    else:
-        try:
-            name = encode_pdfdocencoding(text)
-        except UnicodeEncodeError:
-            name = text.encode("utf-8", "replace")
-    return NameObject.unnumber(name).decode("utf-8", "surrogateescape")
+    # the same bytes that renaming compares names by
+    name = get_name_bytes(default_appearance, text)
+    return name.decode("utf-8", "surrogateescape")
 
 
 def _rename(
@@ -530,13 +519,11 @@ def _rename(
     for obj, name in used:
         if name in renamed:
             # a /DA with a font operator that can't be read is left as it is;
-            # extra operands at the end are kept
+            # otherwise only the font name changes
             with suppress(ValueError):
                 # written as a PDF name, such as with #20 for a space
                 new_name = NameObject(renamed[name]).renumber().decode()
-                result = change_font(
-                    get_entry(obj, DA), new_name, ignore_trailing_operands=True
-                )
+                result = change_font(get_entry(obj, DA), new_name, relaxed=True)
                 obj[NameObject(DA)] = (
                     ByteStringObject(result)
                     if isinstance(result, bytes)
@@ -612,11 +599,9 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
         for obj, name in used:
             if name in renamed:
                 # a /DA with a font operator that can't be read is left as it
-                # is; extra operands at the end are kept
+                # is; otherwise only the font name changes
                 with suppress(ValueError):
-                    result = change_font(
-                        bytes(obj[DA]), renamed[name], ignore_trailing_operands=True
-                    )
+                    result = change_font(bytes(obj[DA]), renamed[name], relaxed=True)
                     obj[DA] = String(result)
         # new dictionaries, since pages can share the ones it has
         acroform[DR] = Dictionary(

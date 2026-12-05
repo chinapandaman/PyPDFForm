@@ -355,7 +355,7 @@ def test_merge_missing_font_with_name_of_same_text(font_form):
 
 def test_merge_undecodable_font_name_of_unusual_fields(font_form):
     # the fonts are shared with the page, the first field uses the document
-    # default, and the second has a font operator that can't be read
+    # default, and the second has a Tf without a size before the one it uses
     def change(pdf):
         acroform = pdf.Root.AcroForm
         acroform.DR.Font = pdf.make_indirect(acroform.DR.Font)
@@ -386,7 +386,9 @@ def test_merge_undecodable_font_name_of_unusual_fields(font_form):
         for annot in (annots[0], annots[2]):
             name = bytes(annot.DA).decode().split(" ")[0]
             assert str(fonts[name].BaseFont) == "/LiberationSerif-Regular"
-        assert bytes(annots[1].DA) == b"/#BA#DA Tf /#BA#DA 9 Tf"
+        # only the last Tf, which viewers use, gets the new name
+        assert bytes(annots[1].DA) == b"/#BA#DA Tf /F1 9 Tf"
+        assert str(fonts["/F1"].BaseFont) == "/LiberationSerif-Regular"
         assert "/F1" not in pdf.pages[0].Resources.Font
 
 
