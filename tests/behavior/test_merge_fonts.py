@@ -386,10 +386,14 @@ def test_merge_undecodable_font_name_of_unusual_fields(font_form):
         for annot in (annots[0], annots[2]):
             name = bytes(annot.DA).decode().split(" ")[0]
             assert str(fonts[name].BaseFont) == "/LiberationSerif-Regular"
-        # only the last Tf, which viewers use, gets the new name
-        assert bytes(annots[1].DA) == b"/#BA#DA Tf /F1 9 Tf"
-        assert str(fonts["/F1"].BaseFont) == "/LiberationSerif-Regular"
-        assert "/F1" not in pdf.pages[0].Resources.Font
+        # only the last Tf, which viewers use, gets the new name, which isn't
+        # /F1, a font that the page's content uses but the page doesn't have
+        assert bytes(annots[1].DA) == b"/#BA#DA Tf /F2 9 Tf"
+        assert str(fonts["/F2"].BaseFont) == "/LiberationSerif-Regular"
+        # the page's fonts get the same name
+        page_fonts = pdf.pages[0].Resources.Font
+        assert "/F1" not in page_fonts
+        assert str(page_fonts["/F2"].BaseFont) == "/LiberationSerif-Regular"
 
 
 def test_merge_superseded_registration(font_form, font_samples):

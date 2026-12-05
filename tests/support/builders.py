@@ -3,7 +3,7 @@
 import os
 from io import BytesIO
 
-from pikepdf import Array, Dictionary, Name, Pdf, String
+from pikepdf import Array, Dictionary, Name, ObjectStreamMode, Pdf, String
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -455,6 +455,177 @@ def with_font_name(stream, name):
     # is as long, and the PDF stays valid
     alias = "/" + "A" * (len(name) - 1)
     return edit_pdf(stream, rename_font("/F1", alias)).replace(alias.encode(), name)
+
+
+def with_raw_names(stream, change, names):
+    # calls "change" with the PDF, and then writes each alias in "names", such
+    # as "/Alias1", as the bytes of a PDF name, such as b"/F\xba\xdaabc", which
+    # pikepdf would write in another way; the PDF is written without
+    # compressing streams that aren't, such as those "change" adds, and each
+    # alias is as long as its name, so the PDF stays valid
+    with Pdf.open(BytesIO(stream)) as pdf:
+        change(pdf)
+        with BytesIO() as f:
+            pdf.save(
+                f,
+                compress_streams=False,
+                object_stream_mode=ObjectStreamMode.disable,
+            )
+            result = f.getvalue()
+
+    for alias, name in names.items():
+        assert len(alias) == len(name)
+        result = result.replace(alias.encode(), name)
+    return result
+
+
+def make_form(pdf, content, resources=None):
+    # a form XObject with "content", and "resources" if given
+    form = pdf.make_stream(
+        content,
+        Type=Name.XObject,
+        Subtype=Name.Form,
+        BBox=Array([0, 0, 100, 100]),
+    )
+    if resources is not None:
+        form.Resources = resources
+    return form
+
+
+def add_content(place, content, make_resources):
+    # for edit_pdf: draws "content", which uses the resources that
+    # "make_resources" makes for the PDF, in "place" on the first page, such as
+    # "form" for a form XObject that the page draws; the page's first
+    # annotation is a widget
+    def change(pdf):
+        page = pdf.pages[0].obj
+        resources = make_resources(pdf)
+        page_content = b""
+        if place in ("page", "inherited"):
+            page_content = content
+            if place == "inherited":
+                pdf.Root.Pages.Resources = resources
+                if "/Resources" in page:
+                    del page.Resources
+            else:
+                page.Resources = resources
+        elif place == "form-without-resources":
+            # it uses the page's resources
+            resources.XObject = Dictionary(Fm0=make_form(pdf, content))
+            page.Resources = resources
+            page_content = b"/Fm0 Do"
+        elif place in ("form", "nested-form"):
+            form = make_form(pdf, content, resources)
+            if place == "nested-form":
+                form = make_form(
+                    pdf, b"/Fm1 Do", Dictionary(XObject=Dictionary(Fm1=form))
+                )
+            page.Resources = Dictionary(XObject=Dictionary(Fm0=form))
+            page_content = b"/Fm0 Do"
+        elif place == "widget":
+            page.Annots[0].AP = Dictionary(N=make_form(pdf, content, resources))
+        elif place == "down-state":
+            page.Annots[0].AP = Dictionary(
+                N=make_form(pdf, b""),
+                D=Dictionary(On=make_form(pdf, content, resources)),
+            )
+        elif place == "icon":
+            page.Annots[0].MK = Dictionary(I=make_form(pdf, content, resources))
+        elif place == "annotation":
+            if "/Annots" not in page:
+                page.Annots = Array()
+            page.Annots.append(
+                pdf.make_indirect(
+                    Dictionary(
+                        Type=Name.Annot,
+                        Subtype=Name.Square,
+                        Rect=Array([0, 0, 100, 100]),
+                        AP=Dictionary(N=make_form(pdf, content, resources)),
+                    )
+                )
+            )
+        elif place == "pattern":
+            pattern = pdf.make_stream(
+                content,
+                PatternType=1,
+                PaintType=1,
+                TilingType=1,
+                BBox=Array([0, 0, 100, 100]),
+                XStep=100,
+                YStep=100,
+                Resources=resources,
+            )
+            page.Resources = Dictionary(Pattern=Dictionary(P0=pattern))
+            page_content = b"/Pattern cs /P0 scn 0 0 100 100 re f"
+        elif place == "glyph":
+            font = Dictionary(
+                Type=Name.Font,
+                Subtype=Name.Type3,
+                FontBBox=Array([0, 0, 100, 100]),
+                FontMatrix=Array([0.01, 0, 0, 0.01, 0, 0]),
+                CharProcs=Dictionary(a=pdf.make_stream(b"100 0 d0 " + content)),
+                Encoding=Dictionary(Differences=Array([97, Name.a])),
+                FirstChar=97,
+                LastChar=97,
+                Widths=Array([100]),
+                Resources=resources,
+            )
+            page.Resources = Dictionary(Font=Dictionary(T0=font))
+            page_content = b"BT /T0 12 Tf (a) Tj ET"
+        elif place == "soft-mask":
+            group = make_form(pdf, content, resources)
+            group.Group = Dictionary(S=Name.Transparency)
+            mask = Dictionary(S=Name.Luminosity, G=group)
+            page.Resources = Dictionary(ExtGState=Dictionary(G0=Dictionary(SMask=mask)))
+            page_content = b"/G0 gs 0 0 100 100 re f"
+        if page_content:
+            page.Contents = pdf.make_stream(page_content)
+        elif "/Contents" in page:
+            del page.Contents
+
+    return change
+
+
+def make_resource(kind):
+    # a function that makes resources with a resource of "kind", such as
+    # "/XObject", named /Alias1 for edit_pdf
+    def make(pdf):
+        shading = Dictionary(
+            ShadingType=2,
+            ColorSpace=Name.DeviceRGB,
+            Coords=Array([0, 0, 100, 0]),
+            Function=Dictionary(
+                FunctionType=2,
+                Domain=Array([0, 1]),
+                C0=Array([1, 0, 0]),
+                C1=Array([0, 0, 1]),
+                N=1,
+            ),
+        )
+        resource = {
+            "/Font": Dictionary(
+                Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica
+            ),
+            "/XObject": pdf.make_stream(
+                b"\xff\x00\x00",
+                Type=Name.XObject,
+                Subtype=Name.Image,
+                Width=1,
+                Height=1,
+                ColorSpace=Name.DeviceRGB,
+                BitsPerComponent=8,
+            ),
+            "/ExtGState": Dictionary(Type=Name.ExtGState, CA=0.5),
+            "/ColorSpace": Array(
+                [Name.Indexed, Name.DeviceRGB, 0, String(b"\xff\x00\x00")]
+            ),
+            "/Pattern": Dictionary(PatternType=2, Shading=shading),
+            "/Shading": shading,
+            "/Properties": Dictionary(Type=Name.OCG, Name=String("layer")),
+        }[kind]
+        return Dictionary({kind: Dictionary(Alias1=resource)})
+
+    return make
 
 
 def with_document_default(first_field, font_path, values=None, change=None):
