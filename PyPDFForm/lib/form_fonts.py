@@ -388,12 +388,17 @@ def _write_document_default(
     return result
 
 
-def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, str]]:
+def _get_used_fonts(
+    writer: PdfWriter, ignore_trailing_operands: bool = False
+) -> List[Tuple[DictionaryObject, str]]:
     """
     Gets the names of the fonts that fields and annotations use.
 
     Args:
         writer (PdfWriter): The PDF.
+        ignore_trailing_operands (bool): Whether to also read each `/DA` that
+            ends with operands that no operator uses, as `_read_font_name`
+            describes. Defaults to False.
 
     Returns:
         List[Tuple[DictionaryObject, str]]: Each field, widget, or other
@@ -407,7 +412,7 @@ def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, str]]:
     result: Dict[int, Tuple[DictionaryObject, str]] = {}
     for obj in objects:
         if isinstance(obj, DictionaryObject) and id(obj) not in result:
-            name = _read_font_name(get_entry(obj, DA))
+            name = _read_font_name(get_entry(obj, DA), ignore_trailing_operands)
             if name is not None:
                 result[id(obj)] = (obj, name)
 
@@ -420,6 +425,9 @@ def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
 
     This includes the font of the AcroForm's own `/DA`, which fields without a
     `/DA` of their own use. A name can be missing from the AcroForm's fonts.
+    A `/DA` that ends with operands that no operator uses, such as
+    `/F1 12 Tf 0 g 0 0`, counts too, since viewers such as Poppler still use
+    its font.
 
     Args:
         writer (PdfWriter): The PDF.
@@ -427,8 +435,11 @@ def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
     Returns:
         Set[str]: The names, such as `/F1`, as `get_form_fonts` gives them.
     """
-    result = {name for _, name in _get_used_fonts(writer)}
-    default = _read_font_name(_get_document_default(writer))
+    used = _get_used_fonts(writer, ignore_trailing_operands=True)
+    result = {name for _, name in used}
+    default = _read_font_name(
+        _get_document_default(writer), ignore_trailing_operands=True
+    )
     if default is not None:
         result.add(default)
 
@@ -461,7 +472,9 @@ def get_new_font_name(fonts: Iterable[str]) -> str:
     return f"{FONT_NAME_PREFIX}{n}"
 
 
-def _read_font_name(default_appearance: object) -> Optional[str]:
+def _read_font_name(
+    default_appearance: object, ignore_trailing_operands: bool = False
+) -> Optional[str]:
     """
     Reads the name of the font that a default appearance sets.
 
@@ -472,12 +485,15 @@ def _read_font_name(default_appearance: object) -> Optional[str]:
 
     Args:
         default_appearance (object): The `/DA` value.
+        ignore_trailing_operands (bool): Whether to read a `/DA` that ends
+            with operands that no operator uses, such as `/F1 12 Tf 0 g 0 0`,
+            without those operands. Defaults to False.
 
     Returns:
         Optional[str]: The name, such as `/My Font`, or None when the `/DA`
             sets no font or writes it without a slash, so it isn't a name.
     """
-    text = read_default_appearance(default_appearance).font
+    text = read_default_appearance(default_appearance, ignore_trailing_operands).font
     if text is None or not text.startswith("/"):
         return None
 

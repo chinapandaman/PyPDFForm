@@ -213,20 +213,25 @@ def _get_word_kind(text: str) -> str:
     return "operator" if text in _OPERATORS else "word"
 
 
-def _parse(default_appearance: str, change: str) -> List[_Operation]:
+def _parse(
+    default_appearance: str, change: str, ignore_trailing_operands: bool = False
+) -> List[_Operation]:
     """
     Reads the operations of a default appearance string.
 
     Args:
         default_appearance (str): The `/DA` string.
         change (str): What is being changed, such as `font size`, for errors.
+        ignore_trailing_operands (bool): Whether to drop operands at the end
+            that no operator uses, instead of raising. Defaults to False.
 
     Returns:
         List[_Operation]: The operations, in order.
 
     Raises:
         ValueError: If the string can't be read as tokens, or ends with
-            operands that no operator uses.
+            operands that no operator uses and `ignore_trailing_operands` is
+            False.
     """
     operations = []
     operands = []
@@ -241,7 +246,7 @@ def _parse(default_appearance: str, change: str) -> List[_Operation]:
         else:
             operands.append(token)
 
-    if operands:
+    if operands and not ignore_trailing_operands:
         msg = (
             f"Cannot change the {change}: /DA {default_appearance!r} ends with "
             "operands that no operator uses."
@@ -605,7 +610,9 @@ class TextStyle(NamedTuple):
     font_color: Optional[tuple]
 
 
-def read_default_appearance(default_appearance: object) -> TextStyle:
+def read_default_appearance(
+    default_appearance: object, ignore_trailing_operands: bool = False
+) -> TextStyle:
     """
     Reads the font, font size, and font color of a default appearance.
 
@@ -620,8 +627,16 @@ def read_default_appearance(default_appearance: object) -> TextStyle:
     be read, such as one with `{`, sets none of them. A whole number reads as
     an int, such as `12` or `12.0`, and any other number as a float.
 
+    By default, a string that ends with extra operands, such as the `0 0` in
+    `/F1 12 Tf 0 g 0 0`, also sets none of them. Viewers such as Poppler skip
+    the extra operands and still use the operations before them. With
+    `ignore_trailing_operands`, those operations are read too.
+
     Args:
         default_appearance (object): The resolved `/DA` value, or None.
+        ignore_trailing_operands (bool): Whether to read a string that ends
+            with operands that no operator uses, without those operands.
+            Defaults to False.
 
     Returns:
         TextStyle: The font, font size, and font color, each None when the
@@ -634,7 +649,7 @@ def read_default_appearance(default_appearance: object) -> TextStyle:
 
     operations = []
     with suppress(ValueError):
-        operations = _parse(text, "default appearance")
+        operations = _parse(text, "default appearance", ignore_trailing_operands)
 
     fonts = [each for each in operations if each.operator == _FONT_OPERATOR]
     if fonts and _has_font_and_size(fonts[-1]):

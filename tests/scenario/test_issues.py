@@ -534,16 +534,23 @@ def test_ppf_2159_rename_skips_note_with_field_name(
     assert_widgets_match_output(form)
 
 
+@pytest.mark.parametrize(
+    "default_appearance",
+    ["/F1 12 Tf 0 g", "/F1 12 Tf 0 g 0 0"],
+    ids=["complete", "trailing-operands"],
+)
 @pytest.mark.parametrize("where", ["field", "document", "note"])
-def test_ppf_2200_register_font_skips_names_in_use(where, sample_font_stream):
+def test_ppf_2200_register_font_skips_names_in_use(
+    where, default_appearance, sample_font_stream
+):
     # the form has no fonts, but uses /F1, so a viewer draws that text in a
-    # fallback font
+    # fallback font; viewers such as Poppler ignore the extra "0 0" at the end
     template = (
         PdfWrapper(BlankPage())
         .bulk_create_fields([Fields.TextField("a", 1, 100, 600)])
         .read()
     )
-    form = PdfWrapper(edit_pdf(template, use_missing_font(where)))
+    form = PdfWrapper(edit_pdf(template, use_missing_font(where, default_appearance)))
     assert get_font_resources(form.read()) == {}
 
     # the new font gets the next name, so /F1 stays missing
