@@ -10,7 +10,11 @@ from pypdf import PdfReader
 
 from PyPDFForm import PdfWrapper, UnsupportedFeatureError
 from PyPDFForm.lib import wrapper
-from PyPDFForm.lib.default_appearance import change_font, read_default_appearance
+from PyPDFForm.lib.default_appearance import (
+    change_font,
+    read_default_appearance,
+    read_used_font,
+)
 from tests.support.builders import (
     CHOSEN_DA,
     OTHER_DA,
@@ -342,10 +346,10 @@ def test_read_default_appearance(template_stream, default_appearance, expected):
         ("/F1 12 Tf 7 12 Tf {0} 0 g", None),
     ],
 )
-def test_read_font_relaxed(default_appearance, expected):
+def test_read_used_font(default_appearance, expected):
     # style changes read each of these strictly, and find no font
     assert read_default_appearance(default_appearance).font is None
-    assert read_default_appearance(default_appearance, relaxed=True).font == expected
+    assert read_used_font(default_appearance) == expected
 
     # renaming the font changes only its name
     if expected is None:
@@ -387,9 +391,9 @@ def test_read_font_relaxed(default_appearance, expected):
         ("q /F1 12 Tf Q 0 g", None, None),
     ],
 )
-def test_read_font_relaxed_with_save_and_restore(default_appearance, expected, renamed):
+def test_read_used_font_with_save_and_restore(default_appearance, expected, renamed):
     # the font in effect at the end is read and renamed
-    assert read_default_appearance(default_appearance, relaxed=True).font == expected
+    assert read_used_font(default_appearance) == expected
     if renamed is None:
         with pytest.raises(UnsupportedFeatureError):
             change_font(default_appearance, "/F2", relaxed=True)

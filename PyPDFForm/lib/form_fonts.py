@@ -24,11 +24,9 @@ Viewers compare names by their bytes, and pypdf changes the bytes of names that
 aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
 
 Viewers such as Poppler still use the font of some broken `/DA` strings, such
-as `/F1 12 Tf 0 g 0 0`, which has extra operands at the end, and
-`/F1 12 Tf {0} 0 g`, which has a `{`. So merging, extracting pages, and
-registering a font all read the font of such a `/DA`, as `_read_font_name`
-describes. When merging renames that font, only the name in the `/DA`
-changes, and the rest stays as it was.
+as `/F1 12 Tf {0} 0 g`. So merging, extracting pages, and registering a font
+all read and rename fonts the relaxed way that `default_appearance`
+describes.
 """
 
 from collections.abc import Iterable
@@ -63,7 +61,7 @@ from .constants import (
     FontDescriptor,
     Sig,
 )
-from .default_appearance import change_font, get_name_bytes, read_default_appearance
+from .default_appearance import change_font, get_name_bytes, read_used_font
 from .field_tree import get_fields, get_page_widgets, is_widget_annotation
 from .patterns import check_field_flag, resolve_inherited_entry
 from .utils import (
@@ -477,10 +475,8 @@ def _read_font_name(default_appearance: object) -> Optional[str]:
     """
     Reads the name of the font that a default appearance sets.
 
-    It is read the way viewers such as Poppler read it. So
-    `/F1 12 Tf 0 g 0 0`, with extra operands at the end, and
-    `/F1 12 Tf {0} 0 g`, with a `{`, both name `/F1`. A `(`, `[`, or `<<`
-    that never closes still gives no name.
+    This is the font that viewers such as Poppler use, as `read_used_font`
+    reads it, even from a broken `/DA` such as `/F1 12 Tf {0} 0 g`.
 
     Viewers compare names by their bytes, so a name that isn't UTF-8 gets
     surrogates for its bytes, as pikepdf reads it, and differs from every other
@@ -494,7 +490,7 @@ def _read_font_name(default_appearance: object) -> Optional[str]:
         Optional[str]: The name, such as `/My Font`, or None when the `/DA`
             sets no font or writes it without a slash, so it isn't a name.
     """
-    text = read_default_appearance(default_appearance, relaxed=True).font
+    text = read_used_font(default_appearance)
     if text is None or not text.startswith("/"):
         return None
 

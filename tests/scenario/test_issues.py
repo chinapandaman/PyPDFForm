@@ -28,7 +28,7 @@ from tests.support.builders import (
     edit_pdf,
     hide_target_form,
     javascript,
-    rename_font_with_bytes,
+    rename_font,
     set_default_appearance,
     set_flags,
     text_fields,
@@ -766,12 +766,12 @@ def test_ppf_2210_merge_renames_font_written_two_ways(font_form, default_appeara
     # Italic field names it twice: once with escapes, and once with the raw
     # UTF-8 bytes, which pypdf reads in PDFDocEncoding as /FÃ€
     bold = edit_pdf(
-        font_form("Bold").read(),
-        rename_font_with_bytes("/Fà", b"/F#C3#A0 12 Tf 0 g"),
+        edit_pdf(font_form("Bold").read(), rename_font("/F1", "/Fà")),
+        use_font("field", b"/F#C3#A0 12 Tf 0 g"),
     )
     italic = edit_pdf(
-        font_form("Italic").read(),
-        rename_font_with_bytes("/Fà", default_appearance),
+        edit_pdf(font_form("Italic").read(), rename_font("/F1", "/Fà")),
+        use_font("field", default_appearance),
     )
     output = PdfArray([PdfWrapper(bold), PdfWrapper(italic)]).merge().pdf.read()
 
