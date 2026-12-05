@@ -573,7 +573,9 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
     name that it has there isn't renamed in it. New names are none of the
     names of such fonts either. The AcroForm's other resources, such as
     `/Encoding`, are kept. Content streams are renamed as `ContentNames`
-    describes. They are renamed with pikepdf, which keeps the bytes of names.
+    describes, which keeps the names of the resources that a content stream
+    that can't be read for sure can use. They are renamed with pikepdf, which
+    keeps the bytes of names.
 
     Args:
         stream (bytes): The PDF.
@@ -595,14 +597,18 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
     with Pdf.open(BytesIO(stream)) as file:
         fonts = _get_acroform_fonts(file)
         content = ContentNames(file)
+        form_undecodable = [name for name in fonts if is_undecodable(name)]
+        if not form_undecodable and not any(content.get_undecodable().values()):
+            return stream
+
+        # reading can keep names, as `ContentNames.read` describes
+        content.read()
         undecodable = content.get_undecodable()
         # the AcroForm's fonts first, so they get the lowest numbers
-        form_undecodable = [name for name in fonts if is_undecodable(name)]
         undecodable[Font] = list(dict.fromkeys([*form_undecodable, *undecodable[Font]]))
         if not any(undecodable.values()):
             return stream
 
-        content.read()
         # the names that a new name of a font of the AcroForm can't be
         form_names = set(fonts)
         used = _get_default_appearances(file, form_names) if form_undecodable else []

@@ -21,7 +21,9 @@ from collections.abc import Iterable, Iterator
 from itertools import accumulate
 from re import compile as compile_pattern
 from re import escape, fullmatch
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, NamedTuple, Optional, Set, Tuple
+from zlib import decompressobj
+from zlib import error as zlib_error
 
 from pikepdf import (
     Array,
@@ -79,10 +81,59 @@ _RESOURCE_OPERANDS: Dict[bytes, Tuple[str, int]] = {
     b"BDC": (Properties, 1),
     b"DP": (Properties, 1),
 }
-# the entries of an inline image whose value can name a color space resource
-_IMAGE_COLOR_SPACES = ("/CS", "/ColorSpace")
 # the operator that ends the entries of an inline image
 _IMAGE_DATA = b"ID"
+# the keys of the entries of an inline image that how a viewer reads its data
+# depends on, by their abbreviations
+_IMAGE_KEYS = {
+    "/W": "/Width",
+    "/H": "/Height",
+    "/BPC": "/BitsPerComponent",
+    "/CS": "/ColorSpace",
+    "/IM": "/ImageMask",
+    "/F": "/Filter",
+    "/L": "/Length",
+}
+# the device color spaces, with their abbreviations, and the number of
+# components of each
+_INLINE_SPACES = {
+    "/G": 1,
+    "/DeviceGray": 1,
+    "/RGB": 3,
+    "/DeviceRGB": 3,
+    "/CMYK": 4,
+    "/DeviceCMYK": 4,
+}
+# the color space resource that takes the place of each device color space,
+# if a page has it
+_DEFAULT_SPACES = {
+    "/G": "/DefaultGray",
+    "/DeviceGray": "/DefaultGray",
+    "/RGB": "/DefaultRGB",
+    "/DeviceRGB": "/DefaultRGB",
+    "/CMYK": "/DefaultCMYK",
+    "/DeviceCMYK": "/DefaultCMYK",
+}
+# the number of components of each color space family that has a fixed number
+_COMPONENTS = {
+    **_INLINE_SPACES,
+    "/CalGray": 1,
+    "/CalRGB": 3,
+    "/Lab": 3,
+    "/Indexed": 1,
+    "/I": 1,
+    "/Separation": 1,
+}
+_INDEXED = ("/I", "/Indexed")
+_HEX_FILTERS = ("/AHx", "/ASCIIHexDecode")
+_A85_FILTERS = ("/A85", "/ASCII85Decode")
+_FLATE_FILTERS = ("/Fl", "/FlateDecode")
+# the most bytes that the data of an inline image is inflated to, to find its
+# end
+_MAX_INFLATED = 1 << 26
+_INLINE_IMAGE = TokenType.inline_image
+_WORD = TokenType.word
+_NAME = TokenType.name_
 _OPENING = (TokenType.array_open, TokenType.dict_open, TokenType.brace_open)
 _CLOSING = (TokenType.array_close, TokenType.dict_close, TokenType.brace_close)
 # qpdf ends the tokens of each stream with eof, which can be inside an operation
@@ -99,6 +150,47 @@ _Key = Tuple[Tuple[int, int], ...]
 _Position = Tuple[int, int]
 # the new bytes of tokens of a stream, by their indexes, in order
 _Changes = Tuple[Tuple[int, bytes], ...]
+
+
+class _Operand(NamedTuple):
+    """
+    An operand in the tokens of a content stream.
+
+    Attributes:
+        is_name (bool): Whether it is a name.
+        token_index (int): The index of its token, or of the token that opens
+            it, for an array or a dictionary.
+        items (List[int]): For an array or a dictionary, the index of each of
+            its items, or of the token that opens it, for an array or a
+            dictionary in it.
+    """
+
+    is_name: bool
+    token_index: int
+    items: List[int]
+
+
+class _ImageSize(NamedTuple):
+    """
+    An unfiltered inline image whose size depends on the color space resources of its page.
+
+    Attributes:
+        color_space (str): The name of its color space.
+        width (int): Its width in samples.
+        height (int): Its height in samples.
+        bits (int): The bits of each component.
+        length (int): The length of its data, as qpdf reads it.
+    """
+
+    color_space: str
+    width: int
+    height: int
+    bits: int
+    length: int
+
+
+class _UnclearImageError(Exception):
+    """Raised when qpdf can't be sure where the data of an inline image ends."""
 
 
 def has_non_ascii_resource_names(pdf: PdfReader) -> bool:
@@ -297,8 +389,10 @@ class ContentNames:
         self.scopes: List[Tuple[Optional[Dictionary], List[Stream]]] = [
             (scope.resources, _get_streams(scope.content)) for scope in scopes
         ]
-        # the number of the page of each content stream
+        # the number of the page of each content stream, and whether it is
+        # the page's content
         self._page_numbers = [number for number, _ in found]
+        self._is_page = [scope.kind == "page" for scope in scopes]
         # the pages whose content each order of streams is, which can be given
         # copies of streams, and the orders of other content streams
         self._pages: Dict[_Key, List[Dictionary]] = {}
@@ -316,10 +410,20 @@ class ContentNames:
         self._uses: Dict[_Key, Dict[_Position, Tuple[str, str]]] = {}
         self._tokens: Dict[Tuple[int, int], List[_Token]] = {}
         self._streams: Dict[Tuple[int, int], Stream] = {}
+        # the streams that can't be read
+        self._unreadable: Set[Tuple[int, int]] = set()
+        # the inline images of each order of streams whose size depends on the
+        # color space resources of their page
+        self._sizes: Dict[_Key, List[_ImageSize]] = {}
+        # the kind and name of each resource that isn't renamed
+        self._kept: Set[Tuple[str, str]] = set()
 
     def get_undecodable(self) -> Dict[str, List[str]]:
         """
-        Gets the names of resources that aren't UTF-8.
+        Gets the names of resources that aren't UTF-8, and that can be renamed.
+
+        Before `read`, every such name can be. After it, the names that
+        `read` keeps can't.
 
         Returns:
             Dict[str, List[str]]: The names of each kind of resource, such as
@@ -329,7 +433,11 @@ class ContentNames:
         for resources, _ in self.scopes:
             for kind, entries in _get_entries(resources):
                 for name in entries:
-                    if is_undecodable(name) and name not in result[kind]:
+                    if (
+                        is_undecodable(name)
+                        and name not in result[kind]
+                        and (kind, name) not in self._kept
+                    ):
                         result[kind].append(name)
 
         return result
@@ -340,18 +448,51 @@ class ContentNames:
 
         Each stream is read once, and its names are found once for each order
         of streams it is in, also when several content streams use it.
+
+        Where qpdf can't read a content stream for sure, the names in it are
+        unknown, so the names of the resources that it can use are kept,
+        wherever they are. A page's content uses the page's resources. Any
+        other content stream can also use the resources of the content
+        streams that draw it, as `get_names` describes, which aren't known,
+        so the names in each resource dictionary of each content stream on
+        its page are kept. These are the content streams that qpdf can't
+        decode, such as one with an unsupported filter, and the ones with an
+        inline image whose data qpdf can't be sure ends where it finds `EI`,
+        as `_check_image` describes, since what follows can be samples, or
+        whose data qpdf finds no end of.
         """
-        found: Dict[_Key, Dict[str, Set[str]]] = {}
+        found: Dict[_Key, Optional[Dict[str, Set[str]]]] = {}
+        # the content streams that can't be read for sure, by their indexes
+        unread: Set[int] = set()
         with Pdf.new() as scratch:
-            for _, streams in self.scopes:
+            for index, (_, streams) in enumerate(self.scopes):
                 key = tuple(stream.objgen for stream in streams)
                 if key not in found:
                     found[key] = self._find(scratch, key, streams)
-                self._used.append(found[key])
+                used = found[key]
+                if used is None:
+                    unread.add(index)
+                    used = {kind: set() for kind in RESOURCE_NAME_PREFIXES}
+                self._used.append(used)
+
+        unread.update(self._get_unclear_scopes())
+        # the pages where every name is kept
+        pages = {
+            self._page_numbers[index] for index in unread if not self._is_page[index]
+        }
+        self._kept = {
+            (kind, name)
+            for index, ((resources, _), number) in enumerate(
+                zip(self.scopes, self._page_numbers, strict=True)
+            )
+            if index in unread or number in pages
+            for kind, entries in _get_entries(resources)
+            for name in entries
+        }
 
     def _find(
         self, scratch: Pdf, key: _Key, streams: List[Stream]
-    ) -> Dict[str, Set[str]]:
+    ) -> Optional[Dict[str, Set[str]]]:
         """
         Finds the names of resources in a content stream, and records where they are.
 
@@ -364,14 +505,23 @@ class ContentNames:
                 order.
 
         Returns:
-            Dict[str, Set[str]]: The names that it uses, of each kind of
-                resource, such as `/Font`.
+            Optional[Dict[str, Set[str]]]: The names that it uses, of each
+                kind of resource, such as `/Font`, or None when it can't be
+                read for sure, as `read` describes.
         """
         each = []
         for stream in streams:
-            if stream.objgen not in self._tokens:
-                self._tokens[stream.objgen] = _read_tokens(scratch, stream)
-                self._streams[stream.objgen] = stream
+            if stream.objgen not in self._tokens and (
+                stream.objgen not in self._unreadable
+            ):
+                tokens = _read_tokens(scratch, stream)
+                if tokens is None:
+                    self._unreadable.add(stream.objgen)
+                else:
+                    self._tokens[stream.objgen] = tokens
+                    self._streams[stream.objgen] = stream
+            if stream.objgen in self._unreadable:
+                return None
             each.append(self._tokens[stream.objgen])
         tokens = (
             each[0] if len(each) == 1 else [token for part in each for token in part]
@@ -380,13 +530,53 @@ class ContentNames:
         ends = list(accumulate(len(part) for part in each))
 
         result: Dict[str, Set[str]] = {kind: set() for kind in RESOURCE_NAME_PREFIXES}
-        uses = self._uses[key] = {}
-        for index, kind in _find_resource_names(tokens):
-            name = _read_name(tokens[index][1])
-            result[kind].add(name)
-            place = bisect_right(ends, index)
-            start = ends[place - 1] if place else 0
-            uses[(place, index - start)] = (kind, name)
+        uses: Dict[_Position, Tuple[str, str]] = {}
+        sizes: List[_ImageSize] = []
+        try:
+            for index, kind in _find_resource_names(tokens, sizes):
+                name = _read_name(tokens[index][1])
+                result[kind].add(name)
+                place = bisect_right(ends, index)
+                start = ends[place - 1] if place else 0
+                uses[(place, index - start)] = (kind, name)
+        except _UnclearImageError:
+            return None
+
+        self._uses[key] = uses
+        self._sizes[key] = sizes
+        return result
+
+    def _get_unclear_scopes(self) -> Set[int]:
+        """
+        Gets the content streams with an inline image whose data can be too short.
+
+        The image's size depends on the number of components of its color
+        space, which a viewer such as Poppler looks up in the resources of
+        any content stream on its page, as `get_names` describes, also for a
+        device color space, and which `_count_most_components` counts. Its
+        data must be as long as the most components need.
+
+        Returns:
+            Set[int]: The indexes of the content streams.
+        """
+        spaces: Dict[int, Dict[str, List[object]]] = {}
+        for (resources, _), number in zip(self.scopes, self._page_numbers, strict=True):
+            entries = dict(_get_entries(resources)).get(ColorSpace)
+            for name, space in entries.items() if entries is not None else ():
+                spaces.setdefault(number, {}).setdefault(name, []).append(space)
+
+        result = set()
+        for index, ((_, streams), number) in enumerate(
+            zip(self.scopes, self._page_numbers, strict=True)
+        ):
+            for image in self._sizes.get(tuple(each.objgen for each in streams), ()):
+                count = _count_most_components(
+                    spaces.get(number, {}), image.color_space
+                )
+                if count is None or image.length < _get_size(
+                    image.width, image.height, image.bits, count
+                ):
+                    result.add(index)
 
         return result
 
@@ -446,10 +636,20 @@ class ContentNames:
         and each other page gets a copy with its changes. `read` must be
         called first.
 
+        The names that `read` keeps aren't renamed.
+
         Args:
             renamed (Dict[str, Dict[str, str]]): The new name of each resource
                 to rename, by its old name, for each kind, such as `/Font`.
         """
+        renamed = {
+            kind: {
+                name: new_name
+                for name, new_name in each.items()
+                if (kind, name) not in self._kept
+            }
+            for kind, each in renamed.items()
+        }
         for resources, _ in self.scopes:
             for kind, entries in _get_entries(resources):
                 for name, new_name in renamed[kind].items():
@@ -604,7 +804,7 @@ class _TokenRecorder(TokenFilter):
         return token
 
 
-def _read_tokens(scratch: Pdf, stream: Stream) -> List[_Token]:
+def _read_tokens(scratch: Pdf, stream: Stream) -> Optional[List[_Token]]:
     """
     Reads the tokens of a content stream.
 
@@ -616,83 +816,458 @@ def _read_tokens(scratch: Pdf, stream: Stream) -> List[_Token]:
         stream (Stream): The content stream, such as a page's.
 
     Returns:
-        List[Tuple[TokenType, bytes]]: The tokens, or none when the data
-            can't be read, such as when its filter isn't supported.
+        Optional[List[Tuple[TokenType, bytes]]]: The tokens, or None when the
+            data can't be read, such as when its filter isn't supported.
     """
     try:
         data = stream.read_bytes()
     except PdfError:
-        return []
+        return None
 
     recorder = _TokenRecorder()
     Page(scratch.make_stream(data, Subtype=Name(Form))).get_filtered_contents(recorder)
     return recorder.tokens
 
 
-def _find_resource_names(tokens: List[_Token]) -> Iterator[Tuple[int, str]]:
+def _find_resource_names(
+    tokens: List[_Token], sizes: List[_ImageSize]
+) -> Iterator[Tuple[int, str]]:
     """
     Finds the names of resources in the tokens of a content stream.
 
     An operator's operands are read as qpdf reads them, with each array or
     dictionary as one operand. The entries of an inline image come before
-    `ID`, as operands of no operator.
+    `ID`, as operands of no operator, and its data, which must end in its
+    stream, is checked as `_check_image` describes. Only the word `ID` has
+    the bytes `ID`, and it must not be in an array or a dictionary.
 
     Args:
         tokens (List[Tuple[TokenType, bytes]]): The tokens.
+        sizes (List[_ImageSize]): The inline images whose size depends on the
+            color space resources of their page, which these are added to.
 
     Yields:
         Tuple[int, str]: The index of each name of a resource, and the kind
             of the resource, such as `/Font`.
+
+    Raises:
+        _UnclearImageError: When qpdf can't be sure where the data of an
+            inline image ends.
     """
-    # each operand: whether it is a name, and the indexes of its names
-    operands: List[Tuple[bool, List[int]]] = []
+    operands: List[_Operand] = []
+    # the entries of the inline image whose data comes next, if one does
+    entries: Optional[Dict[str, _Operand]] = None
     depth = 0
     for index, (type_, raw) in enumerate(tokens):
         if type_ in _IGNORED:
             continue
+        if entries is not None:
+            # the image's data comes right after ID, unless qpdf finds no end
+            # of it in its stream
+            data = raw if type_ == _INLINE_IMAGE else None
+            _check_image(entries, data, tokens, sizes)
+            entries = None
+            continue
+        if raw == _IMAGE_DATA:
+            if depth:
+                # in an array or a dictionary, where viewers don't read it as
+                # the start of an image's data
+                raise _UnclearImageError
+            entries = _read_image_entries(operands, tokens)
+            yield from _get_image_names(entries, tokens)
+            operands = []
+            continue
+        if type_ in _CLOSING:
+            depth = max(depth - 1, 0)
+            continue
+        if depth == 1:
+            operands[-1].items.append(index)
         if type_ in _OPENING:
             if not depth:
-                operands.append((False, []))
+                operands.append(_Operand(False, index, []))
             depth += 1
-        elif type_ in _CLOSING:
-            depth = max(depth - 1, 0)
         elif depth:
-            if type_ == TokenType.name_:
-                operands[-1][1].append(index)
-        elif type_ == TokenType.word:
-            yield from _get_operator_names(raw, operands, tokens)
+            continue
+        elif type_ == _WORD:
+            yield from _get_operator_names(raw, operands)
             operands = []
         else:
-            operands.append((type_ == TokenType.name_, [index]))
+            operands.append(_Operand(type_ == _NAME, index, []))
 
 
 def _get_operator_names(
-    operator: bytes, operands: List[Tuple[bool, List[int]]], tokens: List[_Token]
+    operator: bytes, operands: List[_Operand]
 ) -> Iterator[Tuple[int, str]]:
     """
-    Gets the names of resources in the operands of an operator.
+    Gets the name of a resource in the operands of an operator.
 
     Args:
         operator (bytes): The operator, such as `Tf`.
-        operands (List[Tuple[bool, List[int]]]): Each operand: whether it is a
-            name, and the indexes of the names in it.
+        operands (List[_Operand]): Its operands.
+
+    Yields:
+        Tuple[int, str]: The index of the name of a resource, and the kind
+            of the resource, such as `/Font`.
+    """
+    kind, position = _RESOURCE_OPERANDS.get(operator, ("", 0))
+    if kind and len(operands) >= position and operands[-position].is_name:
+        yield operands[-position].token_index, kind
+
+
+def _read_image_entries(
+    operands: List[_Operand], tokens: List[_Token]
+) -> Dict[str, _Operand]:
+    """
+    Reads the entries of an inline image, the operands before `ID`.
+
+    Args:
+        operands (List[_Operand]): The operands.
+        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+            stream.
+
+    Returns:
+        Dict[str, _Operand]: The value of each entry, by its key, such as
+            `/Width`, which is given for its abbreviation, such as `/W`.
+
+    Raises:
+        _UnclearImageError: When it has a key that isn't a name, which Poppler
+            skips alone, or a key without a value, where Poppler reads the
+            image's data as more entries, or when it has an entry twice, also
+            once with its abbreviation, since a viewer can read either value.
+    """
+    if len(operands) % 2 or not all(key.is_name for key in operands[::2]):
+        raise _UnclearImageError
+
+    result: Dict[str, _Operand] = {}
+    for key, value in zip(operands[::2], operands[1::2], strict=True):
+        name = _read_name(tokens[key.token_index][1])
+        name = _IMAGE_KEYS.get(name, name)
+        if name in result:
+            raise _UnclearImageError
+        result[name] = value
+
+    return result
+
+
+def _get_image_names(
+    entries: Dict[str, _Operand], tokens: List[_Token]
+) -> Iterator[Tuple[int, str]]:
+    """
+    Gets the names of color space resources in the entries of an inline image.
+
+    Its color space can be the name of one, and the base of an indexed color
+    space, `[/I base hival lookup]`, can be one too. Other names in an array,
+    such as the colorant of a separation color space, name no resource.
+
+    Args:
+        entries (Dict[str, _Operand]): The entries, as `_read_image_entries`
+            gives them.
         tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
             stream.
 
     Yields:
-        Tuple[int, str]: The index of each name of a resource, and the kind
-            of the resource, such as `/Font`.
+        Tuple[int, str]: The index of the name of each color space resource,
+            and `/ColorSpace`.
     """
-    if operator == _IMAGE_DATA:
-        # a key without a value is ignored
-        for key, value in zip(operands[::2], operands[1::2], strict=False):
-            if key[0] and _read_name(tokens[key[1][0]][1]) in _IMAGE_COLOR_SPACES:
-                yield from ((each, ColorSpace) for each in value[1])
-        return
+    space = entries.get(ColorSpace)
+    if space is not None and space.is_name:
+        yield space.token_index, ColorSpace
+    elif (
+        space is not None
+        and _is_indexed(space, tokens)
+        and tokens[space.items[1]][0] == TokenType.name_
+    ):
+        yield space.items[1], ColorSpace
 
-    kind, position = _RESOURCE_OPERANDS.get(operator, ("", 0))
-    if kind and len(operands) >= position and operands[-position][0]:
-        yield operands[-position][1][0], kind
+
+def _is_indexed(space: _Operand, tokens: List[_Token]) -> bool:
+    """
+    Checks whether the color space of an inline image is an indexed one.
+
+    Args:
+        space (_Operand): The value of its color space entry.
+        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+            stream.
+
+    Returns:
+        bool: True for an array whose first item is `/I` or `/Indexed`, and
+            that has a base.
+    """
+    return (
+        tokens[space.token_index][0] == TokenType.array_open
+        and len(space.items) > 1
+        and tokens[space.items[0]][0] == TokenType.name_
+        and _read_name(tokens[space.items[0]][1]) in _INDEXED
+    )
+
+
+def _check_image(
+    entries: Dict[str, _Operand],
+    data: Optional[bytes],
+    tokens: List[_Token],
+    sizes: List[_ImageSize],
+) -> None:
+    """
+    Checks that the data of an inline image ends where qpdf finds `EI`.
+
+    qpdf ends the data at the first `EI` that the bytes after it seem to
+    follow, which can be in the samples, and viewers such as Poppler read as
+    many bytes as the image needs, and then look for `EI`. So the data, as
+    qpdf reads it, must have no other `EI`, and all the bytes the image
+    needs: for a filtered image, the end of what its first filter decodes,
+    as `_has_end` describes, and for an unfiltered one, as many as its size
+    needs, as `_check_samples` describes. A viewer can also read the length
+    that PDF 2.0 gives an image, which must not be longer than the data.
+
+    When qpdf finds no end of the data in its stream, it reads the next
+    stream of a page's content from its start, where a viewer reads the
+    rest of the data.
+
+    Args:
+        entries (Dict[str, _Operand]): The image's entries, as
+            `_read_image_entries` gives them.
+        data (Optional[bytes]): Its data, as qpdf reads it, or None when
+            qpdf finds no end of it.
+        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+            stream.
+        sizes (List[_ImageSize]): The inline images whose size depends on the
+            color space resources of their page, which this one is added to
+            if it is one.
+
+    Raises:
+        _UnclearImageError: When the data can end elsewhere.
+    """
+    if data is None or b"EI" in data:
+        raise _UnclearImageError
+    length = _read_count(entries, tokens, "/Length")
+    if length is not None and length > len(data):
+        raise _UnclearImageError
+    image_filter = _get_first_filter(entries, tokens)
+    if image_filter is None:
+        _check_samples(entries, data, tokens, sizes)
+    elif not _has_end(image_filter, data):
+        raise _UnclearImageError
+
+
+def _check_samples(
+    entries: Dict[str, _Operand],
+    data: bytes,
+    tokens: List[_Token],
+    sizes: List[_ImageSize],
+) -> None:
+    """
+    Checks that the data of an unfiltered inline image has all of its samples.
+
+    An image mask and an image with an indexed color space have one color
+    component. An image whose color space is a name has as many as the color
+    space it names on its page, which can be a resource also when it is a
+    device color space, so it is added to the images that `ContentNames`
+    checks with the resources of the page.
+
+    Args:
+        entries (Dict[str, _Operand]): The image's entries, as
+            `_read_image_entries` gives them.
+        data (bytes): Its data, as qpdf reads it.
+        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+            stream.
+        sizes (List[_ImageSize]): The inline images whose size depends on the
+            color space resources of their page.
+
+    Raises:
+        _UnclearImageError: When its size can't be read, or the data can be
+            too short.
+    """
+    mask = entries.get("/ImageMask")
+    is_mask = mask is not None and tokens[mask.token_index][1] == b"true"
+    space = entries.get(ColorSpace)
+    width = _read_count(entries, tokens, "/Width")
+    height = _read_count(entries, tokens, "/Height")
+    bits = 1 if is_mask else _read_count(entries, tokens, "/BitsPerComponent")
+    if width is None or height is None or bits is None:
+        raise _UnclearImageError
+
+    if is_mask or (space is not None and _is_indexed(space, tokens)):
+        if len(data) < _get_size(width, height, bits, 1):
+            raise _UnclearImageError
+    elif space is not None and space.is_name:
+        name = _read_name(tokens[space.token_index][1])
+        sizes.append(_ImageSize(name, width, height, bits, len(data)))
+    else:
+        raise _UnclearImageError
+
+
+def _get_first_filter(
+    entries: Dict[str, _Operand], tokens: List[_Token]
+) -> Optional[str]:
+    """
+    Gets the first filter of an inline image, which decodes its data first.
+
+    Args:
+        entries (Dict[str, _Operand]): The image's entries, as
+            `_read_image_entries` gives them.
+        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+            stream.
+
+    Returns:
+        Optional[str]: Its name, such as `/Fl`, None when the image has no
+            filter, or an empty string when its filter can't be read, such as
+            an empty array.
+    """
+    value = entries.get("/Filter")
+    if value is None:
+        return None
+    if value.is_name:
+        first = value.token_index
+    elif tokens[value.token_index][0] == TokenType.array_open and value.items:
+        first = value.items[0]
+    else:
+        return ""
+    return _read_name(tokens[first][1]) if tokens[first][0] == TokenType.name_ else ""
+
+
+def _has_end(image_filter: str, data: bytes) -> bool:
+    """
+    Checks whether the data of an inline image has the end that its filter decodes.
+
+    Args:
+        image_filter (str): The image's first filter, such as `/Fl`.
+        data (bytes): Its data.
+
+    Returns:
+        bool: True when the filter is ASCIIHexDecode and the data has `>`,
+            ASCII85Decode and it has `~>`, or FlateDecode and it has the end
+            of the compressed data. False for any other filter.
+    """
+    if image_filter in _HEX_FILTERS:
+        return b">" in data
+    if image_filter in _A85_FILTERS:
+        return b"~>" in data
+    return image_filter in _FLATE_FILTERS and _has_inflated_end(data)
+
+
+def _has_inflated_end(data: bytes) -> bool:
+    """
+    Checks whether data compressed with zlib ends in it.
+
+    The data is inflated in parts, and at most `_MAX_INFLATED` bytes of it.
+
+    Args:
+        data (bytes): The data.
+
+    Returns:
+        bool: True if the compressed data ends in it.
+    """
+    decompressor = decompressobj()
+    remaining = data
+    inflated = 0
+    try:
+        while remaining and not decompressor.eof and inflated <= _MAX_INFLATED:
+            inflated += len(decompressor.decompress(remaining, 1 << 16))
+            remaining = decompressor.unconsumed_tail
+    except zlib_error:
+        return False
+    return decompressor.eof
+
+
+def _read_count(
+    entries: Dict[str, _Operand], tokens: List[_Token], key: str
+) -> Optional[int]:
+    """
+    Reads a positive integer entry of an inline image, such as its width.
+
+    Args:
+        entries (Dict[str, _Operand]): The image's entries, as
+            `_read_image_entries` gives them.
+        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+            stream.
+        key (str): The entry's key, such as `/Width`.
+
+    Returns:
+        Optional[int]: The integer, or None when it isn't a positive integer.
+    """
+    value = entries.get(key)
+    if value is None or tokens[value.token_index][0] != TokenType.integer:
+        return None
+    number = int(tokens[value.token_index][1])
+    return number if number > 0 else None
+
+
+def _count_most_components(spaces: Dict[str, List[object]], name: str) -> Optional[int]:
+    """
+    Counts the most color components that a name can give an inline image on a page.
+
+    Poppler looks the name up in the color space resources of the page, also
+    a device color space's, and uses it as a device color space if none has
+    it. A device color space is replaced by the default color space of its
+    kind, such as `/DefaultRGB`, if the page has one.
+
+    Args:
+        spaces (Dict[str, List[object]]): The color space resources of the
+            page, by name, with every one that has each name.
+        name (str): The name, such as `/CS1` or `/DeviceRGB`.
+
+    Returns:
+        Optional[int]: The number, or None when any of them can't be counted.
+    """
+    found: List[object] = spaces.get(name, [])
+    families = [_get_family(space) for space in found] if found else [name]
+    counts = [_count_components(space) for space in found] or [_INLINE_SPACES.get(name)]
+    for family in families:
+        default = _DEFAULT_SPACES.get(family, "")
+        counts.extend(_count_components(space) for space in spaces.get(default, []))
+
+    known = [count for count in counts if count is not None]
+    return max(known) if len(known) == len(counts) else None
+
+
+def _get_family(space: object) -> str:
+    """
+    Gets the family of a color space, such as `/ICCBased`.
+
+    Args:
+        space (object): The color space, as pikepdf reads it.
+
+    Returns:
+        str: The family, or an empty string when it has none.
+    """
+    family = space[0] if isinstance(space, Array) and len(space) > 0 else space
+    return _read_name(family.unparse()) if isinstance(family, Name) else ""
+
+
+def _count_components(space: object) -> Optional[int]:
+    """
+    Counts the color components of a color space resource.
+
+    Args:
+        space (object): The color space, as pikepdf reads it.
+
+    Returns:
+        Optional[int]: The number, or None when it can't be counted.
+    """
+    name = _get_family(space)
+    if isinstance(space, Array) and len(space) > 1:
+        if name == "/ICCBased" and isinstance(space[1], Stream) and N in space[1]:
+            count = space[1][N]
+            return count if isinstance(count, int) and count > 0 else None
+        if name == "/DeviceN" and isinstance(space[1], Array):
+            return len(space[1])
+    return _COMPONENTS.get(name)
+
+
+def _get_size(width: int, height: int, bits: int, components: int) -> int:
+    """
+    Gets the number of bytes of the samples of an unfiltered image.
+
+    Args:
+        width (int): Its width in samples.
+        height (int): Its height in samples.
+        bits (int): The bits of each component.
+        components (int): The number of color components.
+
+    Returns:
+        int: The number of bytes, with each row starting at a byte.
+    """
+    return height * ((width * components * bits + 7) // 8)
 
 
 def _read_name(raw: bytes) -> str:

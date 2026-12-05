@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 
+import base64
 import os
+import zlib
 from io import BytesIO
 
 import pikepdf
@@ -1584,6 +1586,379 @@ def test_ppf_2216_renaming_skips_content_it_cannot_read():
         appearance = page.Annots[0].AP.N
         assert list(appearance.Resources.Font.keys()) == ["/F2"]
         assert appearance.read_bytes() == b"BT /F2 12 Tf (text) Tj ET"
+
+
+def _read_data(stream):
+    # the data of a stream, decoded unless its filter is unknown
+    if stream.get("/Filter") == pikepdf.Name("/Unknown"):
+        return stream.read_raw_bytes()
+    return stream.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("place", "unread"),
+    [
+        (
+            "page",
+            lambda pdf: pdf.make_stream(
+                b"BI /W 9 /H 1 /CS /G /BPC 8 ID ab EI /Alias1 12 Tf EI"
+            ),
+        ),
+        (
+            "page",
+            lambda pdf: pikepdf.Array(
+                [
+                    pdf.make_stream(b"BI /W 9 /H 1 /CS /G /BPC 8 ID"),
+                    pdf.make_stream(b"ab /Alias1 12 Tf EI"),
+                ]
+            ),
+        ),
+        (
+            "appearance",
+            lambda pdf: pdf.make_stream(b"unreadable", Filter=pikepdf.Name("/Unknown")),
+        ),
+    ],
+    ids=["page-image", "page-image-without-end", "appearance-filter"],
+)
+def test_ppf_2216_renaming_keeps_names_that_unread_content_can_use(place, unread):
+    # the first page's content or its annotation's appearance can't be read
+    # for sure: qpdf can't decode it, or can't be sure where the data of an
+    # inline image ends, whose 9 samples a viewer reads before it looks for
+    # EI; the first page has /Alias1, and the appearance has /Alias3, and
+    # the second page uses /Alias1 and /Alias2; no name is UTF-8
+    names = {
+        "/Alias1": GBK_NAME,
+        "/Alias2": b"/F\xba\xdbabc",
+        "/Alias3": b"/F\xba\xdcabc",
+    }
+
+    def change(pdf):
+        first, second = pdf.pages
+        font = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name.Helvetica,
+            )
+        )
+        content = {
+            "page": pdf.make_stream(b"BT /Alias1 12 Tf (a) Tj ET"),
+            "appearance": pdf.make_stream(b"BT /Alias3 12 Tf (c) Tj ET"),
+        }
+        content[place] = unread(pdf)
+        appearance = content["appearance"]
+        appearance.Type = pikepdf.Name.XObject
+        appearance.Subtype = pikepdf.Name.Form
+        appearance.BBox = pikepdf.Array([0, 0, 100, 100])
+        appearance.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias3=font))
+        first.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font))
+        first.Contents = content["page"]
+        first.Annots = pikepdf.Array(
+            [
+                pdf.make_indirect(
+                    pikepdf.Dictionary(
+                        Type=pikepdf.Name.Annot,
+                        Subtype=pikepdf.Name.Square,
+                        Rect=pikepdf.Array([0, 0, 100, 100]),
+                        AP=pikepdf.Dictionary(N=appearance),
+                    )
+                )
+            ]
+        )
+        second.Resources = pikepdf.Dictionary(
+            Font=pikepdf.Dictionary(Alias1=font, Alias2=font)
+        )
+        second.Contents = pdf.make_stream(
+            b"BT /Alias1 12 Tf (a) Tj /Alias2 12 Tf (b) Tj ET"
+        )
+
+    def read_first_page(stream):
+        # the data of each stream of the first page's content, and of its
+        # appearance
+        with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
+            page = pdf.pages[0]
+            contents = page.Contents
+            streams = contents if isinstance(contents, pikepdf.Array) else [contents]
+            return [_read_data(each) for each in streams], _read_data(
+                page.Annots[0].AP.N
+            )
+
+    stream = with_raw_names(PdfWrapper(BlankPage() * 2).read(), change, names)
+    page_before, appearance_before = read_first_page(stream)
+
+    # what can't be read is kept, and so are the names that it can use: a
+    # page's content uses the page's resources, and an appearance can use
+    # those of each content stream on the page; the second page keeps
+    # /Alias1, and the other names are renamed, /Alias3 first
+    output = PdfWrapper(stream).read()
+    page_after, appearance_after = read_first_page(output)
+    if place == "page":
+        assert page_after == page_before
+        assert appearance_after == b"BT /F1 12 Tf (c) Tj ET"
+        new_name = b"/F2"
+    else:
+        assert page_after == [b"BT " + GBK_NAME + b" 12 Tf (a) Tj ET"]
+        assert appearance_after == appearance_before
+        new_name = b"/F1"
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        second = pdf.pages[1]
+        assert second.Contents.read_bytes() == (
+            b"BT " + GBK_NAME + b" 12 Tf (a) Tj " + new_name + b" 12 Tf (b) Tj ET"
+        )
+        assert new_name.decode() in second.Resources.Font
+
+
+def test_ppf_2216_renaming_form_fonts_keeps_names_that_unread_content_can_use():
+    # the form's font has a name that isn't UTF-8, which the field's /DA and
+    # appearance use, and the page has it too; qpdf can't decode the page's
+    # content, which can use it
+    def change(pdf):
+        font = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name.Helvetica,
+            )
+        )
+        pdf.Root.AcroForm.DR = pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font))
+        page = pdf.pages[0]
+        page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font))
+        page.Contents = pdf.make_stream(b"unreadable", Filter=pikepdf.Name("/Unknown"))
+        widget = page.Annots[0]
+        widget.AP = pikepdf.Dictionary(
+            N=make_form(
+                pdf,
+                b"BT /Alias1 12 Tf (a) Tj ET",
+                pikepdf.Dictionary(Font=pikepdf.Dictionary(Alias1=font)),
+            )
+        )
+        widget.DA = pikepdf.String("/Alias1 12 Tf 0 g")
+
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    # the form's font and the field's /DA are renamed, as on master, and the
+    # appearance keeps the name, as the page does
+    form = PdfWrapper(stream)
+    output = form.read()
+    assert form.widgets["a"].font == "/F1"
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        assert list(pdf.Root.AcroForm.DR.Font.keys()) == ["/F1"]
+        appearance = pdf.pages[0].Annots[0].AP.N
+        assert appearance.read_bytes() == b"BT " + GBK_NAME + b" 12 Tf (a) Tj ET"
+
+
+def test_ppf_2216_renaming_keeps_samples_of_inline_images():
+    # an inline image's 52 samples have EI, and then the name of the page's
+    # color space, in cs, which isn't UTF-8; qpdf ends the image's data at
+    # that EI, and a viewer reads all 52 samples before it looks for EI
+    samples = b"abc EI /F#BA#DAabc cs 0 g 0 0 m 1 1 l S abcdefghi012"
+    assert len(samples) == 52
+    content = (
+        b"/Alias1 cs 0 sc 0 0 10 10 re f BI /W 52 /H 1 /CS /G /BPC 8 ID "
+        + samples
+        + b" EI"
+    )
+    change = add_content("page", content, make_resource("/ColorSpace"))
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    # qpdf can't be sure where the image ends, so the page keeps its names,
+    # and all 52 samples
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        assert pdf.pages[0].Contents.read_bytes() == content.replace(
+            b"/Alias1", GBK_NAME
+        )
+
+
+def test_ppf_2216_renaming_inline_images_keeps_names_of_no_resource():
+    # the page uses its color space in cs, as the base of an inline image's
+    # indexed color space, and as the colorant of a separation color space
+    # that is the base of another one, where the name names no resource
+    separation = (
+        b"[/Separation /Alias1 /DeviceGray"
+        b" <</FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1>>]"
+    )
+    content = (
+        b"/Alias1 cs 0 sc 0 0 10 10 re f"
+        b" BI /W 1 /H 1 /CS [/I /Alias1 0 <00>] /BPC 8 ID \x00 EI"
+        b" BI /W 1 /H 1 /CS [/I " + separation + b" 0 <00>] /BPC 8 ID \x00 EI"
+    )
+    change = add_content("page", content, make_resource("/ColorSpace"))
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        assert pdf.pages[0].Contents.read_bytes() == content.replace(
+            b"/Alias1 cs", b"/CS1 cs"
+        ).replace(b"[/I /Alias1", b"[/I /CS1").replace(b"/Alias1", GBK_NAME)
+
+
+def _make_icc_based(count):
+    # a function that makes an ICC based color space whose /N is "count", or
+    # without /N for None
+    def make(pdf):
+        profile = pdf.make_stream(b"")
+        if count is not None:
+            profile.N = count
+        return pikepdf.Array([pikepdf.Name.ICCBased, profile])
+
+    return make
+
+
+FLATE_DATA = zlib.compress(b"\x00")
+
+
+@pytest.mark.parametrize(
+    ("image", "spaces", "renamed"),
+    [
+        (b"/W 2 /H 1 /CS /G /BPC 8 ID \x00\x00", {}, True),
+        (
+            (
+                b"/Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8"
+                b" ID \x00\x00\x00"
+            ),
+            {},
+            True,
+        ),
+        (b"/IM true /W 16 /H 2 ID \x00\x00\x00\x00", {}, True),
+        (b"/W 2 /H 1 /CS [/I /RGB 1 <000000ffffff>] /BPC 8 ID \x00\x01", {}, True),
+        (b"/W 2 /H 1 /CS /Alias1 /BPC 8 ID \x00\x00", {}, True),
+        (
+            b"/W 1 /H 1 /CS /CS0 /BPC 8 ID \x00\x00\x00",
+            {"/CS0": _make_icc_based(3)},
+            True,
+        ),
+        (
+            b"/W 1 /H 1 /CS /CS0 /BPC 8 ID \x00\x00",
+            {
+                "/CS0": lambda _pdf: pikepdf.Array(
+                    [
+                        pikepdf.Name.DeviceN,
+                        pikepdf.Array([pikepdf.Name.A, pikepdf.Name.B]),
+                        pikepdf.Name.DeviceGray,
+                        pikepdf.Dictionary(FunctionType=2, Domain=[0, 1], N=1),
+                    ]
+                )
+            },
+            True,
+        ),
+        (
+            b"/W 1 /H 1 /CS /RGB /BPC 8 ID \x00\x00\x00\x00",
+            {"/DefaultRGB": lambda _pdf: pikepdf.Name.DeviceCMYK},
+            True,
+        ),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /AHx ID 00>", {}, True),
+        (
+            b"/W 1 /H 1 /CS /G /BPC 8 /F [/A85 /Fl] ID "
+            + base64.a85encode(FLATE_DATA)
+            + b"~>",
+            {},
+            True,
+        ),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /Filter /FlateDecode ID " + FLATE_DATA, {}, True),
+        (b"/L 1 /W 1 /H 1 /CS /G /BPC 8 ID \x00", {}, True),
+        (b"/W 6 /H 1 /CS /G /BPC 8 ID xxEIxx", {}, False),
+        (b"/W 4 /H 1 /CS /G /BPC 8 ID \x00", {}, False),
+        (b"/IM true /W 16 /H 2 ID \x00\x00", {}, False),
+        (b"/W 3 /H 1 /CS [/I /RGB 1 <000000ffffff>] /BPC 8 ID \x00", {}, False),
+        (b"/L 9 /W 1 /H 1 /CS /G /BPC 8 ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /DCT ID \xff\xd8", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F [] ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /AHx ID 00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /A85 ID !!", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /Fl ID \x00\x01", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /F /Fl ID " + FLATE_DATA[:-6], {}, False),
+        (b"/H 1 /CS /G /BPC 8 ID \x00", {}, False),
+        (b"/W 0 /H 1 /CS /G /BPC 8 ID \x00", {}, False),
+        (b"/W 1 /Width 1 /H 1 /CS /G /BPC 8 ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 1 2 ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /I ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /G /BPC 8 /D [ID \x00", {}, False),
+        (b"/W 1 /H 1 /BPC 8 ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS [/CalGray <<>>] /BPC 8 ID \x00", {}, False),
+        (b"/W 1 /H 1 /CS /CS9 /BPC 8 ID \x00", {}, False),
+        (
+            b"/W 1 /H 1 /CS /CS0 /BPC 8 ID \x00",
+            {"/CS0": lambda _pdf: pikepdf.Name.Pattern},
+            False,
+        ),
+        (
+            b"/W 1 /H 1 /CS /CS0 /BPC 8 ID \x00\x00\x00",
+            {"/CS0": _make_icc_based(None)},
+            False,
+        ),
+        (
+            b"/W 1 /H 1 /CS /G /BPC 8 ID \x00",
+            {"/G": lambda _pdf: pikepdf.Name.DeviceRGB},
+            False,
+        ),
+        (
+            b"/W 1 /H 1 /CS /G /BPC 8 ID \x00",
+            {"/DefaultGray": lambda _pdf: pikepdf.Name.DeviceRGB},
+            False,
+        ),
+    ],
+    ids=[
+        "device-gray",
+        "full-keys",
+        "image-mask",
+        "indexed",
+        "resource",
+        "icc-based",
+        "device-n",
+        "default-color-space",
+        "hex",
+        "a85-and-flate",
+        "flate",
+        "length",
+        "samples-with-ei",
+        "too-short",
+        "image-mask-too-short",
+        "indexed-too-short",
+        "longer-length",
+        "unsupported-filter",
+        "no-filter",
+        "hex-without-end",
+        "a85-without-end",
+        "flate-not-zlib",
+        "flate-without-end",
+        "no-width",
+        "zero-width",
+        "key-twice",
+        "key-not-name",
+        "key-without-value",
+        "data-in-array",
+        "no-color-space",
+        "color-space-array",
+        "missing-resource",
+        "uncounted-resource",
+        "icc-based-without-count",
+        "device-name-of-resource",
+        "default-color-space-too-short",
+    ],
+)
+def test_ppf_2216_renaming_checks_where_inline_images_end(image, spaces, renamed):
+    # the page uses its color space, whose name isn't UTF-8, and draws an
+    # inline image after it, which can use the page's other color spaces; a
+    # viewer such as Poppler reads as many bytes as the image needs and then
+    # looks for EI, so the names on the page are renamed only if qpdf's data
+    # of the image has all of them and no other EI
+    content = b"/Alias1 cs 0 sc 0 0 10 10 re f BI " + image + b" EI"
+
+    def make_resources(pdf):
+        resources = make_resource("/ColorSpace")(pdf)
+        for name, make in spaces.items():
+            resources.ColorSpace[name] = make(pdf)
+        return resources
+
+    change = add_content("page", content, make_resources)
+    stream = with_raw_names(text_fields(["a"]), change, {"/Alias1": GBK_NAME})
+
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        assert pdf.pages[0].Contents.read_bytes() == content.replace(
+            b"/Alias1", b"/CS1" if renamed else GBK_NAME
+        )
 
 
 def test_ppf_2216_drawing_keeps_resources_of_pdf_without_fields():
