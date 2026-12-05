@@ -63,8 +63,11 @@ from .constants import (
     Annots,
     BaseFont,
     Btn,
+    Fields,
     Font,
     FontDescriptor,
+    Kids,
+    Parent,
     Sig,
 )
 from .default_appearance import read_font_names, rename_fonts
@@ -551,8 +554,9 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
     pypdf reads such a name in another encoding and writes it in UTF-8, so it
     isn't the name that fields use anymore, and it can become the name of
     another font, which is lost. They get unused names such as `/F2`, and so
-    do the default appearances that name them, including the ones in fields
-    and widgets that aren't objects of their own. The AcroForm's other
+    do the default appearances of the form that name them, as
+    `_get_form_dictionaries` finds them, including the ones in fields and
+    widgets that aren't objects of their own. The AcroForm's other
     resources, such as `/Encoding`, are kept. They are renamed with pikepdf,
     which keeps the bytes of names.
 
@@ -575,21 +579,23 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
     with Pdf.open(BytesIO(stream)) as file:
         acroform = file.Root[AcroForm]
         fonts = dict(acroform[DR][Font].items())
+        # surrogates are bytes that aren't UTF-8
+        undecodable = [
+            name for name in fonts if any("\udc80" <= each <= "\udcff" for each in name)
+        ]
+        if not undecodable:
+            return stream
+
         used = [
             (obj, read_font_names(bytes(obj[DA])))
-            for obj in _get_dictionaries(file)
-            if isinstance(obj.get(DA), String)
+            for obj in _get_form_dictionaries(file)
+            if isinstance(_get(obj, DA), String)
         ]
-
         names = {*fonts, *(name for _, each in used for name in each)}
         renamed = {}
-        for name in fonts:
-            # surrogates are bytes that aren't UTF-8
-            if any("\udc80" <= each <= "\udcff" for each in name):
-                renamed[name] = get_new_font_name(names)
-                names.add(renamed[name])
-        if not renamed:
-            return stream
+        for name in undecodable:
+            renamed[name] = get_new_font_name(names)
+            names.add(renamed[name])
 
         for obj, each in used:
             if any(name in renamed for name in each):
@@ -608,15 +614,18 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
             return f.getvalue()
 
 
-def _get_dictionaries(file: Pdf) -> List[Dictionary]:
+def _get_form_dictionaries(file: Pdf) -> List[Dictionary]:
     """
-    Gets the dictionaries of a PDF, including the ones in other objects.
+    Gets the dictionaries whose `/DA` can name a font of the AcroForm.
 
-    `Pdf.objects` lists only objects of their own, so the dictionaries and
-    arrays in them are searched too, such as a widget in a page's `/Annots`
-    or the parent field in a widget's `/Parent`. Such a dictionary is in one
-    object only, so each is found once. Streams aren't searched, since a
-    field or annotation is never in one.
+    These are the AcroForm, and the fields, widgets, and other annotations,
+    such as free text annotations, that its `/Fields` and the pages'
+    `/Annots` list, and that their `/Kids` and `/Parent` lead to. Both are
+    followed from each of them, since a widget can have a parent field inline
+    in its `/Parent` that is a copy of the one in the field tree. They are
+    found also when they aren't objects of their own. Other dictionaries
+    with a `/DA`, such as private data of an application, are left out. An
+    object is reached once, so a `/Kids` or `/Parent` cycle ends.
 
     Args:
         file (Pdf): The PDF, as pikepdf reads it.
@@ -624,18 +633,75 @@ def _get_dictionaries(file: Pdf) -> List[Dictionary]:
     Returns:
         List[Dictionary]: The dictionaries.
     """
+    pending: List[object] = []
+    acroform = _get(file.Root, AcroForm)
+    if isinstance(acroform, Dictionary):
+        pending.extend([acroform, *_get_array(acroform, Fields)])
+    for page in file.pages:
+        pending.extend(_get_array(page.obj, Annots))
+
     result = []
-    pending = [obj for obj in file.objects if isinstance(obj, (Dictionary, Array))]
+    seen: Set[Tuple[int, int]] = set()
     while pending:
-        obj = pending.pop()
-        values = obj
-        if isinstance(obj, Dictionary):
-            result.append(obj)
-            values = obj.values()
-        pending.extend(
-            each
-            for each in values
-            if isinstance(each, (Dictionary, Array)) and not each.is_indirect
-        )
+        node = pending.pop()
+        if _is_new(node, seen):
+            result.append(node)
+            pending.extend([*_get_array(node, Kids), _get(node, Parent)])
 
     return result
+
+
+def _get_array(obj: Dictionary, key: str) -> Array:
+    """
+    Gets an array entry of a dictionary read by pikepdf.
+
+    Args:
+        obj (Dictionary): The dictionary.
+        key (str): The entry's key, such as `/Kids`.
+
+    Returns:
+        Array: The array, or an empty one when the entry isn't an array.
+    """
+    value = _get(obj, key)
+    return value if isinstance(value, Array) else Array()
+
+
+def _get(obj: Dictionary, key: str) -> object:
+    """
+    Gets an entry of a dictionary read by pikepdf.
+
+    `Dictionary.get` is many times slower when the key is missing, as the
+    `/Kids` and `/Parent` of most widgets are, so the key is checked first.
+
+    Args:
+        obj (Dictionary): The dictionary.
+        key (str): The entry's key, such as `/Parent`.
+
+    Returns:
+        object: The entry's value, or None when the key is missing.
+    """
+    return obj[key] if key in obj else None  # noqa: SIM401
+
+
+def _is_new(node: object, seen: Set[Tuple[int, int]]) -> bool:
+    """
+    Checks whether a node of a field tree is a dictionary not reached before.
+
+    An object of its own is recorded in `seen`. A dictionary in another
+    object is in that object only, so it can't be reached again.
+
+    Args:
+        node (object): The node, such as a field or widget read by pikepdf.
+        seen (Set[Tuple[int, int]]): The object numbers and generations of
+            the objects reached so far.
+
+    Returns:
+        bool: True if it is a dictionary not reached before.
+    """
+    if not isinstance(node, Dictionary):
+        return False
+    if node.is_indirect:
+        if node.objgen in seen:
+            return False
+        seen.add(node.objgen)
+    return True

@@ -661,6 +661,50 @@ def test_ppf_2201_inline_parent_keeps_font_with_name_not_in_utf_8(
     assert_widgets_match_output(form)
 
 
+@pytest.mark.parametrize("indirect", [False, True], ids=["direct", "indirect"])
+def test_ppf_2201_renaming_fonts_skips_private_data(font_form, indirect):
+    # an application's private data has a /DA that names the font, which
+    # isn't a default appearance of the form
+    def add_private_data(pdf):
+        private = pikepdf.Dictionary(DA=pikepdf.String("/#BA#DA 12 Tf 0 g"))
+        if indirect:
+            private = pdf.make_indirect(private)
+        pdf.Root.PieceInfo = pikepdf.Dictionary(
+            Vendor=pikepdf.Dictionary(Private=private)
+        )
+
+    stream = with_font_name(font_form("Regular").read(), b"/#BA#DA")
+    output = PdfWrapper(edit_pdf(stream, add_private_data)).read()
+    assert get_used_fonts(output) == ["Regular"]
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        private = pdf.Root.PieceInfo.Vendor.Private
+        assert bytes(private.DA) == b"/#BA#DA 12 Tf 0 g"
+
+
+def test_ppf_2201_renaming_fonts_ends_at_cycles(font_form):
+    # the field's parent is its own parent and lists the field as a kid
+    def add_cycle(pdf):
+        field = pdf.Root.AcroForm.Fields[0]
+        parent = pdf.make_indirect(pikepdf.Dictionary(Kids=pikepdf.Array([field])))
+        parent.Parent = parent
+        field.Parent = parent
+
+    stream = with_font_name(font_form("Regular").read(), b"/#BA#DA")
+    output = PdfWrapper(edit_pdf(stream, add_cycle)).read()
+    assert get_used_fonts(output) == ["Regular"]
+
+
+def test_ppf_2201_keeps_font_name_in_utf_8(font_form, assert_widgets_match_output):
+    # the name isn't ASCII, but it is UTF-8, which pypdf writes as it was
+    stream = with_font_name(font_form("Regular").read(), b"/F\xc3\xa9abc")
+    form = PdfWrapper(stream)
+
+    output = form.read()
+    assert get_font_resources(output) == {"/Féabc": "LiberationSerif-Regular"}
+    assert get_used_fonts(output) == ["Regular"]
+    assert_widgets_match_output(form)
+
+
 def test_ppf_2201_renaming_fonts_keeps_other_resources(font_form):
     # the AcroForm has an encoding among its resources, as PPF-2100.pdf has
     def add_encoding(pdf):
