@@ -622,8 +622,9 @@ def split_default_appearances(stream):
 def get_used_fonts(stream):
     # the style of each widget's font, or None for a font that is missing;
     # names are compared by the bytes they stand for, as viewers compare them
+    # pikepdf reads a byte of a name that isn't UTF-8 as a surrogate
     fonts = {
-        NameObject.unnumber(Name(name).unparse()): font
+        name.encode("utf-8", "surrogateescape"): font
         for name, font in get_font_resources(stream).items()
     }
     used = [

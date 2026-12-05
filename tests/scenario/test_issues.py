@@ -33,6 +33,7 @@ from tests.support.builders import (
     set_flags,
     text_fields,
     use_font,
+    with_font_name,
     with_names_of_same_text,
     with_notes,
 )
@@ -566,6 +567,219 @@ def test_ppf_2200_register_font_skips_names_in_use(
 
 
 @pytest.mark.parametrize(
+    "name",
+    [b"/#BA#DA", b"/F\xba\xdaabc", b"/Caf\xe9ab"],
+    ids=["gbk-escaped", "gbk", "latin-1"],
+)
+@pytest.mark.parametrize("change", ["none", "fill", "font-size"])
+def test_ppf_2201_saving_keeps_font_with_name_not_in_utf_8(
+    font_form, assert_widgets_match_output, name, change
+):
+    # the form's font has a name that isn't UTF-8, which pypdf changes
+    # whenever it writes the PDF, so the field used to lose its font
+    stream = with_font_name(font_form("Regular").read(), name)
+    assert get_used_fonts(stream) == ["Regular"]
+
+    form = PdfWrapper(stream)
+    if change == "fill":
+        form.fill({"field_0": "hello"})
+    elif change == "font-size":
+        form.widgets["field_0"].font_size = 20
+
+    # the font gets a plain name, and so does the field
+    output = form.read()
+    assert get_font_resources(output) == {"/F1": "LiberationSerif-Regular"}
+    assert get_used_fonts(output) == ["Regular"]
+    assert form.widgets["field_0"].font == "/F1"
+    assert_widgets_match_output(form)
+
+
+def test_ppf_2201_saving_keeps_fonts_with_names_of_same_text(
+    font_form, assert_widgets_match_output
+):
+    # pypdf reads the names of the two fonts as the same text, so the PDF it
+    # wrote used to keep only one of them
+    stream = with_names_of_same_text(font_form("Regular", "Bold").read())
+    assert get_used_fonts(stream) == ["Regular", "Bold"]
+
+    form = PdfWrapper(stream).fill({"field_0": "a", "field_1": "b"})
+    assert get_used_fonts(form.read()) == ["Regular", "Bold"]
+    assert_widgets_match_output(form)
+
+
+def test_ppf_2201_merge_and_pages_keep_fonts_of_changed_form(font_form):
+    # merging and extracting pages kept such fonts only for a form that
+    # wasn't changed first, such as by filling it
+    stream = with_names_of_same_text(font_form("Regular", "Bold").read())
+    form = PdfWrapper(stream).fill({"field_0": "a", "field_1": "b"})
+
+    merged = PdfArray([form, font_form("Italic")]).merge().pdf
+    assert get_used_fonts(merged.read()) == ["Regular", "Bold", "Italic"]
+    assert get_used_fonts(form.pages[0].read()) == ["Regular", "Bold"]
+
+
+def test_ppf_2201_inline_fields_keep_font_with_name_not_in_utf_8(
+    issue_pdf_directory, assert_widgets_match_output
+):
+    # the form has an inline widget, which is shared with pypdf, so the font
+    # is renamed before that
+    with open(os.path.join(issue_pdf_directory, "PPF-2100.pdf"), "rb") as f:
+        stream = edit_pdf(f.read(), rename_font("/Arial", "/AAAAA"))
+    form = PdfWrapper(stream.replace(b"/AAAAA", b"/Ari\xe9l"))
+
+    output = form.read()
+    assert get_font_resources(output)[form.widgets["test"].font] == "Arial"
+    assert_widgets_match_output(form)
+
+
+def test_ppf_2201_inline_parent_keeps_font_with_name_not_in_utf_8(
+    issue_pdf_directory, assert_widgets_match_output
+):
+    # the field's /DA is in its parent, which the widget has inline, and in
+    # the parent's copy in the field tree
+    def add_font(pdf):
+        font = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name.Courier,
+            )
+        )
+        pdf.Root.AcroForm.DR = pikepdf.Dictionary(
+            Font=pikepdf.Dictionary({"/AAAAA": font})
+        )
+        for parent in (pdf.pages[0].Annots[0].Parent, pdf.Root.AcroForm.Fields[0]):
+            parent.DA = pikepdf.String("/AAAAA 12 Tf 0 g")
+
+    path = os.path.join(issue_pdf_directory, "PPF-2100-inline-parent.pdf")
+    with open(path, "rb") as f:
+        stream = edit_pdf(f.read(), add_font)
+    form = PdfWrapper(stream.replace(b"/AAAAA", b"/F\xba\xdaXY"))
+
+    output = form.read()
+    assert get_font_resources(output)[form.widgets["name"].font] == "Courier"
+    assert_widgets_match_output(form)
+
+
+@pytest.mark.parametrize("indirect", [False, True], ids=["direct", "indirect"])
+def test_ppf_2201_renaming_fonts_skips_private_data(font_form, indirect):
+    # an application's private data has a /DA that names the font, which
+    # isn't a default appearance of the form
+    def add_private_data(pdf):
+        private = pikepdf.Dictionary(DA=pikepdf.String("/#BA#DA 12 Tf 0 g"))
+        if indirect:
+            private = pdf.make_indirect(private)
+        pdf.Root.PieceInfo = pikepdf.Dictionary(
+            Vendor=pikepdf.Dictionary(Private=private)
+        )
+
+    stream = with_font_name(font_form("Regular").read(), b"/#BA#DA")
+    output = PdfWrapper(edit_pdf(stream, add_private_data)).read()
+    assert get_used_fonts(output) == ["Regular"]
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        private = pdf.Root.PieceInfo.Vendor.Private
+        assert bytes(private.DA) == b"/#BA#DA 12 Tf 0 g"
+
+
+def test_ppf_2201_renaming_fonts_keeps_own_fonts_of_annotations(font_form):
+    # a free text annotation can have fonts of its own, which PDFNet looks its
+    # /DA up in first: the first names one of them, and the second names a
+    # font of the AcroForm and has one of its own named /F1; the field's
+    # widget has a copy of the AcroForm's font, as Acrobat writes, and uses
+    # the AcroForm's fonts as fields do
+    def change(pdf):
+        page = pdf.pages[0]
+        courier = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name.Courier,
+            )
+        )
+        for name in ("/GBK123", "/F1"):
+            page.Annots.append(
+                pikepdf.Dictionary(
+                    Type=pikepdf.Name.Annot,
+                    Subtype=pikepdf.Name.FreeText,
+                    Rect=pikepdf.Array([10, 10, 90, 30]),
+                    DA=pikepdf.String("/GBK123 9 Tf 0 g"),
+                    DR=pikepdf.Dictionary(Font=pikepdf.Dictionary({name: courier})),
+                )
+            )
+        font = pdf.Root.AcroForm.DR.Font.GBK123
+        page.Annots[0].DR = pikepdf.Dictionary(
+            Font=pikepdf.Dictionary(GBK123=pikepdf.Dictionary(font))
+        )
+
+    form = PdfWrapper(
+        with_names_of_same_text(font_form("Regular", "Bold").read(), change)
+    )
+    output = form.read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        annots = pdf.pages[0].Annots
+        assert [bytes(annot.DA) for annot in annots[2:]] == [
+            b"/#BA#DA 9 Tf 0 g",
+            b"/F2 9 Tf 0 g",
+        ]
+    assert get_font_resources(output)["/F2"] == "LiberationSerif-Regular"
+    assert form.widgets["field_0"].font == "/F2"
+    assert get_used_fonts(output)[:2] == ["Regular", "Bold"]
+
+
+def test_ppf_2201_renaming_fonts_ends_at_cycles(font_form):
+    # the field's parent is its own parent and lists the field as a kid
+    def add_cycle(pdf):
+        field = pdf.Root.AcroForm.Fields[0]
+        parent = pdf.make_indirect(pikepdf.Dictionary(Kids=pikepdf.Array([field])))
+        parent.Parent = parent
+        field.Parent = parent
+
+    stream = with_font_name(font_form("Regular").read(), b"/#BA#DA")
+    output = PdfWrapper(edit_pdf(stream, add_cycle)).read()
+    assert get_used_fonts(output) == ["Regular"]
+
+
+def test_ppf_2201_keeps_font_name_in_utf_8(font_form, assert_widgets_match_output):
+    # the name isn't ASCII, but it is UTF-8, which pypdf writes as it was
+    stream = with_font_name(font_form("Regular").read(), b"/F\xc3\xa9abc")
+    form = PdfWrapper(stream)
+
+    output = form.read()
+    assert get_font_resources(output) == {"/Féabc": "LiberationSerif-Regular"}
+    assert get_used_fonts(output) == ["Regular"]
+    assert_widgets_match_output(form)
+
+
+def test_ppf_2201_renaming_fonts_keeps_other_resources(font_form):
+    # the AcroForm has an encoding among its resources, as PPF-2100.pdf has
+    def add_encoding(pdf):
+        encoding = pikepdf.Dictionary(Type=pikepdf.Name.Encoding)
+        pdf.Root.AcroForm.DR.Encoding = pikepdf.Dictionary(
+            PDFDocEncoding=pdf.make_indirect(encoding)
+        )
+
+    stream = edit_pdf(font_form("Regular").read(), add_encoding)
+    output = PdfWrapper(with_font_name(stream, b"/#BA#DA")).read()
+    assert get_used_fonts(output) == ["Regular"]
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        encoding = pdf.Root.AcroForm.DR.Encoding.PDFDocEncoding
+        assert encoding.Type == pikepdf.Name.Encoding
+
+
+def test_ppf_2201_renaming_fonts_keeps_version(font_form):
+    # the form has object streams, so qpdf, which renames the fonts, would
+    # write 1.5 as its version
+    stream = with_font_name(font_form("Regular").read(), b"/#BA#DA")
+    with pikepdf.Pdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
+        pdf.save(f, object_stream_mode=pikepdf.ObjectStreamMode.generate)
+        stream = f.getvalue().replace(b"%PDF-1.5", b"%PDF-1.3", 1)
+
+    form = PdfWrapper(stream)
+    assert form.version == "1.3"
+    assert get_used_fonts(form.read()) == ["Regular"]
+
+
+@pytest.mark.parametrize(
     ("style", "renamed"),
     [(None, b"/Missing1"), ("Italic", b"/F2")],
     ids=["missing", "own-font"],
@@ -592,8 +806,8 @@ def test_ppf_2206_merge_keeps_font_with_extra_operands(font_form, style, renamed
 
 
 def test_ppf_2206_merge_keeps_undecodable_font_with_extra_operands(font_form):
-    # the fonts have names that aren't UTF-8, so merging renames them, and
-    # each /DA ends with an extra "0 0"
+    # the fonts have names that aren't UTF-8, so opening the form renames
+    # them, and each /DA ends with an extra "0 0"
     stream = with_names_of_same_text(
         font_form("Regular", "Bold").read(), add_extra_operands
     )
@@ -627,8 +841,8 @@ def test_ppf_2207_pages_keep_font_with_extra_operands(sample_font_stream, where)
 
 
 def test_ppf_2207_pages_keep_undecodable_font_with_extra_operands(font_form):
-    # the fonts have names that aren't UTF-8, so extracting renames them, and
-    # each /DA ends with an extra "0 0"
+    # the fonts have names that aren't UTF-8, so opening the form renames
+    # them, and each /DA ends with an extra "0 0"
     stream = with_names_of_same_text(
         font_form("Regular", "Bold").read(), add_extra_operands
     )

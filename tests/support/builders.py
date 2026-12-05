@@ -432,7 +432,8 @@ def rename_font(old, new):
         del fonts[Name(old)]
         fonts[Name(new)] = font
         for annot in pdf.pages[0].Annots:
-            annot.DA = String(str(annot.DA).replace(old, new))
+            if "/DA" in annot:
+                annot.DA = String(str(annot.DA).replace(old, new))
 
     return change
 
@@ -446,6 +447,14 @@ def with_names_of_same_text(stream, change=None):
     if change:
         stream = edit_pdf(stream, change)
     return stream.replace(b"/GBK123", b"/#BA#DA").replace(b"/UTF8_1234", b"/#E9#BB#91")
+
+
+def with_font_name(stream, name):
+    # renames /F1 to "name", the bytes of a PDF name, such as b"/F\xba\xda",
+    # which pikepdf would write in another way, so it first gets a name that
+    # is as long, and the PDF stays valid
+    alias = "/" + "A" * (len(name) - 1)
+    return edit_pdf(stream, rename_font("/F1", alias)).replace(alias.encode(), name)
 
 
 def with_document_default(first_field, font_path, values=None, change=None):

@@ -42,7 +42,7 @@ from .field_tree import (
     get_page_widgets,
     keep_action_targets,
 )
-from .form_fonts import FontNames, KeptFonts, rename_undecodable_fonts
+from .form_fonts import FontNames, KeptFonts
 from .patterns import get_widget_field, get_widget_key, update_annotation_name
 from .template import get_keyed_widgets, get_widget_positions
 from .utils import get_array, get_dictionary, get_entry, has_name
@@ -215,9 +215,6 @@ def rename_collisions(
         if stream:
             writer = PdfWriter(BytesIO(stream))
             if several:
-                renamed = rename_undecodable_fonts(stream, writer)
-                if renamed is not stream:
-                    writer = PdfWriter(BytesIO(renamed))
                 fonts = font_names.keep(writer)
             collisions = _find_collisions(
                 writer, earlier, use_full_widget_name, widgets_only

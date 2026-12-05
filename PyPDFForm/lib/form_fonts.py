@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Keeps the fonts of the fields of PDFs that are merged, split into pages, or
-given a new font.
+Keeps the fonts of the fields of PDFs that are opened, merged, split into
+pages, or given a new font.
 
 The default appearance (`/DA`) of a field names its font, such as `/F1`, which
 is a font resource of the AcroForm (`/DR`). Merging and extracting pages write
@@ -21,7 +21,8 @@ no font of its PDF doesn't become a font of another PDF either.
 and the registered ones, as `PageFonts` chooses them.
 
 Viewers compare names by their bytes, and pypdf changes the bytes of names that
-aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
+aren't UTF-8 whenever it writes a PDF, so `load_form` renames those fonts when
+a PDF is opened, before pypdf writes it.
 
 A `/DA` can name more than one font. Viewers use the one in effect at the end,
 and the `font` property reads the last one, which can be another font, such as
@@ -34,11 +35,13 @@ as Poppler still use the font of some broken `/DA` strings, such as
 
 from collections.abc import Iterable
 from contextlib import suppress
+from functools import lru_cache
 from io import BytesIO
 from re import fullmatch
 from typing import Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple
+from warnings import catch_warnings, filterwarnings
 
-from pikepdf import Dictionary, Pdf, String
+from pikepdf import Array, Dictionary, Name, Pdf, String
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ByteStringObject,
@@ -60,19 +63,32 @@ from .constants import (
     Annots,
     BaseFont,
     Btn,
+    Fields,
     Font,
     FontDescriptor,
+    Kids,
+    Parent,
     Sig,
+    Subtype,
+    Widget,
 )
 from .default_appearance import read_font_names, rename_fonts
-from .field_tree import get_fields, get_page_widgets, is_widget_annotation
+from .field_tree import (
+    get_fields,
+    get_page_widgets,
+    is_widget_annotation,
+    share_inline_fields,
+)
 from .patterns import check_field_flag, resolve_inherited_entry
 from .utils import (
     get_array,
     get_content_digest,
     get_dictionary,
     get_entry,
+    get_form_font_dictionary,
     get_form_fonts,
+    get_version,
+    set_version,
 )
 
 
@@ -258,19 +274,6 @@ class PageFonts:
         """
         super().__init__()
         self.registered = registered
-
-    def rename(self, stream: bytes, reader: PdfReader) -> bytes:
-        """
-        Renames the fonts of a PDF whose names aren't UTF-8.
-
-        Args:
-            stream (bytes): The PDF that pages are extracted from.
-            reader (PdfReader): The PDF, as pypdf reads it.
-
-        Returns:
-            bytes: The PDF, as `rename_undecodable_fonts` describes.
-        """
-        return rename_undecodable_fonts(stream, reader)
 
     def keep(self, reader: PdfReader, writer: PdfWriter) -> Set[str]:
         """
@@ -515,6 +518,37 @@ def _rename(
         )
 
 
+@lru_cache(maxsize=8)
+def load_form(pdf: bytes) -> bytes:
+    """
+    Prepares a PDF that a wrapper is created from.
+
+    The fonts whose names aren't UTF-8 are renamed first, as
+    `rename_undecodable_fonts` describes, keeping the header version, since
+    every later step that writes the PDF with pypdf would change their names.
+    Inline fields are then shared with the field tree, as `share_inline_fields`
+    describes. Both use one reading of the PDF by pypdf, and only a PDF with
+    such fonts is read again. The result is cached using lru_cache for
+    performance.
+
+    Args:
+        pdf (bytes): The PDF stream, which can be empty.
+
+    Returns:
+        bytes: The PDF stream, or `pdf` when neither step changes it.
+    """
+    if not pdf:
+        return pdf
+
+    reader = PdfReader(BytesIO(pdf))
+    result = rename_undecodable_fonts(pdf, reader)
+    if result is not pdf:
+        result = set_version(result, get_version(result), get_version(pdf))
+        reader = PdfReader(BytesIO(result))
+
+    return share_inline_fields(result, reader)
+
+
 def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes:
     """
     Renames the fonts of a PDF whose names aren't UTF-8.
@@ -522,8 +556,15 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
     pypdf reads such a name in another encoding and writes it in UTF-8, so it
     isn't the name that fields use anymore, and it can become the name of
     another font, which is lost. They get unused names such as `/F2`, and so
-    do the default appearances that name them. They are renamed with pikepdf,
-    which keeps the bytes of names.
+    do the default appearances of the form that name them, as
+    `_get_form_dictionaries` finds them, including the ones in fields and
+    widgets that aren't objects of their own. An annotation that isn't a
+    widget, such as a free text annotation, can have fonts of its own in its
+    `/DR`, which PDFNet looks its default appearance up in first, so a name
+    that it has there isn't renamed in it. New names are none of the names
+    of such fonts either. The AcroForm's other resources, such as
+    `/Encoding`, are kept. They are renamed with pikepdf, which keeps the
+    bytes of names.
 
     Args:
         stream (bytes): The PDF.
@@ -535,48 +576,168 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
         bytes: The PDF with its fonts renamed, or `stream` when there are none
             to rename.
     """
-    if all(name.isascii() for name in get_form_fonts(pdf)):
+    # only the names, since reading every font raised the peak memory of
+    # merging many forms
+    fonts = get_form_font_dictionary(pdf)
+    if fonts is None or all(name.isascii() for name in fonts):
         return stream
 
     with Pdf.open(BytesIO(stream)) as file:
         acroform = file.Root[AcroForm]
         fonts = dict(acroform[DR][Font].items())
-        # file.objects doesn't have the ones that aren't objects of their own
-        direct = (
-            each
-            for each in (
-                acroform,
-                *(annot for page in file.pages for annot in page.get(Annots, [])),
-            )
-            if isinstance(each, Dictionary) and not each.is_indirect
-        )
-        used = [
-            (obj, read_font_names(bytes(obj[DA])))
-            for obj in (*file.objects, *direct)
-            if isinstance(obj, Dictionary) and isinstance(obj.get(DA), String)
+        # surrogates are bytes that aren't UTF-8
+        undecodable = [
+            name for name in fonts if any("\udc80" <= each <= "\udcff" for each in name)
         ]
-
-        names = {*fonts, *(name for _, each in used for name in each)}
-        renamed = {}
-        for name in fonts:
-            # surrogates are bytes that aren't UTF-8
-            if any("\udc80" <= each <= "\udcff" for each in name):
-                renamed[name] = get_new_font_name(names)
-                names.add(renamed[name])
-        if not renamed:
+        if not undecodable:
             return stream
 
-        for obj, each in used:
-            if any(name in renamed for name in each):
-                obj[DA] = String(rename_fonts(bytes(obj[DA]), renamed))
-        # new dictionaries, since pages can share the ones it has
-        acroform[DR] = Dictionary(
-            {
-                Font: Dictionary(
-                    {renamed.get(name, name): font for name, font in fonts.items()}
-                )
+        used = []
+        names = set(fonts)
+        for obj in _get_form_dictionaries(file):
+            own = _get_own_font_names(obj)
+            names.update(own)
+            if isinstance(_get(obj, DA), String):
+                each = read_font_names(bytes(obj[DA]))
+                names.update(each)
+                # fields and widgets use the AcroForm's fonts, as Acrobat and
+                # qpdf read them, also when they have copies of their own
+                subtype = _get(obj, Subtype)
+                is_annotation = isinstance(subtype, Name) and subtype != Widget
+                used.append((obj, each, own if is_annotation else set()))
+
+        renamed = {}
+        for name in undecodable:
+            renamed[name] = get_new_font_name(names)
+            names.add(renamed[name])
+
+        for obj, each, kept in used:
+            changes = {
+                name: renamed[name]
+                for name in each
+                if name in renamed and name not in kept
             }
+            if changes:
+                obj[DA] = String(rename_fonts(bytes(obj[DA]), changes))
+        # new dictionaries, since pages can share the ones it has, with its
+        # other resources, such as /Encoding
+        resources = Dictionary(acroform[DR])
+        resources[Font] = Dictionary(
+            {renamed.get(name, name): font for name, font in fonts.items()}
         )
-        with BytesIO() as f:
+        acroform[DR] = resources
+        with BytesIO() as f, catch_warnings():
+            # handled by share_inline_fields and sync_acroform_fields
+            filterwarnings("ignore", message=".*/AcroForm.*")
             file.save(f, deterministic_id=True)
             return f.getvalue()
+
+
+def _get_form_dictionaries(file: Pdf) -> List[Dictionary]:
+    """
+    Gets the dictionaries whose `/DA` can name a font of the AcroForm.
+
+    These are the AcroForm, and the fields, widgets, and other annotations,
+    such as free text annotations, that its `/Fields` and the pages'
+    `/Annots` list, and that their `/Kids` and `/Parent` lead to. Both are
+    followed from each of them, since a widget can have a parent field inline
+    in its `/Parent` that is a copy of the one in the field tree. They are
+    found also when they aren't objects of their own. Other dictionaries
+    with a `/DA`, such as private data of an application, are left out. An
+    object is reached once, so a `/Kids` or `/Parent` cycle ends.
+
+    Args:
+        file (Pdf): The PDF, as pikepdf reads it.
+
+    Returns:
+        List[Dictionary]: The dictionaries.
+    """
+    pending: List[object] = []
+    acroform = _get(file.Root, AcroForm)
+    if isinstance(acroform, Dictionary):
+        pending.extend([acroform, *_get_array(acroform, Fields)])
+    for page in file.pages:
+        pending.extend(_get_array(page.obj, Annots))
+
+    result = []
+    seen: Set[Tuple[int, int]] = set()
+    while pending:
+        node = pending.pop()
+        if _is_new(node, seen):
+            result.append(node)
+            pending.extend([*_get_array(node, Kids), _get(node, Parent)])
+
+    return result
+
+
+def _get_array(obj: Dictionary, key: str) -> Array:
+    """
+    Gets an array entry of a dictionary read by pikepdf.
+
+    Args:
+        obj (Dictionary): The dictionary.
+        key (str): The entry's key, such as `/Kids`.
+
+    Returns:
+        Array: The array, or an empty one when the entry isn't an array.
+    """
+    value = _get(obj, key)
+    return value if isinstance(value, Array) else Array()
+
+
+def _get_own_font_names(obj: Dictionary) -> Set[str]:
+    """
+    Gets the names of the fonts in a dictionary's own resources (`/DR`).
+
+    Args:
+        obj (Dictionary): The dictionary, such as an annotation read by
+            pikepdf.
+
+    Returns:
+        Set[str]: The names, as pikepdf reads them, or an empty set when it
+            has no fonts of its own.
+    """
+    resources = _get(obj, DR)
+    fonts = _get(resources, Font) if isinstance(resources, Dictionary) else None
+    return set(fonts.keys()) if isinstance(fonts, Dictionary) else set()
+
+
+def _get(obj: Dictionary, key: str) -> object:
+    """
+    Gets an entry of a dictionary read by pikepdf.
+
+    `Dictionary.get` is many times slower when the key is missing, as the
+    `/Kids` and `/Parent` of most widgets are, so the key is checked first.
+
+    Args:
+        obj (Dictionary): The dictionary.
+        key (str): The entry's key, such as `/Parent`.
+
+    Returns:
+        object: The entry's value, or None when the key is missing.
+    """
+    return obj[key] if key in obj else None  # noqa: SIM401
+
+
+def _is_new(node: object, seen: Set[Tuple[int, int]]) -> bool:
+    """
+    Checks whether a node of a field tree is a dictionary not reached before.
+
+    An object of its own is recorded in `seen`. A dictionary in another
+    object is in that object only, so it can't be reached again.
+
+    Args:
+        node (object): The node, such as a field or widget read by pikepdf.
+        seen (Set[Tuple[int, int]]): The object numbers and generations of
+            the objects reached so far.
+
+    Returns:
+        bool: True if it is a dictionary not reached before.
+    """
+    if not isinstance(node, Dictionary):
+        return False
+    if node.is_indirect:
+        if node.objgen in seen:
+            return False
+        seen.add(node.objgen)
+    return True
