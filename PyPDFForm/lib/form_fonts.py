@@ -23,10 +23,13 @@ and the registered ones, as `PageFonts` chooses them.
 Viewers compare names by their bytes, and pypdf changes the bytes of names that
 aren't UTF-8, so `rename_undecodable_fonts` renames those fonts before that.
 
-Viewers such as Poppler still use the font of some broken `/DA` strings, such
-as `/F1 12 Tf {0} 0 g`. So merging, extracting pages, and registering a font
-all read and rename fonts the relaxed way that `default_appearance`
-describes.
+A `/DA` can name more than one font. Viewers use the one in effect at the end,
+and the `font` property reads the last one, which can be another font, such as
+`/F2` in `/F1 12 Tf q /F2 18 Tf Q 0 g`. So merging, extracting pages, and
+registering a font count every font that a `/DA` names. They read and rename
+fonts the relaxed way that `default_appearance` describes, since viewers such
+as Poppler still use the font of some broken `/DA` strings, such as
+`/F1 12 Tf {0} 0 g`.
 """
 
 from collections.abc import Iterable
@@ -61,7 +64,7 @@ from .constants import (
     FontDescriptor,
     Sig,
 )
-from .default_appearance import change_font, get_name_bytes, read_used_font
+from .default_appearance import read_font_names, rename_fonts
 from .field_tree import get_fields, get_page_widgets, is_widget_annotation
 from .patterns import check_field_flag, resolve_inherited_entry
 from .utils import (
@@ -127,8 +130,7 @@ class FontNames:
 
         A font whose name is another font in an earlier PDF is renamed, as
         `_give` describes, and so are the default appearances that name it,
-        except ones that can't be read. A default appearance that viewers can
-        still read, such as `/F1 12 Tf {0} 0 g`, is renamed too.
+        as `rename_fonts` renames them.
 
         A name that is no font of its PDF, such as a missing `/Arial`, is drawn
         in a font that the viewer chooses, so it is no font in the merged PDF
@@ -152,8 +154,9 @@ class FontNames:
             name: _NamedFont(get_content_digest(font), _is_helvetica(font.get_object()))
             for name, font in get_form_fonts(writer).items()
         }
-        for _, name in used:
-            fonts.setdefault(name, _MISSING)
+        for _, names in used:
+            for name in names:
+                fonts.setdefault(name, _MISSING)
 
         renamed = {}
         for name, font in fonts.items():
@@ -274,10 +277,10 @@ class PageFonts:
         Chooses the fonts of a page, whose fields then keep their fonts.
 
         Fields that show text and use the AcroForm's `/DA` get it as their own,
-        since the page has none. The font of each such widget is the one that
-        its `/DA` sets, or else the nearest field's above it, so a font that
-        only overridden fields set isn't kept. Fields that don't show text,
-        such as checkboxes, use no font, even with a `/DA` of their own.
+        since the page has none. The fonts of each such widget are the ones
+        that its `/DA` names, or else the nearest field's above it, so a font
+        that only overridden fields name isn't kept. Fields that don't show
+        text, such as checkboxes, use no font, even with a `/DA` of their own.
 
         Args:
             reader (PdfReader): The PDF that the page is extracted from.
@@ -292,34 +295,33 @@ class PageFonts:
         names = set(self.registered)
         for page in writer.pages:
             for each in get_array(page, Annots):
-                name = _get_effective_font(each.get_object())
-                if name is not None:
-                    names.add(name)
+                names.update(_get_effective_fonts(each.get_object()))
 
         return names
 
 
-def _get_effective_font(annot: DictionaryObject) -> Optional[str]:
+def _get_effective_fonts(annot: DictionaryObject) -> List[str]:
     """
-    Gets the name of the font that a widget or other annotation uses.
+    Gets the names of the fonts that a widget or other annotation uses.
 
+    These are the fonts that its `/DA` names, as `read_font_names` reads them.
     A widget of a field that doesn't show text, such as a checkbox, uses none.
 
     Args:
         annot (DictionaryObject): The annotation, such as a text annotation.
 
     Returns:
-        Optional[str]: The name, or None when it uses no font, such as when its
-            `/Parent` chain has a cycle before a `/DA` is found.
+        List[str]: The names, or none, such as when its `/Parent` chain has a
+            cycle before a `/DA` is found.
     """
     if not is_widget_annotation(annot):
-        return _read_font_name(get_entry(annot, DA))
+        return read_font_names(get_entry(annot, DA))
     if not _shows_text(annot):
-        return None
+        return []
     try:
-        return _read_font_name(resolve_inherited_entry(annot, DA, None).value)
+        return read_font_names(resolve_inherited_entry(annot, DA, None).value)
     except ValueError:
-        return None
+        return []
 
 
 def _shows_text(widget: DictionaryObject) -> bool:
@@ -393,31 +395,31 @@ def _write_document_default(
     return result
 
 
-def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, str]]:
+def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, List[str]]]:
     """
     Gets the names of the fonts that fields and annotations use.
 
-    A broken `/DA` counts too when viewers can still read its font, as
-    `_read_font_name` describes.
+    These are the fonts that their `/DA` strings name, as `read_font_names`
+    reads them, even from a broken `/DA` that viewers can still read.
 
     Args:
         writer (PdfWriter): The PDF.
 
     Returns:
-        List[Tuple[DictionaryObject, str]]: Each field, widget, or other
-            annotation whose own `/DA` sets a font, such as a text annotation,
-            and the font's name, as `get_form_fonts` gives it.
+        List[Tuple[DictionaryObject, List[str]]]: Each field, widget, or other
+            annotation whose own `/DA` names a font, such as a text
+            annotation, and the names, as `get_form_fonts` gives them.
     """
     objects = get_fields(writer)
     for page in writer.pages:
         objects.extend(each.get_object() for each in get_array(page, Annots))
 
-    result: Dict[int, Tuple[DictionaryObject, str]] = {}
+    result: Dict[int, Tuple[DictionaryObject, List[str]]] = {}
     for obj in objects:
         if isinstance(obj, DictionaryObject) and id(obj) not in result:
-            name = _read_font_name(get_entry(obj, DA))
-            if name is not None:
-                result[id(obj)] = (obj, name)
+            names = read_font_names(get_entry(obj, DA))
+            if names:
+                result[id(obj)] = (obj, names)
 
     return list(result.values())
 
@@ -426,10 +428,9 @@ def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
     """
     Gets the names of the fonts that fields and annotations use.
 
-    This includes the font of the AcroForm's own `/DA`, which fields without a
+    This includes the fonts of the AcroForm's own `/DA`, which fields without a
     `/DA` of their own use. A name can be missing from the AcroForm's fonts.
-    A broken `/DA` counts too when viewers can still read its font, as
-    `_read_font_name` describes.
+    Every font that a `/DA` names counts, as `read_font_names` reads them.
 
     Args:
         writer (PdfWriter): The PDF.
@@ -437,11 +438,8 @@ def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
     Returns:
         Set[str]: The names, such as `/F1`, as `get_form_fonts` gives them.
     """
-    result = {name for _, name in _get_used_fonts(writer)}
-    default = _read_font_name(_get_document_default(writer))
-    if default is not None:
-        result.add(default)
-
+    result = {name for _, names in _get_used_fonts(writer) for name in names}
+    result.update(read_font_names(_get_document_default(writer)))
     return result
 
 
@@ -471,37 +469,9 @@ def get_new_font_name(fonts: Iterable[str]) -> str:
     return f"{FONT_NAME_PREFIX}{n}"
 
 
-def _read_font_name(default_appearance: object) -> Optional[str]:
-    """
-    Reads the name of the font that a default appearance sets.
-
-    This is the font that viewers such as Poppler use, as `read_used_font`
-    reads it, even from a broken `/DA` such as `/F1 12 Tf {0} 0 g`.
-
-    Viewers compare names by their bytes, so a name that isn't UTF-8 gets
-    surrogates for its bytes, as pikepdf reads it, and differs from every other
-    name. pypdf reads such a name in another encoding, so it can be the same
-    text as another name.
-
-    Args:
-        default_appearance (object): The `/DA` value.
-
-    Returns:
-        Optional[str]: The name, such as `/My Font`, or None when the `/DA`
-            sets no font or writes it without a slash, so it isn't a name.
-    """
-    text = read_used_font(default_appearance)
-    if text is None or not text.startswith("/"):
-        return None
-
-    # the same bytes that renaming compares names by
-    name = get_name_bytes(default_appearance, text)
-    return name.decode("utf-8", "surrogateescape")
-
-
 def _rename(
     writer: PdfWriter,
-    used: List[Tuple[DictionaryObject, str]],
+    used: List[Tuple[DictionaryObject, List[str]]],
     renamed: Dict[str, str],
 ) -> None:
     """
@@ -516,19 +486,19 @@ def _rename(
             annotations use, as `_get_used_fonts` gives them.
         renamed (Dict[str, str]): The new name of each font to rename.
     """
-    for obj, name in used:
-        if name in renamed:
-            # a /DA with a font operator that can't be read is left as it is;
-            # otherwise only the font name changes
-            with suppress(ValueError):
-                # written as a PDF name, such as with #20 for a space
-                new_name = NameObject(renamed[name]).renumber().decode()
-                result = change_font(get_entry(obj, DA), new_name, relaxed=True)
-                obj[NameObject(DA)] = (
-                    ByteStringObject(result)
-                    if isinstance(result, bytes)
-                    else TextStringObject(result)
-                )
+    # written as PDF names, such as with #20 for a space
+    written = {
+        name: NameObject(new_name).renumber().decode()
+        for name, new_name in renamed.items()
+    }
+    for obj, names in used:
+        if any(name in renamed for name in names):
+            result = rename_fonts(get_entry(obj, DA), written)
+            obj[NameObject(DA)] = (
+                ByteStringObject(result)
+                if isinstance(result, bytes)
+                else TextStringObject(result)
+            )
 
     fonts = get_form_fonts(writer)
     acroform = get_dictionary(writer.root_object, AcroForm)
@@ -581,12 +551,12 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
             if isinstance(each, Dictionary) and not each.is_indirect
         )
         used = [
-            (obj, _read_font_name(bytes(obj[DA])))
+            (obj, read_font_names(bytes(obj[DA])))
             for obj in (*file.objects, *direct)
             if isinstance(obj, Dictionary) and isinstance(obj.get(DA), String)
         ]
 
-        names = {*fonts, *(name for _, name in used if name is not None)}
+        names = {*fonts, *(name for _, each in used for name in each)}
         renamed = {}
         for name in fonts:
             # surrogates are bytes that aren't UTF-8
@@ -596,13 +566,9 @@ def rename_undecodable_fonts(stream: bytes, pdf: PdfReader | PdfWriter) -> bytes
         if not renamed:
             return stream
 
-        for obj, name in used:
-            if name in renamed:
-                # a /DA with a font operator that can't be read is left as it
-                # is; otherwise only the font name changes
-                with suppress(ValueError):
-                    result = change_font(bytes(obj[DA]), renamed[name], relaxed=True)
-                    obj[DA] = String(result)
+        for obj, each in used:
+            if any(name in renamed for name in each):
+                obj[DA] = String(rename_fonts(bytes(obj[DA]), renamed))
         # new dictionaries, since pages can share the ones it has
         acroform[DR] = Dictionary(
             {

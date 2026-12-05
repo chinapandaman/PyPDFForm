@@ -8,12 +8,12 @@ import pytest
 from pikepdf import Dictionary, Name, Object, Pdf, String
 from pypdf import PdfReader
 
-from PyPDFForm import PdfWrapper, UnsupportedFeatureError
+from PyPDFForm import InvalidInputError, PdfWrapper, UnsupportedFeatureError
 from PyPDFForm.lib import wrapper
 from PyPDFForm.lib.default_appearance import (
-    change_font,
     read_default_appearance,
-    read_used_font,
+    read_font_names,
+    rename_fonts,
 )
 from tests.support.builders import (
     CHOSEN_DA,
@@ -306,99 +306,129 @@ def test_read_default_appearance(template_stream, default_appearance, expected):
     ("default_appearance", "expected"),
     [
         # extra operands at the end
-        ("/F1 12 Tf 0 g 0 0", "/F1"),
+        ("/F1 12 Tf 0 g 0 0", ["/F1"]),
         # characters that can't start a token are skipped
-        ("/F1 12 Tf {0} 0 g", "/F1"),
-        ("/F1 12 Tf 0 g {", "/F1"),
-        ("/F1 12 Tf { 0 g", "/F1"),
-        ("/F1 12 Tf } 0 g", "/F1"),
-        ("/F1 12 Tf x) 0 g", "/F1"),
-        ("/F1 12 Tf > 0 g", "/F1"),
+        ("/F1 12 Tf {0} 0 g", ["/F1"]),
+        ("/F1 12 Tf 0 g {", ["/F1"]),
+        ("/F1 12 Tf { 0 g", ["/F1"]),
+        ("/F1 12 Tf } 0 g", ["/F1"]),
+        ("/F1 12 Tf x) 0 g", ["/F1"]),
+        ("/F1 12 Tf > 0 g", ["/F1"]),
         # a closing bracket with nothing to close is skipped too
-        ("/F1 12 Tf 2] 0 d", "/F1"),
+        ("/F1 12 Tf 2] 0 d", ["/F1"]),
         # a "<" starts a string up to the next ">", even if what's inside
         # isn't hex, so a Tf inside isn't read, and a rename keeps it
-        ("/F1 12 Tf <4G> 0 g", "/F1"),
-        ("/F1 12 Tf 0 g < /F2 12 Tf >", "/F1"),
+        ("/F1 12 Tf <4G> 0 g", ["/F1"]),
+        ("/F1 12 Tf 0 g < /F2 12 Tf >", ["/F1"]),
         # a Tf uses the two operands just before it
-        ("{0} /F1 12 Tf 0 g", "/F1"),
+        ("{0} /F1 12 Tf 0 g", ["/F1"]),
         # the size can be anything, and a rename keeps it
-        ("/F1 + Tf {0} 0 g", "/F1"),
-        ("/F1 - Tf {0} 0 g", "/F1"),
-        ("/F1 . Tf {0} 0 g", "/F1"),
-        ("/F1 abc Tf {0} 0 g", "/F1"),
-        ("/F1 (x) Tf {0} 0 g", "/F1"),
-        ("/F1 /F3 Tf {0} 0 g", "/F1"),
-        ("/F1 [1] Tf {0} 0 g", "/F1"),
-        # a Q brings back the font from before its matching q
-        ("/F1 12 Tf q /F3 18 Tf Q {0} 0 g", "/F1"),
-        ("{0} q /F1 12 Tf Q 0 g", None),
-        # only the last Tf counts, and a rename leaves earlier ones as they are
-        ("7 12 Tf /F1 12 Tf {0} 0 g", "/F1"),
-        ("/F3 9 Tf /F1 12 Tf {0} 0 g", "/F1"),
+        ("/F1 + Tf {0} 0 g", ["/F1"]),
+        ("/F1 - Tf {0} 0 g", ["/F1"]),
+        ("/F1 . Tf {0} 0 g", ["/F1"]),
+        ("/F1 abc Tf {0} 0 g", ["/F1"]),
+        ("/F1 (x) Tf {0} 0 g", ["/F1"]),
+        ("/F1 /F3 Tf {0} 0 g", ["/F1"]),
+        ("/F1 [1] Tf {0} 0 g", ["/F1"]),
+        # every Tf with a font name and a size counts, even one that a Q undoes
+        ("/F1 12 Tf q /F3 18 Tf Q {0} 0 g", ["/F1", "/F3"]),
+        ("{0} q /F1 12 Tf Q 0 g", ["/F1"]),
+        ("/F3 9 Tf /F1 12 Tf {0} 0 g", ["/F3", "/F1"]),
+        # a broken Tf is skipped, and a rename keeps it
+        ("7 12 Tf /F1 12 Tf {0} 0 g", ["/F1"]),
+        ("/F1 12 Tf 7 12 Tf {0} 0 g", ["/F1"]),
         # a string, array, or dictionary that never closes can't be read
         ("/F1 12 Tf (x 0 g", None),
         ("/F1 12 Tf < 0 g", None),
         ("/F1 12 Tf [2 3 0 d", None),
         ("/F1 12 Tf <</A 1 0 g", None),
-        # the last Tf still needs a font and a size
-        ("/F1 Tf {0} 0 g", None),
-        ("/F1 12 Tf 7 12 Tf {0} 0 g", None),
     ],
 )
-def test_read_used_font(default_appearance, expected):
+def test_read_font_names(default_appearance, expected):
     # style changes read each of these strictly, and find no font
     assert read_default_appearance(default_appearance).font is None
-    assert read_used_font(default_appearance) == expected
 
-    # renaming the font changes only its name
+    # renaming /F1 changes only its name, unless the string can't be read
     if expected is None:
+        assert read_font_names(default_appearance) == []
         with pytest.raises(UnsupportedFeatureError):
-            change_font(default_appearance, "/F2", relaxed=True)
+            rename_fonts(default_appearance, {"/F1": "/F2"})
     else:
-        assert change_font(
-            default_appearance, "/F2", relaxed=True
+        assert read_font_names(default_appearance) == expected
+        assert rename_fonts(
+            default_appearance, {"/F1": "/F2"}
         ) == default_appearance.replace("/F1", "/F2")
 
 
 @pytest.mark.parametrize(
-    ("default_appearance", "expected", "renamed"),
+    ("default_appearance", "names", "renamed", "expected"),
     [
-        # a Q brings back the font from before its matching q; a rename also
-        # changes other Tfs with the same font, even if written another way,
-        # but not broken ones or ones with other fonts
-        ("/F1 12 Tf q /F1 18 Tf Q 0 g", "/F1", "/F2 12 Tf q /F2 18 Tf Q 0 g"),
-        ("/F1 12 Tf q /F#31 18 Tf Q 0 g", "/F1", "/F2 12 Tf q /F2 18 Tf Q 0 g"),
-        # a name outside Latin-1, and the same name written with escapes
+        # viewers use /F1, which Q brings back, and the font property reads
+        # /F3, so both are renamed
         (
-            "/黑 12 Tf q /#E9#BB#91 18 Tf Q 0 g",
-            "/黑",
+            "/F1 12 Tf q /F3 18 Tf Q 0 g",
+            ["/F1", "/F3"],
+            {"/F1": "/F2", "/F3": "/F4"},
+            "/F2 12 Tf q /F4 18 Tf Q 0 g",
+        ),
+        # a font without a new name stays as it is
+        (
+            "/F1 12 Tf q /F3 18 Tf Q 0 g",
+            ["/F1", "/F3"],
+            {"/F1": "/F2"},
+            "/F2 12 Tf q /F3 18 Tf Q 0 g",
+        ),
+        # a name written with escapes is the same name
+        (
+            "/F1 12 Tf q /F#31 18 Tf Q 0 g",
+            ["/F1"],
+            {"/F1": "/F2"},
             "/F2 12 Tf q /F2 18 Tf Q 0 g",
         ),
-        ("/F1 12 Tf q /F1 Tf Q 0 g", "/F1", "/F2 12 Tf q /F1 Tf Q 0 g"),
-        ("/F1 12 Tf q /F3 18 Tf Q 0 g", "/F1", "/F2 12 Tf q /F3 18 Tf Q 0 g"),
-        ("q /F3 18 Tf Q /F1 12 Tf 0 g", "/F1", "q /F3 18 Tf Q /F2 12 Tf 0 g"),
+        # so is a name outside Latin-1 and the same name with escapes
         (
-            "/F1 12 Tf q q /F3 18 Tf Q /F4 9 Tf Q 0 g",
-            "/F1",
-            "/F2 12 Tf q q /F3 18 Tf Q /F4 9 Tf Q 0 g",
+            "/黑 12 Tf q /#E9#BB#91 18 Tf Q 0 g",
+            ["/黑"],
+            {"/黑": "/F2"},
+            "/F2 12 Tf q /F2 18 Tf Q 0 g",
         ),
-        # a q without a Q keeps the font set after it
-        ("/F3 12 Tf q /F1 18 Tf 0 g", "/F1", "/F3 12 Tf q /F2 18 Tf 0 g"),
-        # a Q without a q does nothing
-        ("Q /F1 12 Tf 0 g", "/F1", "Q /F2 12 Tf 0 g"),
-        # a Q can take the font away
-        ("q /F1 12 Tf Q 0 g", None, None),
+        # and the raw UTF-8 bytes of a name in a byte string
+        (
+            b"/F\xc3\xa0 12 Tf /F#C3#A0 9 Tf",
+            ["/Fà"],
+            {"/Fà": "/F2"},
+            b"/F2 12 Tf /F2 9 Tf",
+        ),
+        # a byte that isn't UTF-8 is a surrogate
+        (b"/F\xba 12 Tf", ["/F\udcba"], {"/F\udcba": "/F2"}, b"/F2 12 Tf"),
+        # a broken Tf stays as it is
+        (
+            "/F1 12 Tf q /F1 Tf Q 0 g",
+            ["/F1"],
+            {"/F1": "/F2"},
+            "/F2 12 Tf q /F1 Tf Q 0 g",
+        ),
+        ("/F1 Tf {0} 0 g", [], {"/F1": "/F2"}, "/F1 Tf {0} 0 g"),
+        # a font written without its slash isn't a name
+        ("F1 12 Tf 0 g", [], {"F1": "/F2"}, "F1 12 Tf 0 g"),
+        # all fonts are renamed at once, so a new name isn't renamed again
+        (
+            "/F1 12 Tf /F2 9 Tf",
+            ["/F1", "/F2"],
+            {"/F1": "/F2", "/F2": "/F3"},
+            "/F2 12 Tf /F3 9 Tf",
+        ),
     ],
 )
-def test_read_used_font_with_save_and_restore(default_appearance, expected, renamed):
-    # the font in effect at the end is read and renamed
-    assert read_used_font(default_appearance) == expected
-    if renamed is None:
-        with pytest.raises(UnsupportedFeatureError):
-            change_font(default_appearance, "/F2", relaxed=True)
-    else:
-        assert change_font(default_appearance, "/F2", relaxed=True) == renamed
+def test_rename_fonts(default_appearance, names, renamed, expected):
+    assert read_font_names(default_appearance) == names
+    assert rename_fonts(default_appearance, renamed) == expected
+
+
+def test_rename_fonts_to_name_that_is_not_ascii():
+    # every new name is checked, even one for a font the /DA doesn't name
+    with pytest.raises(InvalidInputError, match="is not a PDF name"):
+        rename_fonts("/F1 12 Tf 0 g", {"/F1": "/F#C3#A0", "/F2": "/Fà"})
 
 
 def test_default_appearance_in_any_decimal_context(template_stream):
