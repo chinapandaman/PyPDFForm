@@ -122,24 +122,55 @@ jobs:
           fi
           echo "Rerunning the tests that failed on master's PDF samples on those of $RELEASE_TAG:"
           echo "$FAILED"
-          RETRY_LOG=$(mktemp)
           in_container "
             set -e
             rm -rf pdf_samples
             mv release_pdf_samples pdf_samples
-            PYTHONPATH=. pytest -m 'not cli_test' --last-failed --last-failed-no-failures none -rap --color=no
-          " | tee "$RETRY_LOG"
+            PYTHONPATH=. pytest -m 'not cli_test' --last-failed --last-failed-no-failures none -ra --junitxml=/tmp/retry.xml
+          "
+          RETRY_XML=$(mktemp)
+          docker cp "$CONTAINER_ID":/tmp/retry.xml "$RETRY_XML"
           # The rerun can pass without running a test, for example when it skips
-          # it or doesn't collect it, so every test that failed must have a
-          # PASSED line in the rerun's summary.
-          NOT_PASSED=$(LC_ALL=C comm -23 \
-            <(printf '%s\n' "$FAILED" | LC_ALL=C sort) \
-            <(sed -n 's/^PASSED //p' "$RETRY_LOG" | LC_ALL=C sort))
-          if [ -n "$NOT_PASSED" ]; then
-            echo "::error::Some tests that failed on master's PDF samples didn't pass on those of $RELEASE_TAG."
-            echo "$NOT_PASSED"
-            exit 1
-          fi
+          # it or doesn't collect it, so every test that failed must have passed
+          # in the rerun's JUnit XML.
+          FAILED="$FAILED" python3 - "$RETRY_XML" <<'EOF'
+          import os
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+
+
+          def junit_name(node_id):
+              # the classname and name pytest gives a test in JUnit XML, as in
+              # mangle_test_address in _pytest/junitxml.py
+              path, bracket, params = node_id.partition("[")
+              names = path.split("::")
+              names[0] = re.sub(r"\.py$", "", names[0].replace("/", "."))
+              names[-1] += bracket + params
+              return ".".join(names[:-1]), names[-1]
+
+
+          # a test passed if none of its testcase elements has a failure, an
+          # error, or a skip
+          passed = {}
+          for case in ET.parse(sys.argv[1]).iter("testcase"):
+              name = (case.get("classname"), case.get("name"))
+              clean = all(c.tag not in ("failure", "error", "skipped") for c in case)
+              passed[name] = passed.get(name, True) and clean
+
+          not_passed = [
+              node_id
+              for node_id in os.environ["FAILED"].splitlines()
+              if not passed.get(junit_name(node_id), False)
+          ]
+          if not_passed:
+              print(
+                  "::error::Some tests that failed on master's PDF samples didn't "
+                  f"pass on those of {os.environ['RELEASE_TAG']}."
+              )
+              print("\n".join(not_passed))
+              sys.exit(1)
+          EOF
 
           echo "::notice::$(echo "$FAILED" | grep -c .) tests passed only on the PDF samples of $RELEASE_TAG. The run summary lists them."
           {
