@@ -1747,6 +1747,120 @@ def test_ppf_2216_renaming_form_fonts_keeps_names_that_unread_content_can_use():
         assert appearance.read_bytes() == b"BT " + GBK_NAME + b" 12 Tf (a) Tj ET"
 
 
+# an inline image that qpdf can't be sure where it ends, since it doesn't
+# decode DCT
+DCT_IMAGE = b"BI /W 1 /H 1 /CS /G /BPC 8 /F /DCT ID \xff\xd8\xff\xd9 EI"
+
+
+def test_ppf_2216_renaming_keeps_unread_content_of_other_pages():
+    # the first page draws only an inline image, whose 52 samples have EI,
+    # and then a color space's name that isn't UTF-8, in cs; the second page
+    # has the color space and uses it
+    samples = b"abc EI /F#BA#DAabc cs 0 g 0 0 m 1 1 l S abcdefghi012"
+    image = b"BI /W 52 /H 1 /CS /G /BPC 8 ID " + samples + b" EI"
+
+    def change(pdf):
+        first, second = pdf.pages
+        first.Contents = pdf.make_stream(image)
+        second.Resources = make_resource("/ColorSpace")(pdf)
+        second.Contents = pdf.make_stream(b"/Alias1 cs 0 sc 0 0 10 10 re f")
+
+    stream = with_raw_names(
+        PdfWrapper(BlankPage() * 2).read(), change, {"/Alias1": GBK_NAME}
+    )
+
+    # the second page's color space is renamed, and the first page keeps all
+    # 52 samples
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        first, second = pdf.pages
+        assert first.Contents.read_bytes() == image
+        assert second.Contents.read_bytes() == b"/CS1 cs 0 sc 0 0 10 10 re f"
+
+
+@pytest.mark.parametrize("place", ["page", "form"])
+def test_ppf_2216_renaming_keeps_streams_that_unread_content_shares(place):
+    # the first page's content has an inline image that qpdf can't be sure
+    # where it ends, and a stream that is also used elsewhere: on the second
+    # page, where it ends with the name of an image, and on the first page
+    # with the name of a font, or drawn as a form XObject on the second page,
+    # which uses its own font
+    def change(pdf):
+        first, second = pdf.pages
+        if place == "page":
+            shared = pdf.make_stream(b"q /Alias1")
+            first.Resources = make_resource("/Font")(pdf)
+            first.Contents = pikepdf.Array(
+                [shared, pdf.make_stream(b" 24 Tf BT (text) Tj ET Q " + DCT_IMAGE)]
+            )
+            second.Resources = make_resource("/XObject")(pdf)
+            second.Contents = pikepdf.Array([shared, pdf.make_stream(b" Do Q")])
+        else:
+            shared = make_form(
+                pdf, b"BT /Alias1 12 Tf (text) Tj ET", make_resource("/Font")(pdf)
+            )
+            first.Contents = pikepdf.Array([shared, pdf.make_stream(DCT_IMAGE)])
+            second.Resources = pikepdf.Dictionary(
+                XObject=pikepdf.Dictionary(Fm0=shared)
+            )
+            second.Contents = pdf.make_stream(b"/Fm0 Do")
+
+    stream = with_raw_names(
+        PdfWrapper(BlankPage() * 2).read(), change, {"/Alias1": GBK_NAME}
+    )
+
+    # the first page keeps its bytes, and the name is renamed elsewhere
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        first, second = pdf.pages
+        data = [each.read_bytes() for each in first.Contents]
+        if place == "page":
+            assert data == [
+                b"q " + GBK_NAME,
+                b" 24 Tf BT (text) Tj ET Q " + DCT_IMAGE,
+            ]
+            assert [each.read_bytes() for each in second.Contents] == [
+                b"q /X1",
+                b" Do Q",
+            ]
+        else:
+            assert data == [b"BT " + GBK_NAME + b" 12 Tf (text) Tj ET", DCT_IMAGE]
+            form = second.Resources.XObject.Fm0
+            assert form.read_bytes() == b"BT /F1 12 Tf (text) Tj ET"
+
+
+def test_ppf_2216_renaming_keeps_content_that_is_unread_on_another_page():
+    # both pages draw one content stream, which uses a color space whose name
+    # isn't UTF-8, that only the second page has, and draws an inline image
+    # in /CS0, which is RGB on the first page, where its data is too short,
+    # and gray on the second
+    content = b"/Alias1 cs 0 sc 0 0 10 10 re f BI /W 1 /H 1 /CS /CS0 /BPC 8 ID \x00 EI"
+
+    def change(pdf):
+        first, second = pdf.pages
+        shared = pdf.make_stream(content)
+        first.Resources = pikepdf.Dictionary(
+            ColorSpace=pikepdf.Dictionary(CS0=pikepdf.Name.DeviceRGB)
+        )
+        second.Resources = make_resource("/ColorSpace")(pdf)
+        second.Resources.ColorSpace.CS0 = pikepdf.Name.DeviceGray
+        first.Contents = shared
+        second.Contents = shared
+
+    stream = with_raw_names(
+        PdfWrapper(BlankPage() * 2).read(), change, {"/Alias1": GBK_NAME}
+    )
+
+    # the content stream can't be changed on the second page alone, so the
+    # second page keeps the name too
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        first, second = pdf.pages
+        for page in (first, second):
+            assert page.Contents.read_bytes() == content.replace(b"/Alias1", GBK_NAME)
+        assert "/CS1" not in second.Resources.ColorSpace
+
+
 def test_ppf_2216_renaming_keeps_samples_of_inline_images():
     # an inline image's 52 samples have EI, and then the name of the page's
     # color space, in cs, which isn't UTF-8; qpdf ends the image's data at

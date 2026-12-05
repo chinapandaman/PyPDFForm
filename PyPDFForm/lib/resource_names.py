@@ -393,12 +393,15 @@ class ContentNames:
         # the page's content
         self._page_numbers = [number for number, _ in found]
         self._is_page = [scope.kind == "page" for scope in scopes]
+        # the order of streams of each content stream
+        self._keys: List[_Key] = [
+            tuple(stream.objgen for stream in streams) for _, streams in self.scopes
+        ]
         # the pages whose content each order of streams is, which can be given
         # copies of streams, and the orders of other content streams
         self._pages: Dict[_Key, List[Dictionary]] = {}
         self._others: Set[_Key] = set()
-        for scope, (_, streams) in zip(scopes, self.scopes, strict=True):
-            key = tuple(stream.objgen for stream in streams)
+        for scope, key in zip(scopes, self._keys, strict=True):
             if scope.kind == "page":
                 self._pages.setdefault(key, []).append(scope.content)
             else:
@@ -415,6 +418,9 @@ class ContentNames:
         # the inline images of each order of streams whose size depends on the
         # color space resources of their page
         self._sizes: Dict[_Key, List[_ImageSize]] = {}
+        # the orders of streams that can't be read for sure, which keep their
+        # bytes
+        self._unread: Set[_Key] = set()
         # the kind and name of each resource that isn't renamed
         self._kept: Set[Tuple[str, str]] = set()
 
@@ -459,23 +465,28 @@ class ContentNames:
         decode, such as one with an unsupported filter, and the ones with an
         inline image whose data qpdf can't be sure ends where it finds `EI`,
         as `_check_image` describes, since what follows can be samples, or
-        whose data qpdf finds no end of.
+        whose data qpdf finds no end of. Such a content stream keeps its
+        bytes, as `rename` describes. Whether an image is too short depends on
+        its page, and a content stream that is unread on one page is unread on
+        every page with its streams in that order, since they get the same
+        changes.
         """
         found: Dict[_Key, Optional[Dict[str, Set[str]]]] = {}
-        # the content streams that can't be read for sure, by their indexes
-        unread: Set[int] = set()
         with Pdf.new() as scratch:
-            for index, (_, streams) in enumerate(self.scopes):
-                key = tuple(stream.objgen for stream in streams)
+            for (_, streams), key in zip(self.scopes, self._keys, strict=True):
                 if key not in found:
                     found[key] = self._find(scratch, key, streams)
                 used = found[key]
                 if used is None:
-                    unread.add(index)
                     used = {kind: set() for kind in RESOURCE_NAME_PREFIXES}
                 self._used.append(used)
 
-        unread.update(self._get_unclear_scopes())
+        # copies of streams are made for each order of streams, so a content
+        # stream whose image is too short on one page is unread on every page
+        self._unread = {key for key, used in found.items() if used is None}
+        self._unread.update(self._keys[index] for index in self._get_unclear_scopes())
+        # the content streams that can't be read for sure, by their indexes
+        unread = {index for index, key in enumerate(self._keys) if key in self._unread}
         # the pages where every name is kept
         pages = {
             self._page_numbers[index] for index in unread if not self._is_page[index]
@@ -566,10 +577,10 @@ class ContentNames:
                 spaces.setdefault(number, {}).setdefault(name, []).append(space)
 
         result = set()
-        for index, ((_, streams), number) in enumerate(
-            zip(self.scopes, self._page_numbers, strict=True)
+        for index, (key, number) in enumerate(
+            zip(self._keys, self._page_numbers, strict=True)
         ):
-            for image in self._sizes.get(tuple(each.objgen for each in streams), ()):
+            for image in self._sizes.get(key, ()):
                 count = _count_most_components(
                     spaces.get(number, {}), image.color_space
                 )
@@ -631,10 +642,11 @@ class ContentNames:
 
         A stream that pages share can need different changes on each page,
         when what a name in it is depends on the next stream, which can name
-        a font on one page and an image on another. A stream keeps the changes
-        of a content stream that isn't a page's, or else of the first page,
-        and each other page gets a copy with its changes. `read` must be
-        called first.
+        a font on one page and an image on another. A content stream that
+        `read` can't read for sure needs no changes, so that its bytes are
+        kept. A stream keeps the changes of a content stream that isn't a
+        page's, or else of the first page, and each other page gets a copy
+        with its changes, or with no changes. `read` must be called first.
 
         The names that `read` keeps aren't renamed.
 
@@ -659,6 +671,9 @@ class ContentNames:
                         del entries[name]
 
         for objgen, variants in self._get_changes(renamed).items():
+            if not any(variants):
+                # also a stream that can't be read, which has no tokens
+                continue
             # a stream that isn't only a page's can't be replaced by a copy,
             # and the content streams that it is all of have the same changes
             kept = next(
@@ -690,6 +705,8 @@ class ContentNames:
         """
         Gets the changes that renaming makes to each stream.
 
+        A content stream that can't be read for sure needs no changes.
+
         Args:
             renamed (Dict[str, Dict[str, str]]): The new name of each resource
                 to rename, as `rename` takes them.
@@ -702,7 +719,8 @@ class ContentNames:
                 the order they are found.
         """
         result: Dict[Tuple[int, int], Dict[_Changes, List[Tuple[_Key, int]]]] = {}
-        for key, uses in self._uses.items():
+        for key in dict.fromkeys(self._keys):
+            uses = {} if key in self._unread else self._uses[key]
             each: List[Dict[int, bytes]] = [{} for _ in key]
             for (place, index), (kind, name) in uses.items():
                 if name in renamed[kind]:
