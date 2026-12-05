@@ -298,10 +298,7 @@ def get_page_streams(
             inherits, which raises a `ParentCycleError`.
     """
     result = []
-    source = PdfReader(BytesIO(pdf))
-    page_count = len(source.pages)
-    if page_fonts is not None:
-        pdf = page_fonts.rename(pdf, source)
+    page_count = len(PdfReader(BytesIO(pdf)).pages)
     for index in range(page_count):
         reader = PdfReader(BytesIO(pdf))
         writer = PdfWriter()

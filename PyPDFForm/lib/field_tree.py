@@ -12,7 +12,6 @@ page and the field tree refer to one object.
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from functools import lru_cache
 from io import BytesIO
 from typing import Dict, List, NamedTuple, Optional, TypeGuard, cast
 
@@ -943,8 +942,7 @@ def detach_field(writer: PdfWriter, field: DictionaryObject) -> List[DictionaryO
     return result
 
 
-@lru_cache(maxsize=8)
-def share_inline_fields(pdf: bytes) -> bytes:
+def share_inline_fields(pdf: bytes, reader: PdfReader) -> bytes:
     """
     Shares inline widget annotations and parent fields with the field tree.
 
@@ -953,17 +951,17 @@ def share_inline_fields(pdf: bytes) -> bytes:
     PyPDFForm can list a widget inline in a page's `/Annots`, or a field inline
     in its child's `/Parent`, with a separate copy in the field tree. Such PDFs
     are rewritten with `share_inline_objects`, keeping their header version.
-    Other PDFs, including empty streams, are returned unchanged. The result is
-    cached using lru_cache for performance.
+    Other PDFs are returned unchanged.
 
     Args:
         pdf (bytes): The PDF stream to read.
+        reader (PdfReader): The PDF, as pypdf reads it.
 
     Returns:
         bytes: The PDF stream whose page widgets and their parents are indirect
             objects shared with the field tree.
     """
-    if not pdf or not _has_inline_fields(PdfReader(BytesIO(pdf))):
+    if not _has_inline_fields(reader):
         return pdf
 
     writer = PdfWriter(BytesIO(pdf))

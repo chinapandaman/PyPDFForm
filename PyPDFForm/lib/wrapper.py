@@ -76,7 +76,7 @@ from .errors import (
     field_label,
     translating,
 )
-from .field_tree import remove_widgets_by_keys, share_inline_fields
+from .field_tree import remove_widgets_by_keys
 from .filler import fill
 from .font import (
     add_font_metrics,
@@ -86,7 +86,7 @@ from .font import (
     temporary_font_registration,
     validate_font,
 )
-from .form_fonts import PageFonts
+from .form_fonts import PageFonts, load_form
 from .hooks import (
     ClearedSelection,
     FontChange,
@@ -206,7 +206,10 @@ class PdfWrapper:
         The template is normalized to bytes and existing widgets are loaded immediately.
         Widgets and their parent fields stored inline, as earlier versions of PyPDFForm
         could save them, are first shared with the form's field tree, so that later
-        operations change one object.
+        operations change one object. Before that, a font of the form whose name
+        isn't UTF-8, such as `/#BA#DA` in GBK, gets a plain name such as `/F1`, and
+        so do the fields that use it, since writing the PDF would change its name
+        and the fields would lose their font.
         Omitting the template, or passing empty bytes or an empty stream, creates an empty
         wrapper; a missing path raises instead.
         The PDF version is read from the template's header before the `title` keyword
@@ -244,7 +247,7 @@ class PdfWrapper:
         )
         with translating(InvalidInputError, "PdfWrapper argument 'template'"):
             template_stream = fp_or_f_obj_or_stream_to_stream(template)
-        self._stream = share_inline_fields(template_stream)
+        self._stream = load_form(template_stream)
         self.widgets = {}
         # use_full_widget_name as of building the widgets, since it can change
         self._full_widget_keys = False
