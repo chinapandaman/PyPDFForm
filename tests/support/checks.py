@@ -634,6 +634,70 @@ def get_used_fonts(stream):
     return [font.removeprefix("LiberationSerif-") or None for font in used]
 
 
+# the kind of resource that each operator uses, and the operand that names it
+RESOURCE_OPERANDS = {
+    "Tf": ("/Font", 0),
+    "Do": ("/XObject", 0),
+    "gs": ("/ExtGState", 0),
+    "cs": ("/ColorSpace", 0),
+    "CS": ("/ColorSpace", 0),
+    "scn": ("/Pattern", -1),
+    "SCN": ("/Pattern", -1),
+    "sh": ("/Shading", 0),
+    "BDC": ("/Properties", 1),
+    "DP": ("/Properties", 1),
+}
+
+
+def get_name_bytes(name):
+    # the bytes of a pikepdf name, which viewers compare; pikepdf reads a byte
+    # that isn't UTF-8 as a surrogate, and can't give such a name as text
+    if isinstance(name, str):
+        return name.encode("utf-8", "surrogateescape")
+    return NameObject.unnumber(name.unparse())
+
+
+def get_resource_uses(stream):
+    # each name of a resource that the content streams use, as qpdf reads
+    # them: the kind of content stream, such as "page", the kind of resource,
+    # the bytes of the name, and whether its resources have it, sorted
+    result = []
+    with Pdf.open(BytesIO(stream)) as pdf:
+        for scope in pdf.content_scopes():
+            resources = scope.resources if scope.resources is not None else {}
+            for instruction in pikepdf.parse_content_stream(scope.content):
+                if isinstance(instruction, pikepdf.ContentStreamInlineImage):
+                    kind = "/ColorSpace"
+                    name = instruction.iimage.obj.get("/ColorSpace")
+                else:
+                    kind, index = RESOURCE_OPERANDS.get(
+                        str(instruction.operator), ("", 0)
+                    )
+                    operands = instruction.operands
+                    name = operands[index] if kind and operands else None
+                if isinstance(name, Name):
+                    names = resources.get(kind, {})
+                    result.append(
+                        (
+                            scope.kind,
+                            kind,
+                            get_name_bytes(name),
+                            get_name_bytes(name) in map(get_name_bytes, names),
+                        )
+                    )
+
+    return sorted(result)
+
+
+def rename_uses(uses, renamed):
+    # "uses", as get_resource_uses gives them, with each name in "renamed",
+    # the bytes of a name, replaced by its new name, sorted
+    return sorted(
+        (where, kind, renamed.get(name, name), found)
+        for where, kind, name, found in uses
+    )
+
+
 def count_font_files(stream):
     with Pdf.open(BytesIO(stream)) as pdf:
         return len(
