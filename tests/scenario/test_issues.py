@@ -1281,6 +1281,112 @@ def test_ppf_2216_saving_keeps_resources_with_different_names_not_in_utf_8():
         }
 
 
+@pytest.mark.parametrize("place", ["pages", "page", "form", "page-content"])
+def test_ppf_2216_renaming_keeps_streams_that_content_shares(place):
+    # a stream ends with the name, which the next stream uses as a font, and
+    # the stream is also used elsewhere: before a stream that uses the name
+    # as an image on the second page or later on the same page, or as a form
+    # XObject or all of the second page's content, where the name names
+    # nothing
+    def change(pdf):
+        first, second = pdf.pages
+        shared = pdf.make_stream(b"q /Alias1")
+        text = pdf.make_stream(b" 24 Tf BT 50 700 Td (text) Tj ET Q")
+        image = pdf.make_stream(b" Do Q")
+        resources = make_resource("/Font")(pdf)
+        resources.XObject = make_resource("/XObject")(pdf).XObject
+        first.Resources = resources
+        # blank pages draw text in /F1
+        del second.Contents
+        if place == "pages":
+            first.Contents = pikepdf.Array([shared, text])
+            second.Resources = resources
+            second.Contents = pikepdf.Array([shared, image])
+        elif place == "page":
+            first.Contents = pikepdf.Array([shared, text, shared, image])
+        elif place == "page-content":
+            first.Contents = pikepdf.Array([shared, text])
+            second.Resources = resources
+            second.Contents = shared
+        else:
+            shared.Type = pikepdf.Name.XObject
+            shared.Subtype = pikepdf.Name.Form
+            shared.BBox = pikepdf.Array([0, 0, 100, 100])
+            resources.XObject = pikepdf.Dictionary(Fm0=shared)
+            first.Contents = pikepdf.Array([shared, text, pdf.make_stream(b"/Fm0 Do")])
+
+    stream = with_raw_names(
+        PdfWrapper(BlankPage() * 2).read(), change, {"/Alias1": GBK_NAME}
+    )
+    before = get_resource_uses(stream)
+    assert ("page", "/Font", GBK_NAME, True) in before
+
+    # each place gets the new name of what the name is there
+    output = PdfWrapper(stream).read()
+    if place == "form":
+        assert get_resource_uses(output) == [
+            ("page", "/Font", b"/F1", True),
+            ("page", "/XObject", b"/Fm0", True),
+        ]
+        with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+            form = pdf.pages[0].Resources.XObject.Fm0
+            assert form.read_bytes() == b"q " + GBK_NAME
+    elif place == "page-content":
+        assert get_resource_uses(output) == [("page", "/Font", b"/F1", True)]
+        with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+            assert pdf.pages[1].Contents.read_bytes() == b"q " + GBK_NAME
+    else:
+        assert get_resource_uses(output) == [
+            ("page", "/Font", b"/F1", True),
+            ("page", "/XObject", b"/X1", True),
+        ]
+
+
+def test_ppf_2216_renaming_avoids_fonts_of_each_page_of_shared_appearance():
+    # two pages draw one appearance without resources, whose font only the
+    # first page has, and the second page has /F1, which nothing uses
+    def change(pdf):
+        appearance = make_form(pdf, b"BT /Alias1 12 Tf (text) Tj ET")
+        for page, (name, base) in zip(
+            pdf.pages,
+            (("/Alias1", pikepdf.Name.Helvetica), ("/F1", pikepdf.Name.Courier)),
+            strict=True,
+        ):
+            font = pikepdf.Dictionary(
+                Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=base
+            )
+            page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary({name: font}))
+            # blank pages draw text in /F1
+            del page.Contents
+            page.Annots = pdf.make_indirect(
+                pikepdf.Array(
+                    [
+                        pikepdf.Dictionary(
+                            Type=pikepdf.Name.Annot,
+                            Subtype=pikepdf.Name.Square,
+                            Rect=pikepdf.Array([0, 0, 100, 100]),
+                            AP=pikepdf.Dictionary(N=appearance),
+                        )
+                    ]
+                )
+            )
+
+    stream = with_raw_names(
+        PdfWrapper(BlankPage() * 2).read(), change, {"/Alias1": GBK_NAME}
+    )
+
+    # the second page's /F1 doesn't become the appearance's font there
+    output = PdfWrapper(stream).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        for page in pdf.pages:
+            appearance = page.Annots[0].AP.N
+            assert appearance.read_bytes() == b"BT /F2 12 Tf (text) Tj ET"
+        assert [
+            {name: str(font.BaseFont) for name, font in page.Resources.Font.items()}
+            for page in pdf.pages
+        ] == [{"/F2": "/Helvetica"}, {"/F1": "/Courier"}]
+
+
 def test_ppf_2216_renaming_finds_operands_in_other_streams():
     # the page's content is two streams: the first ends with the font's name,
     # and the second starts with the rest of the operation

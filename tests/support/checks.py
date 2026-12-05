@@ -658,12 +658,13 @@ def get_name_bytes(name):
 
 
 def get_resource_uses(stream):
-    # each name of a resource that the content streams use, as qpdf reads
-    # them: the kind of content stream, such as "page", the kind of resource,
-    # the bytes of the name, and whether its resources have it, sorted
+    # each name of a resource that the content streams of each page use, as
+    # qpdf reads them, also a stream that pages share, once for each page:
+    # the kind of content stream, such as "page", the kind of resource, the
+    # bytes of the name, and whether its resources have it, sorted
     result = []
     with Pdf.open(BytesIO(stream)) as pdf:
-        for scope in pdf.content_scopes():
+        for scope in (each for page in pdf.pages for each in page.content_scopes()):
             resources = scope.resources if scope.resources is not None else {}
             for instruction in pikepdf.parse_content_stream(scope.content):
                 if isinstance(instruction, pikepdf.ContentStreamInlineImage):

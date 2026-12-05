@@ -91,9 +91,14 @@ _ESCAPED_BYTE = compile_pattern(rb"#([0-9A-Fa-f]{2})")
 
 # a token of a content stream: its type and bytes
 _Token = Tuple[TokenType, bytes]
-# where a name is: the content stream's object number and generation, and
-# the token's index in it
-_Position = Tuple[Tuple[int, int], int]
+# the object numbers and generations of the streams of a content stream, in
+# order
+_Key = Tuple[Tuple[int, int], ...]
+# where a name is in a content stream: the place of its stream in the order,
+# and the token's index in that stream
+_Position = Tuple[int, int]
+# the new bytes of tokens of a stream, by their indexes, in order
+_Changes = Tuple[Tuple[int, bytes], ...]
 
 
 def has_non_ascii_resource_names(pdf: PdfReader) -> bool:
@@ -273,14 +278,30 @@ class ContentNames:
         """
         Finds the content streams of a PDF and their resources.
 
+        The content streams of each page are found, also the ones that pages
+        share, which the PDF's `content_scopes` gives only for the first page
+        that has them, since a stream without resources can be looked up in
+        the resources of each page that draws it.
+
         Args:
             pdf (Pdf): The PDF, as pikepdf reads it.
         """
         super().__init__()
-        scopes = list(pdf.content_scopes())
+        self._pdf = pdf
+        scopes = [scope for page in pdf.pages for scope in page.content_scopes()]
         self.scopes: List[Tuple[Optional[Dictionary], List[Stream]]] = [
             (scope.resources, _get_streams(scope.content)) for scope in scopes
         ]
+        # the pages whose content each order of streams is, which can be given
+        # copies of streams, and the orders of other content streams
+        self._pages: Dict[_Key, List[Dictionary]] = {}
+        self._others: Set[_Key] = set()
+        for scope, (_, streams) in zip(scopes, self.scopes, strict=True):
+            key = tuple(stream.objgen for stream in streams)
+            if scope.kind == "page":
+                self._pages.setdefault(key, []).append(scope.content)
+            else:
+                self._others.add(key)
         # the resources of the page of each content stream without resources,
         # which viewers such as Poppler look its names up in
         pages = {
@@ -296,8 +317,9 @@ class ContentNames:
         ]
         # the names that each content stream uses, of each kind
         self._used: List[Dict[str, Set[str]]] = []
-        # the kind and name of each name of a resource, by where it is
-        self._uses: Dict[_Position, Tuple[str, str]] = {}
+        # the kind and name of each name of a resource, by where it is, for
+        # each order of streams
+        self._uses: Dict[_Key, Dict[_Position, Tuple[str, str]]] = {}
         self._tokens: Dict[Tuple[int, int], List[_Token]] = {}
         self._streams: Dict[Tuple[int, int], Stream] = {}
 
@@ -325,21 +347,25 @@ class ContentNames:
         Each stream is read once, and its names are found once for each order
         of streams it is in, also when several content streams use it.
         """
-        found: Dict[Tuple[Tuple[int, int], ...], Dict[str, Set[str]]] = {}
+        found: Dict[_Key, Dict[str, Set[str]]] = {}
         with Pdf.new() as scratch:
             for _, streams in self.scopes:
                 key = tuple(stream.objgen for stream in streams)
                 if key not in found:
-                    found[key] = self._find(scratch, streams)
+                    found[key] = self._find(scratch, key, streams)
                 self._used.append(found[key])
 
-    def _find(self, scratch: Pdf, streams: List[Stream]) -> Dict[str, Set[str]]:
+    def _find(
+        self, scratch: Pdf, key: _Key, streams: List[Stream]
+    ) -> Dict[str, Set[str]]:
         """
         Finds the names of resources in a content stream, and records where they are.
 
         Args:
             scratch (Pdf): Another PDF, to read the tokens of streams in, as
                 `_read_tokens` describes.
+            key (Tuple[Tuple[int, int], ...]): The object numbers and
+                generations of its streams.
             streams (List[Stream]): The streams of the content stream, in
                 order.
 
@@ -360,12 +386,13 @@ class ContentNames:
         ends = list(accumulate(len(part) for part in each))
 
         result: Dict[str, Set[str]] = {kind: set() for kind in RESOURCE_NAME_PREFIXES}
+        uses = self._uses[key] = {}
         for index, kind in _find_resource_names(tokens):
             name = _read_name(tokens[index][1])
             result[kind].add(name)
-            number = bisect_right(ends, index)
-            start = ends[number - 1] if number else 0
-            self._uses[(streams[number].objgen, index - start)] = (kind, name)
+            place = bisect_right(ends, index)
+            start = ends[place - 1] if place else 0
+            uses[(place, index - start)] = (kind, name)
 
         return result
 
@@ -377,9 +404,9 @@ class ContentNames:
         that kind that content streams use, also when they aren't resources,
         such as a missing font, in every content stream that has or uses the
         resource's name. A content stream without resources has the names of
-        its page's resources, where Poppler looks its names up. Acrobat looks
-        them up in the AcroForm's fonts, which the caller avoids. `read` must
-        be called first.
+        the resources of each page that draws it, where Poppler looks its
+        names up. Acrobat looks them up in the AcroForm's fonts, which the
+        caller avoids. `read` must be called first.
 
         Args:
             kind (str): The kind of the resource, such as `/Font`.
@@ -407,7 +434,14 @@ class ContentNames:
         Each resource dictionary is changed where it is, and a name is renamed
         in every content stream, so content streams and resource dictionaries
         that are shared stay the same. Every other byte of a content stream is
-        kept. `read` must be called first.
+        kept.
+
+        A stream that pages share can need different changes on each page,
+        when what a name in it is depends on the next stream, which can name
+        a font on one page and an image on another. A stream keeps the changes
+        of a content stream that isn't a page's, or else of the first page,
+        and each other page gets a copy with its changes. `read` must be
+        called first.
 
         Args:
             renamed (Dict[str, Dict[str, str]]): The new name of each resource
@@ -421,16 +455,62 @@ class ContentNames:
                         entries[new_name] = entries[name]
                         del entries[name]
 
-        changed: Set[Tuple[int, int]] = set()
-        for (objgen, index), (kind, name) in self._uses.items():
-            if name in renamed[kind]:
-                tokens = self._tokens[objgen]
-                tokens[index] = (tokens[index][0], renamed[kind][name].encode())
-                changed.add(objgen)
-        for objgen in changed:
-            self._streams[objgen].write(
-                b"".join(raw for _, raw in self._tokens[objgen])
+        for objgen, variants in self._get_changes(renamed).items():
+            # a stream that isn't only a page's can't be replaced by a copy,
+            # and the content streams that it is all of have the same changes
+            kept = next(
+                (
+                    variant
+                    for variant, places in variants.items()
+                    if any(key in self._others for key, _ in places)
+                ),
+                next(iter(variants)),
             )
+            tokens = self._tokens[objgen]
+            for variant, places in variants.items():
+                new_bytes = dict(variant)
+                data = b"".join(
+                    new_bytes.get(index, raw) for index, (_, raw) in enumerate(tokens)
+                )
+                if variant == kept:
+                    if variant:
+                        self._streams[objgen].write(data)
+                    continue
+                copy = self._pdf.make_stream(data)
+                for key, place in places:
+                    for page in self._pages[key]:
+                        _replace_stream(page, place, copy)
+
+    def _get_changes(
+        self, renamed: Dict[str, Dict[str, str]]
+    ) -> Dict[Tuple[int, int], Dict[_Changes, List[Tuple[_Key, int]]]]:
+        """
+        Gets the changes that renaming makes to each stream.
+
+        Args:
+            renamed (Dict[str, Dict[str, str]]): The new name of each resource
+                to rename, as `rename` takes them.
+
+        Returns:
+            Dict[Tuple[int, int], Dict[Tuple[Tuple[int, bytes], ...],
+                List[Tuple[Tuple[Tuple[int, int], ...], int]]]]: For each
+                stream, by its object number and generation, its places in
+                orders of streams, by the new bytes of its tokens there, in
+                the order they are found.
+        """
+        result: Dict[Tuple[int, int], Dict[_Changes, List[Tuple[_Key, int]]]] = {}
+        for key, uses in self._uses.items():
+            each: List[Dict[int, bytes]] = [{} for _ in key]
+            for (place, index), (kind, name) in uses.items():
+                if name in renamed[kind]:
+                    each[place][index] = renamed[kind][name].encode()
+            for place, objgen in enumerate(key):
+                variant = tuple(sorted(each[place].items()))
+                result.setdefault(objgen, {}).setdefault(variant, []).append(
+                    (key, place)
+                )
+
+        return result
 
 
 def _get_entries(resources: Optional[Dictionary]) -> Iterator[Tuple[str, Dictionary]]:
@@ -470,6 +550,25 @@ def _get_streams(content: object) -> List[Stream]:
     if isinstance(content, Array):
         return [each for each in content if isinstance(each, Stream)]
     return [content] if isinstance(content, Stream) else []
+
+
+def _replace_stream(page: Dictionary, place: int, stream: Stream) -> None:
+    """
+    Replaces a stream of a page's content, as `_get_streams` finds them.
+
+    Args:
+        page (Dictionary): The page's dictionary.
+        place (int): The place of the stream among the page's streams.
+        stream (Stream): The new stream.
+    """
+    content = page[Contents]
+    if isinstance(content, Array):
+        indexes = [
+            index for index, each in enumerate(content) if isinstance(each, Stream)
+        ]
+        content[indexes[place]] = stream
+    else:
+        page[Contents] = stream
 
 
 class _TokenRecorder(TokenFilter):
