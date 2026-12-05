@@ -83,6 +83,8 @@ jobs:
           git checkout "$RELEASE_TAG"
           docker build -t pypdfform-dev .
       - name: Run nightly tests on newest PDF samples
+        # adds pipefail, so a pipeline fails when any of its commands does
+        shell: bash
         run: |
           git checkout master
           # the image has the latest tag's pdf_samples, and master's are mounted next to them
@@ -120,17 +122,22 @@ jobs:
           fi
           echo "Rerunning the tests that failed on master's PDF samples on those of $RELEASE_TAG:"
           echo "$FAILED"
+          RETRY_LOG=$(mktemp)
           in_container "
             set -e
             rm -rf pdf_samples
             mv release_pdf_samples pdf_samples
-            PYTHONPATH=. pytest -m 'not cli_test' --last-failed --last-failed-no-failures none
-          "
-          # a failed test that the rerun didn't collect stays recorded
-          NOT_RERUN=$(last_failed)
-          if [ -n "$NOT_RERUN" ]; then
-            echo "::error::Some tests that failed on master's PDF samples weren't rerun."
-            echo "$NOT_RERUN"
+            PYTHONPATH=. pytest -m 'not cli_test' --last-failed --last-failed-no-failures none -rap --color=no
+          " | tee "$RETRY_LOG"
+          # The rerun can pass without running a test, for example when it skips
+          # it or doesn't collect it, so every test that failed must have a
+          # PASSED line in the rerun's summary.
+          NOT_PASSED=$(LC_ALL=C comm -23 \
+            <(printf '%s\n' "$FAILED" | LC_ALL=C sort) \
+            <(sed -n 's/^PASSED //p' "$RETRY_LOG" | LC_ALL=C sort))
+          if [ -n "$NOT_PASSED" ]; then
+            echo "::error::Some tests that failed on master's PDF samples didn't pass on those of $RELEASE_TAG."
+            echo "$NOT_PASSED"
             exit 1
           fi
 
