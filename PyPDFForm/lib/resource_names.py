@@ -42,6 +42,7 @@ from pypdf.generic import DictionaryObject, StreamObject
 
 from .constants import (
     AP,
+    DR,
     IX,
     MK,
     RESOURCE_NAME_PREFIXES,
@@ -62,6 +63,8 @@ from .constants import (
     Resources,
     Shading,
     SMask,
+    Subtype,
+    Widget,
     XObject,
 )
 from .utils import get_array, get_dictionary, get_entry
@@ -200,9 +203,11 @@ def has_non_ascii_resource_names(pdf: PdfReader) -> bool:
     These are the resources of pages, including the ones they inherit, of the
     appearance streams and icons of their annotations, and of the form
     XObjects, tiling patterns, Type 3 fonts, and soft masks that those
-    resources lead to, which are the ones `ContentNames` finds. pypdf reads a
-    name that isn't UTF-8 as text that isn't ASCII, so without one, there is
-    none to rename. Each resource dictionary is read once, so a cycle ends.
+    resources lead to, which are the ones `ContentNames` finds. The fonts
+    that annotations other than widgets have of their own (`/DR`), which
+    `load_form` also renames, are checked too. pypdf reads a name that isn't
+    UTF-8 as text that isn't ASCII, so without one, there is none to rename.
+    Each resource dictionary is read once, so a cycle ends.
 
     Args:
         pdf (PdfReader): The PDF.
@@ -218,6 +223,9 @@ def has_non_ascii_resource_names(pdf: PdfReader) -> bool:
             annot = annot.get_object()
             if isinstance(annot, DictionaryObject):
                 pending.extend(_get_appearance_resources(annot))
+                own = get_dictionary(annot, DR)
+                if own is not None and get_entry(annot, Subtype) != Widget:
+                    pending.append(own)
 
     seen: Set[int] = set()
     while pending:

@@ -25,6 +25,7 @@ from PyPDFForm.lib.template import get_widgets_by_page
 from tests.support.builders import (
     add_content,
     add_extra_operands,
+    add_free_text,
     change_widgets,
     drop_page,
     drop_page_from_copies,
@@ -48,6 +49,7 @@ from tests.support.checks import (
     find_widget,
     get_font_resources,
     get_name_bytes,
+    get_own_fonts,
     get_resource_uses,
     get_used_fonts,
     rename_uses,
@@ -728,12 +730,12 @@ def test_ppf_2201_renaming_fonts_keeps_own_fonts_of_annotations(font_form):
         with_names_of_same_text(font_form("Regular", "Bold").read(), change)
     )
     output = form.read()
-    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
-        annots = pdf.pages[0].Annots
-        assert [bytes(annot.DA) for annot in annots[2:]] == [
-            b"/#BA#DA 9 Tf 0 g",
-            b"/F2 9 Tf 0 g",
-        ]
+    # the first annotation's own font gets the new name of the AcroForm's
+    # font with the same name, so each /DA still names the font it did
+    assert get_own_fonts(output) == [
+        (b"/F2", {b"/F2": "Courier"}),
+        (b"/F2", {b"/F1": "Courier"}),
+    ]
     assert get_font_resources(output)["/F2"] == "LiberationSerif-Regular"
     assert form.widgets["field_0"].font == "/F2"
     assert get_used_fonts(output)[:2] == ["Regular", "Bold"]
@@ -2153,6 +2155,68 @@ def test_ppf_2216_renaming_ends_at_cycles(names, expected):
 
     output = PdfWrapper(stream).read()
     assert ("form", "/Font", expected, True) in get_resource_uses(output)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [b"/#BA#DA", GBK_NAME, b"/Caf\xe9ab"],
+    ids=["gbk-escaped", "gbk", "latin-1"],
+)
+def test_ppf_2218_saving_keeps_own_font_of_annotation(
+    name, assert_widgets_match_output
+):
+    # a free text annotation's /DA names a font in its own /DR, whose name
+    # isn't UTF-8; pypdf wrote the name in UTF-8 in the /DR but not in the
+    # /DA, which then named no font
+    stream = with_raw_names(
+        text_fields(["a"]),
+        add_free_text("/Alias1 12 Tf 0 g", {"/Alias1": "Courier"}),
+        {"/Alias1": name},
+    )
+    form = PdfWrapper(stream)
+
+    # the font gets a plain name in both, and the AcroForm stays as it was
+    output = form.read()
+    assert get_own_fonts(output) == [(b"/F1", {b"/F1": "Courier"})]
+    assert get_font_resources(output) == get_font_resources(stream)
+    assert_widgets_match_output(form)
+
+
+@pytest.mark.parametrize(
+    "default_appearance",
+    ["/Alias1 12 Tf 0 g", None],
+    ids=["named", "not-named"],
+)
+def test_ppf_2218_saving_keeps_own_fonts_with_names_of_same_text(default_appearance):
+    # pypdf reads the names of the annotation's two fonts as the same text, so
+    # the PDF it wrote kept only one of them, also when its /DA names neither
+    stream = with_raw_names(
+        text_fields(["a"]),
+        add_free_text(
+            default_appearance, {"/Alias1": "Courier", "/Alias2xyz": "Times-Roman"}
+        ),
+        {"/Alias1": b"/#BA#DA", "/Alias2xyz": b"/#E9#BB#91"},
+    )
+
+    # only the name that isn't UTF-8 changes
+    output = PdfWrapper(stream).read()
+    named = b"/F1" if default_appearance else None
+    assert get_own_fonts(output) == [
+        (named, {b"/F1": "Courier", b"/\xe9\xbb\x91": "Times-Roman"})
+    ]
+
+
+def test_ppf_2218_renaming_keeps_own_fonts_that_annotations_share():
+    # two free text annotations share one /DR, whose font name isn't UTF-8
+    stream = with_raw_names(
+        text_fields(["a"]),
+        add_free_text("/Alias1 12 Tf 0 g", {"/Alias1": "Courier"}, count=2),
+        {"/Alias1": GBK_NAME},
+    )
+
+    # each gets a copy with the new name
+    output = PdfWrapper(stream).read()
+    assert get_own_fonts(output) == [(b"/F1", {b"/F1": "Courier"})] * 2
 
 
 def test_get_desc_in_schema(issue_pdf_directory):

@@ -479,6 +479,42 @@ def with_raw_names(stream, change, names):
     return result
 
 
+def add_free_text(default_appearance, fonts, count=1):
+    # for edit_pdf or with_raw_names: adds "count" free text annotations to
+    # the first page, which share one /DR with "fonts", the base font of each
+    # font by its name, and have "default_appearance" as their /DA if given
+    def change(pdf):
+        own = pdf.make_indirect(
+            Dictionary(
+                Font=Dictionary(
+                    {
+                        name: pdf.make_indirect(
+                            Dictionary(
+                                Type=Name.Font,
+                                Subtype=Name.Type1,
+                                BaseFont=Name("/" + base),
+                            )
+                        )
+                        for name, base in fonts.items()
+                    }
+                )
+            )
+        )
+        for _ in range(count):
+            annot = Dictionary(
+                Type=Name.Annot,
+                Subtype=Name.FreeText,
+                Rect=Array([50, 600, 300, 640]),
+                Contents=String("note"),
+                DR=own,
+            )
+            if default_appearance is not None:
+                annot.DA = String(default_appearance)
+            pdf.pages[0].Annots.append(pdf.make_indirect(annot))
+
+    return change
+
+
 def make_form(pdf, content, resources=None):
     # a form XObject with "content", and "resources" if given
     form = pdf.make_stream(

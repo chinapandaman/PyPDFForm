@@ -634,6 +634,26 @@ def get_used_fonts(stream):
     return [font.removeprefix("LiberationSerif-") or None for font in used]
 
 
+def get_own_fonts(stream):
+    # for each annotation on the first page that isn't a widget: the font
+    # name that its /DA names, or None without a /DA, and the base font of
+    # each font in its own /DR; names are bytes, as viewers compare them
+    with Pdf.open(BytesIO(stream)) as pdf:
+        result = []
+        for annot in pdf.pages[0].Annots:
+            if annot.Subtype == Name.Widget:
+                continue
+            named = None
+            if "/DA" in annot:
+                named = NameObject.unnumber(bytes(annot.DA).split()[0])
+            fonts = {
+                get_name_bytes(name): str(font.BaseFont)[1:]
+                for name, font in annot.DR.Font.items()
+            }
+            result.append((named, fonts))
+        return result
+
+
 # the kind of resource that each operator uses, and the operand that names it
 RESOURCE_OPERANDS = {
     "Tf": ("/Font", 0),
