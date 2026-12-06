@@ -125,7 +125,7 @@ from .template import (
 from .utils import (
     can_need_newer_version,
     get_catalog_version,
-    get_kept_version,
+    get_kept_versions,
     get_newest_version,
     get_output_version,
     get_page_count,
@@ -349,7 +349,7 @@ class PdfWrapper:
             PdfWrapper: The new wrapper.
         """
 
-        version, baseline = self._get_merged_versions(inputs, streams)
+        version, baseline = self._get_merged_versions(stream, inputs, streams)
         # user params are based on the first object
         result = self.__class__(
             # pypdf writes its default header, %PDF-1.3
@@ -366,7 +366,7 @@ class PdfWrapper:
 
     @staticmethod
     def _get_merged_versions(
-        inputs: Sequence[PdfWrapper], streams: Sequence[bytes]
+        merged: bytes, inputs: Sequence[PdfWrapper], streams: Sequence[bytes]
     ) -> tuple[str | None, str | None]:
         """
         Gets the PDF version and baseline of a merged PDF.
@@ -381,15 +381,14 @@ class PdfWrapper:
         needs, such as after `change_version`. That input's baseline would
         also hide features added to the other inputs. So then each input's
         version is found the way its own `read()` finds it, but only from
-        what the merge keeps of it, as `get_kept_version` describes. The
-        merged PDF uses the first input's settings and title. So only the
-        first input gets the steps of `read()` that can add features, such
-        as the form that `need_appearances` adds, and only its title counts.
-        Each input's baseline then covers only what the merge keeps of it,
-        so content that the merge drops doesn't hide later features. This
-        reads every input again, and writes the first one again.
+        what the merged PDF keeps of it, as `get_kept_versions` describes.
+        The merged PDF uses the first input's settings, so only the first
+        input's `need_appearances` counts. Each input's baseline then covers
+        only what the merge keeps of it, so content that the merge drops
+        doesn't hide later features. This reads every input again.
 
         Args:
+            merged (bytes): The merged PDF.
             inputs (Sequence[PdfWrapper]): The merged wrappers that aren't
                 empty.
             streams (Sequence[bytes]): The PDF of each input, as `_read()`
@@ -410,20 +409,14 @@ class PdfWrapper:
         ):
             return version, baseline
 
+        kept_versions = get_kept_versions(
+            merged, streams, getattr(inputs[0], "need_appearances")
+        )
         versions = []
         baselines = []
-        for i, (each, stream, each_version) in enumerate(
-            zip(inputs, streams, recorded, strict=True)
+        for each, stream, each_version, kept in zip(
+            inputs, streams, recorded, kept_versions, strict=True
         ):
-            kept = (
-                get_kept_version(
-                    each._egress(stream),  # noqa: SLF001
-                    getattr(each, "need_appearances"),
-                    with_title=True,
-                )
-                if i == 0
-                else get_kept_version(stream)
-            )
             own_baseline = each._baseline_version  # noqa: SLF001
             covered = get_newest_version([own_baseline, get_catalog_version(stream)])
             versions.append(get_output_version(each_version, covered, kept))

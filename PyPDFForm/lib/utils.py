@@ -63,7 +63,6 @@ from .constants import (
     Font,
     Info,
     Length,
-    Pages,
     Parent,
     Root,
     S,
@@ -911,43 +910,78 @@ def get_required_version(pdf: bytes) -> str | None:
         return None
 
 
-def get_kept_version(
-    pdf: bytes, with_form: bool = False, with_title: bool = False
-) -> str | None:
+def get_kept_versions(
+    merged: bytes, sources: Sequence[bytes], with_form: bool = False
+) -> List[Optional[str]]:
     """
-    Gets the lowest PDF version for the features of a PDF that a merge keeps.
+    Gets the lowest PDF version for what a merged PDF keeps of each source.
 
-    `merge_two_pdfs` copies a PDF's pages, with their annotations and the
-    fields of their widgets, and the fonts of its form. The merged PDF has a
-    new catalog, so the rest of the catalog, such as an open action, isn't
-    kept. So only the kept parts are checked against the feature tables, as
-    in `get_required_version`. A reference to the catalog isn't followed,
-    since the merge points it to the new catalog. The form itself (1.2) counts when its fonts
-    are kept, or with `with_form`. The title (1.1) counts only with
-    `with_title`.
+    The merged PDF has each source's pages in order. What it keeps of a
+    source is what that source's pages lead to in the merged PDF. So the scan
+    starts at those pages and never follows a page's `/Parent`, other pages,
+    or the parts that belong to the whole merged PDF: its catalog, its form,
+    and its document info. This counts what the merge kept however it was
+    copied, such as a copy of an old catalog that a page refers to. It also
+    skips what the merge dropped, such as a reference that the merge points to
+    the new catalog.
+
+    The rest is counted from the sources themselves:
+
+    - A source's form fonts, which the merged form keeps, and the form itself
+      (1.2).
+    - The first source's title, which the merged PDF keeps.
+    - The form, for the first source, with `with_form`.
 
     Args:
-        pdf (bytes): The PDF stream to inspect.
+        merged (bytes): The merged PDF, made from `sources` in order.
+        sources (Sequence[bytes]): The PDFs that were merged.
         with_form (bool): Whether the merged PDF gets a form anyway, such as
-            the one that its `need_appearances` setting adds. Defaults to
-            False.
-        with_title (bool): Whether the merged PDF keeps this PDF's title, as
-            it keeps the first input's. Defaults to False.
+            the one that the first source's `need_appearances` setting adds.
+            Defaults to False.
 
     Returns:
-        str | None: The highest minimum version among the features found, or
-            None when the kept parts have none of them.
+        List[Optional[str]]: For each source, the highest minimum version
+            among the features found, or None when there are none.
     """
-    reader = PdfReader(BytesIO(pdf))
-    fonts = get_form_fonts(reader)
-    form = FEATURE_VERSIONS_BY_KEY[AcroForm] if fonts or with_form else None
-    info = get_dictionary(reader.trailer, Info)
-    title = TITLE_VERSION if with_title and info is not None and Title in info else None
-    start = [reader.root_object.raw_get(Pages), *fonts.values()]
-    catalog = cast(IndirectObject, reader.trailer.raw_get(Root))
-    return get_newest_version(
-        [form, title, _get_features_version(start, skip=[catalog])]
-    )
+    reader = PdfReader(BytesIO(merged))
+    stop = [cast(IndirectObject, reader.trailer.raw_get(Root))]
+    for owner, key in ((reader.root_object, AcroForm), (reader.trailer, Info)):
+        value = owner.get(key)
+        if isinstance(value, IndirectObject):
+            stop.append(value)
+    for page in reader.pages:
+        stop.append(cast(IndirectObject, page.indirect_reference))
+        parent = page.get(Parent)
+        while isinstance(parent, IndirectObject) and parent not in stop:
+            stop.append(parent)
+            parent = cast(DictionaryObject, parent.get_object()).get(Parent)
+
+    result = []
+    offset = 0
+    for i, source in enumerate(sources):
+        source_reader = PdfReader(BytesIO(source))
+        count = len(source_reader.pages)
+        pages = [
+            DictionaryObject(
+                {key: value for key, value in page.items() if key != Parent}
+            )
+            for page in reader.pages[offset : offset + count]
+        ]
+        offset += count
+
+        fonts = get_form_fonts(source_reader)
+        versions = [
+            _get_features_version(pages, skip=stop),
+            _get_features_version(list(fonts.values())),
+        ]
+        if fonts or (i == 0 and with_form):
+            versions.append(FEATURE_VERSIONS_BY_KEY[AcroForm])
+        info = get_dictionary(source_reader.trailer, Info)
+        if i == 0 and info is not None and Title in info:
+            versions.append(TITLE_VERSION)
+        result.append(get_newest_version(versions))
+
+    return result
 
 
 def _get_features_version(

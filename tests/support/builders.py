@@ -181,22 +181,27 @@ def with_null_acroform(stream):
         return f.getvalue()
 
 
-def with_catalog_reference(stream):
-    # adds a text annotation with a custom entry that refers to the catalog
+def with_catalog_reference(stream, on_page=False):
+    # adds a custom entry that refers to the catalog, on a text annotation or
+    # on the page itself
     reader = PdfReader(BytesIO(stream))
     writer = PdfWriter(clone_from=reader)
     writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
-    annotation = writer._add_object(  # type: ignore # noqa: SLF001
-        DictionaryObject(
-            {
-                NameObject("/Type"): NameObject("/Annot"),
-                NameObject("/Subtype"): NameObject("/Text"),
-                NameObject("/Rect"): ArrayObject([NumberObject(10)] * 4),
-                NameObject("/Custom"): writer.root_object.indirect_reference,
-            }
+    reference = writer.root_object.indirect_reference
+    if on_page:
+        writer.pages[0][NameObject("/Custom")] = reference
+    else:
+        annotation = writer._add_object(  # type: ignore # noqa: SLF001
+            DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/Annot"),
+                    NameObject("/Subtype"): NameObject("/Text"),
+                    NameObject("/Rect"): ArrayObject([NumberObject(10)] * 4),
+                    NameObject("/Custom"): reference,
+                }
+            )
         )
-    )
-    writer.pages[0][NameObject("/Annots")] = ArrayObject([annotation])
+        writer.pages[0][NameObject("/Annots")] = ArrayObject([annotation])
     with BytesIO() as f:
         writer.write(f)
         return f.getvalue()

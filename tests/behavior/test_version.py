@@ -725,11 +725,15 @@ def test_merge_skips_open_action_it_drops():
     assert merged.startswith(b"%PDF-1.1")
 
 
-def test_merge_skips_catalog_that_an_annotation_refers_to():
-    # an annotation refers to the first input's catalog, whose open action
-    # (1.3) the merge drops; the merge points the reference to its own
-    # catalog, so the action doesn't count beside a lowered second input
-    first = PdfWrapper(with_catalog_reference(blank_pdf("1.1")))
+@pytest.mark.parametrize(
+    ("on_page", "expected"), [(False, "1.1"), (True, "1.3")], ids=["annotation", "page"]
+)
+def test_merge_counts_catalog_reference_as_merge_copies_it(on_page, expected):
+    # the first input's catalog has an open action (1.3). The merge points an
+    # annotation's reference to the catalog at the new catalog, so the action
+    # is gone; a page's reference keeps a copy of the old catalog, action
+    # included. Only what the merged PDF keeps counts, beside a lowered input
+    first = PdfWrapper(with_catalog_reference(blank_pdf("1.1"), on_page))
     first.on_open_javascript = "app.alert(1);"
     second = PdfWrapper(blank_pdf("1.1")).annotate(
         [Annotations.SquigglyAnnotation(1, 10, 10)]
@@ -737,8 +741,8 @@ def test_merge_skips_catalog_that_an_annotation_refers_to():
     second.change_version("1.1")
 
     merged = PdfArray([first, second]).merge().pdf.read()
-    assert b"/JavaScript" not in merged
-    assert merged.startswith(b"%PDF-1.1")
+    assert (b"/JavaScript" in merged) == on_page
+    assert merged.startswith(f"%PDF-{expected}".encode())
 
 
 def test_merge_counts_first_input_title():

@@ -224,7 +224,6 @@ HIDDEN = 1 << 1
 Info = "/Info"
 Version = "/Version"
 Extensions = "/Extensions"
-Pages = "/Pages"
 BaseVersion = "/BaseVersion"
 ExtensionLevel = "/ExtensionLevel"
 ToUnicode = "/ToUnicode"
