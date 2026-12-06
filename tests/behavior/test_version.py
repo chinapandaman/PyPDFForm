@@ -617,6 +617,29 @@ def test_merge_keeps_version_that_understates_content(pdf_samples):
     assert merged.read().startswith(b"%PDF-1.0")
 
 
+@pytest.mark.parametrize(
+    ("lowered", "expected"),
+    [
+        ([True, False], "1.5"),
+        ([False, True], "1.5"),
+        ([True, True], "1.4"),
+    ],
+    ids=["lowered-first", "lowered-second", "both-lowered"],
+)
+def test_merge_keeps_raise_beside_lowered_version(lowered, expected):
+    # each input has a comb field (1.5); change_version keeps 1.4 for it, but
+    # an input without that change still writes 1.5, and so does the merge
+    inputs = []
+    for i, lower in enumerate(lowered):
+        obj = PdfWrapper(blank_pdf("1.4")).bulk_create_fields(
+            [Fields.TextField(f"name{i}", 1, 50, 50, max_length=4, comb=True)]
+        )
+        inputs.append(obj.change_version("1.4") if lower else obj)
+
+    merged = PdfArray(inputs).merge().pdf
+    assert merged.read().startswith(f"%PDF-{expected}".encode())
+
+
 def test_merged_version_raised_for_added_feature():
     merged = (
         PdfArray([PdfWrapper(blank_pdf("1.1")), PdfWrapper(blank_pdf("1.1"))])

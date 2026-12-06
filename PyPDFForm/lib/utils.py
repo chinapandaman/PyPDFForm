@@ -509,64 +509,76 @@ def _copy_extensions(sources: Sequence[PdfReader], output: PdfWriter) -> None:
     A catalog's `/Extensions` lists the extensions that a PDF needs on top of
     its version, by developer prefix, such as Adobe's `/ADBE` level 8 for
     AES-256 encryption. A PDF made of new pages has a catalog of its own, so
-    this keeps them. For each prefix, the output gets the highest entry of
-    any PDF, as `_get_extension_level` compares them. Of equal entries, it
-    gets the first PDF's.
+    this keeps them.
+
+    Under a prefix, an entry is one extension's dictionary, or in PDF 2.0 an
+    array of them. Which ones the output keeps depends on their base version:
+
+    - PDF 2.0 or later: each level is a separate extension, such as ISO's
+      32003 and 24064, so every level is kept.
+    - Older versions: a higher level replaces a lower one, as Adobe's do, so
+      only the highest is kept.
+
+    Of entries for the same extension, the output keeps the highest, as
+    `_get_extension_level` compares them, and of equal ones the first PDF's.
+    A prefix that ends up with several entries, or that a PDF lists as an
+    array, gets an array.
 
     Args:
         sources (Sequence[PdfReader]): The PDFs.
         output (PdfWriter): The output PDF, which has no `/Extensions`.
     """
-    chosen: Dict[str, tuple] = {}
+    kept: Dict[str, Dict[Optional[int], tuple]] = {}
+    arrays = set()
     for source in sources:
         extensions = get_dictionary(source.root_object, Extensions)
-        for prefix, entry in (extensions or {}).items():
-            entry = entry.get_object()
-            level = _get_extension_level(entry)
-            if prefix not in chosen or level > chosen[prefix][0]:
-                chosen[prefix] = (level, entry)
+        for prefix, value in (extensions or {}).items():
+            value = value.get_object()
+            if isinstance(value, ArrayObject):
+                arrays.add(prefix)
+            entries = kept.setdefault(prefix, {})
+            for entry in value if isinstance(value, ArrayObject) else [value]:
+                entry = entry.get_object()
+                if not isinstance(entry, DictionaryObject):
+                    continue
+                level = _get_extension_level(entry)
+                # (2, 0) is PDF 2.0; all older levels are one extension
+                key = level[1] if level[0] >= (2, 0) else None
+                if key not in entries or level > entries[key][0]:
+                    entries[key] = (level, entry)
 
-    if chosen:
-        output.root_object[NameObject(Extensions)] = DictionaryObject(
-            {
-                NameObject(prefix): entry.clone(output)
-                for prefix, (_, entry) in chosen.items()
-            }
-        )
+    result = DictionaryObject()
+    for prefix, entries in kept.items():
+        values = [entry.clone(output) for _, entry in entries.values()]
+        if len(values) == 1 and prefix not in arrays:
+            result[NameObject(prefix)] = values[0]
+        elif values:
+            result[NameObject(prefix)] = ArrayObject(values)
+    if result:
+        output.root_object[NameObject(Extensions)] = result
 
 
-def _get_extension_level(entry: Any) -> tuple:
+def _get_extension_level(entry: DictionaryObject) -> tuple:
     """
-    Gets how high an entry of a catalog's `/Extensions` is.
-
-    An entry is a dictionary with a `/BaseVersion`, such as `/1.7`, and an
-    `/ExtensionLevel`, such as 8. PDF 2.0 also allows an array of them, which
-    is as high as its highest dictionary.
+    Gets how high a developer extension is.
 
     Args:
-        entry (Any): The entry, with indirect references resolved.
+        entry (DictionaryObject): The extension's dictionary, with a
+            `/BaseVersion`, such as `/1.7`, and an `/ExtensionLevel`, such
+            as 8.
 
     Returns:
         tuple: The base version's numbers and the extension level, such as
-            `((1, 7), 8)`, which compare in order. An entry that has neither
-            gives an empty tuple, the lowest.
+            `((1, 7), 8)`, which compare in that order. A base version that
+            is missing or isn't a version gives `()`, and a missing level 0,
+            so they are the lowest.
     """
-    result: tuple = ()
-    for each in entry if isinstance(entry, ArrayObject) else [entry]:
-        each = each.get_object()
-        if not isinstance(each, DictionaryObject):
-            continue
-        base = get_entry(each, BaseVersion)
-        level = get_entry(each, ExtensionLevel)
-        result = max(
-            result,
-            (
-                (_version_number(base[1:]) if isinstance(base, NameObject) else None)
-                or (),
-                int(level) if isinstance(level, NumberObject) else 0,
-            ),
-        )
-    return result
+    base = get_entry(entry, BaseVersion)
+    level = get_entry(entry, ExtensionLevel)
+    return (
+        (_version_number(base[1:]) if isinstance(base, NameObject) else None) or (),
+        int(level) if isinstance(level, NumberObject) else 0,
+    )
 
 
 def merge_pdfs(pdf_list: list[bytes]) -> bytes:

@@ -323,6 +323,7 @@ class PdfWrapper:
         fonts_without_metrics: Dict[str, bytes],
         encryption: bytes | None,
         inputs: Sequence[PdfWrapper],
+        streams: Sequence[bytes],
     ) -> PdfWrapper:
         """
         Creates a wrapper of a merged PDF whose content starts with this wrapper's.
@@ -330,11 +331,18 @@ class PdfWrapper:
         The new wrapper uses this wrapper's user parameters and inherits its
         registered custom fonts, as `_register_fonts_of` describes.
 
-        The merged PDF has the content of every input, so its PDF version is
-        the newest version of the inputs. Its baseline is the newest version
-        that the inputs' own content needed, before operations added newer
-        features to them. So `read()` still raises the version for those
-        features, and for features that later operations add.
+        The merged PDF has the content of every input, so it gets the newest
+        version that any input writes. That is usually the newest version the
+        inputs recorded. Its baseline is the newest version that the inputs'
+        own content needed, before operations added newer features to them.
+        So `read()` still raises the version for those features, and for
+        features that later operations add.
+
+        One case needs more: an input whose header is older than its own
+        content needs, such as after `change_version`. Its baseline would also
+        cover features added to other inputs, so they wouldn't raise the
+        version. Then each input's version is found as its own `read()` would
+        find it, which reads every input again.
 
         Args:
             stream (bytes): The merged PDF.
@@ -345,15 +353,31 @@ class PdfWrapper:
                 the merged PDF with, as `get_encryption` gives it, or None.
             inputs (Sequence[PdfWrapper]): The merged wrappers that aren't
                 empty.
+            streams (Sequence[bytes]): The PDF of each input, as `_read()`
+                gives it.
 
         Returns:
             PdfWrapper: The new wrapper.
         """
 
         # pylint: disable=W0212
-        version = get_newest_version(
-            [each._recorded_version() for each in inputs]  # noqa: SLF001
+        recorded = [each._recorded_version() for each in inputs]  # noqa: SLF001
+        version = get_newest_version(recorded)
+        baseline = get_newest_version(
+            [each._baseline_version for each in inputs]  # noqa: SLF001
         )
+        if (
+            can_need_newer_version(version)
+            and get_newest_version([version, baseline]) != version
+        ):
+            version = get_newest_version(
+                [
+                    each._choose_version(each_stream, each_version)  # noqa: SLF001
+                    for each, each_stream, each_version in zip(
+                        inputs, streams, recorded, strict=True
+                    )
+                ]
+            )
         # user params are based on the first object
         result = self.__class__(
             # pypdf writes its default header, %PDF-1.3
@@ -362,9 +386,7 @@ class PdfWrapper:
         )
         result._encryption = encryption  # noqa: SLF001
         if can_need_newer_version(version):
-            result._baseline_version = get_newest_version(  # noqa: SLF001
-                [each._baseline_version for each in inputs]  # noqa: SLF001
-            )
+            result._baseline_version = baseline  # noqa: SLF001
 
         self._register_fonts_of(result, fonts_without_metrics)
 
@@ -2269,8 +2291,9 @@ class PdfArray(list):
         `read()` describes. Its PDF version is the newest of the wrappers'
         versions, and it is still raised for newer features that operations
         added to a wrapper or add later. Of the wrappers' catalogs, it keeps
-        the newest `/Version`, and the `/Extensions`: for each developer, such
-        as Adobe, the highest level of any wrapper.
+        the newest `/Version`, and every extension in `/Extensions`. For an
+        extension older than PDF 2.0, such as Adobe's, it keeps the highest
+        level of any wrapper.
         Merging two or more wrappers that aren't empty can
         drop fields without a widget on a page, such as a root field without
         one. An empty
@@ -2391,6 +2414,7 @@ class PdfArray(list):
                 fonts_without_metrics,
                 encryption,
                 [read[i] for i in filled],
+                [streams[i] for i in filled],
             )
         elif filled and read[filled[0]] is not first:
             pdf = read[filled[0]]  # the copy, already independent
