@@ -15,7 +15,9 @@ font.
 
 `merge_pdfs` keeps the font resources of every PDF, and `FontNames` first
 renames the ones whose name is another font in an earlier PDF. A name that is
-no font of its PDF doesn't become a font of another PDF either.
+no font of its PDF doesn't become a font of another PDF either. An annotation
+that has fonts of its own, such as a free text annotation, gets the same new
+names in its `/DR`, so its `/DA` still names its own font.
 
 `get_page_streams` keeps the font resources that the fields of each page use,
 and the registered ones, as `PageFonts` chooses them.
@@ -153,7 +155,9 @@ class FontNames:
 
         A font whose name is another font in an earlier PDF is renamed, as
         `_give` describes, and so are the default appearances that name it,
-        as `rename_fonts` renames them.
+        as `rename_fonts` renames them. An annotation that has a font of that
+        name of its own, which PDFNet looks its `/DA` up in first, gets it
+        renamed too, so its `/DA` still names its own font.
 
         A name that is no font of its PDF, such as a missing `/Arial`, is drawn
         in a font that the viewer chooses, so it is no font in the merged PDF
@@ -180,11 +184,13 @@ class FontNames:
         for _, names in used:
             for name in names:
                 fonts.setdefault(name, _MISSING)
+        # the names of the fonts that annotations have of their own
+        local = {name for obj, _ in used for name in _get_annotation_fonts(obj) or ()}
 
         renamed = {}
         for name, font in fonts.items():
             if self._collides(name, font):
-                renamed[name] = self._give(font, fonts)
+                renamed[name] = self._give(font, fonts, local)
                 self.fonts[renamed[name]] = font
         for name, font in fonts.items():
             if name not in renamed and self.fonts.get(name, _MISSING) == _MISSING:
@@ -214,23 +220,29 @@ class FontNames:
         one_helvetica = earlier.helvetica or font.helvetica
         return not (name == HELVETICA_NAME and one_missing and one_helvetica)
 
-    def _give(self, font: _NamedFont, own: Dict[str, _NamedFont]) -> str:
+    def _give(
+        self, font: _NamedFont, own: Dict[str, _NamedFont], local: Set[str]
+    ) -> str:
         """
         Gives a font a name that is no other font.
 
         It is the name that an earlier PDF has for the font, or else the next
         unused name such as `/F2`. A name of this PDF isn't used, since the
-        appearances of its fields can have the fonts of the PDF too. A missing
-        font gets a name that fonts registered later don't get.
+        appearances of its fields can have the fonts of the PDF too, and
+        neither is the name of a font that an annotation has of its own,
+        since the annotation's fonts are renamed too. A missing font gets a
+        name that fonts registered later don't get.
 
         Args:
             font (_NamedFont): The font.
             own (Dict[str, _NamedFont]): The fonts of its PDF, by name.
+            local (Set[str]): The names of the fonts that annotations of its
+                PDF have of their own.
 
         Returns:
             str: The name.
         """
-        names = {*self.fonts, *own}
+        names = {*self.fonts, *own, *local}
         if font == _MISSING:
             number = 1
             while f"{MISSING_FONT_PREFIX}{number}" in names:
@@ -241,7 +253,10 @@ class FontNames:
         known = (
             name
             for name, other in self.fonts.items()
-            if other == font and name not in own and "\x00" not in name
+            if other == font
+            and name not in own
+            and name not in local
+            and "\x00" not in name
         )
         return next(known, None) or get_new_font_name(names)
 
@@ -434,6 +449,28 @@ def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, List[str]
     return list(result.values())
 
 
+def _get_annotation_fonts(obj: DictionaryObject) -> Optional[DictionaryObject]:
+    """
+    Gets the fonts that an annotation other than a widget has of its own.
+
+    Such an annotation, such as a free text annotation, can have fonts in its
+    `/DR`, which PDFNet looks its `/DA` up in first. Fields and widgets use
+    the AcroForm's fonts, also when they have copies of their own.
+
+    Args:
+        obj (DictionaryObject): A field, widget, or other annotation.
+
+    Returns:
+        Optional[DictionaryObject]: The fonts by name, or None for a field, a
+            widget, or an annotation without fonts of its own.
+    """
+    subtype = get_entry(obj, Subtype)
+    if not isinstance(subtype, NameObject) or subtype == Widget:
+        return None
+    resources = get_dictionary(obj, DR)
+    return get_dictionary(resources, Font) if resources is not None else None
+
+
 def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
     """
     Gets the names of the fonts that fields and annotations use.
@@ -480,7 +517,9 @@ def _rename(
     Renames fonts of a PDF.
 
     The AcroForm gets new dictionaries of its fonts, since pages can share
-    the ones it has.
+    the ones it has. An annotation other than a widget that has some of the
+    fonts of its own, such as a free text annotation, gets them renamed too,
+    in a new copy of its `/DR`, so its `/DA` still names them.
 
     Args:
         writer (PdfWriter): The PDF.
@@ -501,6 +540,19 @@ def _rename(
                 if isinstance(result, bytes)
                 else TextStringObject(result)
             )
+        # an annotation looks its /DA up in its own fonts first, so they get
+        # the same new names, in a copy of its /DR that it doesn't share
+        local = _get_annotation_fonts(obj)
+        own = get_dictionary(obj, DR)
+        if local is not None and own is not None and local.keys() & renamed.keys():
+            resources = DictionaryObject(own)
+            resources[NameObject(Font)] = DictionaryObject(
+                {
+                    NameObject(renamed.get(name, name)): font
+                    for name, font in local.items()
+                }
+            )
+            obj[NameObject(DR)] = resources
 
     fonts = get_form_fonts(writer)
     acroform = get_dictionary(writer.root_object, AcroForm)
@@ -569,10 +621,16 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
     renamed, as `_get_form_dictionaries` finds them, including the ones in
     fields and widgets that aren't objects of their own. An annotation that
     isn't a widget, such as a free text annotation, can have fonts of its own
-    in its `/DR`, which PDFNet looks its default appearance up in first, so a
-    name that it has there isn't renamed in it. New names are none of the
-    names of such fonts either. The AcroForm's other resources, such as
-    `/Encoding`, are kept. Content streams are renamed as `ContentNames`
+    in its `/DR`, which PDFNet looks its default appearance up in first. Those
+    fonts are renamed too, in its `/DR` and in its default appearance, which
+    names its own font where it has one. The new name of a font of the
+    AcroForm or of an annotation is none of the names of the AcroForm's
+    fonts, nor of the fonts that fields, widgets, and annotations have of
+    their own, nor a name that a default appearance of the form names, so a
+    missing font stays missing there too. Fields and widgets use the
+    AcroForm's fonts, also when they have copies of their own, which are left
+    as they are. The AcroForm's other resources, such as `/Encoding`, are
+    kept. Content streams are renamed as `ContentNames`
     describes, which keeps the names of the resources that a content stream
     that can't be read for sure can use. They are renamed with pikepdf, which
     keeps the bytes of names. An encrypted PDF stays encrypted as it was, with
@@ -599,41 +657,75 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
         fonts = _get_acroform_fonts(file)
         content = ContentNames(file)
         form_undecodable = [name for name in fonts if is_undecodable(name)]
-        if not form_undecodable and not any(content.get_undecodable().values()):
+        # the form is walked when a font of the AcroForm, or an annotation's
+        # own font, needs a new name
+        walk = bool(form_undecodable) or _has_undecodable_own_fonts(file)
+        # content streams are read when a font of the AcroForm, which they
+        # can use, or one of their own resources needs a new name; they don't
+        # use the fonts of an annotation's /DR
+        read = bool(form_undecodable) or any(content.get_undecodable().values())
+        if not walk and not read:
             return stream
 
-        # reading can keep names, as `ContentNames.read` describes
-        content.read()
+        if read:
+            # reading can keep names, as `ContentNames.read` describes
+            content.read()
         undecodable = content.get_undecodable()
-        # the AcroForm's fonts first, so they get the lowest numbers
-        undecodable[Font] = list(dict.fromkeys([*form_undecodable, *undecodable[Font]]))
-        if not any(undecodable.values()):
+        if not walk and not any(undecodable.values()):
             return stream
 
-        # the names that a new name of a font of the AcroForm can't be
+        # the names that a new name of a font of the form can't be
         form_names = set(fonts)
-        used = _get_default_appearances(file, form_names) if form_undecodable else []
+        used = _get_default_appearances(file, form_names) if walk else []
+        own_undecodable = [
+            name for _, _, own in used for name in own if is_undecodable(name)
+        ]
+        content_fonts = undecodable[Font]
+        # the fonts of the AcroForm first, so they get the lowest numbers, and
+        # then those of annotations
+        undecodable[Font] = list(
+            dict.fromkeys([*form_undecodable, *own_undecodable, *content_fonts])
+        )
 
         renamed: Dict[str, Dict[str, str]] = {}
         for kind, each in undecodable.items():
             renamed[kind] = {}
             for name in each:
-                # two names that a content stream has or uses get two new ones
-                names = content.get_names(kind, name)
-                names.update(renamed[kind].values())
+                # two names get two new ones
+                names = set(renamed[kind].values())
+                # content streams use the AcroForm's fonts and their own
+                # resources, but not the fonts of an annotation's /DR
+                if kind != Font or name in fonts or name in content_fonts:
+                    names.update(content.get_names(kind, name))
                 if kind == Font:
-                    # a viewer can look up the fonts of an appearance stream
-                    # without resources in the AcroForm's
-                    names.update(form_names if name in fonts else fonts)
+                    # a font of the form avoids every name of the form; any
+                    # other font avoids the AcroForm's, since a viewer can
+                    # look up the fonts of an appearance stream without
+                    # resources there
+                    is_form_font = name in fonts or name in own_undecodable
+                    names.update(form_names if is_form_font else fonts)
                 renamed[kind][name] = get_new_name(names, RESOURCE_NAME_PREFIXES[kind])
 
         _rename_form_fonts(
             file,
             fonts,
             used,
-            {name: renamed[Font][name] for name in form_undecodable},
+            {
+                name: renamed[Font][name]
+                for name in [*form_undecodable, *own_undecodable]
+            },
         )
-        content.rename(renamed)
+        if read:
+            # content streams don't look up the fonts of an annotation's /DR
+            content.rename(
+                {
+                    **renamed,
+                    Font: {
+                        name: renamed[Font][name]
+                        for name in [*form_undecodable, *content_fonts]
+                    },
+                }
+            )
         with BytesIO() as f, catch_warnings():
             # handled by share_inline_fields and sync_acroform_fields
             filterwarnings("ignore", message=".*/AcroForm.*")
@@ -665,74 +757,137 @@ def _get_acroform_fonts(file: Pdf) -> Dict[str, object]:
 
 def _get_default_appearances(
     file: Pdf, names: Set[str]
-) -> List[Tuple[Dictionary, List[str], Set[str]]]:
+) -> List[Tuple[Dictionary, List[str], List[str]]]:
     """
-    Gets the default appearances of the form, and the fonts they name.
+    Gets the default appearances of the form, the fonts they name, and the fonts of annotations.
 
     These are the ones in the dictionaries that `_get_form_dictionaries`
     finds. The names of the fonts they name, and of the fonts that
-    annotations have of their own, are added to `names`.
+    dictionaries have of their own, are added to `names`.
 
     Args:
         file (Pdf): The PDF, as pikepdf reads it.
         names (Set[str]): The names of fonts, which these are added to.
 
     Returns:
-        List[Tuple[Dictionary, List[str], Set[str]]]: Each dictionary with a
-            `/DA` string, the names of the fonts it names, and the names that
-            it keeps, which are those of an annotation's own fonts.
+        List[Tuple[Dictionary, List[str], List[str]]]: Each dictionary with a
+            `/DA` string, or that is an annotation with fonts of its own, the
+            names of the fonts its `/DA` names, and the names of its own
+            fonts if it is an annotation.
     """
     result = []
     for obj in _get_form_dictionaries(file):
         own = _get_own_font_names(obj)
         names.update(own)
+        # fields and widgets use the AcroForm's fonts, as Acrobat and qpdf
+        # read them, also when they have copies of their own
+        if not _is_annotation(obj):
+            own = []
         if isinstance(_get(obj, DA), String):
             each = read_font_names(bytes(obj[DA]))
             names.update(each)
-            # fields and widgets use the AcroForm's fonts, as Acrobat and
-            # qpdf read them, also when they have copies of their own
-            subtype = _get(obj, Subtype)
-            is_annotation = isinstance(subtype, Name) and subtype != Widget
-            result.append((obj, each, own if is_annotation else set()))
+            result.append((obj, each, own))
+        elif own:
+            result.append((obj, [], own))
 
     return result
+
+
+def _has_undecodable_own_fonts(file: Pdf) -> bool:
+    """
+    Checks whether an annotation on a page has a font of its own whose name isn't UTF-8.
+
+    Args:
+        file (Pdf): The PDF, as pikepdf reads it.
+
+    Returns:
+        bool: True if an annotation that isn't a widget, and that a page's
+            `/Annots` lists, has such a font in its `/DR`.
+    """
+    for page in file.pages:
+        for annot in _get_array(page.obj, Annots):
+            own = _get_own_font_names(annot)
+            if any(is_undecodable(name) for name in own) and _is_annotation(annot):
+                return True
+
+    return False
+
+
+def _is_annotation(obj: Dictionary) -> bool:
+    """
+    Checks whether a dictionary read by pikepdf is an annotation that isn't a widget.
+
+    Args:
+        obj (Dictionary): The dictionary, such as a free text annotation.
+
+    Returns:
+        bool: True if its `/Subtype` is a name other than `/Widget`.
+    """
+    subtype = _get(obj, Subtype)
+    return isinstance(subtype, Name) and subtype != Widget
 
 
 def _rename_form_fonts(
     file: Pdf,
     fonts: Dict[str, object],
-    used: List[Tuple[Dictionary, List[str], Set[str]]],
+    used: List[Tuple[Dictionary, List[str], List[str]]],
     renamed: Dict[str, str],
 ) -> None:
     """
-    Renames fonts of the AcroForm, and the default appearances that name them.
+    Renames fonts of the AcroForm and of annotations, and the default appearances that name them.
 
-    The AcroForm gets new dictionaries of its resources and fonts, since pages
-    can share the ones it has, and its other resources, such as `/Encoding`,
-    are kept.
+    A default appearance names a font of the annotation it is in where the
+    annotation has one, and else a font of the AcroForm. The AcroForm, and
+    each annotation whose fonts are renamed, gets new dictionaries of its
+    resources and fonts, since pages and other annotations can share the
+    ones it has. Their other resources, such as `/Encoding`, are kept.
 
     Args:
         file (Pdf): The PDF, as pikepdf reads it.
         fonts (Dict[str, object]): The AcroForm's fonts, by name.
-        used (List[Tuple[Dictionary, List[str], Set[str]]]): The default
-            appearances, as `_get_default_appearances` gives them.
+        used (List[Tuple[Dictionary, List[str], List[str]]]): The default
+            appearances and the fonts of annotations, as
+            `_get_default_appearances` gives them.
         renamed (Dict[str, str]): The new name of each font to rename.
     """
     if not renamed:
         return
 
-    for obj, each, kept in used:
+    for obj, each, own in used:
         changes = {
-            name: renamed[name] for name in each if name in renamed and name not in kept
+            name: renamed[name]
+            for name in each
+            if name in renamed and (name in own or name in fonts)
         }
         if changes:
             obj[DA] = String(rename_fonts(bytes(obj[DA]), changes))
-    acroform = file.Root[AcroForm]
-    resources = Dictionary(acroform[DR])
-    resources[Font] = Dictionary(
-        {renamed.get(name, name): font for name, font in fonts.items()}
+        if any(name in renamed for name in own):
+            obj[DR] = _rename_resource_fonts(obj[DR], renamed)
+    if any(name in renamed for name in fonts):
+        acroform = file.Root[AcroForm]
+        acroform[DR] = _rename_resource_fonts(acroform[DR], renamed)
+
+
+def _rename_resource_fonts(
+    resources: Dictionary, renamed: Dict[str, str]
+) -> Dictionary:
+    """
+    Gets a copy of a resource dictionary with its fonts renamed.
+
+    The copy has a new dictionary of fonts, and the same other resources.
+
+    Args:
+        resources (Dictionary): The resource dictionary, such as a `/DR`.
+        renamed (Dict[str, str]): The new name of each font to rename.
+
+    Returns:
+        Dictionary: The copy.
+    """
+    result = Dictionary(resources)
+    result[Font] = Dictionary(
+        {renamed.get(name, name): font for name, font in resources[Font].items()}
     )
-    acroform[DR] = resources
+    return result
 
 
 def _get_form_dictionaries(file: Pdf) -> List[Dictionary]:
@@ -787,21 +942,21 @@ def _get_array(obj: Dictionary, key: str) -> Array:
     return value if isinstance(value, Array) else Array()
 
 
-def _get_own_font_names(obj: Dictionary) -> Set[str]:
+def _get_own_font_names(obj: object) -> List[str]:
     """
     Gets the names of the fonts in a dictionary's own resources (`/DR`).
 
     Args:
-        obj (Dictionary): The dictionary, such as an annotation read by
-            pikepdf.
+        obj (object): The dictionary, such as an annotation read by pikepdf.
+            Anything else has no fonts.
 
     Returns:
-        Set[str]: The names, as pikepdf reads them, or an empty set when it
+        List[str]: The names, as pikepdf reads them, or an empty list when it
             has no fonts of its own.
     """
-    resources = _get(obj, DR)
+    resources = _get(obj, DR) if isinstance(obj, Dictionary) else None
     fonts = _get(resources, Font) if isinstance(resources, Dictionary) else None
-    return set(fonts.keys()) if isinstance(fonts, Dictionary) else set()
+    return list(fonts.keys()) if isinstance(fonts, Dictionary) else []
 
 
 def _get(obj: Dictionary, key: str) -> object:
