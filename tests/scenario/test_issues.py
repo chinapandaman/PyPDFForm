@@ -2349,6 +2349,16 @@ def test_ppf_2220_rc4_in_revision_4_keeps_its_version():
     assert describe_encryption(output) == describe_encryption(stream)
 
 
+def test_ppf_2220_unchanged_encrypted_pdf_keeps_its_bytes():
+    # nothing changes a PDF without fields, so it keeps its original bytes,
+    # which a signature can cover
+    stream = with_encryption(text_fields([]))
+
+    assert PdfWrapper(stream).read() == stream
+    # merging one PDF gives a copy of it
+    assert PdfArray([PdfWrapper(), PdfWrapper(stream)]).merge().pdf.read() == stream
+
+
 def test_ppf_2220_encrypted_output_keeps_values():
     stream = with_encryption(text_fields(["a"]))
 

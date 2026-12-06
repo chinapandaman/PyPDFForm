@@ -350,7 +350,9 @@ def _resolve_entry(
         return None
 
 
-def sync_acroform_fields(pdf: bytes, encryption: Optional[bytes] = None) -> bytes:
+def sync_acroform_fields(
+    pdf: bytes, encryption: Optional[bytes] = None, keep_unchanged: bool = False
+) -> bytes:
     """
     Adds the fields of page widget annotations to the AcroForm `/Fields` array.
 
@@ -372,9 +374,10 @@ def sync_acroform_fields(pdf: bytes, encryption: Optional[bytes] = None) -> byte
     avoid an unnecessary rewrite.
 
     With `encryption`, the PDF is written encrypted that way, as
-    `use_encryption` describes, also when no page has a widget annotation.
-    Encrypting in this write, which `PdfWrapper.read()` does anyway, saves
-    reading the whole output back in to encrypt it.
+    `use_encryption` describes, also when no page has a widget annotation,
+    unless `keep_unchanged` is True. Encrypting in this write, which
+    `PdfWrapper.read()` does anyway, saves reading the whole output back in
+    to encrypt it.
 
     Args:
         pdf (bytes): The PDF stream whose AcroForm fields should be updated.
@@ -382,11 +385,15 @@ def sync_acroform_fields(pdf: bytes, encryption: Optional[bytes] = None) -> byte
         encryption (Optional[bytes]): The encryption to write the PDF with,
             from `get_encryption`, or None to write it without encryption.
             Defaults to None.
+        keep_unchanged (bool): Whether to return `pdf` as it is when no page
+            has a widget annotation, even with `encryption`. `PdfWrapper.read()`
+            uses this for an encrypted template that nothing changed, which
+            keeps its original bytes. Defaults to False.
 
     Returns:
         bytes: The PDF stream with an updated AcroForm `/Fields` array, or the
             original stream when no page has a widget annotation and there is
-            no encryption.
+            no encryption, or `keep_unchanged` is True.
     """
     writer = PdfWriter(BytesIO(pdf))
     share_inline_objects(writer)
@@ -417,7 +424,7 @@ def sync_acroform_fields(pdf: bytes, encryption: Optional[bytes] = None) -> byte
                 fields.append(field_ref)
                 seen_fields.add(field_key)
         acroform[NameObject(Fields)] = fields
-    elif encryption is None:
+    elif encryption is None or keep_unchanged:
         return pdf
 
     if encryption is not None:

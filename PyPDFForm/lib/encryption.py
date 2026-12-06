@@ -51,6 +51,7 @@ from .constants import (
     Subtype,
     Type,
 )
+from .utils import get_entry
 
 
 def get_encryption(reader: PdfReader) -> Optional[bytes]:
@@ -178,7 +179,8 @@ class _KeepUnencryptedParts:
 
     - The `/Contents` of a signature dictionary. A signature dictionary is a
       dictionary with a `/ByteRange`, as qpdf finds them too.
-    - XMP metadata streams, when the PDF's `/EncryptMetadata` is false.
+    - The data of an XMP metadata stream, when the PDF's `/EncryptMetadata`
+      is false. The stream's dictionary is still encrypted.
 
     pypdf encrypts every string and stream, so this wraps pypdf's encryption
     object and skips them. pypdf's writer only calls `encrypt_object`, so
@@ -211,18 +213,54 @@ class _KeepUnencryptedParts:
         Returns:
             Any: The encrypted object.
         """
-        is_metadata = (
-            isinstance(obj, StreamObject)
-            and obj.get(Type) == Metadata
-            and obj.get(Subtype) == XML
-        )
-        if is_metadata and not self._encrypts_metadata:
-            return obj
-
         crypt_filter = self._encryption._make_crypt_filter(  # noqa: SLF001 # pylint: disable=W0212
             idnum, generation
         )
+        if not self._encrypts_metadata and _is_metadata(obj):
+            return _encrypt_dictionary_only(crypt_filter, obj)
+
         return _encrypt_object(crypt_filter, obj)
+
+
+def _is_metadata(obj: Any) -> bool:
+    """
+    Checks whether an object is an XMP metadata stream.
+
+    Its `/Type` is `/Metadata` and its `/Subtype` is `/XML`. Either name can
+    be stored as an object of its own.
+
+    Args:
+        obj (Any): The object.
+
+    Returns:
+        bool: Whether the object is an XMP metadata stream.
+    """
+    return (
+        isinstance(obj, StreamObject)
+        and get_entry(obj, Type) == Metadata
+        and get_entry(obj, Subtype) == XML
+    )
+
+
+def _encrypt_dictionary_only(crypt_filter: Any, stream: StreamObject) -> StreamObject:
+    """
+    Encrypts the dictionary of a stream, but not its data.
+
+    This copies how pypdf encrypts a stream, but keeps the data as it is.
+
+    Args:
+        crypt_filter (Any): pypdf's cipher for the stream's object number.
+        stream (StreamObject): The stream.
+
+    Returns:
+        StreamObject: The stream, with its dictionary encrypted.
+    """
+    result = StreamObject()
+    result.update(stream)
+    result.set_data(stream._data)  # type: ignore # noqa: SLF001 # pylint: disable=W0212
+    for key, value in stream.items():
+        result[key] = _encrypt_object(crypt_filter, value)
+    return result
 
 
 def _encrypt_object(crypt_filter: Any, obj: Any) -> Any:

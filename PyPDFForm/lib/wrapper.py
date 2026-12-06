@@ -211,6 +211,7 @@ class PdfWrapper:
         so do the fields that use it, since writing the PDF would change its name
         and the fields would lose their font.
         The template's encryption is kept, so that `read()` encrypts its output the same way.
+        While nothing changes an encrypted template, `read()` returns its original bytes.
         Omitting the template, or passing empty bytes or an empty stream, creates an empty
         wrapper; a missing path raises instead.
         The PDF version is read from the template's header before the `title` keyword
@@ -248,7 +249,12 @@ class PdfWrapper:
         )
         with translating(InvalidInputError, "PdfWrapper argument 'template'"):
             template_stream = fp_or_f_obj_or_stream_to_stream(template)
-        self._stream, self._encryption = load_form(template_stream)
+        self._stream, self._encryption, original = load_form(template_stream)
+        # the stream as loaded and the original encrypted bytes; while the
+        # stream is still this one, read() returns the original bytes, which
+        # a signature can cover. Not when loading changed the PDF, such as by
+        # renaming its fonts
+        self._original = (self._stream, original) if original is not None else None
         self.widgets = {}
         # use_full_widget_name as of building the widgets, since it can change
         self._full_widget_keys = False
@@ -371,6 +377,8 @@ class PdfWrapper:
         including for features added before copying. Widgets and pending key
         updates are copied so either wrapper can change without affecting the other.
         Readable stream values on widgets are shared because they cannot be duplicated.
+        The copy keeps the encryption, and a copy of an encrypted template that
+        nothing changed reads as its original bytes too.
 
         Args:
             pending (bool): Whether queued widget changes stay queued on the copy,
@@ -385,8 +393,9 @@ class PdfWrapper:
         """
 
         # pylint: disable=W0212
+        source = self._stream if pending else self._read()
         result: PdfWrapper = self.__class__(
-            self._stream if pending else self._read(),
+            source,
             **{
                 each[0]: getattr(self, each[0], each[1])
                 for each in self.USER_PARAMS
@@ -412,6 +421,12 @@ class PdfWrapper:
             hooks[index] = (hooks[index][0], StringIO(text))
         result._full_widget_keys = self._full_widget_keys
         result._encryption = self._encryption
+        original = self._original
+        result._original = (
+            (result._stream, original[1])
+            if original is not None and source is original[0]
+            else None
+        )
         result._version = self._version
         result._baseline_version = self._baseline_version
         result._available_fonts = dict(self._available_fonts)
@@ -904,6 +919,9 @@ class PdfWrapper:
            by removing the value strings earlier versions wrote. The stream is
            left unchanged when no page has a widget annotation, unless it is
            encrypted in this step.
+           An encrypted template that nothing changed, such as one without
+           fields, is returned with its original bytes instead, since a
+           signature can cover them.
         4. Encrypts the output the way the template was encrypted, in the same
            write as step 3, as `use_encryption` describes. It keeps the
            template's cipher, owner password, and permissions, such as not
@@ -930,13 +948,20 @@ class PdfWrapper:
                 also a `ValueError`.
         """
 
-        result = self._egress(self._read(), self._encryption)
+        stream = self._read()
+        original = self._original
+        unchanged = original is not None and stream is original[0]
+        result = self._egress(stream, self._encryption, unchanged)
         version = self._choose_version(result, self._recorded_version())
+        if original is not None and unchanged and result is stream:
+            result = original[1]
         if version:
             result = set_version(result, get_version(result), version)
         return result
 
-    def _egress(self, stream: bytes, encryption: bytes | None = None) -> bytes:
+    def _egress(
+        self, stream: bytes, encryption: bytes | None = None, unchanged: bool = False
+    ) -> bytes:
         """
         Applies the egress steps of `read()` to a PDF stream, except its version.
 
@@ -954,6 +979,10 @@ class PdfWrapper:
                 with, from `get_encryption`, or None to write it without
                 encryption, as `version` and `change_version` need. Defaults
                 to None.
+            unchanged (bool): Whether `stream` is an encrypted template that
+                nothing changed. If no step changes it, it is then returned
+                as it is, without encryption, so that `read()` can return the
+                original bytes. Defaults to False.
 
         Returns:
             bytes: The processed PDF stream, with the header of the last PDF
@@ -972,7 +1001,12 @@ class PdfWrapper:
                 result, getattr(self, "generate_appearance_streams")
             )  # cached
 
-        return sync_acroform_fields(result, encryption) if result else result
+        if not result:
+            return result
+
+        # only while no step before it changed the stream
+        keep = unchanged and result is stream
+        return sync_acroform_fields(result, encryption, keep)
 
     def _choose_version(self, output: bytes, version: str | None) -> str | None:
         """

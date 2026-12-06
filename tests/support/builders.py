@@ -77,6 +77,8 @@ def with_encryption(
                 metadata=metadata,
                 allow=allow,
             ),
+            # keeps the XMP metadata stream as it is
+            fix_metadata_version=False,
         )
         return f.getvalue()
 
@@ -116,6 +118,22 @@ def with_xmp(stream, entries, version=None):
         pdf.save(
             f, force_version=version or pdf.pdf_version, fix_metadata_version=False
         )
+        return f.getvalue()
+
+
+def edit_metadata(stream, indirect_names=False, note=None):
+    # changes the XMP metadata stream: stores its /Type and /Subtype as
+    # objects of their own, or adds a /Note string to its dictionary. pikepdf
+    # would rewrite the stream when saving, which undoes both, unless told not
+    # to
+    with Pdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
+        metadata = pdf.Root.Metadata
+        if indirect_names:
+            metadata.Type = pdf.make_indirect(Name.Metadata)
+            metadata.Subtype = pdf.make_indirect(Name.XML)
+        if note is not None:
+            metadata.Note = String(note)
+        pdf.save(f, fix_metadata_version=False)
         return f.getvalue()
 
 

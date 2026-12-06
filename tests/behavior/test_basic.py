@@ -24,8 +24,11 @@ from PyPDFForm.cli.root import cli_app
 from PyPDFForm.lib import egress
 from PyPDFForm.lib.constants import V
 from PyPDFForm.lib.deprecation import deprecation_notice
+from PyPDFForm.lib.egress import sync_acroform_fields
+from PyPDFForm.lib.encryption import get_encryption
 from PyPDFForm.lib.errors import name_field, translate
 from tests.support.builders import (
+    edit_metadata,
     edit_pdf,
     group_fields,
     nest_fields,
@@ -42,6 +45,7 @@ from tests.support.checks import (
     assert_cli_error,
     assert_error_category,
     describe_encryption,
+    get_metadata_entry,
     get_xmp,
 )
 
@@ -730,4 +734,37 @@ def test_read_keeps_unencrypted_metadata():
 
     output = PdfWrapper(stream).fill({"a": "x"}).read()
     assert describe_encryption(output) == describe_encryption(stream)
+    assert get_xmp(output, "dc:title") == "Title"
+
+
+def test_read_keeps_metadata_with_indirect_names():
+    # the XMP stream's /Type and /Subtype are objects of their own
+    stream = with_encryption(
+        edit_metadata(
+            with_xmp(text_fields(["a"]), {"dc:title": "Title"}), indirect_names=True
+        ),
+        metadata=False,
+    )
+    assert get_xmp(stream, "dc:title") == "Title"
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert get_xmp(output, "dc:title") == "Title"
+
+
+def test_read_encrypts_dictionary_of_unencrypted_metadata():
+    # only the XMP data stays unencrypted; a string in the stream's
+    # dictionary is encrypted as usual, which is how pikepdf reads it. pikepdf
+    # can't write such a PDF, so PyPDFForm's own encryption writes the input,
+    # and pikepdf checks it
+    plain = edit_metadata(
+        with_xmp(text_fields(["a"]), {"dc:title": "Title"}), note="Kept"
+    )
+    encrypted = with_encryption(plain, metadata=False)
+    stream = sync_acroform_fields(plain, get_encryption(PdfReader(BytesIO(encrypted))))
+    assert get_metadata_entry(stream, "/Note") == "Kept"
+    assert get_xmp(stream, "dc:title") == "Title"
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert b"(Kept)" not in output
+    assert get_metadata_entry(output, "/Note") == "Kept"
     assert get_xmp(output, "dc:title") == "Title"

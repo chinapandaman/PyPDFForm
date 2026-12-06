@@ -77,6 +77,12 @@ def describe_encryption(stream, owner="owner"):
         return (*description, pdf.owner_password_matched)
 
 
+def get_metadata_entry(stream, key):
+    # an entry of the XMP metadata stream's dictionary, such as "/Note"
+    with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
+        return str(pdf.Root.Metadata[key])
+
+
 def get_xmp(stream, key):
     # an entry of the XMP metadata, such as "pdf:PDFVersion"
     with pikepdf.Pdf.open(BytesIO(stream)) as pdf:

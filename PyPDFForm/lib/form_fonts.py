@@ -570,8 +570,29 @@ def _rename(
         )
 
 
+class LoadedForm(NamedTuple):
+    """
+    A PDF that `load_form` prepared for a wrapper.
+
+    Attributes:
+        stream (bytes): The PDF stream, which isn't encrypted.
+        encryption (Optional[bytes]): The PDF's encryption, from
+            `get_encryption`, or None when it isn't encrypted.
+        original (Optional[bytes]): The PDF's original bytes, when it is
+            encrypted and nothing but decrypting changed it, so that
+            `PdfWrapper.read()` can return them; otherwise None. Renaming
+            resources or sharing inline fields changes it. These are the
+            bytes that the cache of `load_form` already keeps, so every
+            wrapper of the same PDF shares them.
+    """
+
+    stream: bytes
+    encryption: Optional[bytes]
+    original: Optional[bytes]
+
+
 @lru_cache(maxsize=8)
-def load_form(pdf: bytes) -> Tuple[bytes, Optional[bytes]]:
+def load_form(pdf: bytes) -> LoadedForm:
     """
     Prepares a PDF that a wrapper is created from.
 
@@ -593,12 +614,12 @@ def load_form(pdf: bytes) -> Tuple[bytes, Optional[bytes]]:
         pdf (bytes): The PDF stream, which can be empty.
 
     Returns:
-        Tuple[bytes, Optional[bytes]]: The PDF stream, or `pdf` when no step
-            changes it, and the PDF's encryption from `get_encryption`, or
-            None when it isn't encrypted.
+        LoadedForm: The PDF stream, or `pdf` when no step changes it, its
+            encryption, and its original bytes when nothing but decrypting
+            changed it.
     """
     if not pdf:
-        return pdf, None
+        return LoadedForm(pdf, None, None)
 
     reader = PdfReader(BytesIO(pdf))
     encryption = get_encryption(reader)
@@ -608,13 +629,17 @@ def load_form(pdf: bytes) -> Tuple[bytes, Optional[bytes]]:
         reader = PdfReader(BytesIO(result))
 
     renamed = rename_undecodable_names(result, reader)
-    if renamed is not result:
+    changed = renamed is not result
+    if changed:
         result = renamed
         reader = PdfReader(BytesIO(result))
     if result is not pdf:
         result = set_version(result, get_version(result), get_version(pdf))
 
-    return share_inline_fields(result, reader), encryption
+    shared = share_inline_fields(result, reader)
+    changed = changed or shared is not result
+    original = pdf if encryption is not None and not changed else None
+    return LoadedForm(shared, encryption, original)
 
 
 def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
