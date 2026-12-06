@@ -910,22 +910,27 @@ def get_required_version(pdf: bytes) -> str | None:
         return None
 
 
-def get_kept_version(pdf: bytes, with_form: bool = False) -> str | None:
+def get_kept_version(
+    pdf: bytes, with_form: bool = False, with_title: bool = False
+) -> str | None:
     """
     Gets the lowest PDF version for the features of a PDF that a merge keeps.
 
     `merge_two_pdfs` copies a PDF's pages, with their annotations and the
     fields of their widgets, and the fonts of its form. The merged PDF has a
     new catalog, so the rest of the catalog, such as an open action, isn't
-    kept, and neither is the title. So only the kept parts are checked
-    against the feature tables, as in `get_required_version`. The form
-    itself (1.2) counts when its fonts are kept, or with `with_form`.
+    kept. So only the kept parts are checked against the feature tables, as
+    in `get_required_version`. The form itself (1.2) counts when its fonts
+    are kept, or with `with_form`. The title (1.1) counts only with
+    `with_title`.
 
     Args:
         pdf (bytes): The PDF stream to inspect.
         with_form (bool): Whether the merged PDF gets a form anyway, such as
             the one that its `need_appearances` setting adds. Defaults to
             False.
+        with_title (bool): Whether the merged PDF keeps this PDF's title, as
+            it keeps the first input's. Defaults to False.
 
     Returns:
         str | None: The highest minimum version among the features found, or
@@ -934,8 +939,10 @@ def get_kept_version(pdf: bytes, with_form: bool = False) -> str | None:
     reader = PdfReader(BytesIO(pdf))
     fonts = get_form_fonts(reader)
     form = FEATURE_VERSIONS_BY_KEY[AcroForm] if fonts or with_form else None
+    info = get_dictionary(reader.trailer, Info)
+    title = TITLE_VERSION if with_title and info is not None and Title in info else None
     start = [reader.root_object.raw_get(Pages), *fonts.values()]
-    return get_newest_version([form, _get_features_version(start)])
+    return get_newest_version([form, title, _get_features_version(start)])
 
 
 def _get_features_version(start: list) -> str | None:

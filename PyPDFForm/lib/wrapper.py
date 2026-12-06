@@ -382,10 +382,12 @@ class PdfWrapper:
         also hide features added to the other inputs. So then each input's
         version is found the way its own `read()` finds it, but only from
         what the merge keeps of it, as `get_kept_version` describes. The
-        merged PDF uses the first input's settings, so only the first input
-        gets the steps of `read()` that can add features, such as the form
-        that `need_appearances` adds. This reads every input again, and
-        writes the first one again.
+        merged PDF uses the first input's settings and title. So only the
+        first input gets the steps of `read()` that can add features, such
+        as the form that `need_appearances` adds, and only its title counts.
+        Each input's baseline then covers only what the merge keeps of it,
+        so content that the merge drops doesn't hide later features. This
+        reads every input again, and writes the first one again.
 
         Args:
             inputs (Sequence[PdfWrapper]): The merged wrappers that aren't
@@ -409,6 +411,7 @@ class PdfWrapper:
             return version, baseline
 
         versions = []
+        baselines = []
         for i, (each, stream, each_version) in enumerate(
             zip(inputs, streams, recorded, strict=True)
         ):
@@ -416,15 +419,16 @@ class PdfWrapper:
                 get_kept_version(
                     each._egress(stream),  # noqa: SLF001
                     getattr(each, "need_appearances"),
+                    with_title=True,
                 )
                 if i == 0
                 else get_kept_version(stream)
             )
-            covered = get_newest_version(
-                [each._baseline_version, get_catalog_version(stream)]  # noqa: SLF001
-            )
+            own_baseline = each._baseline_version  # noqa: SLF001
+            covered = get_newest_version([own_baseline, get_catalog_version(stream)])
             versions.append(get_output_version(each_version, covered, kept))
-        return get_newest_version(versions), baseline
+            baselines.append(_get_older_version(kept, own_baseline))
+        return get_newest_version(versions), get_newest_version(baselines)
 
     def _register_fonts_of(
         self, other: PdfWrapper, fonts_without_metrics: Dict[str, bytes]
@@ -2455,6 +2459,22 @@ class PdfArray(list):
         else:
             pdf = first._copy()  # noqa: SLF001
         return MergeResult(pdf, renamed.names)
+
+
+def _get_older_version(version: str | None, other: str | None) -> str | None:
+    """
+    Gets the older of two PDF versions.
+
+    Args:
+        version (str | None): A version, or None when nothing needs one.
+        other (str | None): Another version, or None when nothing needs one.
+
+    Returns:
+        str | None: The older version, or None when either is None.
+    """
+    if version is None or other is None:
+        return None
+    return other if get_newest_version([version, other]) == version else version
 
 
 def _describe_by_input(names: List[List[str]]) -> str:

@@ -724,6 +724,33 @@ def test_merge_skips_open_action_it_drops():
     assert merged.startswith(b"%PDF-1.1")
 
 
+def test_merge_counts_first_input_title():
+    # the merged PDF keeps the first input's title (1.1), even beside a
+    # lowered second input
+    first = PdfWrapper(blank_pdf("1.0"), title="Quarterly report")
+    second = PdfWrapper(blank_pdf("1.0")).annotate(
+        [Annotations.SquigglyAnnotation(1, 10, 10)]
+    )
+    second.change_version("1.0")
+
+    merged = PdfArray([first, second]).merge().pdf
+    assert merged.title == "Quarterly report"
+    assert merged.read().startswith(b"%PDF-1.1")
+
+
+def test_merged_baseline_skips_content_it_drops():
+    # the first input's open action (1.3) set its baseline, but the merged
+    # PDF drops it, so a field added later (1.2) still raises the version
+    first = PdfWrapper(blank_pdf("1.1"))
+    first.on_open_javascript = "app.alert(1);"
+    first.change_version("1.1")
+    merged = PdfArray([first, PdfWrapper(blank_pdf("1.1"))]).merge().pdf
+    assert merged.read().startswith(b"%PDF-1.1")
+
+    merged.bulk_create_fields([Fields.TextField("name", 1, 50, 50)])
+    assert merged.read().startswith(b"%PDF-1.2")
+
+
 def test_merged_version_raised_for_added_feature():
     merged = (
         PdfArray([PdfWrapper(blank_pdf("1.1")), PdfWrapper(blank_pdf("1.1"))])
