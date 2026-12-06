@@ -2,6 +2,7 @@
 
 import copy
 import gc
+import operator
 import threading
 import time
 import weakref
@@ -15,6 +16,7 @@ from PyPDFForm.lib.utils import PageSplitter
 from tests.support.builders import (
     build_cross_page_form,
     build_numbered_form,
+    with_indirect_title,
     with_unreadable_catalog_version,
 )
 from tests.support.checks import (
@@ -327,3 +329,86 @@ def test_pages_lists_of_same_pdf_build_page_once(monkeypatch):
     assert builds == [0]
     assert len(taken) == 4
     assert all(each == taken[0] for each in taken)
+
+
+def test_pages_read_title_stored_as_object():
+    pdf = PdfWrapper(with_indirect_title(build_numbered_form(2, title="Numbered")))
+
+    assert pdf.title == "Numbered"
+    assert pdf.pages[0].title == "Numbered"
+
+
+def test_pages_build_themselves_when_list_is_read_directly(monkeypatch):
+    builds = record_page_builds(monkeypatch)
+    pages = PdfWrapper(build_numbered_form(3)).pages
+
+    # the list's own code copies its items without taking them
+    copied = operator.concat([], pages)
+    also_copied = list.copy(pages)
+    assert builds == []
+    assert [type(page) for page in copied] == [PdfWrapper] * 3
+
+    assert copied[1].widgets.keys() == {"field_2"}
+    assert builds == [1]
+    assert also_copied[1] is copied[1] is pages[1]
+    assert builds == [1]
+
+
+def test_pages_raise_when_page_read_directly_is_used():
+    with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
+        # page 1 resets a field on page 2
+        pdf.pages[0].Annots[7].A = Dictionary(
+            S=Name.ResetForm, Fields=[pdf.Root.AcroForm.Fields[2]]
+        )
+        stream = BytesIO()
+        pdf.save(stream)
+
+    page = operator.concat([], PdfWrapper(stream.getvalue()).pages)[0]
+
+    # using it again raises again
+    for _ in range(2):
+        with pytest.raises(UnsupportedFeatureError, match="^Cannot copy page 1:"):
+            page.read()
+
+
+def test_pages_change_and_copy_page_read_directly():
+    stream = build_numbered_form(3)
+    first, second, third = operator.concat([], PdfWrapper(stream).pages)
+
+    # each is built first, so it changes or copies like a built page
+    first.need_appearances = True
+    del second.use_full_widget_name
+    copied = copy.deepcopy(third)
+
+    assert first.need_appearances is True
+    assert first.widgets.keys() == {"field_1"}
+    assert getattr(second, "use_full_widget_name", None) is None
+    assert copied.widgets.keys() == {"field_3"}
+
+
+def test_pages_missing_attribute():
+    with pytest.raises(
+        AttributeError, match="^'PdfWrapper' object has no attribute 'missing'$"
+    ):
+        PdfWrapper().missing  # type: ignore # noqa: B018 # pylint: disable=E1101,W0104
+    assert getattr(PdfWrapper(build_numbered_form(1)).pages[0], "missing", 1) == 1
+
+
+def test_pages_slice_uses_length_after_reading_bounds():
+    class Shrinking:
+        # removes the last item when it is read, then reads as 0
+        def __init__(self, items):
+            super().__init__()
+            self.items = items
+
+        def __index__(self):
+            self.items.pop()
+            return 0
+
+    items = [0, 1, 2]
+    pages = PdfWrapper(build_numbered_form(3)).pages
+
+    # like a list, which reads the bounds before the length
+    assert items[Shrinking(items) : 3] == [0, 1]
+    merged = pages[Shrinking(pages) : 3]  # type: ignore
+    assert merged.widgets.keys() == {"field_1", "field_2"}

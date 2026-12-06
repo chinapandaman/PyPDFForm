@@ -433,6 +433,13 @@ def build_numbered_form(page_count, title=None):
         return save(pdf)
 
 
+def with_indirect_title(stream):
+    # the document info's /Title is a separate object that it refers to
+    with Pdf.open(BytesIO(stream)) as pdf:
+        pdf.docinfo.Title = pdf.make_indirect(pdf.docinfo.Title)
+        return save(pdf)
+
+
 def build_cross_page_form(page_action=True):
     pdf = Pdf.new()
     for _ in range(3):

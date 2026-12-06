@@ -95,9 +95,11 @@ def read_title(reader: PdfReader) -> str | None:
         reader (PdfReader): The PDF.
 
     Returns:
-        str | None: The document title, or None when no title is present.
+        str | None: The document title, or None when no title is present. A
+            title stored as another object is read as the text it refers to.
     """
-    return (reader.metadata or {}).get(Title)
+    title = (reader.metadata or {}).get(Title)
+    return str(title) if title is not None else None
 
 
 def get_on_open_javascript(pdf: bytes) -> str | None:

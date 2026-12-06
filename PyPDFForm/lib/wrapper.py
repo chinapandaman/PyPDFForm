@@ -24,11 +24,10 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from copy import copy, deepcopy
 from dataclasses import asdict
-from functools import lru_cache, wraps
+from functools import lru_cache
 from io import StringIO
-from operator import index as to_index
 from os import PathLike
-from threading import Lock
+from threading import Lock, get_ident
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -291,6 +290,57 @@ class PdfWrapper:
 
         self._init_helper()
 
+    def __getattr__(self, name: str) -> Any:
+        """
+        Builds a page of `pages` the first time it is used, then gets the attribute.
+
+        Python calls this only for an attribute that the object doesn't have.
+        A page of `pages` that isn't built yet has none of its own, so using
+        it in any way builds it first.
+
+        Args:
+            name (str): The name of the attribute.
+
+        Returns:
+            Any: The attribute of the built page.
+
+        Raises:
+            AttributeError: If the object isn't a page waiting to be built, or
+                the built page doesn't have the attribute either.
+            UnsupportedFeatureError: If the page can't be extracted, as
+                `pages` describes.
+        """
+
+        if not _build_if_pending(self):
+            msg = f"'{type(self).__name__}' object has no attribute '{name}'"
+            raise AttributeError(msg, name=name, obj=self)
+        return getattr(self, name)
+
+    def __delattr__(self, name: str) -> None:
+        """
+        Deletes an attribute, building a page of `pages` first.
+
+        Args:
+            name (str): The name of the attribute.
+        """
+
+        _build_if_pending(self)
+        super().__delattr__(name)
+
+    def __reduce_ex__(self, protocol: Any) -> Any:
+        """
+        Builds a page of `pages` before it is copied or pickled.
+
+        Args:
+            protocol (Any): The pickle protocol.
+
+        Returns:
+            Any: What any object returns.
+        """
+
+        _build_if_pending(self)
+        return super().__reduce_ex__(protocol)
+
     def __setattr__(self, name: str, value: Any) -> None:
         """
         Sets an attribute, checking the user parameters that are assigned.
@@ -313,6 +363,8 @@ class PdfWrapper:
                 wrong type, such as `"no"` for `need_appearances`. It is also
                 a `TypeError`.
         """
+        # a page of `pages` is built before it changes
+        _build_if_pending(self)
         if name in self.USER_PARAM_RULES and name != "title":
             value = self.USER_PARAM_RULES[name].check(
                 value, f"PdfWrapper option '{name}'"
@@ -925,8 +977,8 @@ class PdfWrapper:
         needs beyond its version, such as AES-256 encryption.
 
         The PDF is read once, when the list is returned, and each page is built
-        the first time it is taken from the list, so taking one page doesn't
-        build the others. The list keeps the PDF and the settings of this
+        the first time it is taken from the list or used, so taking one page
+        doesn't build the others. The list keeps the PDF and the settings of this
         wrapper as they are now, so later changes to this wrapper don't change
         its pages. Get the list again to see them.
 
@@ -975,7 +1027,7 @@ class PdfWrapper:
         font_resources = dict(self._font_resources)
         font_register_events = list(self._font_register_events)
 
-        def build(index: int) -> PdfWrapper:
+        def build(page: PdfWrapper, index: int) -> None:
             # so lists of the same PDF in other threads don't build it too
             with built.lock:
                 if index not in built.streams:
@@ -987,8 +1039,11 @@ class PdfWrapper:
                             error.args = (error.full_name_message,)
                         raise
             each = built.streams[index]
+            # on the page object that the list already has, as creating it would
             # the stored stream's header may be a PDF writer's default
-            page = page_class(set_version(each, get_version(each), version), **params)
+            page_class.__init__(
+                page, set_version(each, get_version(each), version), **params
+            )
             # so features that operations added still raise the page's version
             page._baseline_version = baseline_version  # noqa: SLF001 # pylint: disable=W0212
             page._encryption = encryption  # noqa: SLF001 # pylint: disable=W0212
@@ -1009,9 +1064,14 @@ class PdfWrapper:
                     if name in kept
                 },
             )
-            return page
 
-        return PdfArray._of_pages(splitter.page_count, build)  # type: ignore # noqa: SLF001 # pylint: disable=W0212
+        lock = Lock()
+        result = []
+        for index in range(splitter.page_count):
+            page = page_class.__new__(page_class)
+            vars(page)[_PENDING_PAGE] = _PendingPage(build, index, lock)
+            result.append(page)
+        return PdfArray(result)
 
     @property
     def on_open_javascript(self) -> str | None:
@@ -2309,10 +2369,6 @@ class MergeResult(NamedTuple):
     names: List[dict]
 
 
-# the place of a page of `PdfWrapper.pages` that isn't built yet
-_PENDING = object()
-
-
 class _BuiltPages:
     """
     The single-page PDFs built so far from one PDF, shared by its page lists.
@@ -2332,29 +2388,100 @@ class _BuiltPages:
 # held while getting `_BuiltPages` from the cache, so threads share one
 _BUILT_PAGES_LOCK = Lock()
 
+# the attribute that marks a page of `PdfWrapper.pages` that isn't built yet
+_PENDING_PAGE = "_pending_page"
 
-class _PageLoader:
+
+class _PendingPage:
     """
-    Builds the pages of a `PdfArray` from `PdfWrapper.pages` when they are used.
+    Builds a page of `PdfWrapper.pages` the first time it is used.
+
+    `pages` puts a page object for every page in its list, with this in the
+    object's attributes. Building runs the page class's `__init__` on that
+    object, so code that gets the object in any way, such as
+    `operator.concat([], pdf.pages)`, gets the page.
 
     Attributes:
-        build (Callable[[int], PdfWrapper]): Builds the page at an index.
-        lock (Lock): Makes threads that take the same page build it once.
-        remaining (int): The number of pages not built yet.
+        build_page (Callable[[PdfWrapper, int], None]): Builds a page object
+            for the page at an index.
+        index (int): The page's index.
+        lock (Lock): Shared by the pages of one list, so a page is built once
+            and one page is built at a time.
+        builder (int | None): The thread that is building the page, if any.
     """
 
-    def __init__(self, build: Callable[[int], PdfWrapper], count: int) -> None:
+    def __init__(
+        self,
+        build_page: Callable[[PdfWrapper, int], None],
+        index: int,
+        lock: Lock,
+    ) -> None:
         """
-        Starts with no page built.
+        Marks a page that isn't built yet.
 
         Args:
-            build (Callable[[int], PdfWrapper]): Builds the page at an index.
-            count (int): The number of pages.
+            build_page (Callable[[PdfWrapper, int], None]): Builds a page
+                object for the page at an index.
+            index (int): The page's index.
+            lock (Lock): Shared by the pages of one list.
         """
         super().__init__()
-        self.build = build
-        self.lock = Lock()
-        self.remaining = count
+        self.build_page = build_page
+        self.index = index
+        self.lock = lock
+        self.builder: int | None = None
+
+    def build(self, page: PdfWrapper) -> bool:
+        """
+        Builds the page, unless another thread has built it.
+
+        If building raises, the page is left as it was, so using it again
+        raises again.
+
+        Args:
+            page (PdfWrapper): The page object.
+
+        Returns:
+            bool: False while this thread is building the page, so an
+                attribute that `__init__` hasn't set yet is missing as usual,
+                and True once the page is built.
+        """
+        if self.builder == get_ident():
+            return False
+        with self.lock:
+            if vars(page).get(_PENDING_PAGE) is not self:
+                return True
+            self.builder = get_ident()
+            try:
+                self.build_page(page, self.index)
+            except BaseException:
+                vars(page).clear()
+                vars(page)[_PENDING_PAGE] = self
+                raise
+            finally:
+                self.builder = None
+            del vars(page)[_PENDING_PAGE]
+        return True
+
+
+def _build_if_pending(item: object) -> bool:
+    """
+    Builds a page of `PdfWrapper.pages` if it isn't built yet.
+
+    Args:
+        item (object): Any object, such as an item of a `PdfArray`.
+
+    Returns:
+        bool: Whether it was a page that is built now.
+
+    Raises:
+        UnsupportedFeatureError: If the page can't be extracted, as
+            `PdfWrapper.pages` describes.
+    """
+    if not isinstance(item, PdfWrapper):
+        return False
+    pending = vars(item).get(_PENDING_PAGE)
+    return pending is not None and pending.build(item)
 
 
 class PdfArray(list):
@@ -2366,168 +2493,47 @@ class PdfArray(list):
     None, and if it has one item, that item. For non-slice indexing, it
     behaves like a standard list.
 
-    The list that `PdfWrapper.pages` returns builds each page the first time
-    it is used. Taking a page or a slice, looping, and `in` build only the
-    pages they reach. Every other list operation, such as `+`, `==`, or
-    `append`, builds every page first, and then works as it does for any list.
+    The list that `PdfWrapper.pages` returns has a page object for every page,
+    and each page is built the first time it is used. Taking a page or a
+    slice, and looping, build the pages they reach right away, so an error
+    that a page raises comes then.
     """
-
-    _loader: _PageLoader | None = None
-
-    @classmethod
-    def _of_pages(cls, count: int, build: Callable[[int], PdfWrapper]) -> PdfArray:
-        """
-        Creates a list of pages that are built when they are first used.
-
-        Args:
-            count (int): The number of pages.
-            build (Callable[[int], PdfWrapper]): Builds the page at an index.
-
-        Returns:
-            PdfArray: The list, with no page built.
-        """
-
-        result = cls([_PENDING] * count)
-        if count:
-            result._loader = _PageLoader(build, count)
-        return result
-
-    def _load(self, position: int) -> Any:
-        """
-        Gets the item at a position, building it if it is a page not built yet.
-
-        Once every page is built, the list no longer keeps what builds them,
-        such as the PDF that `PdfWrapper.pages` read.
-
-        Args:
-            position (int): The item's position, 0 or more.
-
-        Returns:
-            Any: The item.
-        """
-
-        item = list.__getitem__(self, position)
-        loader = self._loader
-        if loader is None or item is not _PENDING:
-            return item
-        with loader.lock:
-            item = list.__getitem__(self, position)
-            if item is _PENDING:
-                item = loader.build(position)
-                list.__setitem__(self, position, item)
-                loader.remaining -= 1
-                if not loader.remaining:
-                    del self._loader
-        return item
-
-    def _load_all(self) -> None:
-        """Builds every page that isn't built yet."""
-
-        position = 0
-        while self._loader is not None and position < len(self):
-            self._load(position)
-            position += 1
 
     def __iter__(self) -> Iterator[Any]:
         """
-        Iterates over the items, building each page as it is reached.
+        Iterates over the items as a list does, building each page as it is reached.
 
         Returns:
             Iterator[Any]: The items in order.
         """
 
-        if self._loader is None:
-            return super().__iter__()
-        return self._iterate_forward()
+        return self._building(super().__iter__())
 
     def __reversed__(self) -> Iterator[Any]:
         """
-        Iterates over the items backwards, building each page as it is reached.
+        Iterates over the items backwards as a list does, building each page as it is reached.
 
         Returns:
             Iterator[Any]: The items in reverse order.
         """
 
-        if self._loader is None:
-            return super().__reversed__()
-        return self._iterate_backward(len(self) - 1)
+        return self._building(super().__reversed__())
 
-    def _iterate_forward(self) -> Iterator[Any]:
+    @staticmethod
+    def _building(items: Iterator[Any]) -> Iterator[Any]:
         """
-        Yields the items in order, building each page as it is reached.
+        Yields items, building each page before it is yielded.
 
-        Like a list's iterator, it checks the length at each step, so it also
-        yields items added while it runs.
+        Args:
+            items (Iterator[Any]): The list's own iterator.
 
         Yields:
             Any: Each item.
         """
 
-        position = 0
-        while position < len(self):
-            yield self._load(position)
-            position += 1
-
-    def _iterate_backward(self, start: int) -> Iterator[Any]:
-        """
-        Yields the items backwards, building each page as it is reached.
-
-        Like a list's reversed iterator, it starts at the last position the
-        list had when it was made, and stops at a position the list no longer
-        has.
-
-        Args:
-            start (int): The last position when the iterator was made.
-
-        Yields:
-            Any: Each item.
-        """
-
-        for position in range(start, -1, -1):
-            if position >= len(self):
-                return
-            yield self._load(position)
-
-    def __contains__(self, value: object) -> bool:
-        """
-        Checks whether the list has an item, building pages until it is found.
-
-        Args:
-            value (object): The item to look for.
-
-        Returns:
-            bool: Whether an item is `value` or equal to it.
-        """
-
-        return any(item is value or item == value for item in self)
-
-    def __radd__(self, other: Any) -> Any:
-        """
-        Builds every page before a list is added to this one, as in `[a] + pages`.
-
-        Args:
-            other (Any): The list on the left.
-
-        Returns:
-            Any: NotImplemented, so the list on the left adds this one as usual.
-        """
-
-        self._load_all()
-        return NotImplemented
-
-    def __reduce_ex__(self, protocol: Any) -> Any:
-        """
-        Builds every page before the list is copied or pickled.
-
-        Args:
-            protocol (Any): The pickle protocol.
-
-        Returns:
-            Any: What a list returns, so a copy is a list of the built pages.
-        """
-
-        self._load_all()
-        return super().__reduce_ex__(protocol)
+        for item in items:
+            _build_if_pending(item)
+            yield item
 
     def __getitem__(self, key: Any) -> list | Any:
         """
@@ -2555,23 +2561,18 @@ class PdfArray(list):
                 taken can't be extracted, as `PdfWrapper.pages` describes.
         """
 
-        # each bound or index is read once, so the page that it chooses is
-        # the page that is built
+        # the list chooses the items, so it reads each index once
         if isinstance(key, slice):
-            wrappers = [self._load(each) for each in range(*key.indices(len(self)))]
+            wrappers = super().__getitem__(key)
+            for each in wrappers:
+                _build_if_pending(each)
             if len(wrappers) > 1:
                 merged = PdfArray(wrappers)._merge(widgets_only=True)  # noqa: SLF001
                 return merged.pdf
             return wrappers[0] if wrappers else None
-        if not hasattr(type(key), "__index__"):
-            # the list's own error
-            return super().__getitem__(key)
-        position = to_index(key)
-        # the list's own errors, such as an index out of range
-        item = super().__getitem__(position)
-        if item is not _PENDING:
-            return item
-        return self._load(position + len(self) if position < 0 else position)
+        item = super().__getitem__(key)
+        _build_if_pending(item)
+        return item
 
     def merge(self, *, fail_on_duplicate_names: bool = False) -> MergeResult:
         """
@@ -2747,64 +2748,6 @@ class PdfArray(list):
         else:
             pdf = first._copy()  # noqa: SLF001
         return MergeResult(pdf, renamed.names)
-
-
-def _build_pages_first(name: str) -> Callable[..., Any]:
-    """
-    Makes a `PdfArray` method that builds every page, then does what a list does.
-
-    The pages of a `PdfArray` given to the method are built too, since a list
-    reads another list's items directly, as for `pages == other_pages`.
-
-    Args:
-        name (str): The name of the list method, such as `append`.
-
-    Returns:
-        Callable[..., Any]: The method.
-    """
-
-    method = getattr(list, name)
-
-    @wraps(method)
-    def build_pages_first(self: PdfArray, *args: Any, **kwargs: Any) -> Any:
-        for each in (self, *args):
-            if isinstance(each, PdfArray):
-                each._load_all()  # type: ignore # noqa: SLF001 # pylint: disable=W0212
-        return method(self, *args, **kwargs)
-
-    return build_pages_first
-
-
-# list methods that use every item, or that move items, so their pages are built
-# first; taking items, looping, and `in` build only the pages they reach
-for _name in (
-    "__add__",
-    "__delitem__",
-    "__eq__",
-    "__ge__",
-    "__gt__",
-    "__iadd__",
-    "__imul__",
-    "__le__",
-    "__lt__",
-    "__mul__",
-    "__ne__",
-    "__repr__",
-    "__rmul__",
-    "__setitem__",
-    "append",
-    "clear",
-    "copy",
-    "count",
-    "extend",
-    "index",
-    "insert",
-    "pop",
-    "remove",
-    "reverse",
-    "sort",
-):
-    setattr(PdfArray, _name, _build_pages_first(_name))
 
 
 def _describe_by_input(names: List[List[str]]) -> str:
