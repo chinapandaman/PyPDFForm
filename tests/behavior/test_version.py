@@ -557,6 +557,78 @@ def test_catalog_version_keeps_header_of_document_without_new_features():
     assert obj.pages[0].read().startswith(b"%PDF-1.4")
 
 
+@pytest.mark.parametrize(
+    "versions", [("1.4", "2.0"), ("2.0", "1.4")], ids=["newest-last", "newest-first"]
+)
+def test_merge_takes_newest_version(versions):
+    # the merged PDF has every input's content, so it needs every input's version
+    merged = PdfArray([PdfWrapper(blank_pdf(each)) for each in versions]).merge().pdf
+
+    assert merged.version == "2.0"
+    assert merged.read().startswith(b"%PDF-2.0")
+
+
+def test_merge_takes_version_raised_for_added_feature():
+    # the comb field raises the first input from 1.1 to 1.5, in its own read()
+    # and in the merged PDF
+    raised = PdfWrapper(blank_pdf("1.1")).bulk_create_fields(
+        [Fields.TextField("name", 1, 50, 50, max_length=4, comb=True)]
+    )
+    merged = PdfArray([raised, PdfWrapper(blank_pdf("1.4"))]).merge().pdf
+
+    assert merged.read().startswith(b"%PDF-1.5")
+
+
+def test_merge_takes_catalog_version():
+    # the merged PDF doesn't keep the inputs' catalogs, so the override moves
+    # to its header, as for pages
+    merged = (
+        PdfArray(
+            [
+                PdfWrapper(pdf_with_catalog_version("1.1", NameObject("/1.6"))),
+                PdfWrapper(blank_pdf("1.4")),
+            ]
+        )
+        .merge()
+        .pdf
+    )
+
+    output = merged.read()
+    assert output.startswith(b"%PDF-1.6")
+    assert "/Version" not in PdfReader(BytesIO(output)).root_object
+
+
+def test_merge_keeps_version_that_understates_content(pdf_samples):
+    # the first input declares 1.0 but has an AcroForm and constant opacity
+    # (1.4); its own read() keeps 1.0, and so does the merged PDF
+    merged = (
+        PdfArray(
+            [
+                PdfWrapper(os.path.join(pdf_samples, "versions", "1.0.pdf")),
+                PdfWrapper(blank_pdf("1.0")),
+            ]
+        )
+        .merge()
+        .pdf
+    )
+
+    assert merged.read().startswith(b"%PDF-1.0")
+
+
+def test_merged_version_raised_for_added_feature():
+    merged = (
+        PdfArray([PdfWrapper(blank_pdf("1.1")), PdfWrapper(blank_pdf("1.1"))])
+        .merge()
+        .pdf
+    )
+    assert merged.read().startswith(b"%PDF-1.1")
+
+    merged.bulk_create_fields(
+        [Fields.TextField("name", 1, 50, 50, max_length=4, comb=True)]
+    )
+    assert merged.read().startswith(b"%PDF-1.5")
+
+
 def test_version_leaves_failing_comb_change_to_read(template_stream):
     stream = with_parent_cycle(template_stream, "test")
     # below 1.5, the version getter previews queued comb changes

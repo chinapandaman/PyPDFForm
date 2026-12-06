@@ -322,12 +322,15 @@ class PdfWrapper:
         stream: bytes,
         fonts_without_metrics: Dict[str, bytes],
         encryption: bytes | None,
+        version: str | None,
     ) -> PdfWrapper:
         """
         Creates a wrapper of a merged PDF whose content starts with this wrapper's.
 
         The new wrapper uses this wrapper's user parameters and inherits its
-        registered custom fonts, as `_register_fonts_of` describes.
+        registered custom fonts, as `_register_fonts_of` describes. Its PDF
+        version is `version`, and later operations raise it for newer
+        features that they add, as for a template.
 
         Args:
             stream (bytes): The merged PDF.
@@ -336,6 +339,9 @@ class PdfWrapper:
                 its resource name.
             encryption (bytes | None): The encryption that `read()` encrypts
                 the merged PDF with, as `get_encryption` gives it, or None.
+            version (str | None): The merged PDF's version, as
+                `_get_merged_version` gives it. None keeps the header that
+                pypdf wrote.
 
         Returns:
             PdfWrapper: The new wrapper.
@@ -343,7 +349,8 @@ class PdfWrapper:
 
         # user params are based on the first object
         result = self.__class__(
-            stream,
+            # pypdf writes its default header, %PDF-1.3
+            set_version(stream, get_version(stream), version),
             **{each[0]: getattr(self, each[0], each[1]) for each in self.USER_PARAMS},
         )
         result._encryption = encryption  # noqa: SLF001 # pylint: disable=W0212
@@ -812,7 +819,8 @@ class PdfWrapper:
         shared with other pages keeps only its widgets on the page. A page keeps
         the fonts that its fields use and the registered fonts, which are
         registered again on its wrapper, and is encrypted the way this wrapper
-        is.
+        is. It also keeps the catalog's `/Extensions`, which lists what the PDF
+        needs beyond its version, such as AES-256 encryption.
 
         Returns:
             Sequence[PdfWrapper]: A list of `PdfWrapper` objects, one for each page in the PDF.
@@ -2247,7 +2255,11 @@ class PdfArray(list):
         Empty wrappers are skipped. The result uses the user parameters and
         the names of the registered fonts of the first wrapper that isn't
         empty, and is encrypted the way the first encrypted wrapper is, as
-        `read()` describes. Merging two or more wrappers that aren't empty can
+        `read()` describes. Its PDF version is the newest of the wrappers'
+        versions, and later operations still raise it for newer features they
+        add. It keeps the `/Extensions` that the wrappers' catalogs list: for
+        each developer, such as Adobe, the highest level of any wrapper.
+        Merging two or more wrappers that aren't empty can
         drop fields without a widget on a page, such as a root field without
         one. An empty
         list gives an empty wrapper, and a list with one wrapper that isn't
@@ -2363,13 +2375,54 @@ class PdfArray(list):
                 None,
             )
             pdf = first._from_merged(  # noqa: SLF001
-                merge_pdfs(merged), fonts_without_metrics, encryption
+                merge_pdfs(merged),
+                fonts_without_metrics,
+                encryption,
+                _get_merged_version(
+                    [read[i] for i in filled], [streams[i] for i in filled]
+                ),
             )
         elif filled and read[filled[0]] is not first:
             pdf = read[filled[0]]  # the copy, already independent
         else:
             pdf = first._copy()  # noqa: SLF001
         return MergeResult(pdf, renamed.names)
+
+
+def _get_merged_version(
+    wrappers: Sequence[PdfWrapper], streams: Sequence[bytes]
+) -> str | None:
+    """
+    Gets the PDF version of a merged PDF, which is the newest of its inputs.
+
+    The merged PDF has the content of every input, so it needs every input's
+    version. An input's version is the one its own `read()` would write,
+    including a raise for newer features that operations added. A catalog
+    `/Version` that is newer counts too, since the merged PDF doesn't keep the
+    inputs' catalogs, as for `pages`.
+
+    Args:
+        wrappers (Sequence[PdfWrapper]): The inputs that aren't empty.
+        streams (Sequence[bytes]): The PDF of each input, as `_read()`
+            gives it.
+
+    Returns:
+        str | None: The newest version, or None when no input has one.
+    """
+    # pylint: disable=W0212
+    recorded = [
+        each._recorded_version()  # type: ignore # noqa: SLF001
+        for each in wrappers
+    ]
+    versions = recorded + [get_catalog_version(each) for each in streams]
+    # operations never raise a version past NEWEST_FEATURE_VERSION, so the
+    # inputs' content only needs to be checked below it
+    if can_need_newer_version(get_newest_version(versions)):
+        versions += [
+            each._choose_version(stream, version)  # type: ignore # noqa: SLF001
+            for each, stream, version in zip(wrappers, streams, recorded, strict=True)
+        ]
+    return get_newest_version(versions)
 
 
 def _describe_by_input(names: List[List[str]]) -> str:

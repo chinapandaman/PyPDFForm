@@ -20,11 +20,13 @@ from tests.support.builders import (
     build_cross_page_form,
     text_fields,
     with_encryption,
+    with_extensions,
     with_null_entry,
 )
 from tests.support.checks import (
     assert_error_category,
     describe_encryption,
+    get_extensions,
     get_retained_content,
     get_values,
 )
@@ -624,3 +626,14 @@ def test_pages_keep_encryption():
     assert [describe_encryption(page.read()) for page in pages] == [
         describe_encryption(stream)
     ] * 2
+
+
+def test_pages_keep_extensions():
+    # each page is a new PDF, which keeps the catalog's /Extensions
+    extensions = {"/ADBE": {"/BaseVersion": "/1.7", "/ExtensionLevel": 8}}
+    two_pages = PdfArray(
+        [PdfWrapper(text_fields(["a"])), PdfWrapper(text_fields(["b"]))]
+    )
+    obj = PdfWrapper(with_extensions(two_pages.merge().pdf.read(), extensions))
+
+    assert [get_extensions(page.read()) for page in obj.pages] == [extensions] * 2

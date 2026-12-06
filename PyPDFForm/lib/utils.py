@@ -54,6 +54,9 @@ from .constants import (
     AcroForm,
     Annots,
     B,
+    BaseVersion,
+    ExtensionLevel,
+    Extensions,
     Ff,
     Fields,
     Filter,
@@ -278,7 +281,8 @@ def get_page_streams(
     from it, for example through a page action, is not copied either. The
     stream does not contain the source catalog, so document-level structures
     such as the AcroForm dictionary are not copied, except for the AcroForm
-    font resources that `page_fonts` chooses, which are checked too.
+    font resources that `page_fonts` chooses, which are checked too, and the
+    developer extensions, as `_copy_extensions` describes.
 
     Args:
         pdf (bytes): The PDF as a bytes stream.
@@ -313,6 +317,7 @@ def get_page_streams(
                 del page[key]
 
         output_page = writer.add_page(page)
+        _copy_extensions([reader], writer)
         annotations = plan.clone_annotations()[index]
         if annotations:
             output_page[NameObject(Annots)] = ArrayObject(annotations)
@@ -497,6 +502,73 @@ def _copy_form_fonts(
         )
 
 
+def _copy_extensions(sources: Sequence[PdfReader], output: PdfWriter) -> None:
+    """
+    Copies the developer extensions of PDFs into an output PDF.
+
+    A catalog's `/Extensions` lists the extensions that a PDF needs on top of
+    its version, by developer prefix, such as Adobe's `/ADBE` level 8 for
+    AES-256 encryption. A PDF made of new pages has a catalog of its own, so
+    this keeps them. For each prefix, the output gets the highest entry of
+    any PDF, as `_get_extension_level` compares them. Of equal entries, it
+    gets the first PDF's.
+
+    Args:
+        sources (Sequence[PdfReader]): The PDFs.
+        output (PdfWriter): The output PDF, which has no `/Extensions`.
+    """
+    chosen: Dict[str, tuple] = {}
+    for source in sources:
+        extensions = get_dictionary(source.root_object, Extensions)
+        for prefix, entry in (extensions or {}).items():
+            entry = entry.get_object()
+            level = _get_extension_level(entry)
+            if prefix not in chosen or level > chosen[prefix][0]:
+                chosen[prefix] = (level, entry)
+
+    if chosen:
+        output.root_object[NameObject(Extensions)] = DictionaryObject(
+            {
+                NameObject(prefix): entry.clone(output)
+                for prefix, (_, entry) in chosen.items()
+            }
+        )
+
+
+def _get_extension_level(entry: Any) -> tuple:
+    """
+    Gets how high an entry of a catalog's `/Extensions` is.
+
+    An entry is a dictionary with a `/BaseVersion`, such as `/1.7`, and an
+    `/ExtensionLevel`, such as 8. PDF 2.0 also allows an array of them, which
+    is as high as its highest dictionary.
+
+    Args:
+        entry (Any): The entry, with indirect references resolved.
+
+    Returns:
+        tuple: The base version's numbers and the extension level, such as
+            `((1, 7), 8)`, which compare in order. An entry that has neither
+            gives an empty tuple, the lowest.
+    """
+    result: tuple = ()
+    for each in entry if isinstance(entry, ArrayObject) else [entry]:
+        each = each.get_object()
+        if not isinstance(each, DictionaryObject):
+            continue
+        base = get_entry(each, BaseVersion)
+        level = get_entry(each, ExtensionLevel)
+        result = max(
+            result,
+            (
+                (_version_number(base[1:]) if isinstance(base, NameObject) else None)
+                or (),
+                int(level) if isinstance(level, NumberObject) else 0,
+            ),
+        )
+    return result
+
+
 def merge_pdfs(pdf_list: list[bytes]) -> bytes:
     """
     Merges a list of PDF byte streams into a single PDF byte stream.
@@ -527,7 +599,8 @@ def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
     It handles the merging of pages from both PDFs and also attempts to preserve form field widgets from both input PDFs
     in the final merged PDF. The annotations are cloned with `clone_page_annotations`, so their page
     references point at the merged pages, and added to the output pages. The font resources of both
-    AcroForms are kept, as `_copy_form_fonts` describes.
+    AcroForms are kept, as `_copy_form_fonts` describes, and so are the developer extensions of both
+    catalogs, as `_copy_extensions` describes.
 
     Args:
         pdf (bytes): The first PDF file as a byte stream.
@@ -553,6 +626,7 @@ def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
     output = PdfWriter()
     output.append(merged_no_widgets)
     _copy_form_fonts((pdf_file, other_file), output)
+    _copy_extensions((pdf_file, other_file), output)
 
     widgets_to_copy = {}
     for offset, source in ((0, pdf_file), (len(pdf_file.pages), other_file)):

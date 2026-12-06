@@ -223,6 +223,9 @@ HIDDEN = 1 << 1
 # entries read when choosing a PDF version
 Info = "/Info"
 Version = "/Version"
+Extensions = "/Extensions"
+BaseVersion = "/BaseVersion"
+ExtensionLevel = "/ExtensionLevel"
 ToUnicode = "/ToUnicode"
 SMask = "/SMask"
 URI = "/URI"

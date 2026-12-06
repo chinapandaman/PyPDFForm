@@ -148,7 +148,7 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 
     To stop instead of renaming, use `merge(fail_on_duplicate_names=True)`. It raises an [`InvalidOperationError`](basic.md#handle-errors) that lists every duplicate name. Each input is compared with the earlier inputs as they are, before any renaming.
 
-    The inputs don't change, and [field name changes](style.md#change-field-name) that aren't committed are left out of the merged PDF. The merged PDF uses the settings of the first input that isn't empty. If an input is encrypted, the merged PDF is encrypted like the first encrypted input, with the same owner password and permissions. All inputs must either use [full names](basic.md#use-full-name-for-pdf-form-fields) or not; otherwise, an [`InvalidInputError`](basic.md#handle-errors) is raised.
+    The inputs don't change, and [field name changes](style.md#change-field-name) that aren't committed are left out of the merged PDF. The merged PDF uses the settings of the first input that isn't empty. If an input is encrypted, the merged PDF is encrypted like the first encrypted input, with the same owner password and permissions. The merged PDF gets the newest [PDF version](#change-pdf-version) of its inputs, since it has content from all of them. All inputs must either use [full names](basic.md#use-full-name-for-pdf-form-fields) or not; otherwise, an [`InvalidInputError`](basic.md#handle-errors) is raised.
 
     The merged PDF has the fonts of every form, so fields keep their fonts. If different fonts use the same name in the PDFs, such as `/F1`, the later ones get a new name, so reading a field's `font` can give another name than before. Names given with [`register_font`](font.md) are only kept for the first input that isn't empty.
 
@@ -216,4 +216,4 @@ For example, to set the version to 2.0:
     pypdfform update version sample_template.pdf -v 2.0 -o output.pdf
     ```
 
-Otherwise, the output keeps the template's PDF version, unless an operation adds something that needs a newer version. For example, adding a form field to a PDF 1.1 document makes it PDF 1.2. A version you set is kept for what the PDF already contains, and later operations can raise it again.
+Otherwise, the output keeps the template's PDF version, unless an operation adds something that needs a newer version. For example, adding a form field to a PDF 1.1 document makes it PDF 1.2. A version you set is kept for what the PDF already contains, and later operations can raise it again. A [merged PDF](#merge-multiple-pdfs) gets the newest version of its inputs, and an [extracted page](#extract-pages) keeps the version of its PDF.
