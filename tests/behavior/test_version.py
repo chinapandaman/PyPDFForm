@@ -689,6 +689,41 @@ def test_merge_with_null_acroform_beside_lowered_version(first_sets_it):
     assert (b"/NeedAppearances" in merged) == first_sets_it
 
 
+def test_merge_keeps_font_metrics_with_their_input(sample_font_stream):
+    # the lowered first input's registered font gets metrics only in its own
+    # PDF; the blank second input has no form to add them to
+    first = PdfWrapper(blank_pdf("1.1")).register_font("new_font", sample_font_stream)
+    first.need_appearances = True
+    first.change_version("1.1")
+
+    merged = PdfArray([first, PdfWrapper(blank_pdf("1.1"))]).merge().pdf
+    assert merged.read().startswith(b"%PDF-1.1")
+
+
+def test_merge_keeps_version_set_for_first_input_settings():
+    # the first input set 1.1 although need_appearances adds a form (1.2)
+    first = PdfWrapper(blank_pdf("1.1"), need_appearances=True).change_version("1.1")
+
+    merged = PdfArray([first, PdfWrapper(blank_pdf("1.1"))]).merge().pdf.read()
+    assert b"/NeedAppearances" in merged
+    assert merged.startswith(b"%PDF-1.1")
+
+
+def test_merge_skips_open_action_it_drops():
+    # the merged PDF has no open action (JavaScript, 1.3), so the first
+    # input's doesn't raise the version beside a lowered second input
+    first = PdfWrapper(blank_pdf("1.1"))
+    first.on_open_javascript = "app.alert(1);"
+    second = PdfWrapper(blank_pdf("1.1")).annotate(
+        [Annotations.SquigglyAnnotation(1, 10, 10)]
+    )
+    second.change_version("1.1")
+
+    merged = PdfArray([first, second]).merge().pdf.read()
+    assert b"/JavaScript" not in merged
+    assert merged.startswith(b"%PDF-1.1")
+
+
 def test_merged_version_raised_for_added_feature():
     merged = (
         PdfArray([PdfWrapper(blank_pdf("1.1")), PdfWrapper(blank_pdf("1.1"))])

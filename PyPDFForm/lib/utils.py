@@ -63,6 +63,7 @@ from .constants import (
     Font,
     Info,
     Length,
+    Pages,
     Parent,
     S,
     Subtype,
@@ -900,36 +901,78 @@ def get_required_version(pdf: bytes) -> str | None:
     if not pdf:
         return None
 
-    result = None
     try:
         reader = PdfReader(BytesIO(pdf))
         info = get_dictionary(reader.trailer, Info)
-        if info is not None and Title in info:
-            result = TITLE_VERSION
-
-        seen = set()
-        stack: list = [reader.trailer]
-        while stack:
-            obj = stack.pop()
-            if isinstance(obj, IndirectObject):
-                if (obj.idnum, obj.generation) in seen:
-                    continue
-                seen.add((obj.idnum, obj.generation))
-                obj = obj.get_object()
-
-            if isinstance(obj, ArrayObject):
-                stack.extend(obj)
-            elif isinstance(obj, DictionaryObject):
-                for key, value in obj.items():
-                    stack.append(value)
-                    if key not in _FEATURE_KEYS:
-                        continue
-                    result = get_newest_version(
-                        [result, _get_feature_version(key, value.get_object())]
-                    )
+        title = TITLE_VERSION if info is not None and Title in info else None
+        return get_newest_version([title, _get_features_version([reader.trailer])])
     except PyPdfError:
         return None
 
+
+def get_kept_version(pdf: bytes, with_form: bool = False) -> str | None:
+    """
+    Gets the lowest PDF version for the features of a PDF that a merge keeps.
+
+    `merge_two_pdfs` copies a PDF's pages, with their annotations and the
+    fields of their widgets, and the fonts of its form. The merged PDF has a
+    new catalog, so the rest of the catalog, such as an open action, isn't
+    kept, and neither is the title. So only the kept parts are checked
+    against the feature tables, as in `get_required_version`. The form
+    itself (1.2) counts when its fonts are kept, or with `with_form`.
+
+    Args:
+        pdf (bytes): The PDF stream to inspect.
+        with_form (bool): Whether the merged PDF gets a form anyway, such as
+            the one that its `need_appearances` setting adds. Defaults to
+            False.
+
+    Returns:
+        str | None: The highest minimum version among the features found, or
+            None when the kept parts have none of them.
+    """
+    reader = PdfReader(BytesIO(pdf))
+    fonts = get_form_fonts(reader)
+    form = FEATURE_VERSIONS_BY_KEY[AcroForm] if fonts or with_form else None
+    start = [reader.root_object.raw_get(Pages), *fonts.values()]
+    return get_newest_version([form, _get_features_version(start)])
+
+
+def _get_features_version(start: list) -> str | None:
+    """
+    Gets the lowest PDF version for the features reachable from some objects.
+
+    Every object reachable from `start` is checked against the feature tables
+    in constants, as `_get_feature_version` describes.
+
+    Args:
+        start (list): The objects to start from, such as a trailer.
+
+    Returns:
+        str | None: The highest minimum version among the features found, or
+            None when there are none.
+    """
+    result = None
+    seen = set()
+    stack = list(start)
+    while stack:
+        obj = stack.pop()
+        if isinstance(obj, IndirectObject):
+            if (obj.idnum, obj.generation) in seen:
+                continue
+            seen.add((obj.idnum, obj.generation))
+            obj = obj.get_object()
+
+        if isinstance(obj, ArrayObject):
+            stack.extend(obj)
+        elif isinstance(obj, DictionaryObject):
+            for key, value in obj.items():
+                stack.append(value)
+                if key not in _FEATURE_KEYS:
+                    continue
+                result = get_newest_version(
+                    [result, _get_feature_version(key, value.get_object())]
+                )
     return result
 
 
