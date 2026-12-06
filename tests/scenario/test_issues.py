@@ -59,8 +59,8 @@ from tests.support.builders import (
 from tests.support.checks import (
     describe_annotations,
     describe_encryption,
-    get_extensions,
     find_widget,
+    get_extensions,
     get_font_resources,
     get_name_bytes,
     get_own_fonts,

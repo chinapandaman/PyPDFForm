@@ -181,6 +181,27 @@ def with_null_acroform(stream):
         return f.getvalue()
 
 
+def with_catalog_reference(stream):
+    # adds a text annotation with a custom entry that refers to the catalog
+    reader = PdfReader(BytesIO(stream))
+    writer = PdfWriter(clone_from=reader)
+    writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
+    annotation = writer._add_object(  # type: ignore # noqa: SLF001
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Annot"),
+                NameObject("/Subtype"): NameObject("/Text"),
+                NameObject("/Rect"): ArrayObject([NumberObject(10)] * 4),
+                NameObject("/Custom"): writer.root_object.indirect_reference,
+            }
+        )
+    )
+    writer.pages[0][NameObject("/Annots")] = ArrayObject([annotation])
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
 def blank_pdf(version):
     writer = PdfWriter()
     writer.add_blank_page(width=360, height=360)

@@ -65,6 +65,7 @@ from .constants import (
     Length,
     Pages,
     Parent,
+    Root,
     S,
     Subtype,
     T,
@@ -920,7 +921,8 @@ def get_kept_version(
     fields of their widgets, and the fonts of its form. The merged PDF has a
     new catalog, so the rest of the catalog, such as an open action, isn't
     kept. So only the kept parts are checked against the feature tables, as
-    in `get_required_version`. The form itself (1.2) counts when its fonts
+    in `get_required_version`. A reference to the catalog isn't followed,
+    since the merge points it to the new catalog. The form itself (1.2) counts when its fonts
     are kept, or with `with_form`. The title (1.1) counts only with
     `with_title`.
 
@@ -942,10 +944,15 @@ def get_kept_version(
     info = get_dictionary(reader.trailer, Info)
     title = TITLE_VERSION if with_title and info is not None and Title in info else None
     start = [reader.root_object.raw_get(Pages), *fonts.values()]
-    return get_newest_version([form, title, _get_features_version(start)])
+    catalog = cast(IndirectObject, reader.trailer.raw_get(Root))
+    return get_newest_version(
+        [form, title, _get_features_version(start, skip=[catalog])]
+    )
 
 
-def _get_features_version(start: list) -> str | None:
+def _get_features_version(
+    start: list, skip: Sequence[IndirectObject] = ()
+) -> str | None:
     """
     Gets the lowest PDF version for the features reachable from some objects.
 
@@ -954,13 +961,15 @@ def _get_features_version(start: list) -> str | None:
 
     Args:
         start (list): The objects to start from, such as a trailer.
+        skip (Sequence[IndirectObject]): References not to follow. Defaults
+            to none.
 
     Returns:
         str | None: The highest minimum version among the features found, or
             None when there are none.
     """
     result = None
-    seen = set()
+    seen = {(each.idnum, each.generation) for each in skip}
     stack = list(start)
     while stack:
         obj = stack.pop()

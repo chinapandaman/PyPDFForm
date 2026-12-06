@@ -36,6 +36,7 @@ from PyPDFForm.lib.utils import (
 from tests.support.builders import (
     blank_pdf,
     pdf_with_catalog_version,
+    with_catalog_reference,
     with_null_acroform,
     with_parent_cycle,
     without_default_appearance,
@@ -713,6 +714,22 @@ def test_merge_skips_open_action_it_drops():
     # the merged PDF has no open action (JavaScript, 1.3), so the first
     # input's doesn't raise the version beside a lowered second input
     first = PdfWrapper(blank_pdf("1.1"))
+    first.on_open_javascript = "app.alert(1);"
+    second = PdfWrapper(blank_pdf("1.1")).annotate(
+        [Annotations.SquigglyAnnotation(1, 10, 10)]
+    )
+    second.change_version("1.1")
+
+    merged = PdfArray([first, second]).merge().pdf.read()
+    assert b"/JavaScript" not in merged
+    assert merged.startswith(b"%PDF-1.1")
+
+
+def test_merge_skips_catalog_that_an_annotation_refers_to():
+    # an annotation refers to the first input's catalog, whose open action
+    # (1.3) the merge drops; the merge points the reference to its own
+    # catalog, so the action doesn't count beside a lowered second input
+    first = PdfWrapper(with_catalog_reference(blank_pdf("1.1")))
     first.on_open_javascript = "app.alert(1);"
     second = PdfWrapper(blank_pdf("1.1")).annotate(
         [Annotations.SquigglyAnnotation(1, 10, 10)]
