@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import json
 import os
 import re
 from collections import Counter
@@ -408,6 +409,16 @@ def describe_catalog(stream):
             ],
             "entries": sorted(key for key in acroform if key != "/Fields"),
         }
+
+
+def get_extensions(stream):
+    # the catalog's /Extensions as plain values, with names as "/x" strings,
+    # or None when it has none
+    with Pdf.open(BytesIO(stream)) as pdf:
+        extensions = pdf.Root.get("/Extensions")
+        if extensions is None:
+            return None
+        return json.loads(extensions.to_json(dereference=True))
 
 
 def get_button(pdf):

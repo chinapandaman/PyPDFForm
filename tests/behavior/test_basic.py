@@ -28,6 +28,7 @@ from PyPDFForm.lib.egress import sync_acroform_fields
 from PyPDFForm.lib.encryption import get_encryption
 from PyPDFForm.lib.errors import name_field, translate
 from tests.support.builders import (
+    blank_pdf,
     edit_metadata,
     edit_pdf,
     group_fields,
@@ -35,6 +36,7 @@ from tests.support.builders import (
     text_fields,
     with_encryption,
     with_escaped_encrypt_key,
+    with_null_acroform,
     with_parent_cycle,
     with_signature,
     with_xmp,
@@ -589,6 +591,14 @@ def test_reject_wrapper_options(template_stream, name, value, message):
         setattr(obj, name, value)
     assert str(error.value) == expected
     assert getattr(obj, name) in (False, None)
+
+
+def test_need_appearances_with_null_acroform():
+    # a null /AcroForm counts as none, so need_appearances adds a new one
+    stream = with_null_acroform(blank_pdf("1.1"))
+
+    output = PdfWrapper(stream, need_appearances=True).read()
+    assert PdfReader(BytesIO(output)).root_object["/AcroForm"]["/NeedAppearances"]
 
 
 def test_title_none_keeps_title(template_stream):

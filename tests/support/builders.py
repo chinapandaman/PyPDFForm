@@ -13,7 +13,7 @@ from pikepdf import (
     Permissions,
     String,
 )
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
@@ -146,6 +146,41 @@ def without_identifiers(stream):
 
 
 # Versions, catalogs, and actions
+def with_extensions(stream, extensions):
+    # sets the catalog's /Extensions from plain values: a dict is a
+    # dictionary, a list an array, a string a name, and an int a number.
+    # pypdf writes it, since qpdf changes Adobe's /BaseVersion to the header's
+    def to_object(value):
+        if isinstance(value, dict):
+            return DictionaryObject(
+                {NameObject(key): to_object(each) for key, each in value.items()}
+            )
+        if isinstance(value, list):
+            return ArrayObject([to_object(each) for each in value])
+        if isinstance(value, str):
+            return NameObject(value)
+        return NumberObject(value)
+
+    reader = PdfReader(BytesIO(stream))
+    writer = PdfWriter(clone_from=reader)
+    writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
+    writer.root_object[NameObject("/Extensions")] = to_object(extensions)
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
+def with_null_acroform(stream):
+    # the catalog's /AcroForm is null, which counts as none
+    reader = PdfReader(BytesIO(stream))
+    writer = PdfWriter(clone_from=reader)
+    writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
+    writer.root_object[NameObject("/AcroForm")] = NullObject()
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
 def blank_pdf(version):
     writer = PdfWriter()
     writer.add_blank_page(width=360, height=360)
