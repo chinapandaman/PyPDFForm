@@ -253,7 +253,7 @@ class PdfWrapper:
         # the stream as loaded and the original encrypted bytes; while the
         # stream is still this one, read() returns the original bytes, which
         # a signature can cover. Not when loading changed the PDF, such as by
-        # renaming its fonts
+        # renaming its fonts. A new stream lets them go, as __setattr__ says
         self._original = (self._stream, original) if original is not None else None
         self.widgets = {}
         # use_full_widget_name as of building the widgets, since it can change
@@ -292,6 +292,12 @@ class PdfWrapper:
         A user parameter other than `title`, such as `need_appearances`, is
         checked by its rule in `USER_PARAM_RULES`, and `title` by its setter.
 
+        When a new PDF stream replaces the one the template loaded, the
+        template's original bytes are let go. `read()` only returns them
+        while the stream is the loaded one, so they would never be used
+        again. If the operation then fails, `_restore_on_failure` puts back
+        both the stream and the original bytes.
+
         Args:
             name (str): The name of the attribute.
             value (Any): The value of the attribute.
@@ -306,6 +312,10 @@ class PdfWrapper:
                 value, f"PdfWrapper option '{name}'"
             )
         super().__setattr__(name, value)
+
+        original = self.__dict__.get("_original")
+        if name == "_stream" and original is not None and value is not original[0]:
+            super().__setattr__("_original", None)
 
     def _from_merged(
         self,

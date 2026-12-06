@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 
 import base64
+import gc
 import os
+import sys
 import zlib
 from io import BytesIO
 
@@ -17,7 +19,14 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from PyPDFForm import BlankPage, Fields, PdfArray, PdfWrapper, RawElements
+from PyPDFForm import (
+    BlankPage,
+    Fields,
+    InvalidInputError,
+    PdfArray,
+    PdfWrapper,
+    RawElements,
+)
 from PyPDFForm.lib.constants import TU, Parent, V
 from PyPDFForm.lib.form_fonts import load_form
 from PyPDFForm.lib.middleware.radio import Radio
@@ -2357,6 +2366,31 @@ def test_ppf_2220_unchanged_encrypted_pdf_keeps_its_bytes():
     assert PdfWrapper(stream).read() == stream
     # merging one PDF gives a copy of it
     assert PdfArray([PdfWrapper(), PdfWrapper(stream)]).merge().pdf.read() == stream
+
+
+def test_ppf_2220_edited_wrapper_lets_go_of_original_bytes():
+    # read() can't return the original bytes once an edit changed the PDF, so
+    # the wrapper stops holding them
+    stream = with_encryption(text_fields([]))
+    wrapper = PdfWrapper(stream)
+    wrapper.title = "Edited"
+
+    # deleting the wrapper frees nothing that held the input
+    held = sys.getrefcount(stream)
+    del wrapper
+    gc.collect()
+    assert sys.getrefcount(stream) == held
+
+
+def test_ppf_2220_failed_edit_keeps_original_bytes():
+    # the font check fails after the new field is added to the PDF; the
+    # wrapper goes back to its loaded PDF and its original bytes
+    stream = with_encryption(text_fields([]))
+    wrapper = PdfWrapper(stream)
+
+    with pytest.raises(InvalidInputError):
+        wrapper.bulk_create_fields([Fields.TextField("b", 1, 100, 100, font="Missing")])
+    assert wrapper.read() == stream
 
 
 def test_ppf_2220_encrypted_output_keeps_values():
