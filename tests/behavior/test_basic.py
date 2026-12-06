@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from pikepdf import Pdf, String
 from pypdf import PdfReader
+from pypdf.errors import FileNotDecryptedError
 from typer.testing import CliRunner
 
 from PyPDFForm import (
@@ -25,12 +26,20 @@ from PyPDFForm.lib.constants import V
 from PyPDFForm.lib.deprecation import deprecation_notice
 from PyPDFForm.lib.errors import name_field, translate
 from tests.support.builders import (
+    edit_pdf,
     group_fields,
     nest_fields,
+    text_fields,
+    with_encryption,
     with_parent_cycle,
     without_default_appearance,
+    without_identifiers,
 )
-from tests.support.checks import assert_cli_error, assert_error_category
+from tests.support.checks import (
+    assert_cli_error,
+    assert_error_category,
+    describe_encryption,
+)
 
 
 def test_deprecation_warning():
@@ -646,3 +655,30 @@ def test_translated_error_can_be_pickled():
     assert isinstance(copied, (InvalidInputError, FileNotFoundError))
     assert str(copied) == "Image field 'image': x"
     assert (copied.errno, copied.filename) == (2, "a.png")
+
+
+def test_read_keeps_encryption_without_identifiers():
+    # AES-256 doesn't make its key from the file identifiers, so an encrypted
+    # PDF can do without them
+    stream = without_identifiers(with_encryption(text_fields(["a"])))
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert describe_encryption(output) == describe_encryption(stream)
+    assert PdfWrapper(output).data == {"a": "x"}
+
+
+def test_read_doesnt_encrypt_pdf_that_names_encrypt():
+    # a PDF that isn't encrypted, but has /Encrypt in its bytes
+    stream = edit_pdf(
+        text_fields(["a"]), lambda pdf: pdf.Root.__setitem__("/EncryptNote", True)
+    )
+    assert b"/Encrypt" in stream
+
+    assert describe_encryption(PdfWrapper(stream).fill({"a": "x"}).read()) is None
+
+
+def test_pdf_that_needs_password_raises_pypdf_error():
+    stream = with_encryption(text_fields(["a"]), user="user")
+
+    with pytest.raises(FileNotDecryptedError):
+        PdfWrapper(stream)

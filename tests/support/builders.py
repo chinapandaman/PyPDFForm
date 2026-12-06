@@ -3,7 +3,16 @@
 import os
 from io import BytesIO
 
-from pikepdf import Array, Dictionary, Name, ObjectStreamMode, Pdf, String
+from pikepdf import (
+    Array,
+    Dictionary,
+    Encryption,
+    Name,
+    ObjectStreamMode,
+    Pdf,
+    Permissions,
+    String,
+)
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -41,6 +50,35 @@ def get_field(pdf, name):
 
 def pdf_value(value):
     return String(value) if isinstance(value, str) else value
+
+
+def with_encryption(stream, revision=6, owner="owner", allow=None, user=""):
+    # anyone can open the PDF unless "user" is a password; by default it
+    # doesn't allow printing or copying text. Revisions before 4 use RC4, and
+    # the others AES
+    if allow is None:
+        allow = Permissions(extract=False, print_lowres=False, print_highres=False)
+    with Pdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
+        pdf.save(
+            f,
+            encryption=Encryption(
+                owner=owner,
+                user=user,
+                R=revision,
+                aes=revision >= 4,
+                metadata=revision >= 4,
+                allow=allow,
+            ),
+        )
+        return f.getvalue()
+
+
+def without_identifiers(stream):
+    # removes the /ID of the trailer, which is last, keeping the offsets of
+    # the objects
+    start = stream.rindex(b"/ID")
+    end = stream.index(b"]", start) + 1
+    return stream[:start] + b" " * (end - start) + stream[end:]
 
 
 # Versions, catalogs, and actions

@@ -65,6 +65,8 @@ REMOVED_KWARGS = {
 
 Title = "/Title"
 Root = "/Root"
+Encrypt = "/Encrypt"
+ID = "/ID"
 Annots = "/Annots"
 Annot = "/Annot"
 P = "/P"

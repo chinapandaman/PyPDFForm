@@ -65,6 +65,7 @@ from .egress import (
     sync_acroform_fields,
     write_path,
 )
+from .encryption import encrypt, get_encryption
 from .errors import (
     InvalidInputError,
     InvalidInputTypeError,
@@ -210,6 +211,7 @@ class PdfWrapper:
         isn't UTF-8, such as `/#BA#DA` in GBK, gets a plain name such as `/F1`, and
         so do the fields that use it, since writing the PDF would change its name
         and the fields would lose their font.
+        The template's encryption is kept, so that `read()` encrypts its output the same way.
         Omitting the template, or passing empty bytes or an empty stream, creates an empty
         wrapper; a missing path raises instead.
         The PDF version is read from the template's header before the `title` keyword
@@ -247,6 +249,8 @@ class PdfWrapper:
         )
         with translating(InvalidInputError, "PdfWrapper argument 'template'"):
             template_stream = fp_or_f_obj_or_stream_to_stream(template)
+        # before PDF writers remove it
+        self._encryption = get_encryption(template_stream)
         self._stream = load_form(template_stream)
         self.widgets = {}
         # use_full_widget_name as of building the widgets, since it can change
@@ -301,7 +305,10 @@ class PdfWrapper:
         super().__setattr__(name, value)
 
     def _from_merged(
-        self, stream: bytes, fonts_without_metrics: Dict[str, bytes]
+        self,
+        stream: bytes,
+        fonts_without_metrics: Dict[str, bytes],
+        encryption: bytes | None,
     ) -> PdfWrapper:
         """
         Creates a wrapper of a merged PDF whose content starts with this wrapper's.
@@ -314,6 +321,8 @@ class PdfWrapper:
             fonts_without_metrics (Dict[str, bytes]): The TTF stream of each
                 font of the merged PDF that still needs metrics in `read()`, by
                 its resource name.
+            encryption (bytes | None): The encryption that `read()` encrypts
+                the merged PDF with, as `get_encryption` gives it, or None.
 
         Returns:
             PdfWrapper: The new wrapper.
@@ -324,6 +333,7 @@ class PdfWrapper:
             stream,
             **{each[0]: getattr(self, each[0], each[1]) for each in self.USER_PARAMS},
         )
+        result._encryption = encryption  # noqa: SLF001 # pylint: disable=W0212
 
         self._register_fonts_of(result, fonts_without_metrics)
 
@@ -404,6 +414,7 @@ class PdfWrapper:
             hooks = result.widgets[key].hooks_to_trigger
             hooks[index] = (hooks[index][0], StringIO(text))
         result._full_widget_keys = self._full_widget_keys
+        result._encryption = self._encryption
         result._version = self._version
         result._baseline_version = self._baseline_version
         result._available_fonts = dict(self._available_fonts)
@@ -778,7 +789,8 @@ class PdfWrapper:
         copied: links and GoTo actions to other pages are removed, and a field
         shared with other pages keeps only its widgets on the page. A page keeps
         the fonts that its fields use and the registered fonts, which are
-        registered again on its wrapper.
+        registered again on its wrapper, and is encrypted the way this wrapper
+        is.
 
         Returns:
             Sequence[PdfWrapper]: A list of `PdfWrapper` objects, one for each page in the PDF.
@@ -816,6 +828,7 @@ class PdfWrapper:
         for page in result:
             # so features that operations added still raise the page's version
             page._baseline_version = self._baseline_version  # noqa: SLF001 # pylint: disable=W0212
+            page._encryption = self._encryption  # noqa: SLF001 # pylint: disable=W0212
 
             # a merged PDF can have fonts that the page doesn't keep
             kept = (
@@ -899,6 +912,12 @@ class PdfWrapper:
            raised when the output has a newer feature than both it and the
            content it was read or set for, such as an interactive form added to
            a PDF 1.1 document.
+        5. Encrypts the output the way the template was encrypted, as
+           `encrypt` describes, so it keeps the template's owner password and
+           permissions, such as not allowing printing. The output of a merged
+           PDF is encrypted the way its first encrypted input was. Since
+           encryption can be random, the bytes of the output can differ from
+           one read to the next, but its content doesn't.
         The wrapper's stored stream is not replaced by these final egress-only changes.
 
         Returns:
@@ -915,6 +934,8 @@ class PdfWrapper:
 
         result = self._egress(self._read())
         version = self._choose_version(result, self._recorded_version())
+        # before the version is written, since pikepdf writes its own
+        result = encrypt(result, self._encryption)
         if version:
             result = set_version(result, get_version(result), version)
         return result
@@ -2180,8 +2201,10 @@ class PdfArray(list):
 
         Empty wrappers are skipped. The result uses the user parameters and
         the names of the registered fonts of the first wrapper that isn't
-        empty. Merging two or more wrappers that aren't empty can drop fields
-        without a widget on a page, such as a root field without one. An empty
+        empty, and is encrypted the way the first encrypted wrapper is, as
+        `read()` describes. Merging two or more wrappers that aren't empty can
+        drop fields without a widget on a page, such as a root field without
+        one. An empty
         list gives an empty wrapper, and a list with one wrapper that isn't
         empty an independent copy of it.
 
@@ -2284,8 +2307,18 @@ class PdfArray(list):
                 for each, fonts in zip(read, renamed.fonts, strict=True)
                 for name, ttf_stream in each._fonts_without_metrics.items()  # noqa: SLF001
             }
+            # the first that is encrypted, so an encrypted input's permissions
+            # are kept
+            encryption = next(
+                (
+                    each._encryption  # noqa: SLF001
+                    for each in self
+                    if each._encryption is not None  # noqa: SLF001
+                ),
+                None,
+            )
             pdf = first._from_merged(  # noqa: SLF001
-                merge_pdfs(merged), fonts_without_metrics
+                merge_pdfs(merged), fonts_without_metrics, encryption
             )
         elif filled and read[filled[0]] is not first:
             pdf = read[filled[0]]  # the copy, already independent

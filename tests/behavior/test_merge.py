@@ -4,7 +4,7 @@ import os
 from io import BytesIO
 
 import pytest
-from pikepdf import Array, Dictionary, Pdf
+from pikepdf import Array, Dictionary, Pdf, Permissions
 
 from PyPDFForm import (
     InvalidInputError,
@@ -23,10 +23,15 @@ from tests.support.builders import (
     text_fields,
     under_parents,
     with_catalog_extras,
+    with_encryption,
     with_key_in_two_trees,
     with_named_targets,
 )
-from tests.support.checks import assert_error_category, get_named_targets
+from tests.support.checks import (
+    assert_error_category,
+    describe_encryption,
+    get_named_targets,
+)
 
 
 def test_merge_preserve_font_and_data(template_stream, sample_font_stream):
@@ -726,3 +731,32 @@ def test_merge_full_names_that_collide_without_keys(dotted_first):
     )
     reopened = PdfWrapper(pdf.read(), use_full_widget_name=True)
     assert reopened.data == dict(zip(["a.b", "a-1.b"], values, strict=True))
+
+
+def test_merge_keeps_first_encryption():
+    # each encrypted form has its own owner password and permissions; the
+    # merged PDF has the first one's
+    first = with_encryption(text_fields(["a"]), owner="first")
+    second = with_encryption(
+        text_fields(["b"]),
+        revision=4,
+        owner="second",
+        allow=Permissions(modify_other=False),
+    )
+
+    merged = (
+        PdfArray(
+            [PdfWrapper(text_fields(["c"])), PdfWrapper(first), PdfWrapper(second)]
+        )
+        .merge()
+        .pdf.read()
+    )
+    assert describe_encryption(merged, "first") == describe_encryption(first, "first")
+
+
+def test_merge_one_encrypted_form_keeps_encryption():
+    # with one form that isn't empty, the merged PDF is a copy of it
+    stream = with_encryption(text_fields(["a"]))
+
+    merged = PdfArray([PdfWrapper(), PdfWrapper(stream)]).merge().pdf.read()
+    assert describe_encryption(merged) == describe_encryption(stream)

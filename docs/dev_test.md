@@ -152,6 +152,8 @@ A run of the whole suite also checks that every file in `pdf_samples/expected/` 
 
 A PDF created from a blank page holds the time it was created. Pass `timestamped=True` for such a PDF. Its `/CreationDate` and `/ModDate` are then ignored, with standard zlib only the length of the bytes is compared, and it is regenerated only when the comparison fails.
 
+PyPDFForm encrypts its output when the input is encrypted, and the encrypted bytes change on every run. Pass `encrypted=True` for such a PDF. Its objects are still compared after they are decrypted, but with standard zlib only the length of the bytes is compared, and it is regenerated only when the comparison fails.
+
 The CLI reopens a PDF between commands, so a PDF made by several commands can have its objects numbered differently from the library test's expected PDF. Pass `length_only=True` with `same_as` to compare only the length of the bytes, with standard zlib.
 
 Every test that uses `expect_pdf` gets the `snapshot` marker, so `pytest -m snapshot` runs only the tests that compare with an expected PDF. `make generate-new-pdf-samples` and `make compare-pdf-diffs` run the tests marked `snapshot and not cli_test`.

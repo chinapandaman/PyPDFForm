@@ -32,6 +32,8 @@ This section covers the basic entry points for PyPDFForm's Python API and CLI, a
         PyPDFForm provides an adapter for different file interaction methods in Python, which allows you to pass your PDF form to `PdfWrapper` as a file path, an open file object, or a `bytes` file stream. File paths can be strings or path objects such as `pathlib.Path`. This file adaptation applies to all PyPDFForm APIs. You can replace file path parameters with file objects or streams throughout the documentation.
 
         A path that does not exist raises an [`InvalidInputError`](#handle-errors), which is also a `FileNotFoundError`. To start without a template, use `PdfWrapper()`.
+
+        A PDF can be encrypted so that anyone can open it, but it doesn't allow printing or copying text, for example. PyPDFForm keeps its encryption, so the PDF it writes has the same owner password and permissions. A PDF that needs a password to open isn't supported.
 === "CLI"
     To see CLI help, run:
 
