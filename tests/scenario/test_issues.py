@@ -19,8 +19,10 @@ from pypdf.generic import (
 
 from PyPDFForm import BlankPage, Fields, PdfArray, PdfWrapper, RawElements
 from PyPDFForm.lib.constants import TU, Parent, V
+from PyPDFForm.lib.form_fonts import load_form
 from PyPDFForm.lib.middleware.radio import Radio
 from PyPDFForm.lib.patterns import get_widget_key, is_unchanged
+from PyPDFForm.lib.resource_names import ContentNames
 from PyPDFForm.lib.template import get_widgets_by_page
 from tests.support.builders import (
     add_content,
@@ -2217,6 +2219,75 @@ def test_ppf_2218_renaming_keeps_own_fonts_that_annotations_share():
     # each gets a copy with the new name
     output = PdfWrapper(stream).read()
     assert get_own_fonts(output) == [(b"/F1", {b"/F1": "Courier"})] * 2
+
+
+def test_ppf_2218_renaming_only_own_fonts_skips_content(monkeypatch):
+    # only the annotation's own font needs a new name, which content streams
+    # don't use, so they aren't read
+    error = AssertionError("content streams were read")
+
+    def fail(*_args):
+        raise error
+
+    load_form.cache_clear()
+    monkeypatch.setattr(ContentNames, "read", fail)
+    stream = with_raw_names(
+        text_fields(["a"]),
+        add_free_text("/Alias1 12 Tf 0 g", {"/Alias1": "Courier"}),
+        {"/Alias1": GBK_NAME},
+    )
+
+    output = PdfWrapper(stream).read()
+    assert get_own_fonts(output) == [(b"/F1", {b"/F1": "Courier"})]
+
+
+@pytest.mark.parametrize(
+    ("order", "own_fonts", "form_fonts"),
+    [
+        (
+            "renamed-first",
+            [(b"/F1", {b"/F1": "Courier"}), (b"/F2", {b"/F2": "Times-Roman"})],
+            {"/F2": "LiberationSerif-Regular"},
+        ),
+        (
+            "renamed-last",
+            [
+                (b"/F1", {b"/F1": "Times-Roman"}),
+                (b"/Missing1", {b"/Missing1": "Courier"}),
+            ],
+            {"/F1": "LiberationSerif-Regular"},
+        ),
+    ],
+    ids=["renamed-first", "renamed-last"],
+)
+def test_ppf_2218_merge_keeps_own_fonts_of_annotations(
+    font_form, order, own_fonts, form_fonts
+):
+    # the first PDF's annotation has a font of its own whose name isn't UTF-8,
+    # which becomes /F1; the second PDF's AcroForm has a font /F1, and its
+    # annotation has another font /F1 of its own; merging renamed an /F1 in
+    # the annotation's /DA, but not in its /DR, so the /DA named no font of
+    # its own
+    renamed = PdfWrapper(
+        with_raw_names(
+            text_fields(["a"]),
+            add_free_text("/Alias1 12 Tf 0 g", {"/Alias1": "Courier"}),
+            {"/Alias1": GBK_NAME},
+        )
+    )
+    other = PdfWrapper(
+        edit_pdf(
+            font_form("Regular").read(),
+            add_free_text("/F1 12 Tf 0 g", {"/F1": "Times-Roman"}),
+        )
+    )
+    forms = [renamed, other] if order == "renamed-first" else [other, renamed]
+
+    # each annotation's own font gets the new name too; the AcroForm's fonts
+    # keep what each name was, so a viewer that only uses them sees no change
+    output = PdfArray(forms).merge().pdf.read()
+    assert get_own_fonts(output) == own_fonts
+    assert get_font_resources(output) == form_fonts
 
 
 def test_get_desc_in_schema(issue_pdf_directory):

@@ -635,12 +635,13 @@ def get_used_fonts(stream):
 
 
 def get_own_fonts(stream):
-    # for each annotation on the first page that isn't a widget: the font
-    # name that its /DA names, or None without a /DA, and the base font of
-    # each font in its own /DR; names are bytes, as viewers compare them
+    # for each annotation that isn't a widget, in page order: the font name
+    # that its /DA names, or None without a /DA, and the base font of each
+    # font in its own /DR; names are bytes, as viewers compare them
     with Pdf.open(BytesIO(stream)) as pdf:
         result = []
-        for annot in pdf.pages[0].Annots:
+        annots = [annot for page in pdf.pages for annot in page.get("/Annots", [])]
+        for annot in annots:
             if annot.Subtype == Name.Widget:
                 continue
             named = None
