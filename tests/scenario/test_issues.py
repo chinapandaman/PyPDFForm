@@ -60,6 +60,7 @@ from tests.support.checks import (
     describe_annotations,
     describe_encryption,
     find_widget,
+    get_extensions,
     get_font_resources,
     get_name_bytes,
     get_own_fonts,
@@ -2400,6 +2401,41 @@ def test_ppf_2220_encrypted_output_keeps_values():
 
     output = PdfWrapper(stream).fill({"a": "x"}).read()
     assert PdfWrapper(output).data == {"a": "x"}
+
+
+def test_ppf_2225_merging_keeps_version():
+    form = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields([Fields.TextField("a", 1, 100, 700)])
+        .change_version("1.7")
+    )
+    other = PdfWrapper(form.read())
+
+    # merging two PDF 1.7 files gave PDF 1.3
+    merged = PdfArray([form, other]).merge().pdf
+    assert merged.read().startswith(b"%PDF-1.7")
+
+    # and so did a slice of two pages, which merges them
+    two_pages = merged.change_version("2.0")
+    assert two_pages.pages[0:2].read().startswith(b"%PDF-2.0")
+
+
+def test_ppf_2225_merging_and_pages_keep_aes_256_extension():
+    # AES-256 in a PDF 1.7 file needs Adobe's extension level 8, which the
+    # catalog lists; merging and splitting into pages dropped it
+    stream = with_encryption(text_fields(["a"]), revision=6)
+    extensions = {"/ADBE": {"/BaseVersion": "/1.7", "/ExtensionLevel": 8}}
+    assert stream.startswith(b"%PDF-1.7")
+    assert get_extensions(stream) == extensions
+
+    merged = PdfArray([PdfWrapper(stream), PdfWrapper(text_fields(["b"]))]).merge()
+    output = merged.pdf.read()
+    assert output.startswith(b"%PDF-1.7")
+    assert get_extensions(output) == extensions
+    assert describe_encryption(output) == describe_encryption(stream)
+
+    page = PdfWrapper(stream).pages[0].read()
+    assert get_extensions(page) == extensions
 
 
 def test_get_desc_in_schema(issue_pdf_directory):

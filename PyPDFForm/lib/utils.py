@@ -54,6 +54,9 @@ from .constants import (
     AcroForm,
     Annots,
     B,
+    BaseVersion,
+    ExtensionLevel,
+    Extensions,
     Ff,
     Fields,
     Filter,
@@ -61,6 +64,7 @@ from .constants import (
     Info,
     Length,
     Parent,
+    Root,
     S,
     Subtype,
     T,
@@ -278,7 +282,8 @@ def get_page_streams(
     from it, for example through a page action, is not copied either. The
     stream does not contain the source catalog, so document-level structures
     such as the AcroForm dictionary are not copied, except for the AcroForm
-    font resources that `page_fonts` chooses, which are checked too.
+    font resources that `page_fonts` chooses, which are checked too, and the
+    developer extensions, as `_copy_extensions` describes.
 
     Args:
         pdf (bytes): The PDF as a bytes stream.
@@ -313,6 +318,7 @@ def get_page_streams(
                 del page[key]
 
         output_page = writer.add_page(page)
+        _copy_extensions([reader], writer)
         annotations = plan.clone_annotations()[index]
         if annotations:
             output_page[NameObject(Annots)] = ArrayObject(annotations)
@@ -497,6 +503,85 @@ def _copy_form_fonts(
         )
 
 
+def _copy_extensions(sources: Sequence[PdfReader], output: PdfWriter) -> None:
+    """
+    Copies the developer extensions of PDFs into an output PDF.
+
+    A catalog's `/Extensions` lists the extensions that a PDF needs on top of
+    its version, by developer prefix, such as Adobe's `/ADBE` level 8 for
+    AES-256 encryption. A PDF made of new pages has a catalog of its own, so
+    this keeps them.
+
+    Under a prefix, an entry is one extension's dictionary, or in PDF 2.0 an
+    array of them. Which ones the output keeps depends on their base version:
+
+    - PDF 2.0 or later: each level is a separate extension, such as ISO's
+      32003 and 24064, so every level is kept.
+    - Older versions: a higher level replaces a lower one, as Adobe's do, so
+      only the highest is kept.
+
+    Of entries for the same extension, the output keeps the highest, as
+    `_get_extension_level` compares them, and of equal ones the first PDF's.
+    A prefix that ends up with several entries, or that a PDF lists as an
+    array, gets an array.
+
+    Args:
+        sources (Sequence[PdfReader]): The PDFs.
+        output (PdfWriter): The output PDF, which has no `/Extensions`.
+    """
+    kept: Dict[str, Dict[Optional[int], tuple]] = {}
+    arrays = set()
+    for source in sources:
+        extensions = get_dictionary(source.root_object, Extensions)
+        for prefix, value in (extensions or {}).items():
+            value = value.get_object()
+            if isinstance(value, ArrayObject):
+                arrays.add(prefix)
+            entries = kept.setdefault(prefix, {})
+            for entry in value if isinstance(value, ArrayObject) else [value]:
+                entry = entry.get_object()
+                if not isinstance(entry, DictionaryObject):
+                    continue
+                level = _get_extension_level(entry)
+                # (2, 0) is PDF 2.0; all older levels are one extension
+                key = level[1] if level[0] >= (2, 0) else None
+                if key not in entries or level > entries[key][0]:
+                    entries[key] = (level, entry)
+
+    result = DictionaryObject()
+    for prefix, entries in kept.items():
+        values = [entry.clone(output) for _, entry in entries.values()]
+        if len(values) == 1 and prefix not in arrays:
+            result[NameObject(prefix)] = values[0]
+        elif values:
+            result[NameObject(prefix)] = ArrayObject(values)
+    if result:
+        output.root_object[NameObject(Extensions)] = result
+
+
+def _get_extension_level(entry: DictionaryObject) -> tuple:
+    """
+    Gets how high a developer extension is.
+
+    Args:
+        entry (DictionaryObject): The extension's dictionary, with a
+            `/BaseVersion`, such as `/1.7`, and an `/ExtensionLevel`, such
+            as 8.
+
+    Returns:
+        tuple: The base version's numbers and the extension level, such as
+            `((1, 7), 8)`, which compare in that order. A base version that
+            is missing or isn't a version gives `()`, and a missing level 0,
+            so they are the lowest.
+    """
+    base = get_entry(entry, BaseVersion)
+    level = get_entry(entry, ExtensionLevel)
+    return (
+        (_version_number(base[1:]) if isinstance(base, NameObject) else None) or (),
+        int(level) if isinstance(level, NumberObject) else 0,
+    )
+
+
 def merge_pdfs(pdf_list: list[bytes]) -> bytes:
     """
     Merges a list of PDF byte streams into a single PDF byte stream.
@@ -527,7 +612,8 @@ def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
     It handles the merging of pages from both PDFs and also attempts to preserve form field widgets from both input PDFs
     in the final merged PDF. The annotations are cloned with `clone_page_annotations`, so their page
     references point at the merged pages, and added to the output pages. The font resources of both
-    AcroForms are kept, as `_copy_form_fonts` describes.
+    AcroForms are kept, as `_copy_form_fonts` describes, and so are the developer extensions of both
+    catalogs, as `_copy_extensions` describes. The newer catalog `/Version` of the two is kept too.
 
     Args:
         pdf (bytes): The first PDF file as a byte stream.
@@ -553,6 +639,13 @@ def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
     output = PdfWriter()
     output.append(merged_no_widgets)
     _copy_form_fonts((pdf_file, other_file), output)
+    _copy_extensions((pdf_file, other_file), output)
+    # an override of an older header; the output keeps the newest one
+    version = get_newest_version(
+        [_read_catalog_version(each) for each in (pdf_file, other_file)]
+    )
+    if version is not None:
+        output.root_object[NameObject(Version)] = NameObject(f"/{version}")
 
     widgets_to_copy = {}
     for offset, source in ((0, pdf_file), (len(pdf_file.pages), other_file)):
@@ -730,6 +823,23 @@ def get_newest_version(versions: Sequence[str | None]) -> str | None:
     )
 
 
+def get_older_version(version: str | None, other: str | None) -> str | None:
+    """
+    Gets the older of two PDF versions.
+
+    Args:
+        version (str | None): A version, or None when nothing needs one.
+        other (str | None): Another version, or None when nothing needs one.
+
+    Returns:
+        str | None: The older version, or None when either is None, since
+            then nothing needs a version.
+    """
+    if version is None or other is None:
+        return None
+    return other if get_newest_version([version, other]) == version else version
+
+
 # entries whose name value is looked up in a feature table
 _FEATURE_VERSIONS_BY_NAME = {
     Subtype: FEATURE_VERSIONS_BY_SUBTYPE,
@@ -808,36 +918,128 @@ def get_required_version(pdf: bytes) -> str | None:
     if not pdf:
         return None
 
-    result = None
     try:
         reader = PdfReader(BytesIO(pdf))
         info = get_dictionary(reader.trailer, Info)
-        if info is not None and Title in info:
-            result = TITLE_VERSION
-
-        seen = set()
-        stack: list = [reader.trailer]
-        while stack:
-            obj = stack.pop()
-            if isinstance(obj, IndirectObject):
-                if (obj.idnum, obj.generation) in seen:
-                    continue
-                seen.add((obj.idnum, obj.generation))
-                obj = obj.get_object()
-
-            if isinstance(obj, ArrayObject):
-                stack.extend(obj)
-            elif isinstance(obj, DictionaryObject):
-                for key, value in obj.items():
-                    stack.append(value)
-                    if key not in _FEATURE_KEYS:
-                        continue
-                    result = get_newest_version(
-                        [result, _get_feature_version(key, value.get_object())]
-                    )
+        title = TITLE_VERSION if info is not None and Title in info else None
+        return get_newest_version([title, _get_features_version([reader.trailer])])
     except PyPdfError:
         return None
 
+
+def get_kept_versions(
+    merged: bytes, sources: Sequence[bytes], with_form: bool = False
+) -> List[Optional[str]]:
+    """
+    Gets the lowest PDF version for what a merged PDF keeps of each source.
+
+    The merged PDF has each source's pages in order. What it keeps of a
+    source is what that source's pages lead to in the merged PDF. So the scan
+    starts at those pages and never follows a page's `/Parent`, other pages,
+    or the parts that belong to the whole merged PDF: its catalog, its form,
+    and its document info. This counts what the merge kept however it was
+    copied, such as a copy of an old catalog that a page refers to. It also
+    skips what the merge dropped, such as a reference that the merge points to
+    the new catalog.
+
+    The rest is counted from the sources themselves:
+
+    - A source's form fonts, which the merged form keeps, and the form itself
+      (1.2).
+    - The first source's title, which the merged PDF keeps.
+    - The form, for the first source, with `with_form`.
+
+    Args:
+        merged (bytes): The merged PDF, made from `sources` in order.
+        sources (Sequence[bytes]): The PDFs that were merged.
+        with_form (bool): Whether the merged PDF gets a form anyway, such as
+            the one that the first source's `need_appearances` setting adds.
+            Defaults to False.
+
+    Returns:
+        List[Optional[str]]: For each source, the highest minimum version
+            among the features found, or None when there are none.
+    """
+    reader = PdfReader(BytesIO(merged))
+    stop = [cast(IndirectObject, reader.trailer.raw_get(Root))]
+    for owner, key in ((reader.root_object, AcroForm), (reader.trailer, Info)):
+        value = owner.get(key)
+        if isinstance(value, IndirectObject):
+            stop.append(value)
+    for page in reader.pages:
+        stop.append(cast(IndirectObject, page.indirect_reference))
+        parent = page.get(Parent)
+        while isinstance(parent, IndirectObject) and parent not in stop:
+            stop.append(parent)
+            parent = cast(DictionaryObject, parent.get_object()).get(Parent)
+
+    result = []
+    offset = 0
+    for i, source in enumerate(sources):
+        source_reader = PdfReader(BytesIO(source))
+        count = len(source_reader.pages)
+        pages = [
+            DictionaryObject(
+                {key: value for key, value in page.items() if key != Parent}
+            )
+            for page in reader.pages[offset : offset + count]
+        ]
+        offset += count
+
+        fonts = get_form_fonts(source_reader)
+        versions = [
+            _get_features_version(pages, skip=stop),
+            _get_features_version(list(fonts.values())),
+        ]
+        if fonts or (i == 0 and with_form):
+            versions.append(FEATURE_VERSIONS_BY_KEY[AcroForm])
+        info = get_dictionary(source_reader.trailer, Info)
+        if i == 0 and info is not None and Title in info:
+            versions.append(TITLE_VERSION)
+        result.append(get_newest_version(versions))
+
+    return result
+
+
+def _get_features_version(
+    start: list, skip: Sequence[IndirectObject] = ()
+) -> str | None:
+    """
+    Gets the lowest PDF version for the features reachable from some objects.
+
+    Every object reachable from `start` is checked against the feature tables
+    in constants, as `_get_feature_version` describes.
+
+    Args:
+        start (list): The objects to start from, such as a trailer.
+        skip (Sequence[IndirectObject]): References not to follow. Defaults
+            to none.
+
+    Returns:
+        str | None: The highest minimum version among the features found, or
+            None when there are none.
+    """
+    result = None
+    seen = {(each.idnum, each.generation) for each in skip}
+    stack = list(start)
+    while stack:
+        obj = stack.pop()
+        if isinstance(obj, IndirectObject):
+            if (obj.idnum, obj.generation) in seen:
+                continue
+            seen.add((obj.idnum, obj.generation))
+            obj = obj.get_object()
+
+        if isinstance(obj, ArrayObject):
+            stack.extend(obj)
+        elif isinstance(obj, DictionaryObject):
+            for key, value in obj.items():
+                stack.append(value)
+                if key not in _FEATURE_KEYS:
+                    continue
+                result = get_newest_version(
+                    [result, _get_feature_version(key, value.get_object())]
+                )
     return result
 
 
@@ -895,11 +1097,23 @@ def get_catalog_version(pdf: bytes) -> str | None:
         return None
 
     try:
-        value = PdfReader(BytesIO(pdf)).root_object.get(Version)
-        value = value.get_object() if value is not None else None
+        return _read_catalog_version(PdfReader(BytesIO(pdf)))
     except PyPdfError:
         return None
 
+
+def _read_catalog_version(reader: PdfReader) -> str | None:
+    """
+    Reads the PDF version that a document catalog's `/Version` declares.
+
+    Args:
+        reader (PdfReader): The PDF.
+
+    Returns:
+        str | None: The declared version, or None when the catalog has no
+            `/Version` with a supported version.
+    """
+    value = get_entry(reader.root_object, Version)
     if isinstance(value, NameObject) and value[1:] in PDF_VERSIONS:
         return value[1:]
 

@@ -13,7 +13,7 @@ from pikepdf import (
     Permissions,
     String,
 )
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
@@ -146,6 +146,83 @@ def without_identifiers(stream):
 
 
 # Versions, catalogs, and actions
+def with_extensions(stream, extensions):
+    # sets the catalog's /Extensions from plain values: a dict is a
+    # dictionary, a list an array, a string a name, and an int a number.
+    # pypdf writes it, since qpdf changes Adobe's /BaseVersion to the header's
+    def to_object(value):
+        if isinstance(value, dict):
+            return DictionaryObject(
+                {NameObject(key): to_object(each) for key, each in value.items()}
+            )
+        if isinstance(value, list):
+            return ArrayObject([to_object(each) for each in value])
+        if isinstance(value, str):
+            return NameObject(value)
+        return NumberObject(value)
+
+    reader = PdfReader(BytesIO(stream))
+    writer = PdfWriter(clone_from=reader)
+    writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
+    writer.root_object[NameObject("/Extensions")] = to_object(extensions)
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
+def with_null_acroform(stream):
+    # the catalog's /AcroForm is null, which counts as none
+    reader = PdfReader(BytesIO(stream))
+    writer = PdfWriter(clone_from=reader)
+    writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
+    writer.root_object[NameObject("/AcroForm")] = NullObject()
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
+def with_catalog_reference(stream, on_page=False):
+    # adds a custom entry that refers to the catalog, on a text annotation or
+    # on the page itself
+    reader = PdfReader(BytesIO(stream))
+    writer = PdfWriter(clone_from=reader)
+    writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
+    reference = writer.root_object.indirect_reference
+    if on_page:
+        writer.pages[0][NameObject("/Custom")] = reference
+    else:
+        annotation = writer._add_object(  # type: ignore # noqa: SLF001
+            DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/Annot"),
+                    NameObject("/Subtype"): NameObject("/Text"),
+                    NameObject("/Rect"): ArrayObject([NumberObject(10)] * 4),
+                    NameObject("/Custom"): reference,
+                }
+            )
+        )
+        writer.pages[0][NameObject("/Annots")] = ArrayObject([annotation])
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
+def with_transparent_centered_field(stream, name):
+    # centers the field and gives it a normal appearance with constant
+    # opacity (1.4), which generated appearances remove for a centered field
+    def change(pdf):
+        widget = next(each for each in pdf.pages[0].Annots if each.get("/T") == name)
+        widget.Q = 1
+        appearance = pdf.make_stream(b"/GS1 gs 0 0 10 10 re f")
+        appearance.Type = Name.XObject
+        appearance.Subtype = Name.Form
+        appearance.BBox = [0, 0, 10, 10]
+        appearance.Resources = Dictionary(ExtGState=Dictionary(GS1=Dictionary(ca=0.5)))
+        widget.AP = Dictionary(N=appearance)
+
+    return edit_pdf(stream, change)
+
+
 def blank_pdf(version):
     writer = PdfWriter()
     writer.add_blank_page(width=360, height=360)
