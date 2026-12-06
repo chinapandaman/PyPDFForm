@@ -16,9 +16,15 @@ from PyPDFForm import (
     RawElements,
 )
 from PyPDFForm.lib import wrapper
-from tests.support.builders import build_cross_page_form, with_null_entry
+from tests.support.builders import (
+    build_cross_page_form,
+    text_fields,
+    with_encryption,
+    with_null_entry,
+)
 from tests.support.checks import (
     assert_error_category,
+    describe_encryption,
     get_retained_content,
     get_values,
 )
@@ -605,3 +611,16 @@ def test_reject_blank_page_arguments(create, builtin, message):
 
     assert_error_category(error.value, InvalidInputError, builtin)
     assert str(error.value) == message
+
+
+def test_pages_keep_encryption():
+    stream = with_encryption(
+        PdfArray([PdfWrapper(text_fields(["a"])), PdfWrapper(text_fields(["b"]))])
+        .merge()
+        .pdf.read()
+    )
+
+    pages = PdfWrapper(stream).pages
+    assert [describe_encryption(page.read()) for page in pages] == [
+        describe_encryption(stream)
+    ] * 2

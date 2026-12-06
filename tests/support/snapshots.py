@@ -60,7 +60,14 @@ class ExpectPdf:
         self.mismatches = {}
 
     def __call__(
-        self, stream, path=None, *, same_as=None, timestamped=False, length_only=False
+        self,
+        stream,
+        path=None,
+        *,
+        same_as=None,
+        timestamped=False,
+        encrypted=False,
+        length_only=False,
     ):
         # the test owns and regenerates the expected PDF named after it, or path,
         # which only a PDF in docs/ needs; same_as is only compared, for
@@ -104,14 +111,17 @@ class ExpectPdf:
                 if self.standard_zlib:
                     assert len(stream) == len(expected)
             else:
-                assert_same_pdf(stream, expected, self.standard_zlib, timestamped)
+                assert_same_pdf(
+                    stream, expected, self.standard_zlib, timestamped, encrypted
+                )
         except Exception:
             if same_as is not None:
                 self.mismatches[expected_path] = stream
             raise
 
-        if timestamped and same_as is None:
-            # a timestamped PDF is regenerated only when it changed
+        if (timestamped or encrypted) and same_as is None:
+            # a timestamped or encrypted PDF is regenerated only when it
+            # changed
             del self.outputs[expected_path]
 
 

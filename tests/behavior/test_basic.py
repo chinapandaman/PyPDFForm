@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from pikepdf import Pdf, String
 from pypdf import PdfReader
+from pypdf.errors import FileNotDecryptedError
 from typer.testing import CliRunner
 
 from PyPDFForm import (
@@ -23,14 +24,30 @@ from PyPDFForm.cli.root import cli_app
 from PyPDFForm.lib import egress
 from PyPDFForm.lib.constants import V
 from PyPDFForm.lib.deprecation import deprecation_notice
+from PyPDFForm.lib.egress import sync_acroform_fields
+from PyPDFForm.lib.encryption import get_encryption
 from PyPDFForm.lib.errors import name_field, translate
 from tests.support.builders import (
+    edit_metadata,
+    edit_pdf,
     group_fields,
     nest_fields,
+    text_fields,
+    with_encryption,
+    with_escaped_encrypt_key,
     with_parent_cycle,
+    with_signature,
+    with_xmp,
     without_default_appearance,
+    without_identifiers,
 )
-from tests.support.checks import assert_cli_error, assert_error_category
+from tests.support.checks import (
+    assert_cli_error,
+    assert_error_category,
+    describe_encryption,
+    get_metadata_entry,
+    get_xmp,
+)
 
 
 def test_deprecation_warning():
@@ -646,3 +663,108 @@ def test_translated_error_can_be_pickled():
     assert isinstance(copied, (InvalidInputError, FileNotFoundError))
     assert str(copied) == "Image field 'image': x"
     assert (copied.errno, copied.filename) == (2, "a.png")
+
+
+def test_read_keeps_encryption_without_identifiers():
+    # AES-256 doesn't make its key from the file identifiers, so an encrypted
+    # PDF can do without them
+    stream = without_identifiers(with_encryption(text_fields(["a"])))
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert describe_encryption(output) == describe_encryption(stream)
+    assert PdfWrapper(output).data == {"a": "x"}
+
+
+def test_read_doesnt_encrypt_pdf_that_names_encrypt():
+    # a PDF that isn't encrypted, but has /Encrypt in its bytes
+    stream = edit_pdf(
+        text_fields(["a"]), lambda pdf: pdf.Root.__setitem__("/EncryptNote", True)
+    )
+    assert b"/Encrypt" in stream
+
+    assert describe_encryption(PdfWrapper(stream).fill({"a": "x"}).read()) is None
+
+
+def test_pdf_that_needs_password_raises_pypdf_error():
+    stream = with_encryption(text_fields(["a"]), user="user")
+
+    with pytest.raises(FileNotDecryptedError):
+        PdfWrapper(stream)
+
+
+def test_read_keeps_encryption_with_escaped_key():
+    # /#45ncrypt is /Encrypt written with an escaped "E"
+    stream = with_escaped_encrypt_key(with_encryption(text_fields(["a"])))
+    assert b"/Encrypt" not in stream
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert describe_encryption(output) == describe_encryption(stream)
+
+
+def test_read_keeps_xmp_version_of_encrypted_pdf():
+    # the XMP metadata states the PDF version too, and keeps stating the
+    # header's
+    stream = with_encryption(
+        with_xmp(text_fields(["a"]), {"pdf:PDFVersion": "2.0"}, version="2.0")
+    )
+    assert get_xmp(stream, "pdf:PDFVersion") == "2.0"
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert output.startswith(b"%PDF-2.0")
+    assert get_xmp(output, "pdf:PDFVersion") == "2.0"
+
+
+def test_read_keeps_signature_contents():
+    # the spec says that a signature's /Contents isn't encrypted; pypdf read
+    # it as if it were, which emptied it
+    stream = with_encryption(with_signature(text_fields(["a"])))
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    with Pdf.open(BytesIO(output)) as pdf:
+        assert bytes(pdf.Root.Perms.UR3.Contents) == bytes(range(32))
+
+
+def test_read_keeps_unencrypted_metadata():
+    # with /EncryptMetadata false, the XMP metadata isn't encrypted; pypdf
+    # read it as if it were, which scrambled it
+    stream = with_encryption(
+        with_xmp(text_fields(["a"]), {"dc:title": "Title"}), metadata=False
+    )
+    assert get_xmp(stream, "dc:title") == "Title"
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert describe_encryption(output) == describe_encryption(stream)
+    assert get_xmp(output, "dc:title") == "Title"
+
+
+def test_read_keeps_metadata_with_indirect_names():
+    # the XMP stream's /Type and /Subtype are objects of their own
+    stream = with_encryption(
+        edit_metadata(
+            with_xmp(text_fields(["a"]), {"dc:title": "Title"}), indirect_names=True
+        ),
+        metadata=False,
+    )
+    assert get_xmp(stream, "dc:title") == "Title"
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert get_xmp(output, "dc:title") == "Title"
+
+
+def test_read_encrypts_dictionary_of_unencrypted_metadata():
+    # only the XMP data stays unencrypted; a string in the stream's
+    # dictionary is encrypted as usual, which is how pikepdf reads it. pikepdf
+    # can't write such a PDF, so PyPDFForm's own encryption writes the input,
+    # and pikepdf checks it
+    plain = edit_metadata(
+        with_xmp(text_fields(["a"]), {"dc:title": "Title"}), note="Kept"
+    )
+    encrypted = with_encryption(plain, metadata=False)
+    stream = sync_acroform_fields(plain, get_encryption(PdfReader(BytesIO(encrypted))))
+    assert get_metadata_entry(stream, "/Note") == "Kept"
+    assert get_xmp(stream, "dc:title") == "Title"
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert b"(Kept)" not in output
+    assert get_metadata_entry(output, "/Note") == "Kept"
+    assert get_xmp(output, "dc:title") == "Title"

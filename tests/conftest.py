@@ -165,8 +165,9 @@ class InPlaceWrites:
     # regenerating in place runs one test at a time, so the first test that
     # writes an expected PDF owns it; a second writer's PDF isn't written, and
     # the expected PDF goes back to what it was before the run. A second owner
-    # that doesn't write, such as a timestamped one whose comparison passes, is
-    # only found when the session ends, which restores the PDF then.
+    # that doesn't write, such as a timestamped or encrypted one whose
+    # comparison passes, is only found when the session ends, which restores
+    # the PDF then.
 
     def __init__(self):
         super().__init__()

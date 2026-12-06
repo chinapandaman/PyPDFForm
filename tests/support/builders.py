@@ -3,7 +3,16 @@
 import os
 from io import BytesIO
 
-from pikepdf import Array, Dictionary, Name, ObjectStreamMode, Pdf, String
+from pikepdf import (
+    Array,
+    Dictionary,
+    Encryption,
+    Name,
+    ObjectStreamMode,
+    Pdf,
+    Permissions,
+    String,
+)
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -41,6 +50,99 @@ def get_field(pdf, name):
 
 def pdf_value(value):
     return String(value) if isinstance(value, str) else value
+
+
+def with_encryption(
+    stream, revision=6, owner="owner", allow=None, user="", aes=None, metadata=None
+):
+    # anyone can open the PDF unless "user" is a password; by default it
+    # doesn't allow printing or copying text. By default, revisions before 4
+    # use RC4, and the others AES; revision 4 can use either. The XMP metadata
+    # is encrypted by default when AES is used, and pikepdf only allows that
+    # with AES
+    if allow is None:
+        allow = Permissions(extract=False, print_lowres=False, print_highres=False)
+    if aes is None:
+        aes = revision >= 4
+    if metadata is None:
+        metadata = aes
+    with Pdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
+        pdf.save(
+            f,
+            encryption=Encryption(
+                owner=owner,
+                user=user,
+                R=revision,
+                aes=aes,
+                metadata=metadata,
+                allow=allow,
+            ),
+            # keeps the XMP metadata stream as it is
+            fix_metadata_version=False,
+        )
+        return f.getvalue()
+
+
+def with_escaped_encrypt_key(stream):
+    # writes the trailer's /Encrypt key as /#45ncrypt, which means the same
+    # name; the trailer is last, so the objects keep their offsets
+    start = stream.rindex(b"/Encrypt")
+    return stream[:start] + b"/#45ncrypt" + stream[start + len(b"/Encrypt") :]
+
+
+def with_signature(stream):
+    # adds a usage rights signature to the catalog, as Adobe Reader extensions
+    # do; the spec says that a signature's /Contents is never encrypted
+    def change(pdf):
+        pdf.Root.Perms = Dictionary(
+            UR3=Dictionary(
+                Type=Name.Sig,
+                Filter=Name("/Adobe.PPKLite"),
+                ByteRange=Array([0, 10, 20, 30]),
+                Contents=String(bytes(range(32))),
+            )
+        )
+
+    return edit_pdf(stream, change)
+
+
+def with_xmp(stream, entries, version=None):
+    # sets entries of the XMP metadata, such as {"dc:title": "Title"}; with a
+    # version, the header gets that version too
+    with Pdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
+        with pdf.open_metadata(
+            set_pikepdf_as_editor=False, update_docinfo=False
+        ) as meta:
+            for key, value in entries.items():
+                meta[key] = value
+        pdf.save(
+            f, force_version=version or pdf.pdf_version, fix_metadata_version=False
+        )
+        return f.getvalue()
+
+
+def edit_metadata(stream, indirect_names=False, note=None):
+    # changes the XMP metadata stream: stores its /Type and /Subtype as
+    # objects of their own, or adds a /Note string to its dictionary. pikepdf
+    # would rewrite the stream when saving, which undoes both, unless told not
+    # to
+    with Pdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
+        metadata = pdf.Root.Metadata
+        if indirect_names:
+            metadata.Type = pdf.make_indirect(Name.Metadata)
+            metadata.Subtype = pdf.make_indirect(Name.XML)
+        if note is not None:
+            metadata.Note = String(note)
+        pdf.save(f, fix_metadata_version=False)
+        return f.getvalue()
+
+
+def without_identifiers(stream):
+    # removes the /ID of the trailer, which is last, keeping the offsets of
+    # the objects
+    start = stream.rindex(b"/ID")
+    end = stream.index(b"]", start) + 1
+    return stream[:start] + b" " * (end - start) + stream[end:]
 
 
 # Versions, catalogs, and actions

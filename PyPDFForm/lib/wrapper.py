@@ -210,6 +210,8 @@ class PdfWrapper:
         isn't UTF-8, such as `/#BA#DA` in GBK, gets a plain name such as `/F1`, and
         so do the fields that use it, since writing the PDF would change its name
         and the fields would lose their font.
+        The template's encryption is kept, so that `read()` encrypts its output the same way.
+        While nothing changes an encrypted template, `read()` returns its original bytes.
         Omitting the template, or passing empty bytes or an empty stream, creates an empty
         wrapper; a missing path raises instead.
         The PDF version is read from the template's header before the `title` keyword
@@ -247,7 +249,12 @@ class PdfWrapper:
         )
         with translating(InvalidInputError, "PdfWrapper argument 'template'"):
             template_stream = fp_or_f_obj_or_stream_to_stream(template)
-        self._stream = load_form(template_stream)
+        self._stream, self._encryption, original = load_form(template_stream)
+        # the stream as loaded and the original encrypted bytes; while the
+        # stream is still this one, read() returns the original bytes, which
+        # a signature can cover. Not when loading changed the PDF, such as by
+        # renaming its fonts. A new stream lets them go, as __setattr__ says
+        self._original = (self._stream, original) if original is not None else None
         self.widgets = {}
         # use_full_widget_name as of building the widgets, since it can change
         self._full_widget_keys = False
@@ -285,6 +292,12 @@ class PdfWrapper:
         A user parameter other than `title`, such as `need_appearances`, is
         checked by its rule in `USER_PARAM_RULES`, and `title` by its setter.
 
+        When a new PDF stream replaces the one the template loaded, the
+        template's original bytes are let go. `read()` only returns them
+        while the stream is the loaded one, so they would never be used
+        again. If the operation then fails, `_restore_on_failure` puts back
+        both the stream and the original bytes.
+
         Args:
             name (str): The name of the attribute.
             value (Any): The value of the attribute.
@@ -300,8 +313,15 @@ class PdfWrapper:
             )
         super().__setattr__(name, value)
 
+        original = self.__dict__.get("_original")
+        if name == "_stream" and original is not None and value is not original[0]:
+            super().__setattr__("_original", None)
+
     def _from_merged(
-        self, stream: bytes, fonts_without_metrics: Dict[str, bytes]
+        self,
+        stream: bytes,
+        fonts_without_metrics: Dict[str, bytes],
+        encryption: bytes | None,
     ) -> PdfWrapper:
         """
         Creates a wrapper of a merged PDF whose content starts with this wrapper's.
@@ -314,6 +334,8 @@ class PdfWrapper:
             fonts_without_metrics (Dict[str, bytes]): The TTF stream of each
                 font of the merged PDF that still needs metrics in `read()`, by
                 its resource name.
+            encryption (bytes | None): The encryption that `read()` encrypts
+                the merged PDF with, as `get_encryption` gives it, or None.
 
         Returns:
             PdfWrapper: The new wrapper.
@@ -324,6 +346,7 @@ class PdfWrapper:
             stream,
             **{each[0]: getattr(self, each[0], each[1]) for each in self.USER_PARAMS},
         )
+        result._encryption = encryption  # noqa: SLF001 # pylint: disable=W0212
 
         self._register_fonts_of(result, fonts_without_metrics)
 
@@ -364,6 +387,8 @@ class PdfWrapper:
         including for features added before copying. Widgets and pending key
         updates are copied so either wrapper can change without affecting the other.
         Readable stream values on widgets are shared because they cannot be duplicated.
+        The copy keeps the encryption, and a copy of an encrypted template that
+        nothing changed reads as its original bytes too.
 
         Args:
             pending (bool): Whether queued widget changes stay queued on the copy,
@@ -378,8 +403,9 @@ class PdfWrapper:
         """
 
         # pylint: disable=W0212
+        source = self._stream if pending else self._read()
         result: PdfWrapper = self.__class__(
-            self._stream if pending else self._read(),
+            source,
             **{
                 each[0]: getattr(self, each[0], each[1])
                 for each in self.USER_PARAMS
@@ -404,6 +430,13 @@ class PdfWrapper:
             hooks = result.widgets[key].hooks_to_trigger
             hooks[index] = (hooks[index][0], StringIO(text))
         result._full_widget_keys = self._full_widget_keys
+        result._encryption = self._encryption
+        original = self._original
+        result._original = (
+            (result._stream, original[1])
+            if original is not None and source is original[0]
+            else None
+        )
         result._version = self._version
         result._baseline_version = self._baseline_version
         result._available_fonts = dict(self._available_fonts)
@@ -778,7 +811,8 @@ class PdfWrapper:
         copied: links and GoTo actions to other pages are removed, and a field
         shared with other pages keeps only its widgets on the page. A page keeps
         the fonts that its fields use and the registered fonts, which are
-        registered again on its wrapper.
+        registered again on its wrapper, and is encrypted the way this wrapper
+        is.
 
         Returns:
             Sequence[PdfWrapper]: A list of `PdfWrapper` objects, one for each page in the PDF.
@@ -816,6 +850,7 @@ class PdfWrapper:
         for page in result:
             # so features that operations added still raise the page's version
             page._baseline_version = self._baseline_version  # noqa: SLF001 # pylint: disable=W0212
+            page._encryption = self._encryption  # noqa: SLF001 # pylint: disable=W0212
 
             # a merged PDF can have fonts that the page doesn't keep
             kept = (
@@ -892,8 +927,18 @@ class PdfWrapper:
            array, keeping every field already listed, including fields without
            a widget on a page, and makes page widget appearances valid, such as
            by removing the value strings earlier versions wrote. The stream is
-           left unchanged when no page has a widget annotation.
-        4. Writes the wrapper's PDF version into the header after egress
+           left unchanged when no page has a widget annotation, unless it is
+           encrypted in this step.
+           An encrypted template that nothing changed, such as one without
+           fields, is returned with its original bytes instead, since a
+           signature can cover them.
+        4. Encrypts the output the way the template was encrypted, in the same
+           write as step 3, as `use_encryption` describes. It keeps the
+           template's cipher, owner password, and permissions, such as not
+           allowing printing. A merged PDF is encrypted the way its first
+           encrypted input was. With AES, the bytes of the output differ from
+           one read to the next, but its content doesn't.
+        5. Writes the wrapper's PDF version into the header after egress
            processing, since PDF writers may emit their own default version.
            The version read from the template or set by `change_version` is
            raised when the output has a newer feature than both it and the
@@ -913,13 +958,20 @@ class PdfWrapper:
                 also a `ValueError`.
         """
 
-        result = self._egress(self._read())
+        stream = self._read()
+        original = self._original
+        unchanged = original is not None and stream is original[0]
+        result = self._egress(stream, self._encryption, unchanged)
         version = self._choose_version(result, self._recorded_version())
+        if original is not None and unchanged and result is stream:
+            result = original[1]
         if version:
             result = set_version(result, get_version(result), version)
         return result
 
-    def _egress(self, stream: bytes) -> bytes:
+    def _egress(
+        self, stream: bytes, encryption: bytes | None = None, unchanged: bool = False
+    ) -> bytes:
         """
         Applies the egress steps of `read()` to a PDF stream, except its version.
 
@@ -927,11 +979,20 @@ class PdfWrapper:
         of the AcroForm `/Fields` array, and the repair of widget appearances
         that aren't valid. The fields are also listed before
         appearance streams are generated, since the generator draws only the
-        fields that the AcroForm lists, such as created fields. The wrapper is
+        fields that the AcroForm lists, such as created fields. With
+        `encryption`, the last write also encrypts the PDF. The wrapper is
         not changed.
 
         Args:
             stream (bytes): The PDF stream, such as the wrapper's stored stream.
+            encryption (bytes | None): The encryption to write the output
+                with, from `get_encryption`, or None to write it without
+                encryption, as `version` and `change_version` need. Defaults
+                to None.
+            unchanged (bool): Whether `stream` is an encrypted template that
+                nothing changed. If no step changes it, it is then returned
+                as it is, without encryption, so that `read()` can return the
+                original bytes. Defaults to False.
 
         Returns:
             bytes: The processed PDF stream, with the header of the last PDF
@@ -950,7 +1011,12 @@ class PdfWrapper:
                 result, getattr(self, "generate_appearance_streams")
             )  # cached
 
-        return sync_acroform_fields(result) if result else result
+        if not result:
+            return result
+
+        # only while no step before it changed the stream
+        keep = unchanged and result is stream
+        return sync_acroform_fields(result, encryption, keep)
 
     def _choose_version(self, output: bytes, version: str | None) -> str | None:
         """
@@ -2180,8 +2246,10 @@ class PdfArray(list):
 
         Empty wrappers are skipped. The result uses the user parameters and
         the names of the registered fonts of the first wrapper that isn't
-        empty. Merging two or more wrappers that aren't empty can drop fields
-        without a widget on a page, such as a root field without one. An empty
+        empty, and is encrypted the way the first encrypted wrapper is, as
+        `read()` describes. Merging two or more wrappers that aren't empty can
+        drop fields without a widget on a page, such as a root field without
+        one. An empty
         list gives an empty wrapper, and a list with one wrapper that isn't
         empty an independent copy of it.
 
@@ -2284,8 +2352,18 @@ class PdfArray(list):
                 for each, fonts in zip(read, renamed.fonts, strict=True)
                 for name, ttf_stream in each._fonts_without_metrics.items()  # noqa: SLF001
             }
+            # the first that is encrypted, so an encrypted input's permissions
+            # are kept
+            encryption = next(
+                (
+                    each._encryption  # noqa: SLF001
+                    for each in self
+                    if each._encryption is not None  # noqa: SLF001
+                ),
+                None,
+            )
             pdf = first._from_merged(  # noqa: SLF001
-                merge_pdfs(merged), fonts_without_metrics
+                merge_pdfs(merged), fonts_without_metrics, encryption
             )
         elif filled and read[filled[0]] is not first:
             pdf = read[filled[0]]  # the copy, already independent

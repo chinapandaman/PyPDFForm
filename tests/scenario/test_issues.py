@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 
 import base64
+import gc
 import os
+import sys
 import zlib
 from io import BytesIO
 
@@ -17,7 +19,14 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from PyPDFForm import BlankPage, Fields, PdfArray, PdfWrapper, RawElements
+from PyPDFForm import (
+    BlankPage,
+    Fields,
+    InvalidInputError,
+    PdfArray,
+    PdfWrapper,
+    RawElements,
+)
 from PyPDFForm.lib.constants import TU, Parent, V
 from PyPDFForm.lib.form_fonts import load_form
 from PyPDFForm.lib.middleware.radio import Radio
@@ -41,6 +50,7 @@ from tests.support.builders import (
     set_flags,
     text_fields,
     use_font,
+    with_encryption,
     with_font_name,
     with_names_of_same_text,
     with_notes,
@@ -48,6 +58,7 @@ from tests.support.builders import (
 )
 from tests.support.checks import (
     describe_annotations,
+    describe_encryption,
     find_widget,
     get_font_resources,
     get_name_bytes,
@@ -66,7 +77,7 @@ GBK_NAME = b"/F\xba\xdaabc"
 def test_encrypted_edit_pdf_form(issue_pdf_directory, expect_pdf):
     obj = PdfWrapper(os.path.join(issue_pdf_directory, "437.pdf"))
     obj = obj.fill(obj.sample_data)
-    expect_pdf(obj.read())
+    expect_pdf(obj.read(), encrypted=True)
 
 
 def test_fill_image(issue_pdf_directory, image_samples, expect_pdf):
@@ -2290,6 +2301,107 @@ def test_ppf_2218_merge_keeps_own_fonts_of_annotations(
     assert get_font_resources(output) == form_fonts
 
 
+@pytest.mark.parametrize(
+    ("revision", "aes"),
+    [(2, False), (3, False), (4, False), (4, True), (6, True)],
+    ids=["rc4-40", "rc4-128", "rc4-128-revision-4", "aes-128", "aes-256"],
+)
+@pytest.mark.parametrize(
+    ("fields", "operation"),
+    [
+        (["a"], PdfWrapper),
+        (["a"], lambda stream: PdfWrapper(stream).fill({"a": "x"})),
+        (["a"], lambda stream: PdfWrapper(stream, title="title")),
+        ([], PdfWrapper),
+        (
+            [],
+            lambda stream: PdfWrapper(stream).draw(
+                [RawElements.RawText("drawn", 1, 100, 100)]
+            ),
+        ),
+        (
+            [],
+            lambda stream: PdfWrapper(stream).bulk_create_fields(
+                [Fields.TextField("b", 1, 100, 100)]
+            ),
+        ),
+        ([], lambda stream: PdfWrapper(stream).change_version("2.0")),
+    ],
+    ids=[
+        "read",
+        "fill",
+        "title",
+        "read-without-fields",
+        "draw-without-fields",
+        "bulk_create_fields-without-fields",
+        "change_version-without-fields",
+    ],
+)
+def test_ppf_2220_writing_keeps_encryption(fields, operation, revision, aes):
+    # anyone can open the PDF, but it doesn't allow printing or copying text;
+    # writing it removed its encryption, so it allowed both
+    stream = with_encryption(text_fields(fields), revision, aes=aes)
+
+    output = operation(stream).read()
+    # the cipher too, such as RC4 in revision 4
+    assert describe_encryption(output) == describe_encryption(stream)
+
+
+def test_ppf_2220_rc4_in_revision_4_keeps_its_version():
+    # RC4 in revision 4 needs PDF 1.5, and AES needs 1.6, so the output must
+    # stay RC4 to match its PDF 1.5 header
+    stream = with_encryption(text_fields(["a"]), revision=4, aes=False)
+    assert stream.startswith(b"%PDF-1.5")
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert output.startswith(b"%PDF-1.5")
+    assert describe_encryption(output) == describe_encryption(stream)
+
+
+def test_ppf_2220_unchanged_encrypted_pdf_keeps_its_bytes():
+    # nothing changes a PDF without fields, so it keeps its original bytes,
+    # which a signature can cover
+    stream = with_encryption(text_fields([]))
+
+    assert PdfWrapper(stream).read() == stream
+    # merging one PDF gives a copy of it
+    assert PdfArray([PdfWrapper(), PdfWrapper(stream)]).merge().pdf.read() == stream
+
+
+def test_ppf_2220_edited_wrapper_lets_go_of_original_bytes():
+    # read() can't return the original bytes once an edit changed the PDF, so
+    # the wrapper stops holding them
+    stream = with_encryption(text_fields([]))
+    wrapper = PdfWrapper(stream)
+    wrapper.title = "Edited"
+
+    # deleting the wrapper frees nothing that held the input; collecting
+    # first frees what reading the PDF left behind
+    gc.collect()
+    held = sys.getrefcount(stream)
+    del wrapper
+    gc.collect()
+    assert sys.getrefcount(stream) == held
+
+
+def test_ppf_2220_failed_edit_keeps_original_bytes():
+    # the font check fails after the new field is added to the PDF; the
+    # wrapper goes back to its loaded PDF and its original bytes
+    stream = with_encryption(text_fields([]))
+    wrapper = PdfWrapper(stream)
+
+    with pytest.raises(InvalidInputError):
+        wrapper.bulk_create_fields([Fields.TextField("b", 1, 100, 100, font="Missing")])
+    assert wrapper.read() == stream
+
+
+def test_ppf_2220_encrypted_output_keeps_values():
+    stream = with_encryption(text_fields(["a"]))
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert PdfWrapper(output).data == {"a": "x"}
+
+
 def test_get_desc_in_schema(issue_pdf_directory):
     obj = PdfWrapper(os.path.join(issue_pdf_directory, "757.pdf"))
 
@@ -2419,7 +2531,7 @@ def test_xfa_to_regular_form(issue_pdf_directory, expect_pdf):
         if annot.get_object().get("/T") == "PDF417BarCode1[0]"
     ]
     assert barcodes == [f"I-140|06/07/24|{page}" for page in range(1, 9)]
-    expect_pdf(obj.read())
+    expect_pdf(obj.read(), encrypted=True)
 
 
 def test_full_widget_name(issue_pdf_directory):
