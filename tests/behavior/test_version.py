@@ -579,14 +579,14 @@ def test_merge_takes_version_raised_for_added_feature():
     assert merged.read().startswith(b"%PDF-1.5")
 
 
-def test_merge_takes_catalog_version():
-    # the merged PDF doesn't keep the inputs' catalogs, so the override moves
-    # to its header, as for pages
+def test_merge_keeps_newest_catalog_version():
+    # a catalog /Version overrides an older header, so the merged PDF keeps
+    # the newest one in its catalog
     merged = (
         PdfArray(
             [
                 PdfWrapper(pdf_with_catalog_version("1.1", NameObject("/1.6"))),
-                PdfWrapper(blank_pdf("1.4")),
+                PdfWrapper(pdf_with_catalog_version("1.4", NameObject("/1.5"))),
             ]
         )
         .merge()
@@ -594,8 +594,10 @@ def test_merge_takes_catalog_version():
     )
 
     output = merged.read()
-    assert output.startswith(b"%PDF-1.6")
-    assert "/Version" not in PdfReader(BytesIO(output)).root_object
+    assert output.startswith(b"%PDF-1.4")
+    assert get_catalog_version(output) == "1.6"
+    # a page has no catalog, so the override moves to its header
+    assert merged.pages[0].read().startswith(b"%PDF-1.6")
 
 
 def test_merge_keeps_version_that_understates_content(pdf_samples):

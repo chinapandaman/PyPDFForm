@@ -600,7 +600,7 @@ def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
     in the final merged PDF. The annotations are cloned with `clone_page_annotations`, so their page
     references point at the merged pages, and added to the output pages. The font resources of both
     AcroForms are kept, as `_copy_form_fonts` describes, and so are the developer extensions of both
-    catalogs, as `_copy_extensions` describes.
+    catalogs, as `_copy_extensions` describes. The newer catalog `/Version` of the two is kept too.
 
     Args:
         pdf (bytes): The first PDF file as a byte stream.
@@ -627,6 +627,12 @@ def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
     output.append(merged_no_widgets)
     _copy_form_fonts((pdf_file, other_file), output)
     _copy_extensions((pdf_file, other_file), output)
+    # an override of an older header; the output keeps the newest one
+    version = get_newest_version(
+        [_read_catalog_version(each) for each in (pdf_file, other_file)]
+    )
+    if version is not None:
+        output.root_object[NameObject(Version)] = NameObject(f"/{version}")
 
     widgets_to_copy = {}
     for offset, source in ((0, pdf_file), (len(pdf_file.pages), other_file)):
@@ -969,11 +975,23 @@ def get_catalog_version(pdf: bytes) -> str | None:
         return None
 
     try:
-        value = PdfReader(BytesIO(pdf)).root_object.get(Version)
-        value = value.get_object() if value is not None else None
+        return _read_catalog_version(PdfReader(BytesIO(pdf)))
     except PyPdfError:
         return None
 
+
+def _read_catalog_version(reader: PdfReader) -> str | None:
+    """
+    Reads the PDF version that a document catalog's `/Version` declares.
+
+    Args:
+        reader (PdfReader): The PDF.
+
+    Returns:
+        str | None: The declared version, or None when the catalog has no
+            `/Version` with a supported version.
+    """
+    value = get_entry(reader.root_object, Version)
     if isinstance(value, NameObject) and value[1:] in PDF_VERSIONS:
         return value[1:]
 
