@@ -36,6 +36,7 @@ from PyPDFForm.lib.utils import (
 from tests.support.builders import (
     blank_pdf,
     pdf_with_catalog_version,
+    with_null_acroform,
     with_parent_cycle,
     without_default_appearance,
 )
@@ -654,6 +655,38 @@ def test_merge_keeps_raise_from_read_beside_lowered_version():
     merged = PdfArray([first, second]).merge().pdf.read()
     assert b"/NeedAppearances" in merged
     assert merged.startswith(b"%PDF-1.2")
+
+
+@pytest.mark.parametrize("lowered", [False, True], ids=["usual", "lowered-first"])
+def test_merge_skips_settings_it_does_not_use(lowered):
+    # the merged PDF uses the first input's settings, so the second input's
+    # need_appearances adds no AcroForm (1.2) and doesn't raise the version
+    first = PdfWrapper(blank_pdf("1.1"))
+    if lowered:
+        first.annotate([Annotations.SquigglyAnnotation(1, 10, 10)])
+        first.change_version("1.1")
+    second = PdfWrapper(blank_pdf("1.1"), need_appearances=True)
+    assert second.version == "1.2"
+
+    merged = PdfArray([first, second]).merge().pdf.read()
+    assert b"/AcroForm" not in merged
+    assert merged.startswith(b"%PDF-1.1")
+
+
+@pytest.mark.parametrize("first_sets_it", [False, True], ids=["second", "first"])
+def test_merge_with_null_acroform_beside_lowered_version(first_sets_it):
+    # the lowered first input makes the merge check each input; the second
+    # input's /AcroForm is null, which counts as none
+    first = PdfWrapper(blank_pdf("1.1"), need_appearances=first_sets_it)
+    first.annotate([Annotations.SquigglyAnnotation(1, 10, 10)])
+    first.change_version("1.1")
+    second = PdfWrapper(
+        with_null_acroform(blank_pdf("1.1")), need_appearances=not first_sets_it
+    )
+
+    merged = PdfArray([first, second]).merge().pdf.read()
+    # the merged PDF uses the first input's settings
+    assert (b"/NeedAppearances" in merged) == first_sets_it
 
 
 def test_merged_version_raised_for_added_feature():

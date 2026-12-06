@@ -342,8 +342,10 @@ class PdfWrapper:
         content needs, such as after `change_version`. Its baseline would also
         cover features added to other inputs, so they wouldn't raise the
         version. Then each input's version is found as its own `read()` would
-        find it, after the steps of `read()` that can add features. This
-        reads and writes every input again.
+        find it, after the steps of `read()` that can add features. Those
+        steps use the merged PDF's settings, which are this wrapper's, since
+        only what the merged PDF contains counts. This reads and writes every
+        input again.
 
         Args:
             stream (bytes): The merged PDF.
@@ -374,10 +376,10 @@ class PdfWrapper:
             version = get_newest_version(
                 [
                     # after the steps of read() that can add features, such
-                    # as the AcroForm that need_appearances adds
+                    # as the AcroForm that need_appearances adds, with the
+                    # merged PDF's settings, which are this wrapper's
                     each._choose_version(  # noqa: SLF001
-                        each._egress(each_stream),  # noqa: SLF001
-                        each_version,
+                        self._egress(each_stream), each_version
                     )
                     for each, each_stream, each_version in zip(
                         inputs, streams, recorded, strict=True

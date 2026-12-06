@@ -161,8 +161,21 @@ def with_extensions(stream, extensions):
             return NameObject(value)
         return NumberObject(value)
 
-    writer = PdfWriter(clone_from=PdfReader(BytesIO(stream)))
+    reader = PdfReader(BytesIO(stream))
+    writer = PdfWriter(clone_from=reader)
+    writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
     writer.root_object[NameObject("/Extensions")] = to_object(extensions)
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
+def with_null_acroform(stream):
+    # the catalog's /AcroForm is null, which counts as none
+    reader = PdfReader(BytesIO(stream))
+    writer = PdfWriter(clone_from=reader)
+    writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
+    writer.root_object[NameObject("/AcroForm")] = NullObject()
     with BytesIO() as f:
         writer.write(f)
         return f.getvalue()

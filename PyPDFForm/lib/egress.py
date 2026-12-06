@@ -137,7 +137,8 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
 
     This function prepares a PDF for output by:
     1. Removing the XFA dictionary if present, as it can interfere with standard
-       AcroForm processing.
+       AcroForm processing. A null `/AcroForm` counts as none, so step 2
+       adds a new one.
     2. Setting the /NeedAppearances flag in the AcroForm dictionary, which asks
        PDF viewers to generate appearance streams for form fields.
     3. Optionally generating appearance streams explicitly using pikepdf if
@@ -157,8 +158,11 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
     writer = PdfWriter(BytesIO(pdf))
 
     root_object = writer._root_object  # type: ignore # noqa: SLF001 # # pylint: disable=W0212
-    if AcroForm in root_object and XFA in root_object[AcroForm]:
-        del root_object[AcroForm][XFA]
+    if AcroForm in root_object and get_entry(root_object, AcroForm) is None:
+        del root_object[AcroForm]
+    acroform = get_dictionary(root_object, AcroForm)
+    if acroform is not None and XFA in acroform:
+        del acroform[XFA]
 
     writer.set_need_appearances_writer()
 
