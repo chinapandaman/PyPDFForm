@@ -60,6 +60,7 @@ from .constants import (
     WinAnsiEncoding,
     XObject,
 )
+from .encryption import use_encryption
 from .errors import OutputOSError
 from .field_tree import is_widget_annotation, share_inline_objects
 from .middleware.checkbox import Checkbox
@@ -349,7 +350,7 @@ def _resolve_entry(
         return None
 
 
-def sync_acroform_fields(pdf: bytes) -> bytes:
+def sync_acroform_fields(pdf: bytes, encryption: Optional[bytes] = None) -> bytes:
     """
     Adds the fields of page widget annotations to the AcroForm `/Fields` array.
 
@@ -370,12 +371,22 @@ def sync_acroform_fields(pdf: bytes) -> bytes:
     a widget annotation, the original PDF stream is returned unchanged to
     avoid an unnecessary rewrite.
 
+    With `encryption`, the PDF is written encrypted that way, as
+    `use_encryption` describes, also when no page has a widget annotation.
+    Encrypting in this write, which `PdfWrapper.read()` does anyway, saves
+    reading the whole output back in to encrypt it.
+
     Args:
         pdf (bytes): The PDF stream whose AcroForm fields should be updated.
+            It isn't encrypted.
+        encryption (Optional[bytes]): The encryption to write the PDF with,
+            from `get_encryption`, or None to write it without encryption.
+            Defaults to None.
 
     Returns:
         bytes: The PDF stream with an updated AcroForm `/Fields` array, or the
-            original stream when no page has a widget annotation.
+            original stream when no page has a widget annotation and there is
+            no encryption.
     """
     writer = PdfWriter(BytesIO(pdf))
     share_inline_objects(writer)
@@ -395,20 +406,22 @@ def sync_acroform_fields(pdf: bytes) -> bytes:
                 fields.append(field_ref)
                 seen_fields.add(field_key)
 
-    if not seen_fields:
+    if seen_fields:
+        acroform = get_dictionary(root, AcroForm)
+        if acroform is None:
+            acroform = DictionaryObject({})
+            root[NameObject(AcroForm)] = acroform
+        for field_ref in get_array(acroform, Fields):
+            field_key = _field_reference_key(field_ref)
+            if field_key not in seen_fields:
+                fields.append(field_ref)
+                seen_fields.add(field_key)
+        acroform[NameObject(Fields)] = fields
+    elif encryption is None:
         return pdf
 
-    acroform = get_dictionary(root, AcroForm)
-    if acroform is None:
-        acroform = DictionaryObject({})
-        root[NameObject(AcroForm)] = acroform
-    for field_ref in get_array(acroform, Fields):
-        field_key = _field_reference_key(field_ref)
-        if field_key not in seen_fields:
-            fields.append(field_ref)
-            seen_fields.add(field_key)
-    acroform[NameObject(Fields)] = fields
-
+    if encryption is not None:
+        use_encryption(writer, encryption)
     with BytesIO() as f:
         writer.write(f)
         f.seek(0)

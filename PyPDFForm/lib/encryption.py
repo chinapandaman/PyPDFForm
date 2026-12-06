@@ -18,14 +18,17 @@ So an encrypted PDF goes through three steps:
    encrypted the same way.
 2. `decrypt` decrypts it with pikepdf, so pypdf only ever reads a PDF that
    isn't encrypted.
-3. `encrypt` encrypts the output again with the kept encryption, as the last
-   step of `PdfWrapper.read()`.
+3. `use_encryption` makes the last pypdf write of `PdfWrapper.read()`
+   encrypt the output again with the kept encryption.
 
 pypdf can only encrypt with a known owner password, and the owner password
-is unknown. So `encrypt` gives pypdf's writer the original encryption through
-pypdf's private attributes. This keeps the cipher, such as RC4 or AES, the
-owner password, and the permissions exactly as they were. pikepdf can't do
-this, since it switches revision 4 from RC4 to AES.
+is unknown. So `use_encryption` gives pypdf's writer the original encryption
+through pypdf's private attributes. This keeps the cipher, such as RC4 or
+AES, the owner password, and the permissions exactly as they were. pikepdf
+can't do this, since it switches revision 4 from RC4 to AES.
+
+Encrypting in a write that happens anyway is much faster than reading the
+finished output back in to encrypt it.
 """
 
 from functools import lru_cache
@@ -96,55 +99,22 @@ def decrypt(pdf: bytes) -> bytes:
         return f.getvalue()
 
 
-def encrypt(pdf: bytes, encryption: Optional[bytes]) -> bytes:
+def use_encryption(writer: PdfWriter, encryption: bytes) -> None:
     """
-    Encrypts a PDF the same way as another PDF.
+    Makes a writer encrypt its PDF the same way as another PDF.
 
-    The result has the content of `pdf` and the encryption of `encryption`:
-    the same cipher, owner password, and permissions. The parts that the
-    spec says stay unencrypted are left unencrypted, as
-    `_KeepUnencryptedParts` describes.
-
-    With AES, the bytes of the result differ each time it is written, since
-    AES encryption is random. Its content stays the same.
+    The written PDF gets the encryption of `encryption`: the same cipher,
+    owner password, and permissions. The parts that the spec says stay
+    unencrypted are left unencrypted, as `_KeepUnencryptedParts` describes.
+    With AES, the written bytes differ each time, since AES encryption is
+    random. The content stays the same.
 
     Args:
-        pdf (bytes): The PDF to encrypt. It isn't encrypted.
-        encryption (Optional[bytes]): A PDF that is encrypted the way the
-            result should be, such as one from `get_encryption`, or None.
-
-    Returns:
-        bytes: `pdf` encrypted the same way as `encryption`, or `pdf` itself
-            when `encryption` is None.
+        writer (PdfWriter): The writer, whose PDF isn't encrypted.
+        encryption (bytes): A PDF that is encrypted the way the written PDF
+            should be, such as one from `get_encryption`.
     """
-    if encryption is None:
-        return pdf
-
-    return _encrypt(pdf, encryption)
-
-
-@lru_cache(maxsize=1)
-def _encrypt(pdf: bytes, encryption: bytes) -> bytes:
-    """
-    Encrypts a PDF the same way as another PDF, as `encrypt` describes.
-
-    Only the last result is cached using lru_cache. So reading a PDF and then
-    writing it encrypts it once, and both give the same bytes. A bigger cache
-    would keep several large outputs in memory.
-
-    Args:
-        pdf (bytes): The PDF to encrypt.
-        encryption (bytes): A PDF that is encrypted the way the result should
-            be.
-
-    Returns:
-        bytes: `pdf` encrypted the same way as `encryption`.
-    """
-    writer = PdfWriter(BytesIO(pdf))
     _use_encryption(writer, _read_encryption(encryption))
-    with BytesIO() as f:
-        writer.write(f)
-        return f.getvalue()
 
 
 @lru_cache(maxsize=8)

@@ -65,7 +65,6 @@ from .egress import (
     sync_acroform_fields,
     write_path,
 )
-from .encryption import encrypt
 from .errors import (
     InvalidInputError,
     InvalidInputTypeError,
@@ -903,19 +902,20 @@ class PdfWrapper:
            array, keeping every field already listed, including fields without
            a widget on a page, and makes page widget appearances valid, such as
            by removing the value strings earlier versions wrote. The stream is
-           left unchanged when no page has a widget annotation.
-        4. Writes the wrapper's PDF version into the header after egress
+           left unchanged when no page has a widget annotation, unless it is
+           encrypted in this step.
+        4. Encrypts the output the way the template was encrypted, in the same
+           write as step 3, as `use_encryption` describes. It keeps the
+           template's cipher, owner password, and permissions, such as not
+           allowing printing. A merged PDF is encrypted the way its first
+           encrypted input was. With AES, the bytes of the output differ from
+           one read to the next, but its content doesn't.
+        5. Writes the wrapper's PDF version into the header after egress
            processing, since PDF writers may emit their own default version.
            The version read from the template or set by `change_version` is
            raised when the output has a newer feature than both it and the
            content it was read or set for, such as an interactive form added to
            a PDF 1.1 document.
-        5. Encrypts the output the way the template was encrypted, as
-           `encrypt` describes. It keeps the template's cipher, owner
-           password, and permissions, such as not allowing printing. A merged
-           PDF is encrypted the way its first encrypted input was. With AES,
-           the bytes of the output can differ from one read to the next, but
-           its content doesn't.
         The wrapper's stored stream is not replaced by these final egress-only changes.
 
         Returns:
@@ -930,15 +930,13 @@ class PdfWrapper:
                 also a `ValueError`.
         """
 
-        result = self._egress(self._read())
+        result = self._egress(self._read(), self._encryption)
         version = self._choose_version(result, self._recorded_version())
-        # before the version is written, since the writer writes its own header
-        result = encrypt(result, self._encryption)
         if version:
             result = set_version(result, get_version(result), version)
         return result
 
-    def _egress(self, stream: bytes) -> bytes:
+    def _egress(self, stream: bytes, encryption: bytes | None = None) -> bytes:
         """
         Applies the egress steps of `read()` to a PDF stream, except its version.
 
@@ -946,11 +944,16 @@ class PdfWrapper:
         of the AcroForm `/Fields` array, and the repair of widget appearances
         that aren't valid. The fields are also listed before
         appearance streams are generated, since the generator draws only the
-        fields that the AcroForm lists, such as created fields. The wrapper is
+        fields that the AcroForm lists, such as created fields. With
+        `encryption`, the last write also encrypts the PDF. The wrapper is
         not changed.
 
         Args:
             stream (bytes): The PDF stream, such as the wrapper's stored stream.
+            encryption (bytes | None): The encryption to write the output
+                with, from `get_encryption`, or None to write it without
+                encryption, as `version` and `change_version` need. Defaults
+                to None.
 
         Returns:
             bytes: The processed PDF stream, with the header of the last PDF
@@ -969,7 +972,7 @@ class PdfWrapper:
                 result, getattr(self, "generate_appearance_streams")
             )  # cached
 
-        return sync_acroform_fields(result) if result else result
+        return sync_acroform_fields(result, encryption) if result else result
 
     def _choose_version(self, output: bytes, version: str | None) -> str | None:
         """
