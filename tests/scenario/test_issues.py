@@ -2375,7 +2375,9 @@ def test_ppf_2220_edited_wrapper_lets_go_of_original_bytes():
     wrapper = PdfWrapper(stream)
     wrapper.title = "Edited"
 
-    # deleting the wrapper frees nothing that held the input
+    # deleting the wrapper frees nothing that held the input; collecting
+    # first frees what reading the PDF left behind
+    gc.collect()
     held = sys.getrefcount(stream)
     del wrapper
     gc.collect()
