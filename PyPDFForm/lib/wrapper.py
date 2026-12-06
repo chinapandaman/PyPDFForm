@@ -121,6 +121,7 @@ from .template import (
     get_on_open_javascript,
     get_title,
     get_widget_positions,
+    read_title,
     set_on_open_javascript,
     set_title,
     update_widget_keys,
@@ -738,13 +739,15 @@ class PdfWrapper:
     @lru_cache(maxsize=8)
     def _get_page_stream_cache(  # pylint: disable=W0613
         stream: bytes, registered: frozenset[str] = frozenset()
-    ) -> Dict[int, bytes]:
+    ) -> _BuiltPages:
         """
         Gets the single-page PDFs already built from a PDF, by page index.
 
         `pages` adds each page it builds, so taking a page of the same PDF
-        again doesn't build it again. The registered fonts are part of the
-        key, since every page keeps them.
+        again doesn't build it again, even from another list. The registered
+        fonts are part of the key, since every page keeps them. Get it while
+        holding `_BUILT_PAGES_LOCK`, so threads that ask for the same key at
+        once get the same pages.
 
         Args:
             stream (bytes): The PDF stream that the pages come from.
@@ -752,11 +755,11 @@ class PdfWrapper:
                 fonts. Defaults to none.
 
         Returns:
-            Dict[int, bytes]: The single-page PDF streams built so far, which
+            _BuiltPages: The single-page PDF streams built so far, which
                 starts empty.
         """
 
-        return {}
+        return _BuiltPages()
 
     @property
     def title(self) -> str | None:
@@ -946,14 +949,25 @@ class PdfWrapper:
         splitter = PageSplitter(
             stream, lambda field: get_widget_key(field, True), PageFonts(registered)
         )
-        built = self._get_page_stream_cache(stream, registered)
+        with _BUILT_PAGES_LOCK:
+            built = self._get_page_stream_cache(stream, registered)
         version = self._recorded_version()
         # pages don't keep the catalog, so a /Version override moves to the header
         version = get_newest_version([version, splitter.catalog_version]) or version
 
         # pages are built later, from this wrapper as it is now
         page_class = self.__class__
-        params = {param: getattr(self, param) for param, _ in self.USER_PARAMS}
+        # the title comes from the same read, unless a subclass changes how
+        # it is read
+        own_title = page_class.title is PdfWrapper.title
+        params = {
+            param: (
+                read_title(splitter.reader)
+                if param == "title" and own_title
+                else getattr(self, param)
+            )
+            for param, _ in self.USER_PARAMS
+        }
         full_widget_keys = self._full_widget_keys
         baseline_version = self._baseline_version
         encryption = self._encryption
@@ -962,15 +976,17 @@ class PdfWrapper:
         font_register_events = list(self._font_register_events)
 
         def build(index: int) -> PdfWrapper:
-            if index not in built:
-                try:
-                    built[index] = splitter.get_page_stream(index)
-                except ParentCycleError as error:
-                    # by its full name, as the widgets are keyed
-                    if full_widget_keys and error.full_name_message is not None:
-                        error.args = (error.full_name_message,)
-                    raise
-            each = built[index]
+            # so lists of the same PDF in other threads don't build it too
+            with built.lock:
+                if index not in built.streams:
+                    try:
+                        built.streams[index] = splitter.get_page_stream(index)
+                    except ParentCycleError as error:
+                        # by its full name, as the widgets are keyed
+                        if full_widget_keys and error.full_name_message is not None:
+                            error.args = (error.full_name_message,)
+                        raise
+            each = built.streams[index]
             # the stored stream's header may be a PDF writer's default
             page = page_class(set_version(each, get_version(each), version), **params)
             # so features that operations added still raise the page's version
@@ -2297,6 +2313,26 @@ class MergeResult(NamedTuple):
 _PENDING = object()
 
 
+class _BuiltPages:
+    """
+    The single-page PDFs built so far from one PDF, shared by its page lists.
+
+    Attributes:
+        streams (Dict[int, bytes]): Each page's PDF stream, by page index.
+        lock (Lock): Held while a page is built, so it is built once.
+    """
+
+    def __init__(self) -> None:
+        """Starts with no page built."""
+        super().__init__()
+        self.streams: Dict[int, bytes] = {}
+        self.lock = Lock()
+
+
+# held while getting `_BuiltPages` from the cache, so threads share one
+_BUILT_PAGES_LOCK = Lock()
+
+
 class _PageLoader:
     """
     Builds the pages of a `PdfArray` from `PdfWrapper.pages` when they are used.
@@ -2402,7 +2438,7 @@ class PdfArray(list):
 
         if self._loader is None:
             return super().__iter__()
-        return self._iterate(range(len(self)))
+        return self._iterate_forward()
 
     def __reversed__(self) -> Iterator[Any]:
         """
@@ -2414,23 +2450,40 @@ class PdfArray(list):
 
         if self._loader is None:
             return super().__reversed__()
-        return self._iterate(range(len(self) - 1, -1, -1))
+        return self._iterate_backward(len(self) - 1)
 
-    def _iterate(self, positions: range) -> Iterator[Any]:
+    def _iterate_forward(self) -> Iterator[Any]:
         """
-        Yields the items at positions, building each page as it is reached.
+        Yields the items in order, building each page as it is reached.
 
-        Like a list's iterator, it stops at a position that the list no
-        longer has.
-
-        Args:
-            positions (range): The positions, in order.
+        Like a list's iterator, it checks the length at each step, so it also
+        yields items added while it runs.
 
         Yields:
             Any: Each item.
         """
 
-        for position in positions:
+        position = 0
+        while position < len(self):
+            yield self._load(position)
+            position += 1
+
+    def _iterate_backward(self, start: int) -> Iterator[Any]:
+        """
+        Yields the items backwards, building each page as it is reached.
+
+        Like a list's reversed iterator, it starts at the last position the
+        list had when it was made, and stops at a position the list no longer
+        has.
+
+        Args:
+            start (int): The last position when the iterator was made.
+
+        Yields:
+            Any: Each item.
+        """
+
+        for position in range(start, -1, -1):
             if position >= len(self):
                 return
             yield self._load(position)
@@ -2502,18 +2555,22 @@ class PdfArray(list):
                 taken can't be extracted, as `PdfWrapper.pages` describes.
         """
 
-        # the list's own errors, such as an index out of range
-        items = super().__getitem__(key)
+        # each bound or index is read once, so the page that it chooses is
+        # the page that is built
         if isinstance(key, slice):
-            start, _, step = key.indices(len(self))
-            wrappers = [self._load(start + i * step) for i in range(len(items))]
+            wrappers = [self._load(each) for each in range(*key.indices(len(self)))]
             if len(wrappers) > 1:
                 merged = PdfArray(wrappers)._merge(widgets_only=True)  # noqa: SLF001
                 return merged.pdf
             return wrappers[0] if wrappers else None
-        if items is not _PENDING:
-            return items
+        if not hasattr(type(key), "__index__"):
+            # the list's own error
+            return super().__getitem__(key)
         position = to_index(key)
+        # the list's own errors, such as an index out of range
+        item = super().__getitem__(position)
+        if item is not _PENDING:
+            return item
         return self._load(position + len(self) if position < 0 else position)
 
     def merge(self, *, fail_on_duplicate_names: bool = False) -> MergeResult:

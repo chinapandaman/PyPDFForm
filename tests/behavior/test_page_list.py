@@ -25,15 +25,14 @@ from tests.support.checks import (
 
 
 @pytest.mark.parametrize("page_count", [10, 100])
-def test_one_page_reads_pdf_twice_and_writes_one_page(monkeypatch, page_count):
+def test_one_page_reads_pdf_once_and_writes_one_page(monkeypatch, page_count):
     stream = build_numbered_form(page_count)
     pdf = PdfWrapper(stream)
     counts = record_reads_and_writes(monkeypatch, stream)
 
     page = pdf.pages[0]
 
-    # one read for the title, which the page gets, and one for the pages
-    assert counts == {"reads": 2, "writes": 1}
+    assert counts == {"reads": 1, "writes": 1}
     output = page.read()
     with Pdf.open(BytesIO(output)) as reopened:
         assert len(reopened.pages) == 1
@@ -63,6 +62,68 @@ def test_pages_build_only_the_pages_taken(monkeypatch):
     assert builds == [2, 4, 0, 1]
 
 
+def test_pages_read_title_from_same_read(monkeypatch):
+    stream = build_numbered_form(2, title="Numbered")
+    pdf = PdfWrapper(stream)
+    counts = record_reads_and_writes(monkeypatch, stream)
+
+    page = pdf.pages[0]
+
+    assert counts["reads"] == 1
+    assert page.title == "Numbered"
+
+
+def test_pages_read_title_of_subclass():
+    class CopyTitle(PdfWrapper):
+        @property
+        def title(self):
+            return f"{super().title} (copy)"
+
+        @title.setter
+        def title(self, value):
+            PdfWrapper.title.__set__(self, value)
+
+    page = CopyTitle(build_numbered_form(2), title="Numbered").pages[0]
+
+    # the page gets the title that the subclass reads
+    assert PdfWrapper.title.__get__(page, PdfWrapper) == "Numbered (copy)"
+
+
+def test_pages_read_each_index_once():
+    class Shifting:
+        # 0 the first time it is read, then 1
+        def __init__(self):
+            super().__init__()
+            self.reads = 0
+
+        def __index__(self):
+            self.reads += 1
+            return self.reads - 1
+
+    pages = PdfWrapper(build_numbered_form(3)).pages
+
+    # like a list, which reads it once: [0, 1][Shifting()] is 0
+    assert pages[Shifting()].widgets.keys() == {"field_1"}  # type: ignore
+    assert pages[Shifting() : 1].widgets.keys() == {"field_1"}  # type: ignore
+
+
+def test_pages_loop_reaches_items_added_while_looping():
+    pages = PdfWrapper(build_numbered_form(3)).pages
+    items = [0, 1, 2]
+    expected_iterator = iter(items)
+    iterator = iter(pages)
+
+    next(expected_iterator)
+    next(iterator)
+    items.append(3)
+    pages.append(None)
+
+    # like a list's iterator, it yields what was added
+    rest = list(iterator)
+    assert len(rest) == len(list(expected_iterator))
+    assert rest[-1] is None
+
+
 def test_pages_build_in_order_of_use(monkeypatch):
     builds = record_page_builds(monkeypatch)
     pages = PdfWrapper(build_numbered_form(4)).pages
@@ -86,7 +147,7 @@ def test_pages_stop_looping_like_list_when_shortened(backwards):
         seen = []
         for item in reversed(sequence) if backwards else sequence:
             seen.append(item)
-            sequence.pop(0)
+            del sequence[:2]
         return seen
 
     seen = loop(pages)
@@ -237,3 +298,32 @@ def test_pages_with_unreadable_catalog_version():
     assert page.version == "1.3"
     with Pdf.open(BytesIO(page.read())) as pdf:
         assert len(pdf.pages) == 1
+
+
+def test_pages_lists_of_same_pdf_build_page_once(monkeypatch):
+    builds = record_page_builds(monkeypatch)
+    build = PageSplitter.get_page_stream
+
+    def slow_build(self, index):
+        time.sleep(0.05)
+        return build(self, index)
+
+    monkeypatch.setattr(PageSplitter, "get_page_stream", slow_build)
+    stream = build_numbered_form(2)
+    lists = [PdfWrapper(stream).pages for _ in range(4)]
+    start = threading.Barrier(len(lists))
+    taken = []
+
+    def take(pages):
+        start.wait()
+        taken.append(pages[0].read())
+
+    threads = [threading.Thread(target=take, args=(pages,)) for pages in lists]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert builds == [0]
+    assert len(taken) == 4
+    assert all(each == taken[0] for each in taken)

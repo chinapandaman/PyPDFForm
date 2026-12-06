@@ -74,24 +74,6 @@ from .patterns import (
 from .utils import get_dictionary
 
 
-def get_metadata(pdf: bytes) -> dict:
-    """
-    Retrieves the metadata of a PDF.
-
-    Args:
-        pdf (bytes): The PDF stream to extract metadata from.
-
-    Returns:
-        dict: A dictionary containing the PDF's metadata.
-    """
-    result = {}
-    if pdf:
-        reader = PdfReader(BytesIO(pdf))
-        result = reader.metadata or {}
-
-    return result
-
-
 def get_title(pdf: bytes) -> str | None:
     """
     Retrieves the title from a PDF's document metadata.
@@ -102,7 +84,20 @@ def get_title(pdf: bytes) -> str | None:
     Returns:
         str | None: The document title, or None when no title is present.
     """
-    return get_metadata(pdf).get(Title)
+    return read_title(PdfReader(BytesIO(pdf))) if pdf else None
+
+
+def read_title(reader: PdfReader) -> str | None:
+    """
+    Reads the title from the document metadata of a PDF that is already read.
+
+    Args:
+        reader (PdfReader): The PDF.
+
+    Returns:
+        str | None: The document title, or None when no title is present.
+    """
+    return (reader.metadata or {}).get(Title)
 
 
 def get_on_open_javascript(pdf: bytes) -> str | None:

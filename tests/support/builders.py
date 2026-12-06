@@ -397,10 +397,12 @@ def with_unreadable_catalog_version():
     return data[:start] + b"(" * (end - start) + data[end:]
 
 
-def build_numbered_form(page_count):
+def build_numbered_form(page_count, title=None):
     # each page has the text "PAGE_<n>_TEXT" and a text field "field_<n>" with
     # the value "value <n>"; built with pikepdf, so PyPDFForm doesn't change it
     with Pdf.new() as pdf:
+        if title is not None:
+            pdf.docinfo.Title = title
         font = pdf.make_indirect(
             Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica)
         )

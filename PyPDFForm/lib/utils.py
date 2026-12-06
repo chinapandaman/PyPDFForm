@@ -287,6 +287,8 @@ class PageSplitter:
     `_copy_extensions` describes.
 
     Attributes:
+        reader (PdfReader): The read PDF, which building pages never changes,
+            so other values can be read from it too.
         page_count (int): The number of pages.
         catalog_version (str | None): The version that the catalog declares, as
             `get_catalog_version` reads it.
@@ -310,12 +312,12 @@ class PageSplitter:
                 keeps. Defaults to no fonts.
         """
         super().__init__()
-        self._reader = PdfReader(BytesIO(pdf))
+        self.reader = PdfReader(BytesIO(pdf))
         self._get_full_name = get_full_name
         self._page_fonts = page_fonts
-        self.page_count = len(self._reader.pages)
+        self.page_count = len(self.reader.pages)
         try:
-            self.catalog_version = _read_catalog_version(self._reader)
+            self.catalog_version = _read_catalog_version(self.reader)
         except PyPdfError:
             self.catalog_version = None
 
@@ -336,7 +338,7 @@ class PageSplitter:
                 it inherits, which raises a `ParentCycleError`.
         """
         writer = PdfWriter()
-        source = SourceCopies(self._reader)
+        source = SourceCopies(self.reader)
         page = source.copy_page(index)
         reference = cast(IndirectObject, page.indirect_reference)
         plan = ClonePlan(
@@ -356,7 +358,7 @@ class PageSplitter:
         if annotations:
             output_page[NameObject(Annots)] = ArrayObject(annotations)
         if self._page_fonts is not None:
-            names = self._page_fonts.keep(self._reader, writer)
+            names = self._page_fonts.keep(self.reader, writer)
             for name, font in get_form_fonts(source).items():
                 if name in names:
                     path = f"{AcroForm}{DR}{Font}{name}"
