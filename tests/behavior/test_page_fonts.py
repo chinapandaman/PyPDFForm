@@ -324,7 +324,7 @@ def test_pages_reject_font_that_refers_to_other_page(pages_form):
     form = PdfWrapper(edit_pdf(pages_form.read(), change))
 
     with pytest.raises(UnsupportedFeatureError) as error:
-        form.pages  # noqa: B018 # pylint: disable=W0104
+        form.pages[0]  # noqa: B018 # pylint: disable=W0104
 
     assert_error_category(error.value, UnsupportedFeatureError, ValueError)
     assert str(error.value).startswith(

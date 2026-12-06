@@ -379,6 +379,58 @@ def build_action(spec, test):
 
 
 # Forms across pages
+def with_unreadable_catalog_version():
+    # a blank page whose catalog /Version is an object that can't be read,
+    # while the pages can
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    version = writer._add_object(NameObject("/1.7"))  # type: ignore # noqa: SLF001
+    writer.root_object[NameObject("/Version")] = version
+    with BytesIO() as f:
+        writer.write(f)
+        data = f.getvalue()
+    start = data.index(f"\n{version.idnum} 0 obj\n".encode()) + len(
+        f"\n{version.idnum} 0 obj\n"
+    )
+    end = data.index(b"endobj", start)
+    # the same length, so the cross-reference table still finds every object
+    return data[:start] + b"(" * (end - start) + data[end:]
+
+
+def build_numbered_form(page_count):
+    # each page has the text "PAGE_<n>_TEXT" and a text field "field_<n>" with
+    # the value "value <n>"; built with pikepdf, so PyPDFForm doesn't change it
+    with Pdf.new() as pdf:
+        font = pdf.make_indirect(
+            Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica)
+        )
+        fields = []
+        for number in range(1, page_count + 1):
+            page = pdf.add_blank_page()
+            page.obj.Resources = Dictionary(Font=Dictionary(Helv=font))
+            page.obj.Contents = pdf.make_stream(
+                f"BT /Helv 12 Tf 60 740 Td (PAGE_{number}_TEXT) Tj ET".encode()
+            )
+            field = pdf.make_indirect(
+                Dictionary(
+                    Type=Name.Annot,
+                    Subtype=Name.Widget,
+                    FT=Name.Tx,
+                    T=String(f"field_{number}"),
+                    V=String(f"value {number}"),
+                    DA=String("/Helv 12 Tf 0 g"),
+                    Rect=[60, 60, 260, 80],
+                    P=page.obj,
+                )
+            )
+            page.obj.Annots = Array([field])
+            fields.append(field)
+        pdf.Root.AcroForm = Dictionary(
+            Fields=Array(fields), DR=Dictionary(Font=Dictionary(Helv=font))
+        )
+        return save(pdf)
+
+
 def build_cross_page_form(page_action=True):
     pdf = Pdf.new()
     for _ in range(3):

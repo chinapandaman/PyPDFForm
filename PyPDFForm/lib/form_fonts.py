@@ -19,7 +19,7 @@ no font of its PDF doesn't become a font of another PDF either. An annotation
 that has fonts of its own, such as a free text annotation, gets the same new
 names in its `/DR`, so its `/DA` still names its own font.
 
-`get_page_streams` keeps the font resources that the fields of each page use,
+`PageSplitter` keeps the font resources that the fields of each page use,
 and the registered ones, as `PageFonts` chooses them.
 
 Viewers compare names by their bytes, and pypdf changes the bytes of names that

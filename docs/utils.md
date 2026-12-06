@@ -62,7 +62,7 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 ???+ warning
     Each page is extracted on its own, without content from other pages. Links and other actions that go to another page, such as a navigation button's, are removed, even when that page is extracted too. A field shared with other pages keeps only its widgets on the extracted page.
 
-    Extraction raises an [`UnsupportedFeatureError`](basic.md#handle-errors), which is also a `ValueError`, if a page refers to another page's content in any other way, such as a button that resets a field on another page.
+    Taking a page raises an [`UnsupportedFeatureError`](basic.md#handle-errors), which is also a `ValueError`, if the page refers to another page's content in any other way, such as a button that resets a field on another page. Only the pages you take raise it, so you can still take the other pages.
 
     In a damaged PDF, the parent fields of a field can loop back on themselves, for example when two fields are each other's parent. Extracting a page that keeps only part of such a field can also raise an `UnsupportedFeatureError`.
 
@@ -73,7 +73,7 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
     Extraction is not redaction. Content the extracted page uses itself, including resources it shares with other pages, is kept.
 
 === "Library"
-    The `PdfWrapper` object has a `.pages` attribute, which is a `PdfArray` containing one `PdfWrapper` object per page:
+    The `PdfWrapper` object has a `.pages` attribute, which is a `PdfArray` containing one `PdfWrapper` object per page. Each page is built the first time you take it, so taking one page from a large PDF is fast. The list keeps the PDF as it was when you got it. To include later changes, such as filled fields, get `.pages` again:
 
     ```python
     from PyPDFForm import PdfWrapper
