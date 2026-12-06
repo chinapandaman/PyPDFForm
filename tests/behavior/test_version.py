@@ -640,6 +640,22 @@ def test_merge_keeps_raise_beside_lowered_version(lowered, expected):
     assert merged.read().startswith(f"%PDF-{expected}".encode())
 
 
+def test_merge_keeps_raise_from_read_beside_lowered_version():
+    # need_appearances makes read() add an AcroForm (1.2) to the first input;
+    # the squiggly annotation (1.4) of the lowered second input doesn't hide it
+    first = PdfWrapper(blank_pdf("1.1"), need_appearances=True)
+    second = PdfWrapper(blank_pdf("1.1")).annotate(
+        [Annotations.SquigglyAnnotation(1, 10, 10)]
+    )
+    second.change_version("1.1")
+    assert first.read().startswith(b"%PDF-1.2")
+    assert second.read().startswith(b"%PDF-1.1")
+
+    merged = PdfArray([first, second]).merge().pdf.read()
+    assert b"/NeedAppearances" in merged
+    assert merged.startswith(b"%PDF-1.2")
+
+
 def test_merged_version_raised_for_added_feature():
     merged = (
         PdfArray([PdfWrapper(blank_pdf("1.1")), PdfWrapper(blank_pdf("1.1"))])
