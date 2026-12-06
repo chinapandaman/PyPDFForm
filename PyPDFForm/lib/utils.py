@@ -823,6 +823,23 @@ def get_newest_version(versions: Sequence[str | None]) -> str | None:
     )
 
 
+def get_older_version(version: str | None, other: str | None) -> str | None:
+    """
+    Gets the older of two PDF versions.
+
+    Args:
+        version (str | None): A version, or None when nothing needs one.
+        other (str | None): Another version, or None when nothing needs one.
+
+    Returns:
+        str | None: The older version, or None when either is None, since
+            then nothing needs a version.
+    """
+    if version is None or other is None:
+        return None
+    return other if get_newest_version([version, other]) == version else version
+
+
 # entries whose name value is looked up in a feature table
 _FEATURE_VERSIONS_BY_NAME = {
     Subtype: FEATURE_VERSIONS_BY_SUBTYPE,

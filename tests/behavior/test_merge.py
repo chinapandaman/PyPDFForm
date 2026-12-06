@@ -24,14 +24,12 @@ from tests.support.builders import (
     under_parents,
     with_catalog_extras,
     with_encryption,
-    with_extensions,
     with_key_in_two_trees,
     with_named_targets,
 )
 from tests.support.checks import (
     assert_error_category,
     describe_encryption,
-    get_extensions,
     get_named_targets,
 )
 
@@ -762,96 +760,3 @@ def test_merge_one_encrypted_form_keeps_encryption():
 
     merged = PdfArray([PdfWrapper(), PdfWrapper(stream)]).merge().pdf.read()
     assert describe_encryption(merged) == describe_encryption(stream)
-
-
-ADOBE_3 = {"/BaseVersion": "/1.7", "/ExtensionLevel": 3}
-ADOBE_8 = {"/BaseVersion": "/1.7", "/ExtensionLevel": 8}
-ADOBE_9 = {"/BaseVersion": "/1.7", "/ExtensionLevel": 9}
-ADOBE_2_0 = {"/BaseVersion": "/2.0", "/ExtensionLevel": 1}
-ISO_32003 = {"/BaseVersion": "/2.0", "/ExtensionLevel": 32003}
-ISO_24064 = {"/BaseVersion": "/2.0", "/ExtensionLevel": 24064}
-
-
-@pytest.mark.parametrize(
-    ("first", "second", "expected"),
-    [
-        ({"/ADBE": ADOBE_3}, {"/ADBE": ADOBE_8}, {"/ADBE": ADOBE_8}),
-        ({"/ADBE": ADOBE_8}, {"/ADBE": ADOBE_3}, {"/ADBE": ADOBE_8}),
-        # an extension for PDF 2.0 is separate from older ones
-        ({"/ADBE": ADOBE_2_0}, {"/ADBE": ADOBE_8}, {"/ADBE": [ADOBE_2_0, ADOBE_8]}),
-        (
-            {"/ADBE": {**ADOBE_8, "/Marker": "/first"}},
-            {"/ADBE": {**ADOBE_8, "/Marker": "/second"}},
-            {"/ADBE": {**ADOBE_8, "/Marker": "/first"}},
-        ),
-        # in PDF 2.0, an array lists separate extensions, which are all kept
-        (
-            {"/ISO_": [ISO_32003]},
-            {"/ISO_": [ISO_24064]},
-            {"/ISO_": [ISO_32003, ISO_24064]},
-        ),
-        (
-            {"/ISO_": [ISO_24064]},
-            {"/ISO_": [ISO_32003]},
-            {"/ISO_": [ISO_24064, ISO_32003]},
-        ),
-        ({"/ISO_": ISO_32003}, {"/ISO_": ISO_24064}, {"/ISO_": [ISO_32003, ISO_24064]}),
-        (
-            {"/ISO_": [ISO_32003]},
-            {"/ISO_": [{**ISO_32003, "/Marker": "/second"}]},
-            {"/ISO_": [ISO_32003]},
-        ),
-        ({"/ISO_": [ISO_32003]}, None, {"/ISO_": [ISO_32003]}),
-        # older extensions in an array are still one extension
-        ({"/ADBE": [ADOBE_3, ADOBE_9]}, {"/ADBE": ADOBE_8}, {"/ADBE": [ADOBE_9]}),
-        # entries without a level or a base version, or that aren't
-        # dictionaries, are the lowest
-        ({"/ADBE": {"/BaseVersion": "/1.7"}}, {"/ADBE": ADOBE_3}, {"/ADBE": ADOBE_3}),
-        ({"/ADBE": {"/ExtensionLevel": 9}}, {"/ADBE": ADOBE_3}, {"/ADBE": ADOBE_3}),
-        (
-            {"/ADBE": {"/BaseVersion": "/x", "/ExtensionLevel": 9}},
-            {"/ADBE": ADOBE_3},
-            {"/ADBE": ADOBE_3},
-        ),
-        ({"/ADBE": 5}, {"/ADBE": ADOBE_3}, {"/ADBE": ADOBE_3}),
-        (
-            {"/ADBE": ADOBE_3, "/XYZ": ADOBE_9},
-            {"/ADBE": ADOBE_8},
-            {"/ADBE": ADOBE_8, "/XYZ": ADOBE_9},
-        ),
-        (None, {"/ADBE": ADOBE_8}, {"/ADBE": ADOBE_8}),
-        (None, None, None),
-    ],
-    ids=[
-        "higher-level-second",
-        "higher-level-first",
-        "pdf-2.0-and-older",
-        "equal-keeps-first",
-        "pdf-2.0-arrays",
-        "pdf-2.0-arrays-other-order",
-        "pdf-2.0-dictionaries",
-        "pdf-2.0-same-level",
-        "pdf-2.0-array-of-one",
-        "older-array",
-        "without-level",
-        "without-base-version",
-        "base-version-not-a-number",
-        "not-a-dictionary",
-        "other-prefixes",
-        "only-second",
-        "neither",
-    ],
-)
-def test_merge_keeps_extensions(first, second, expected):
-    # the merged PDF has every input's content, so it keeps every extension
-    # of any input; of the levels of one extension, the highest
-    inputs = [
-        stream if extensions is None else with_extensions(stream, extensions)
-        for stream, extensions in (
-            (text_fields(["a"]), first),
-            (text_fields(["b"]), second),
-        )
-    ]
-
-    merged = PdfArray([PdfWrapper(each) for each in inputs]).merge().pdf.read()
-    assert get_extensions(merged) == expected

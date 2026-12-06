@@ -127,6 +127,7 @@ from .utils import (
     get_catalog_version,
     get_kept_versions,
     get_newest_version,
+    get_older_version,
     get_output_version,
     get_page_count,
     get_page_streams,
@@ -374,24 +375,25 @@ class PdfWrapper:
         """
         Sets the PDF version and baseline of this wrapper of a merged PDF.
 
-        Only what the merged PDF contains counts. Its version is usually the
-        newest version that the inputs recorded, which its header already
-        has. Its baseline is the newest version that the inputs' own content
-        needed, before operations added newer features to them. Then `read()`
-        raises the version for those features, and for features that later
-        operations add.
+        Only what the merged PDF contains counts. Usually, the version is the
+        newest one the inputs recorded, which the header already has. The
+        baseline is the newest version the inputs' own content needed, so
+        `read()` still raises the version for features added later.
 
-        That fails when an input's header is older than its own content
-        needs, such as after `change_version`. That input's baseline would
-        also hide features added to the other inputs. So then each input's
-        version is found the way its own `read()` finds it, but only from
-        what this wrapper's `read()` keeps of it, as `get_kept_versions`
-        describes. So `read()`'s final steps run first, with this wrapper's
-        settings, which are the first input's: an appearance that they
-        remove doesn't count, and only the first input's `need_appearances`
-        does. Each input's baseline then covers only what is kept of it, so
-        content that the merge drops doesn't hide later features. This reads
-        every input again.
+        That doesn't work when an input's header is older than its own
+        content needs, such as after `change_version`. Its baseline would hide
+        features added to the other inputs. Then each input gets its own
+        version, the way its own `read()` would find it, but only for what
+        this wrapper's `read()` keeps of it:
+
+        - `read()`'s final steps run first, with this wrapper's settings,
+          which are the first input's. So an appearance they remove doesn't
+          count.
+        - `get_kept_versions` then scans what is kept of each input.
+        - Each input's baseline covers only what is kept of it, so content
+          that the merge drops doesn't hide later features.
+
+        This reads every input again, so it only runs in this case.
 
         Args:
             inputs (Sequence[PdfWrapper]): The merged wrappers that aren't
@@ -425,7 +427,7 @@ class PdfWrapper:
                     [own_baseline, get_catalog_version(stream)]
                 )
                 versions.append(get_output_version(each_version, covered, kept))
-                baselines.append(_get_older_version(kept, own_baseline))
+                baselines.append(get_older_version(kept, own_baseline))
             version = get_newest_version(versions)
             baseline = get_newest_version(baselines)
             self._stream = set_version(self._stream, get_version(self._stream), version)
@@ -2330,17 +2332,16 @@ class PdfArray(list):
         Empty wrappers are skipped. The result uses the user parameters and
         the names of the registered fonts of the first wrapper that isn't
         empty, and is encrypted the way the first encrypted wrapper is, as
-        `read()` describes. Its PDF version is the newest of the wrappers'
-        versions, and it is still raised for newer features that operations
-        added to a wrapper or add later. Of the wrappers' catalogs, it keeps
-        the newest `/Version`, and every extension in `/Extensions`. For an
-        extension older than PDF 2.0, such as Adobe's, it keeps the highest
-        level of any wrapper.
-        Merging two or more wrappers that aren't empty can
+        `read()` describes. Merging two or more wrappers that aren't empty can
         drop fields without a widget on a page, such as a root field without
-        one. An empty
-        list gives an empty wrapper, and a list with one wrapper that isn't
-        empty an independent copy of it.
+        one. An empty list gives an empty wrapper, and a list with one wrapper
+        that isn't empty an independent copy of it.
+
+        The result's PDF version is the newest of the wrappers' versions.
+        Operations still raise it for newer features they added to a wrapper,
+        or add later. Of the wrappers' catalogs, the result keeps the newest
+        `/Version`, and every extension in `/Extensions`. For an extension
+        older than PDF 2.0, such as Adobe's, it keeps only the highest level.
 
         Args:
             fail_on_duplicate_names (bool): Whether to raise when fields
@@ -2463,22 +2464,6 @@ class PdfArray(list):
         else:
             pdf = first._copy()  # noqa: SLF001
         return MergeResult(pdf, renamed.names)
-
-
-def _get_older_version(version: str | None, other: str | None) -> str | None:
-    """
-    Gets the older of two PDF versions.
-
-    Args:
-        version (str | None): A version, or None when nothing needs one.
-        other (str | None): Another version, or None when nothing needs one.
-
-    Returns:
-        str | None: The older version, or None when either is None.
-    """
-    if version is None or other is None:
-        return None
-    return other if get_newest_version([version, other]) == version else version
 
 
 def _describe_by_input(names: List[List[str]]) -> str:
