@@ -207,6 +207,22 @@ def with_catalog_reference(stream, on_page=False):
         return f.getvalue()
 
 
+def with_transparent_centered_field(stream, name):
+    # centers the field and gives it a normal appearance with constant
+    # opacity (1.4), which generated appearances remove for a centered field
+    def change(pdf):
+        widget = next(each for each in pdf.pages[0].Annots if each.get("/T") == name)
+        widget.Q = 1
+        appearance = pdf.make_stream(b"/GS1 gs 0 0 10 10 re f")
+        appearance.Type = Name.XObject
+        appearance.Subtype = Name.Form
+        appearance.BBox = [0, 0, 10, 10]
+        appearance.Resources = Dictionary(ExtGState=Dictionary(GS1=Dictionary(ca=0.5)))
+        widget.AP = Dictionary(N=appearance)
+
+    return edit_pdf(stream, change)
+
+
 def blank_pdf(version):
     writer = PdfWriter()
     writer.add_blank_page(width=360, height=360)

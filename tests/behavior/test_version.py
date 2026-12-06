@@ -36,9 +36,11 @@ from PyPDFForm.lib.utils import (
 from tests.support.builders import (
     blank_pdf,
     pdf_with_catalog_version,
+    text_fields,
     with_catalog_reference,
     with_null_acroform,
     with_parent_cycle,
+    with_transparent_centered_field,
     without_default_appearance,
 )
 from tests.support.checks import assert_error_category
@@ -743,6 +745,24 @@ def test_merge_counts_catalog_reference_as_merge_copies_it(on_page, expected):
     merged = PdfArray([first, second]).merge().pdf.read()
     assert (b"/JavaScript" in merged) == on_page
     assert merged.startswith(f"%PDF-{expected}".encode())
+
+
+def test_merge_skips_appearance_that_read_removes():
+    # generated appearances remove the centered field's transparent one
+    # (1.4), so it doesn't count beside a lowered second input
+    first = PdfWrapper(
+        with_transparent_centered_field(text_fields(["a"]), "a"),
+        generate_appearance_streams=True,
+    )
+    first.change_version("1.2")
+    second = PdfWrapper(blank_pdf("1.2"))
+    second.on_open_javascript = "app.alert(1);"
+    second.change_version("1.2")
+    assert first.read().startswith(b"%PDF-1.2")
+
+    merged = PdfArray([first, second]).merge().pdf.read()
+    assert b"/ca 0.5" not in merged
+    assert merged.startswith(b"%PDF-1.2")
 
 
 def test_merge_counts_first_input_title():
