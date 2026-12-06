@@ -65,7 +65,7 @@ from .egress import (
     sync_acroform_fields,
     write_path,
 )
-from .encryption import encrypt, get_encryption
+from .encryption import encrypt
 from .errors import (
     InvalidInputError,
     InvalidInputTypeError,
@@ -249,9 +249,7 @@ class PdfWrapper:
         )
         with translating(InvalidInputError, "PdfWrapper argument 'template'"):
             template_stream = fp_or_f_obj_or_stream_to_stream(template)
-        # before PDF writers remove it
-        self._encryption = get_encryption(template_stream)
-        self._stream = load_form(template_stream)
+        self._stream, self._encryption = load_form(template_stream)
         self.widgets = {}
         # use_full_widget_name as of building the widgets, since it can change
         self._full_widget_keys = False
@@ -913,11 +911,11 @@ class PdfWrapper:
            content it was read or set for, such as an interactive form added to
            a PDF 1.1 document.
         5. Encrypts the output the way the template was encrypted, as
-           `encrypt` describes, so it keeps the template's owner password and
-           permissions, such as not allowing printing. The output of a merged
-           PDF is encrypted the way its first encrypted input was. Since
-           encryption can be random, the bytes of the output can differ from
-           one read to the next, but its content doesn't.
+           `encrypt` describes. It keeps the template's cipher, owner
+           password, and permissions, such as not allowing printing. A merged
+           PDF is encrypted the way its first encrypted input was. With AES,
+           the bytes of the output can differ from one read to the next, but
+           its content doesn't.
         The wrapper's stored stream is not replaced by these final egress-only changes.
 
         Returns:
@@ -934,7 +932,7 @@ class PdfWrapper:
 
         result = self._egress(self._read())
         version = self._choose_version(result, self._recorded_version())
-        # before the version is written, since pikepdf writes its own
+        # before the version is written, since the writer writes its own header
         result = encrypt(result, self._encryption)
         if version:
             result = set_version(result, get_version(result), version)

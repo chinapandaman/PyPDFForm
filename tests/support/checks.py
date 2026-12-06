@@ -77,6 +77,12 @@ def describe_encryption(stream, owner="owner"):
         return (*description, pdf.owner_password_matched)
 
 
+def get_xmp(stream, key):
+    # an entry of the XMP metadata, such as "pdf:PDFVersion"
+    with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
+        return pdf.open_metadata().get(key)
+
+
 def assert_same_pdf(
     actual, expected, standard_zlib, timestamped=False, encrypted=False
 ):
@@ -96,8 +102,7 @@ def assert_same_pdf(
         assert len(actual) == len(expected)
         if not timestamped and not encrypted:
             # a timestamped or encrypted PDF only keeps its length between
-            # runs; an encrypted one has a random identifier, and AES is
-            # random too
+            # runs, since AES encryption is random
             assert actual == expected
 
 

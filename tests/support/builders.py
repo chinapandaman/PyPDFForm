@@ -52,12 +52,20 @@ def pdf_value(value):
     return String(value) if isinstance(value, str) else value
 
 
-def with_encryption(stream, revision=6, owner="owner", allow=None, user=""):
+def with_encryption(
+    stream, revision=6, owner="owner", allow=None, user="", aes=None, metadata=None
+):
     # anyone can open the PDF unless "user" is a password; by default it
-    # doesn't allow printing or copying text. Revisions before 4 use RC4, and
-    # the others AES
+    # doesn't allow printing or copying text. By default, revisions before 4
+    # use RC4, and the others AES; revision 4 can use either. The XMP metadata
+    # is encrypted by default when AES is used, and pikepdf only allows that
+    # with AES
     if allow is None:
         allow = Permissions(extract=False, print_lowres=False, print_highres=False)
+    if aes is None:
+        aes = revision >= 4
+    if metadata is None:
+        metadata = aes
     with Pdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
         pdf.save(
             f,
@@ -65,10 +73,48 @@ def with_encryption(stream, revision=6, owner="owner", allow=None, user=""):
                 owner=owner,
                 user=user,
                 R=revision,
-                aes=revision >= 4,
-                metadata=revision >= 4,
+                aes=aes,
+                metadata=metadata,
                 allow=allow,
             ),
+        )
+        return f.getvalue()
+
+
+def with_escaped_encrypt_key(stream):
+    # writes the trailer's /Encrypt key as /#45ncrypt, which means the same
+    # name; the trailer is last, so the objects keep their offsets
+    start = stream.rindex(b"/Encrypt")
+    return stream[:start] + b"/#45ncrypt" + stream[start + len(b"/Encrypt") :]
+
+
+def with_signature(stream):
+    # adds a usage rights signature to the catalog, as Adobe Reader extensions
+    # do; the spec says that a signature's /Contents is never encrypted
+    def change(pdf):
+        pdf.Root.Perms = Dictionary(
+            UR3=Dictionary(
+                Type=Name.Sig,
+                Filter=Name("/Adobe.PPKLite"),
+                ByteRange=Array([0, 10, 20, 30]),
+                Contents=String(bytes(range(32))),
+            )
+        )
+
+    return edit_pdf(stream, change)
+
+
+def with_xmp(stream, entries, version=None):
+    # sets entries of the XMP metadata, such as {"dc:title": "Title"}; with a
+    # version, the header gets that version too
+    with Pdf.open(BytesIO(stream)) as pdf, BytesIO() as f:
+        with pdf.open_metadata(
+            set_pikepdf_as_editor=False, update_docinfo=False
+        ) as meta:
+            for key, value in entries.items():
+                meta[key] = value
+        pdf.save(
+            f, force_version=version or pdf.pdf_version, fix_metadata_version=False
         )
         return f.getvalue()
 

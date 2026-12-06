@@ -31,7 +31,10 @@ from tests.support.builders import (
     nest_fields,
     text_fields,
     with_encryption,
+    with_escaped_encrypt_key,
     with_parent_cycle,
+    with_signature,
+    with_xmp,
     without_default_appearance,
     without_identifiers,
 )
@@ -39,6 +42,7 @@ from tests.support.checks import (
     assert_cli_error,
     assert_error_category,
     describe_encryption,
+    get_xmp,
 )
 
 
@@ -682,3 +686,48 @@ def test_pdf_that_needs_password_raises_pypdf_error():
 
     with pytest.raises(FileNotDecryptedError):
         PdfWrapper(stream)
+
+
+def test_read_keeps_encryption_with_escaped_key():
+    # /#45ncrypt is /Encrypt written with an escaped "E"
+    stream = with_escaped_encrypt_key(with_encryption(text_fields(["a"])))
+    assert b"/Encrypt" not in stream
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert describe_encryption(output) == describe_encryption(stream)
+
+
+def test_read_keeps_xmp_version_of_encrypted_pdf():
+    # the XMP metadata states the PDF version too, and keeps stating the
+    # header's
+    stream = with_encryption(
+        with_xmp(text_fields(["a"]), {"pdf:PDFVersion": "2.0"}, version="2.0")
+    )
+    assert get_xmp(stream, "pdf:PDFVersion") == "2.0"
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert output.startswith(b"%PDF-2.0")
+    assert get_xmp(output, "pdf:PDFVersion") == "2.0"
+
+
+def test_read_keeps_signature_contents():
+    # the spec says that a signature's /Contents isn't encrypted; pypdf read
+    # it as if it were, which emptied it
+    stream = with_encryption(with_signature(text_fields(["a"])))
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    with Pdf.open(BytesIO(output)) as pdf:
+        assert bytes(pdf.Root.Perms.UR3.Contents) == bytes(range(32))
+
+
+def test_read_keeps_unencrypted_metadata():
+    # with /EncryptMetadata false, the XMP metadata isn't encrypted; pypdf
+    # read it as if it were, which scrambled it
+    stream = with_encryption(
+        with_xmp(text_fields(["a"]), {"dc:title": "Title"}), metadata=False
+    )
+    assert get_xmp(stream, "dc:title") == "Title"
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert describe_encryption(output) == describe_encryption(stream)
+    assert get_xmp(output, "dc:title") == "Title"

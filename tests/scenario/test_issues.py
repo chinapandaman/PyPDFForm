@@ -2292,7 +2292,11 @@ def test_ppf_2218_merge_keeps_own_fonts_of_annotations(
     assert get_font_resources(output) == form_fonts
 
 
-@pytest.mark.parametrize("revision", [2, 3, 4, 6])
+@pytest.mark.parametrize(
+    ("revision", "aes"),
+    [(2, False), (3, False), (4, False), (4, True), (6, True)],
+    ids=["rc4-40", "rc4-128", "rc4-128-revision-4", "aes-128", "aes-256"],
+)
 @pytest.mark.parametrize(
     ("fields", "operation"),
     [
@@ -2324,12 +2328,24 @@ def test_ppf_2218_merge_keeps_own_fonts_of_annotations(
         "change_version-without-fields",
     ],
 )
-def test_ppf_2220_writing_keeps_encryption(fields, operation, revision):
+def test_ppf_2220_writing_keeps_encryption(fields, operation, revision, aes):
     # anyone can open the PDF, but it doesn't allow printing or copying text;
     # writing it removed its encryption, so it allowed both
-    stream = with_encryption(text_fields(fields), revision)
+    stream = with_encryption(text_fields(fields), revision, aes=aes)
 
     output = operation(stream).read()
+    # the cipher too, such as RC4 in revision 4
+    assert describe_encryption(output) == describe_encryption(stream)
+
+
+def test_ppf_2220_rc4_in_revision_4_keeps_its_version():
+    # RC4 in revision 4 needs PDF 1.5, and AES needs 1.6, so the output must
+    # stay RC4 to match its PDF 1.5 header
+    stream = with_encryption(text_fields(["a"]), revision=4, aes=False)
+    assert stream.startswith(b"%PDF-1.5")
+
+    output = PdfWrapper(stream).fill({"a": "x"}).read()
+    assert output.startswith(b"%PDF-1.5")
     assert describe_encryption(output) == describe_encryption(stream)
 
 
@@ -2338,13 +2354,6 @@ def test_ppf_2220_encrypted_output_keeps_values():
 
     output = PdfWrapper(stream).fill({"a": "x"}).read()
     assert PdfWrapper(output).data == {"a": "x"}
-
-
-def test_ppf_2220_unchanged_encrypted_pdf_keeps_its_bytes():
-    # nothing rewrites a PDF without fields, so it is the input as it was
-    stream = with_encryption(text_fields([]))
-
-    assert PdfWrapper(stream).read() == stream
 
 
 def test_get_desc_in_schema(issue_pdf_directory):

@@ -76,6 +76,7 @@ from .constants import (
     Widget,
 )
 from .default_appearance import read_font_names, rename_fonts
+from .encryption import decrypt, get_encryption
 from .field_tree import (
     get_fields,
     get_page_widgets,
@@ -570,34 +571,50 @@ def _rename(
 
 
 @lru_cache(maxsize=8)
-def load_form(pdf: bytes) -> bytes:
+def load_form(pdf: bytes) -> Tuple[bytes, Optional[bytes]]:
     """
     Prepares a PDF that a wrapper is created from.
 
-    The resources whose names aren't UTF-8, such as fonts, are renamed first,
-    as `rename_undecodable_names` describes, keeping the header version, since
-    every later step that writes the PDF with pypdf would change their names.
-    Inline fields are then shared with the field tree, as `share_inline_fields`
-    describes. Both use one reading of the PDF by pypdf, and only a PDF with
-    such names is read again. The result is cached using lru_cache for
+    An encrypted PDF is handled first. Its encryption is kept, as
+    `get_encryption` describes, so that `PdfWrapper.read()` can encrypt the
+    output the same way. Then the PDF is decrypted with pikepdf, as `decrypt`
+    describes, since pypdf would scramble the parts that stay unencrypted,
+    such as a signature's contents.
+
+    The resources whose names aren't UTF-8, such as fonts, are renamed next,
+    as `rename_undecodable_names` describes, since every later step that
+    writes the PDF with pypdf would change their names. Inline fields are
+    then shared with the field tree, as `share_inline_fields` describes. The
+    header version of `pdf` is kept. pypdf reads the PDF once, and again only
+    after a step changed it. The result is cached using lru_cache for
     performance.
 
     Args:
         pdf (bytes): The PDF stream, which can be empty.
 
     Returns:
-        bytes: The PDF stream, or `pdf` when neither step changes it.
+        Tuple[bytes, Optional[bytes]]: The PDF stream, or `pdf` when no step
+            changes it, and the PDF's encryption from `get_encryption`, or
+            None when it isn't encrypted.
     """
     if not pdf:
-        return pdf
+        return pdf, None
 
     reader = PdfReader(BytesIO(pdf))
-    result = rename_undecodable_names(pdf, reader)
-    if result is not pdf:
-        result = set_version(result, get_version(result), get_version(pdf))
+    encryption = get_encryption(reader)
+    result = pdf
+    if encryption is not None:
+        result = decrypt(pdf)
         reader = PdfReader(BytesIO(result))
 
-    return share_inline_fields(result, reader)
+    renamed = rename_undecodable_names(result, reader)
+    if renamed is not result:
+        result = renamed
+        reader = PdfReader(BytesIO(result))
+    if result is not pdf:
+        result = set_version(result, get_version(result), get_version(pdf))
+
+    return share_inline_fields(result, reader), encryption
 
 
 def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
@@ -633,8 +650,8 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
     kept. Content streams are renamed as `ContentNames`
     describes, which keeps the names of the resources that a content stream
     that can't be read for sure can use. They are renamed with pikepdf, which
-    keeps the bytes of names. An encrypted PDF stays encrypted as it was, with
-    its permissions, so its output isn't the same bytes each time.
+    keeps the bytes of names. `load_form` decrypts an encrypted PDF before
+    this step.
 
     Args:
         stream (bytes): The PDF.
@@ -729,12 +746,7 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
         with BytesIO() as f, catch_warnings():
             # handled by share_inline_fields and sync_acroform_fields
             filterwarnings("ignore", message=".*/AcroForm.*")
-            if file.is_encrypted:
-                # pikepdf drops the encryption unless told to keep it, and
-                # qpdf can't keep it with deterministic IDs
-                file.save(f, encryption=True)
-            else:
-                file.save(f, deterministic_id=True)
+            file.save(f, deterministic_id=True)
             return f.getvalue()
 
 
