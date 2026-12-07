@@ -296,8 +296,11 @@ class PdfWrapper:
 
         Python calls this only for an attribute that the object doesn't have.
         A page of `pages` that isn't built yet has none of its own, so using
-        it in any way builds it first. If another thread built the page just
-        after the lookup missed, the attribute is read from the built page.
+        it in any way builds it first. The lookup missed only because the
+        page's own attributes weren't there yet, so one of them is read now,
+        as the usual lookup would read it. That is also the case for a page
+        that another thread built just after the lookup missed. Any other
+        object raises as usual.
 
         Args:
             name (str): The name of the attribute.
@@ -312,16 +315,15 @@ class PdfWrapper:
                 `pages` describes.
         """
 
-        if _build_if_pending(self):
-            return getattr(self, name)
-        # another thread may have built the page after the lookup missed; only
-        # the object's own attributes were missing then, so they are checked
-        # again, without calling a property twice
-        attributes = vars(self)
-        if name in attributes:
-            return attributes[name]
-        msg = f"'{type(self).__name__}' object has no attribute '{name}'"
-        raise AttributeError(msg, name=name, obj=self)
+        state = vars(self).get(_PAGE_STATE)
+        if isinstance(state, _PendingPage):
+            state.build(self)
+        if state is None or not _is_own_attribute(self, name):
+            msg = f"'{type(self).__name__}' object has no attribute '{name}'"
+            raise AttributeError(msg, name=name, obj=self)
+        # the page was built after the lookup missed, which only its own
+        # attributes could have done
+        return vars(self)[name]
 
     def __delattr__(self, name: str) -> None:
         """
@@ -1080,7 +1082,7 @@ class PdfWrapper:
         result = []
         for index in range(splitter.page_count):
             page = object.__new__(page_class)
-            vars(page)[_PENDING_PAGE] = _PendingPage(build, index, lock)
+            vars(page)[_PAGE_STATE] = _PendingPage(build, index, lock)
             result.append(page)
         return PdfArray(result)
 
@@ -2399,9 +2401,10 @@ class _BuiltPages:
 # held while getting `_BuiltPages` from the cache, so threads share one
 _BUILT_PAGES_LOCK = Lock()
 
-# the attribute that marks a page of `PdfWrapper.pages` that isn't built yet;
-# it isn't a valid name, so code that sets an attribute by name can't use it
-_PENDING_PAGE = "<PyPDFForm page not built yet>"
+# the attribute of a page of `PdfWrapper.pages` that is built when it is used:
+# its `_PendingPage` until it is built, then True. It isn't a valid name, so
+# code that sets an attribute by name can't use it
+_PAGE_STATE = "<PyPDFForm page built when used>"
 
 # what `PdfWrapper` changes, so a page builds itself the first time it is used
 _PAGE_HOOKS = (
@@ -2487,10 +2490,34 @@ class _PendingPage:
             page (PdfWrapper): The page object.
         """
         with self.lock:
-            if vars(page).get(_PENDING_PAGE) is self:
+            if vars(page).get(_PAGE_STATE) is self:
                 built = self.build_page(self.index)
+                vars(built)[_PAGE_STATE] = True
                 # the object shares the attributes of the page that was built
                 object.__setattr__(page, "__dict__", vars(built))
+
+
+def _is_own_attribute(obj: object, name: str) -> bool:
+    """
+    Checks whether the usual lookup of an attribute reads the object's own value.
+
+    It does when the object has its own value of that name, unless its class
+    has a data descriptor of that name, such as a property, which comes first.
+
+    Args:
+        obj (object): The object.
+        name (str): The name of the attribute.
+
+    Returns:
+        bool: Whether the lookup reads the object's own value.
+    """
+    if name not in vars(obj):
+        return False
+    for each in type(obj).__mro__:
+        if name in vars(each):
+            kind = type(vars(each)[name])
+            return not (hasattr(kind, "__set__") or hasattr(kind, "__delete__"))
+    return True
 
 
 def _build_if_pending(item: object) -> bool:
@@ -2509,7 +2536,7 @@ def _build_if_pending(item: object) -> bool:
     """
     if not isinstance(item, PdfWrapper):
         return False
-    pending = vars(item).get(_PENDING_PAGE)
+    pending = vars(item).get(_PAGE_STATE)
     if not isinstance(pending, _PendingPage):
         return False
     pending.build(item)

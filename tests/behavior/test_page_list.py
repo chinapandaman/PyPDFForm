@@ -549,3 +549,40 @@ def test_pages_of_subclass_with_slotted_mixin():
     # the mixin comes after PdfWrapper, and its slot is kept
     assert pages[0].extra == "ready"
     assert list.copy(pages)[1].extra == "ready"
+
+
+def test_missing_attribute_keeps_subclass_property():
+    class Switched(PdfWrapper):
+        @property
+        def label(self):
+            if not vars(self).get("label_on"):
+                msg = "label"
+                raise AttributeError(msg)
+            return vars(self)["label"]
+
+        @label.setter
+        def label(self, value):
+            vars(self)["label"] = value
+
+    pdf = Switched(build_numbered_form(1))
+    page = list.copy(Switched(build_numbered_form(1)).pages)[0]
+    for each in (pdf, page):
+        each.label = "stored"
+
+        # the property raises, so the stored value isn't read past it
+        assert getattr(each, "label", None) is None
+        vars(each)["label_on"] = True
+        assert each.label == "stored"
+
+
+def test_missing_attribute_keeps_subclass_lookup():
+    class Hidden(PdfWrapper):
+        def __getattribute__(self, name):
+            if name == "secret":
+                raise AttributeError(name)
+            return super().__getattribute__(name)
+
+    pdf = Hidden(build_numbered_form(1))
+    pdf.secret = 1  # type: ignore # pylint: disable=W0201
+
+    assert getattr(pdf, "secret", None) is None
