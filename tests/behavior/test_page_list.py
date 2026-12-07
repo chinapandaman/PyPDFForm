@@ -412,3 +412,94 @@ def test_pages_slice_uses_length_after_reading_bounds():
     assert items[Shrinking(items) : 3] == [0, 1]
     merged = pages[Shrinking(pages) : 3]  # type: ignore
     assert merged.widgets.keys() == {"field_1", "field_2"}
+
+
+def test_pages_read_while_built_waits_for_whole_page(monkeypatch):
+    pages = PdfWrapper(build_numbered_form(2)).pages
+    page = list.copy(pages)[0]
+    started = threading.Event()
+    release = threading.Event()
+    init_helper = PdfWrapper._init_helper  # type: ignore # noqa: SLF001
+
+    def paused(self, *args, **kwargs):
+        started.set()
+        release.wait(5)
+        return init_helper(self, *args, **kwargs)
+
+    monkeypatch.setattr(PdfWrapper, "_init_helper", paused)
+    builder = threading.Thread(target=lambda: pages[0])
+    builder.start()
+    assert started.wait(5)
+    seen = []
+    reader = threading.Thread(target=lambda: seen.append(dict(page.widgets)))
+    reader.start()
+
+    # the reader waits while the page is built, rather than reading part of it
+    reader.join(0.2)
+    assert reader.is_alive()
+    release.set()
+    builder.join()
+    reader.join()
+    assert list(seen[0]) == ["field_1"]
+
+
+def test_pages_of_subclass_with_own_attribute_lookup(monkeypatch):
+    class Extra(PdfWrapper):
+        def __getattr__(self, name):
+            if name == "extra":
+                return 1
+            raise AttributeError(name)
+
+    builds = record_page_builds(monkeypatch)
+    pages = Extra(build_numbered_form(2)).pages
+
+    # it reads attributes its own way, so its pages are built now
+    assert builds == [0, 1]
+    page = list.copy(pages)[1]
+    assert page.extra == 1
+    assert page.widgets.keys() == {"field_2"}
+
+
+def test_pages_of_subclass_with_slots(monkeypatch):
+    class Slotted(PdfWrapper):
+        __slots__ = ("extra",)
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.extra = 1
+
+    builds = record_page_builds(monkeypatch)
+    pages = Slotted(build_numbered_form(2)).pages
+
+    # a slot isn't one of the attributes a page gets, so its pages are built now
+    assert builds == [0, 1]
+    assert list.copy(pages)[1].extra == 1
+
+
+def test_pages_of_subclass_with_attribute_named_like_marker():
+    class Marked(PdfWrapper):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._pending_page = 2
+
+    pdf = Marked(build_numbered_form(2))
+    pdf.need_appearances = True
+    page = list.copy(pdf.pages)[1]
+
+    assert pdf._pending_page == 2  # type: ignore # noqa: SLF001 # pylint: disable=W0212
+    assert page.widgets.keys() == {"field_2"}
+    assert page._pending_page == 2  # noqa: SLF001 # pylint: disable=W0212
+
+
+def test_pages_of_subclass_whose_new_takes_arguments():
+    class Created(PdfWrapper):
+        def __new__(cls, template, **kwargs):
+            result = super().__new__(cls)
+            result.template_size = len(template)
+            return result
+
+    stream = build_numbered_form(2)
+    page = list.copy(Created(stream).pages)[1]
+
+    assert page.widgets.keys() == {"field_2"}
+    assert page.template_size > 0

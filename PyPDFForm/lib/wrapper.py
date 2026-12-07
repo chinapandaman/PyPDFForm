@@ -27,7 +27,7 @@ from dataclasses import asdict
 from functools import lru_cache
 from io import StringIO
 from os import PathLike
-from threading import Lock, get_ident
+from threading import Lock
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -978,7 +978,9 @@ class PdfWrapper:
 
         The PDF is read once, when the list is returned, and each page is built
         the first time it is taken from the list or used, so taking one page
-        doesn't build the others. The list keeps the PDF and the settings of this
+        doesn't build the others. For a subclass that changes how attributes
+        are read, set, or copied, or that has `__slots__`, every page is built
+        when the list is returned instead, as `_builds_when_used` describes. The list keeps the PDF and the settings of this
         wrapper as they are now, so later changes to this wrapper don't change
         its pages. Get the list again to see them.
 
@@ -1027,7 +1029,7 @@ class PdfWrapper:
         font_resources = dict(self._font_resources)
         font_register_events = list(self._font_register_events)
 
-        def build(page: PdfWrapper, index: int) -> None:
+        def build(index: int) -> PdfWrapper:
             # so lists of the same PDF in other threads don't build it too
             with built.lock:
                 if index not in built.streams:
@@ -1039,11 +1041,8 @@ class PdfWrapper:
                             error.args = (error.full_name_message,)
                         raise
             each = built.streams[index]
-            # on the page object that the list already has, as creating it would
             # the stored stream's header may be a PDF writer's default
-            page_class.__init__(
-                page, set_version(each, get_version(each), version), **params
-            )
+            page = page_class(set_version(each, get_version(each), version), **params)
             # so features that operations added still raise the page's version
             page._baseline_version = baseline_version  # noqa: SLF001 # pylint: disable=W0212
             page._encryption = encryption  # noqa: SLF001 # pylint: disable=W0212
@@ -1064,11 +1063,16 @@ class PdfWrapper:
                     if name in kept
                 },
             )
+            return page
 
+        if not _builds_when_used(page_class):
+            # it replaces how attributes are read or objects are copied, so its
+            # pages are built now
+            return PdfArray(build(index) for index in range(splitter.page_count))
         lock = Lock()
         result = []
         for index in range(splitter.page_count):
-            page = page_class.__new__(page_class)
+            page = object.__new__(page_class)
             vars(page)[_PENDING_PAGE] = _PendingPage(build, index, lock)
             result.append(page)
         return PdfArray(result)
@@ -2388,31 +2392,69 @@ class _BuiltPages:
 # held while getting `_BuiltPages` from the cache, so threads share one
 _BUILT_PAGES_LOCK = Lock()
 
-# the attribute that marks a page of `PdfWrapper.pages` that isn't built yet
-_PENDING_PAGE = "_pending_page"
+# the attribute that marks a page of `PdfWrapper.pages` that isn't built yet;
+# it isn't a valid name, so code that sets an attribute by name can't use it
+_PENDING_PAGE = "<PyPDFForm page not built yet>"
+
+# what `PdfWrapper` changes, so a page builds itself the first time it is used
+_PAGE_HOOKS = (
+    "__getattr__",
+    "__getattribute__",
+    "__setattr__",
+    "__delattr__",
+    "__reduce_ex__",
+    "__reduce__",
+    "__getstate__",
+    "__copy__",
+    "__deepcopy__",
+)
+
+
+def _builds_when_used(page_class: type) -> bool:
+    """
+    Checks whether pages of a class can be built the first time they are used.
+
+    A page that isn't built yet has no attributes, and gets them all at once
+    when it is built. That only works when the class reads, sets, and copies
+    attributes as `PdfWrapper` does, and keeps them all in the object's
+    dictionary.
+
+    Args:
+        page_class (type): `PdfWrapper` or a subclass of it.
+
+    Returns:
+        bool: False if the class or a class between it and `PdfWrapper`
+            changes one of `_PAGE_HOOKS` or has `__slots__`.
+    """
+    return all(
+        getattr(page_class, name, None) is getattr(PdfWrapper, name, None)
+        for name in _PAGE_HOOKS
+    ) and not any(
+        "__slots__" in vars(each)
+        for each in page_class.__mro__[: page_class.__mro__.index(PdfWrapper)]
+    )
 
 
 class _PendingPage:
     """
     Builds a page of `PdfWrapper.pages` the first time it is used.
 
-    `pages` puts a page object for every page in its list, with this in the
-    object's attributes. Building runs the page class's `__init__` on that
-    object, so code that gets the object in any way, such as
-    `operator.concat([], pdf.pages)`, gets the page.
+    `pages` puts a page object for every page in its list, with only this in
+    the object's attributes. So code that gets the object in any way, such as
+    `operator.concat([], pdf.pages)`, gets the page. Building creates the page
+    as `pages` did before, then gives the object the new page's attributes
+    all at once, so no other thread sees some of them without the others.
 
     Attributes:
-        build_page (Callable[[PdfWrapper, int], None]): Builds a page object
-            for the page at an index.
+        build_page (Callable[[int], PdfWrapper]): Creates the page at an index.
         index (int): The page's index.
         lock (Lock): Shared by the pages of one list, so a page is built once
             and one page is built at a time.
-        builder (int | None): The thread that is building the page, if any.
     """
 
     def __init__(
         self,
-        build_page: Callable[[PdfWrapper, int], None],
+        build_page: Callable[[int], PdfWrapper],
         index: int,
         lock: Lock,
     ) -> None:
@@ -2420,8 +2462,8 @@ class _PendingPage:
         Marks a page that isn't built yet.
 
         Args:
-            build_page (Callable[[PdfWrapper, int], None]): Builds a page
-                object for the page at an index.
+            build_page (Callable[[int], PdfWrapper]): Creates the page at an
+                index.
             index (int): The page's index.
             lock (Lock): Shared by the pages of one list.
         """
@@ -2429,9 +2471,8 @@ class _PendingPage:
         self.build_page = build_page
         self.index = index
         self.lock = lock
-        self.builder: int | None = None
 
-    def build(self, page: PdfWrapper) -> bool:
+    def build(self, page: PdfWrapper) -> None:
         """
         Builds the page, unless another thread has built it.
 
@@ -2440,28 +2481,12 @@ class _PendingPage:
 
         Args:
             page (PdfWrapper): The page object.
-
-        Returns:
-            bool: False while this thread is building the page, so an
-                attribute that `__init__` hasn't set yet is missing as usual,
-                and True once the page is built.
         """
-        if self.builder == get_ident():
-            return False
         with self.lock:
-            if vars(page).get(_PENDING_PAGE) is not self:
-                return True
-            self.builder = get_ident()
-            try:
-                self.build_page(page, self.index)
-            except BaseException:
-                vars(page).clear()
-                vars(page)[_PENDING_PAGE] = self
-                raise
-            finally:
-                self.builder = None
-            del vars(page)[_PENDING_PAGE]
-        return True
+            if vars(page).get(_PENDING_PAGE) is self:
+                built = self.build_page(self.index)
+                # the object shares the attributes of the page that was built
+                object.__setattr__(page, "__dict__", vars(built))
 
 
 def _build_if_pending(item: object) -> bool:
@@ -2481,7 +2506,10 @@ def _build_if_pending(item: object) -> bool:
     if not isinstance(item, PdfWrapper):
         return False
     pending = vars(item).get(_PENDING_PAGE)
-    return pending is not None and pending.build(item)
+    if not isinstance(pending, _PendingPage):
+        return False
+    pending.build(item)
+    return True
 
 
 class PdfArray(list):
