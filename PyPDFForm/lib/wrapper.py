@@ -987,9 +987,10 @@ class PdfWrapper:
 
         The PDF is read once, when the list is returned, and each page is built
         the first time it is taken from the list or used, so taking one page
-        doesn't build the others. For a subclass that changes how attributes
-        are read, set, or copied, or that has `__slots__`, every page is built
-        when the list is returned instead, as `_builds_when_used` describes. The list keeps the PDF and the settings of this
+        doesn't build the others. For a subclass of `PdfWrapper`, every page is
+        built when the list is returned instead, as before, since a subclass
+        can read attributes in its own ways, such as from defaults on the
+        class. The list keeps the PDF and the settings of this
         wrapper as they are now, so later changes to this wrapper don't change
         its pages. Get the list again to see them.
 
@@ -1074,9 +1075,10 @@ class PdfWrapper:
             )
             return page
 
-        if not _builds_when_used(page_class):
-            # it replaces how attributes are read or objects are copied, so its
-            # pages are built now
+        if page_class is not PdfWrapper:
+            # a subclass can read attributes in its own ways, such as from a
+            # default on the class, which a page that isn't built yet would
+            # answer wrongly, so its pages are built now
             return PdfArray(build(index) for index in range(splitter.page_count))
         lock = Lock()
         result = []
@@ -2405,41 +2407,6 @@ _BUILT_PAGES_LOCK = Lock()
 # its `_PendingPage` until it is built, then True. It isn't a valid name, so
 # code that sets an attribute by name can't use it
 _PAGE_STATE = "<PyPDFForm page built when used>"
-
-# what `PdfWrapper` changes, so a page builds itself the first time it is used
-_PAGE_HOOKS = (
-    "__getattr__",
-    "__getattribute__",
-    "__setattr__",
-    "__delattr__",
-    "__reduce_ex__",
-    "__reduce__",
-    "__getstate__",
-    "__copy__",
-    "__deepcopy__",
-)
-
-
-def _builds_when_used(page_class: type) -> bool:
-    """
-    Checks whether pages of a class can be built the first time they are used.
-
-    A page that isn't built yet has no attributes, and gets them all at once
-    when it is built. That only works when the class reads, sets, and copies
-    attributes as `PdfWrapper` does, and keeps them all in the object's
-    dictionary.
-
-    Args:
-        page_class (type): `PdfWrapper` or a subclass of it.
-
-    Returns:
-        bool: False if the class changes one of `_PAGE_HOOKS`, or it or any
-            class it inherits from, such as a mixin, has `__slots__`.
-    """
-    return all(
-        getattr(page_class, name, None) is getattr(PdfWrapper, name, None)
-        for name in _PAGE_HOOKS
-    ) and not any("__slots__" in vars(each) for each in page_class.__mro__)
 
 
 class _PendingPage:

@@ -586,3 +586,55 @@ def test_missing_attribute_keeps_subclass_lookup():
     pdf.secret = 1  # type: ignore # pylint: disable=W0201
 
     assert getattr(pdf, "secret", None) is None
+
+
+def test_pages_of_subclass_with_class_default():
+    class CustomWrapper(PdfWrapper):
+        need_appearances = True
+
+    pdf = CustomWrapper(build_numbered_form(2), need_appearances=False)
+    page = list.copy(pdf.pages)[0]
+
+    # read first, before anything else of the page is used
+    assert page.need_appearances is False
+
+
+def test_pdf_wrapper_has_no_class_values_that_objects_set():
+    # a page of `pages` that isn't built yet would read such a value from the
+    # class instead of building itself
+    pdf = PdfWrapper(build_numbered_form(1), title="Numbered")
+    pdf.read()
+    page = pdf.pages[0]
+    page.read()
+    class_values = {
+        name
+        for name, value in vars(PdfWrapper).items()
+        if not name.startswith("__")
+        and not callable(value)
+        and not isinstance(value, (property, staticmethod, classmethod))
+    }
+
+    assert class_values
+    assert not class_values & (set(vars(pdf)) | set(vars(page)))
+
+
+def test_missing_attribute_of_page_keeps_property(monkeypatch):
+    def get_label(self):
+        if not vars(self).get("label_on"):
+            msg = "label"
+            raise AttributeError(msg)
+        return vars(self)["label"]
+
+    def set_label(self, value):
+        vars(self)["label"] = value
+
+    monkeypatch.setattr(
+        PdfWrapper, "label", property(get_label, set_label), raising=False
+    )
+    page = list.copy(PdfWrapper(build_numbered_form(1)).pages)[0]
+    page.label = "stored"  # type: ignore
+
+    # the property raises, so the stored value isn't read past it
+    assert getattr(page, "label", None) is None
+    vars(page)["label_on"] = True
+    assert page.label == "stored"  # type: ignore
