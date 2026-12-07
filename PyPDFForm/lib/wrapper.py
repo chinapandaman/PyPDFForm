@@ -2456,11 +2456,16 @@ class _UnbuiltPage(PdfWrapper):
         """
         Describes the page as it will be once built, without building it.
 
+        Python's own `repr` is used, so the address is written the way this
+        platform writes it, and only the class name is changed.
+
         Returns:
             str: What `repr` gives for the built page, the same object.
         """
 
-        return f"<{PdfWrapper.__module__}.{PdfWrapper.__qualname__} object at {id(self):#x}>"
+        unbuilt = f"{_UnbuiltPage.__module__}.{_UnbuiltPage.__qualname__}"
+        built = f"{PdfWrapper.__module__}.{PdfWrapper.__qualname__}"
+        return object.__repr__(self).replace(unbuilt, built, 1)
 
 
 def _build_page(page: _UnbuiltPage) -> None:
