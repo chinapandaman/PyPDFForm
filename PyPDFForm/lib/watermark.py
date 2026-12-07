@@ -19,6 +19,7 @@ from pypdf.generic import ArrayObject, DictionaryObject, NameObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
+from .clone import SourceCopies
 from .constants import Annots
 from .patterns import get_widget_key
 from .utils import clone_page_annotations, map_page_references
@@ -381,7 +382,7 @@ def _collect_widgets_to_copy(
         watermark_reader = PdfReader(BytesIO(watermark_stream))
         targets = list(writer.pages[i : i + 1]) * len(watermark_reader.pages)
         for annotations in clone_page_annotations(
-            watermark_reader,
+            SourceCopies(watermark_reader),
             writer,
             map_page_references(watermark_reader.pages, targets),
             _select_widgets(keys),

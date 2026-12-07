@@ -15,9 +15,9 @@ from PyPDFForm import (
     PdfWrapper,
     RawElements,
 )
-from PyPDFForm.lib import wrapper
 from tests.support.builders import (
     build_cross_page_form,
+    build_cross_page_reset_form,
     text_fields,
     with_encryption,
     with_extensions,
@@ -29,6 +29,7 @@ from tests.support.checks import (
     get_extensions,
     get_retained_content,
     get_values,
+    record_page_builds,
 )
 
 
@@ -43,45 +44,32 @@ def test_pages_inherit_attributes(template_stream):
 
 
 def test_pages_share_split_between_key_modes(template_stream, monkeypatch):
-    splits = []
-    split = wrapper.get_page_streams
-    monkeypatch.setattr(
-        wrapper, "get_page_streams", lambda *args: splits.append(args) or split(*args)
-    )
-    PdfWrapper._get_page_streams_with_widgets.cache_clear()  # type: ignore # noqa: SLF001
+    builds = record_page_builds(monkeypatch)
 
     pages = [
         [page.read() for page in PdfWrapper(template_stream, **kwargs).pages]
         for kwargs in ({}, {"use_full_widget_name": True}, {})
     ]
 
-    # use_full_widget_name only names a field in an error, so the PDF is split once
-    assert len(splits) == 1
+    # use_full_widget_name only names a field in an error, so each page is built once
+    assert builds == [0, 1, 2]
     assert pages[0] == pages[1] == pages[2]
 
 
 @pytest.mark.parametrize("use_full_widget_name", [False, True])
 def test_pages_split_once_when_raising(monkeypatch, use_full_widget_name):
-    with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
-        pdf.pages[0].Annots[7].A = Dictionary(
-            S=Name.ResetForm, Fields=[pdf.Root.AcroForm.Fields[2]]
-        )
-        stream = BytesIO()
-        pdf.save(stream)
-    splits = []
-    split = wrapper.get_page_streams
-    monkeypatch.setattr(
-        wrapper, "get_page_streams", lambda *args: splits.append(args) or split(*args)
+    builds = record_page_builds(monkeypatch)
+    form = PdfWrapper(
+        build_cross_page_reset_form(), use_full_widget_name=use_full_widget_name
     )
-    form = PdfWrapper(stream.getvalue(), use_full_widget_name=use_full_widget_name)
 
     with pytest.raises(
         ValueError, match=r"^Cannot copy page 1: /Annots\[7\]/A/Fields\[0\] refers"
     ) as error:
-        form.pages  # noqa: B018 # pylint: disable=W0104
+        form.pages[0]  # noqa: B018 # pylint: disable=W0104
 
     # the error has no field to name, and it is raised once
-    assert len(splits) == 1
+    assert builds == [0]
     assert error.value.__context__ is None
 
 
@@ -247,7 +235,7 @@ def test_pages_reject_other_cross_page_references(
         match=rf"Cannot copy page 1: /Annots\[7\]{re.escape(path)} refers to content "
         "that is not being copied",
     ):
-        form.pages  # noqa: B018 # pylint: disable=W0104
+        form.pages[0]  # noqa: B018 # pylint: disable=W0104
 
     assert_page_ownership(form.draw([RawElements.RawText("drawn", 1, 100, 100)]).read())
 
@@ -272,7 +260,7 @@ def test_pages_check_targets_sharing_pruned_kids(targets):
             match=r"Cannot copy page 1: /Annots\[7\]/A/Fields\[1\] refers to "
             "content that is not being copied",
         ):
-            form.pages  # noqa: B018 # pylint: disable=W0104
+            form.pages[0]  # noqa: B018 # pylint: disable=W0104
         return
 
     with Pdf.open(BytesIO(form.pages[0].read())) as pdf:
@@ -304,7 +292,7 @@ def test_pages_reject_target_below_field_with_null_name():
         match=r"Cannot copy page 1: /Annots\[7\]/A/T refers to content that is "
         "not being copied",
     ):
-        form.pages  # noqa: B018 # pylint: disable=W0104
+        form.pages[0]  # noqa: B018 # pylint: disable=W0104
 
 
 def test_pages_split_radio_field_with_null_options():

@@ -3,13 +3,14 @@
 import json
 import os
 import re
+import time
 from collections import Counter
 from io import BytesIO
 
 import pikepdf
 import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, Stream
-from pypdf import PdfReader, get_configuration
+from pypdf import PdfReader, PdfWriter, get_configuration
 from pypdf.generic import NameObject
 
 import PyPDFForm
@@ -17,6 +18,7 @@ from PyPDFForm import PdfWrapper, PyPDFFormError
 from PyPDFForm.lib.constants import DR, AcroForm, Font
 from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.patterns import get_widget_field, get_widget_key
+from PyPDFForm.lib.utils import PageSplitter
 from tests.support.builders import with_actions
 
 
@@ -809,3 +811,58 @@ requires_parsing_limit = pytest.mark.skipif(
     not hasattr(get_configuration(), "stream_parsing_work_maximum_count"),
     reason="pypdf has no limit of tokens per content stream",
 )
+
+
+def record_page_builds(monkeypatch, delay=0):
+    # the index of each page that `pages` builds, in order; pages that earlier
+    # tests built aren't reused. A delay makes each build take that many
+    # seconds, so threads can take a page while another builds it
+    builds = []
+    build = PageSplitter.get_page_stream
+
+    def record(self, index):
+        builds.append(index)
+        time.sleep(delay)
+        return build(self, index)
+
+    monkeypatch.setattr(PageSplitter, "get_page_stream", record)
+    PdfWrapper._get_page_stream_cache.cache_clear()  # type: ignore # noqa: SLF001
+    return builds
+
+
+def record_reads_and_writes(monkeypatch, source):
+    # how many times pypdf or pikepdf reads the PDF "source", and how many times
+    # pypdf writes a PDF
+    counts = Counter()
+
+    def is_source(stream):
+        return isinstance(stream, BytesIO) and stream.getvalue() == source
+
+    read = PdfReader.__init__
+    monkeypatch.setattr(
+        PdfReader,
+        "__init__",
+        lambda self, stream, *args, **kwargs: (
+            counts.update(reads=is_source(stream))
+            or read(self, stream, *args, **kwargs)
+        ),
+    )
+    open_pdf = Pdf.open
+    monkeypatch.setattr(
+        Pdf,
+        "open",
+        staticmethod(
+            lambda stream, *args, **kwargs: (
+                counts.update(reads=is_source(stream))
+                or open_pdf(stream, *args, **kwargs)
+            )
+        ),
+    )
+    write = PdfWriter.write
+    monkeypatch.setattr(
+        PdfWriter,
+        "write",
+        lambda self, stream: counts.update(writes=1) or write(self, stream),
+    )
+    PdfWrapper._get_page_stream_cache.cache_clear()  # type: ignore # noqa: SLF001
+    return counts

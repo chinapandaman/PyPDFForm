@@ -5,7 +5,7 @@ This module provides a collection of utility functions used throughout the PyPDF
 It includes functions for:
 - Reading array and dictionary entries, treating null entries as absent.
 - Removing all widgets (form fields) from a PDF.
-- Splitting PDFs into single-page streams without content from other pages.
+- Splitting PDFs into single-page streams without content from other pages, from one read of them.
 - Merging PDF byte streams while preserving page annotations and form fonts.
 - Cloning page annotations with `ClonePlan`, so page references point at the destination pages.
 - Finding and traversing patterns within PDF widgets.
@@ -33,7 +33,7 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from .clone import ClonePlan
+from .clone import ClonePlan, SourceCopies
 from .constants import (
     ALPHA_VERSION,
     CA,
@@ -220,7 +220,7 @@ def map_page_references(
 
 
 def clone_page_annotations(
-    reader: PdfReader,
+    source: SourceCopies,
     writer: PdfWriter,
     page_references: Dict[int, IndirectObject],
     select: Optional[Callable[[DictionaryObject], bool]] = None,
@@ -233,11 +233,12 @@ def clone_page_annotations(
     shared with excluded pages keep only their cloned widgets. Links whose
     explicit destination is an excluded page are not cloned, and GoTo actions
     with such a destination are removed. Other references to excluded content
-    raise `ValueError`. The reader's objects are edited in memory, so the reader
-    must not be used for anything else afterwards.
+    raise `ValueError`. Only the working copies of `source` change, not its
+    reader.
 
     Args:
-        reader (PdfReader): The source reader, used only for this call.
+        source (SourceCopies): The working copies of the source PDF, for this
+            writer.
         writer (PdfWriter): The writer to clone the annotations into.
         page_references (Dict[int, IndirectObject]): Writer page references
             keyed by the object numbers of their source pages. Annotations of
@@ -252,7 +253,7 @@ def clone_page_annotations(
         ValueError: If a cloned annotation refers to excluded content, or a
             field to prune has a `/Parent` cycle before an entry it inherits.
     """
-    return ClonePlan(reader, writer, page_references, select).clone_annotations()
+    return ClonePlan(source, writer, page_references, select).clone_annotations()
 
 
 def get_page_count(pdf: bytes) -> int:
@@ -268,49 +269,80 @@ def get_page_count(pdf: bytes) -> int:
     return len(PdfReader(BytesIO(pdf)).pages) if pdf else 0
 
 
-def get_page_streams(
-    pdf: bytes,
-    get_full_name: Optional[Callable[[DictionaryObject], str]] = None,
-    page_fonts: "Optional[PageFonts]" = None,
-) -> List[bytes]:
+class PageSplitter:
     """
     Splits a PDF into single-page PDF streams that keep their annotations.
 
-    Each page is copied from its own reader without its `/Parent` or article
-    beads (`/B`), and its annotations are cloned by a `ClonePlan` for that
-    page. The page itself is checked by the same rules, so an excluded page reached
-    from it, for example through a page action, is not copied either. The
-    stream does not contain the source catalog, so document-level structures
-    such as the AcroForm dictionary are not copied, except for the AcroForm
-    font resources that `page_fonts` chooses, which are checked too, and the
-    developer extensions, as `_copy_extensions` describes.
+    The PDF is read once, when the splitter is made, and each page is built
+    from that read when it is asked for. Each page is copied without its
+    `/Parent` or article beads (`/B`), and its annotations are cloned by a
+    `ClonePlan` for that page, through working copies that `SourceCopies`
+    keeps for that page's output. So the read PDF never changes, and building
+    one page doesn't build the others. The page itself is checked by the same
+    rules, so an excluded page reached from it, for example through a page
+    action, is not copied either. The stream does not contain the source
+    catalog, so document-level structures such as the AcroForm dictionary are
+    not copied, except for the AcroForm font resources that `page_fonts`
+    chooses, which are checked too, and the developer extensions, as
+    `_copy_extensions` describes.
 
-    Args:
-        pdf (bytes): The PDF as a bytes stream.
-        get_full_name (Optional[Callable[[DictionaryObject], str]]): Gives the
-            full name of a field with a name, for a `ParentCycleError`'s
-            `full_name_message`, as `ClonePlan` describes. Defaults to None.
-        page_fonts (Optional[PageFonts]): Chooses the fonts that each page
-            keeps. Defaults to no fonts.
-
-    Returns:
-        List[bytes]: A list of single-page PDF byte streams, one for each page.
-
-    Raises:
-        ValueError: If a page or one of its annotations refers to content of
-            another page in a way that cannot be removed, or a field shared
-            with another page has a `/Parent` cycle before an entry it
-            inherits, which raises a `ParentCycleError`.
+    Attributes:
+        reader (PdfReader): The read PDF, which building pages never changes,
+            so other values can be read from it too.
+        page_count (int): The number of pages.
+        catalog_version (str | None): The version that the catalog declares, as
+            `get_catalog_version` reads it.
     """
-    result = []
-    page_count = len(PdfReader(BytesIO(pdf)).pages)
-    for index in range(page_count):
-        reader = PdfReader(BytesIO(pdf))
+
+    def __init__(
+        self,
+        pdf: bytes,
+        get_full_name: Optional[Callable[[DictionaryObject], str]] = None,
+        page_fonts: "Optional[PageFonts]" = None,
+    ) -> None:
+        """
+        Reads a PDF to split.
+
+        Args:
+            pdf (bytes): The PDF as a bytes stream.
+            get_full_name (Optional[Callable[[DictionaryObject], str]]): Gives
+                the full name of a field with a name, for a `ParentCycleError`'s
+                `full_name_message`, as `ClonePlan` describes. Defaults to None.
+            page_fonts (Optional[PageFonts]): Chooses the fonts that each page
+                keeps. Defaults to no fonts.
+        """
+        super().__init__()
+        self.reader = PdfReader(BytesIO(pdf))
+        self._get_full_name = get_full_name
+        self._page_fonts = page_fonts
+        self.page_count = len(self.reader.pages)
+        self.catalog_version = read_catalog_version(self.reader)
+
+    def get_page_stream(self, index: int) -> bytes:
+        """
+        Builds the single-page PDF of one page.
+
+        Args:
+            index (int): The page's 0-based index.
+
+        Returns:
+            bytes: The single-page PDF stream.
+
+        Raises:
+            ValueError: If the page or one of its annotations refers to content
+                of another page in a way that cannot be removed, or a field
+                shared with another page has a `/Parent` cycle before an entry
+                it inherits, which raises a `ParentCycleError`.
+        """
         writer = PdfWriter()
-        page = reader.pages[index]
+        source = SourceCopies(self.reader)
+        page = source.copy_page(index)
         reference = cast(IndirectObject, page.indirect_reference)
         plan = ClonePlan(
-            reader, writer, {reference.idnum: reference}, get_full_name=get_full_name
+            source,
+            writer,
+            {reference.idnum: reference},
+            get_full_name=self._get_full_name,
         )
         plan.guard(page, "", index + 1, (Parent, Annots, B))
         for key in (Annots, B):
@@ -318,25 +350,23 @@ def get_page_streams(
                 del page[key]
 
         output_page = writer.add_page(page)
-        _copy_extensions([reader], writer)
+        _copy_extensions([source], writer)
         annotations = plan.clone_annotations()[index]
         if annotations:
             output_page[NameObject(Annots)] = ArrayObject(annotations)
-        if page_fonts is not None:
-            names = page_fonts.keep(reader, writer)
-            for name, font in get_form_fonts(reader).items():
+        if self._page_fonts is not None:
+            names = self._page_fonts.keep(self.reader, writer)
+            for name, font in get_form_fonts(source).items():
                 if name in names:
                     path = f"{AcroForm}{DR}{Font}{name}"
                     plan.guard(
                         cast(DictionaryObject, font.get_object()), path, index + 1
                     )
-            _copy_form_fonts([reader], writer, names)
+            _copy_form_fonts([source], writer, names)
 
         with BytesIO() as f:
             writer.write(f)
-            result.append(f.getvalue())
-
-    return result
+            return f.getvalue()
 
 
 def generic_merge(items: list, merger: Callable[[Any, Any], Any]) -> Any:
@@ -368,14 +398,17 @@ def generic_merge(items: list, merger: Callable[[Any, Any], Any]) -> Any:
     return merger(curr_list[0], curr_list[1])
 
 
-def get_form_font_dictionary(pdf: PdfReader | PdfWriter) -> Optional[DictionaryObject]:
+def get_form_font_dictionary(
+    pdf: PdfReader | PdfWriter | SourceCopies,
+) -> Optional[DictionaryObject]:
     """
     Gets the dictionary of a PDF's AcroForm fonts, its `/DR` `/Font`.
 
     Its entries are left as they are, so a font that is a reference isn't read.
 
     Args:
-        pdf (PdfReader | PdfWriter): The PDF.
+        pdf (PdfReader | PdfWriter | SourceCopies): The PDF, or the working
+            copies of one.
 
     Returns:
         Optional[DictionaryObject]: The dictionary, or None when the PDF has
@@ -387,12 +420,13 @@ def get_form_font_dictionary(pdf: PdfReader | PdfWriter) -> Optional[DictionaryO
     return fonts
 
 
-def get_form_fonts(pdf: PdfReader | PdfWriter) -> Dict[str, PdfObject]:
+def get_form_fonts(pdf: PdfReader | PdfWriter | SourceCopies) -> Dict[str, PdfObject]:
     """
     Gets the font resources of a PDF's AcroForm, its `/DR` fonts.
 
     Args:
-        pdf (PdfReader | PdfWriter): The PDF.
+        pdf (PdfReader | PdfWriter | SourceCopies): The PDF, or the working
+            copies of one, whose fonts are then working copies too.
 
     Returns:
         Dict[str, PdfObject]: Each font dictionary, or the reference to it, by
@@ -461,7 +495,7 @@ def get_content_digest(obj: PdfObject) -> bytes:
 
 
 def _copy_form_fonts(
-    sources: Sequence[PdfReader],
+    sources: Sequence[SourceCopies],
     output: PdfWriter,
     names: Optional[Container[str]] = None,
 ) -> None:
@@ -473,7 +507,8 @@ def _copy_form_fonts(
     names is copied once. An output without fonts gets no AcroForm.
 
     Args:
-        sources (Sequence[PdfReader]): The PDFs.
+        sources (Sequence[SourceCopies]): The working copies of the PDFs,
+            which the fonts are copied through.
         output (PdfWriter): The output PDF, which has no AcroForm.
         names (Optional[Container[str]]): The names of the fonts to copy.
             Defaults to all of them.
@@ -503,7 +538,7 @@ def _copy_form_fonts(
         )
 
 
-def _copy_extensions(sources: Sequence[PdfReader], output: PdfWriter) -> None:
+def _copy_extensions(sources: Sequence[SourceCopies], output: PdfWriter) -> None:
     """
     Copies the developer extensions of PDFs into an output PDF.
 
@@ -526,7 +561,8 @@ def _copy_extensions(sources: Sequence[PdfReader], output: PdfWriter) -> None:
     array, gets an array.
 
     Args:
-        sources (Sequence[PdfReader]): The PDFs.
+        sources (Sequence[SourceCopies]): The working copies of the PDFs,
+            which the extensions are copied through.
         output (PdfWriter): The output PDF, which has no `/Extensions`.
     """
     kept: Dict[str, Dict[Optional[int], tuple]] = {}
@@ -638,8 +674,11 @@ def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
     merged_no_widgets = PdfReader(BytesIO(remove_all_widgets(result.read())))
     output = PdfWriter()
     output.append(merged_no_widgets)
-    _copy_form_fonts((pdf_file, other_file), output)
-    _copy_extensions((pdf_file, other_file), output)
+    # fonts and annotations are copied through the same copies, so a font that
+    # both use is copied once
+    sources = (SourceCopies(pdf_file), SourceCopies(other_file))
+    _copy_form_fonts(sources, output)
+    _copy_extensions(sources, output)
     # an override of an older header; the output keeps the newest one
     version = get_newest_version(
         [_read_catalog_version(each) for each in (pdf_file, other_file)]
@@ -648,8 +687,10 @@ def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
         output.root_object[NameObject(Version)] = NameObject(f"/{version}")
 
     widgets_to_copy = {}
-    for offset, source in ((0, pdf_file), (len(pdf_file.pages), other_file)):
-        page_references = map_page_references(source.pages, output.pages[offset:])
+    for offset, source in ((0, sources[0]), (len(pdf_file.pages), sources[1])):
+        page_references = map_page_references(
+            source.reader.pages, output.pages[offset:]
+        )
         for i, annotations in enumerate(
             clone_page_annotations(source, output, page_references)
         ):
@@ -1097,7 +1138,26 @@ def get_catalog_version(pdf: bytes) -> str | None:
         return None
 
     try:
-        return _read_catalog_version(PdfReader(BytesIO(pdf)))
+        reader = PdfReader(BytesIO(pdf))
+    except PyPdfError:
+        return None
+    return read_catalog_version(reader)
+
+
+def read_catalog_version(reader: PdfReader) -> str | None:
+    """
+    Gets the version that the catalog of a PDF that is already read declares.
+
+    Args:
+        reader (PdfReader): The PDF.
+
+    Returns:
+        str | None: The declared version, as `get_catalog_version` reads it,
+            or None when the catalog can't be read.
+    """
+
+    try:
+        return _read_catalog_version(reader)
     except PyPdfError:
         return None
 

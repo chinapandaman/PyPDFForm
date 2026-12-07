@@ -5,19 +5,22 @@ Module for cloning page annotations without content from excluded pages.
 It provides `ClonePlan`, which decides which objects reachable from the
 annotations of selected source pages are cloned into a writer. References are
 remapped to the destination pages, shared fields keep only their cloned
-widgets, and references to excluded content are removed or rejected.
+widgets, and references to excluded content are removed or rejected. The plan
+changes working copies that `SourceCopies` keeps, never the source reader, so
+one read of a PDF can be used to copy each of its pages.
 """
 
 from collections.abc import Callable
 from typing import Any, Dict, Iterable, List, NoReturn, Optional, cast
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
     IndirectObject,
     NameObject,
     NullObject,
+    PdfObject,
     StreamObject,
 )
 
@@ -92,13 +95,201 @@ class ParentCycleError(UnsupportedFeatureValueError):
     full_name_message: Optional[str] = None
 
 
+class SourceCopies:
+    """
+    The working copies of a source PDF's objects, for copying them into one output PDF.
+
+    Copying pages changes some of what is copied, such as the page a widget
+    points at, or the kids of a field shared with other pages. Those changes
+    are made to working copies, so the source reader stays as it was read and
+    can be used again, for example to copy its other pages.
+
+    A source object's working copy is made the first time it is asked for, and
+    each object number has one. It has the object's own content, with its
+    direct parts copied too and its references to other source objects
+    pointing at this map. pypdf copies an object into a writer by following its
+    references through the PDF that they point at, so copying a working copy
+    copies the working copies of the objects it refers to, each once.
+
+    Everything copied from the source into one output, such as its pages,
+    annotations, and fonts, must be copied through the same map, so an object
+    that several of them use is copied once. Use a new map for each output.
+
+    Attributes:
+        reader (PdfReader): The source PDF, which is never changed.
+    """
+
+    def __init__(self, reader: PdfReader) -> None:
+        """
+        Starts a map without working copies.
+
+        Args:
+            reader (PdfReader): The source PDF.
+        """
+        super().__init__()
+        self.reader = reader
+        self._copies: Dict[int, Optional[PdfObject]] = {}
+
+    @property
+    def root_object(self) -> DictionaryObject:
+        """
+        Gets the working copy of the source's catalog, as pypdf's PDFs have it.
+
+        Returns:
+            DictionaryObject: The working copy of the catalog.
+        """
+        return cast(
+            DictionaryObject, self.get_object(self.reader.trailer.raw_get(Root))
+        )
+
+    def reference(self, reference: IndirectObject) -> IndirectObject:
+        """
+        Gets the reference to the working copy of a source object.
+
+        Args:
+            reference (IndirectObject): A reference to the source object.
+
+        Returns:
+            IndirectObject: A reference with the same number that points at
+                this map.
+        """
+        return IndirectObject(reference.idnum, reference.generation, self)
+
+    def get_object(self, reference: IndirectObject) -> Optional[PdfObject]:
+        """
+        Gets the working copy of a source object, making it on first use.
+
+        pypdf calls this to follow a reference that points at this map.
+
+        Args:
+            reference (IndirectObject): A reference to the object.
+
+        Returns:
+            Optional[PdfObject]: The working copy, or None when the source
+                has no such object.
+        """
+        if reference.idnum not in self._copies:
+            original = self.reader.get_object(
+                IndirectObject(reference.idnum, reference.generation, self.reader)
+            )
+            self._copies[reference.idnum] = (
+                self.copy(original, self.reference(reference))
+                if original is not None
+                else None
+            )
+        return self._copies[reference.idnum]
+
+    def peek(self, value: Any) -> Any:
+        """
+        Reads a source value without making a working copy.
+
+        Use it to look through many objects, such as the whole field tree,
+        without copying them. Don't change what it returns.
+
+        Args:
+            value (Any): A value of a source object or of a working copy.
+
+        Returns:
+            Any: For a reference to a source object, its working copy if it
+                has one, or else the source object. Other values as they are.
+        """
+        if isinstance(value, IndirectObject) and (
+            value.pdf is self or value.pdf is self.reader
+        ):
+            if value.idnum in self._copies:
+                return self._copies[value.idnum]
+            return self.reader.get_object(
+                IndirectObject(value.idnum, value.generation, self.reader)
+            )
+        return value
+
+    def peek_entry(self, obj: DictionaryObject, key: str, default: Any = None) -> Any:
+        """
+        Reads an entry of a dictionary without making a working copy, as `peek` does.
+
+        Args:
+            obj (DictionaryObject): A source dictionary or a working copy.
+            key (str): The entry's key.
+            default (Any): The value when the dictionary has no such entry.
+                Defaults to None.
+
+        Returns:
+            Any: The entry's value, read with `peek`, or `default`.
+        """
+        return self.peek(obj.raw_get(key)) if key in obj else default
+
+    def copy_page(self, index: int) -> PageObject:
+        """
+        Makes a working copy of a source page, with the entries it inherits.
+
+        The copy isn't kept in the map: references to the page aren't followed
+        when pages are copied, but pointed at the output page.
+
+        Args:
+            index (int): The page's 0-based index.
+
+        Returns:
+            PageObject: The copy, whose reference points at this map.
+        """
+        page = self.reader.pages[index]
+        return cast(
+            PageObject,
+            self.copy(
+                page, self.reference(cast(IndirectObject, page.indirect_reference))
+            ),
+        )
+
+    def copy(self, value: Any, reference: Optional[IndirectObject] = None) -> Any:
+        """
+        Copies a source value, pointing its references at this map.
+
+        A dictionary, including a stream or a page, and an array are copied
+        with their direct parts. Their other attributes, such as a stream's
+        data or a page's PDF, are kept, so pypdf copies them as it copies the
+        source, except a stream's decoded data that pypdf may have cached:
+        pypdf writes a stream's stored data, and decodes the copy's again if
+        it is read. Other values can't be changed, so they are kept as they
+        are.
+
+        Args:
+            value (Any): The source value.
+            reference (Optional[IndirectObject]): The reference of the copy,
+                for a source object. Defaults to None, for a direct value.
+
+        Returns:
+            Any: A reference that points at this map for a reference, a copy
+                for a dictionary or array, and other values as they are.
+        """
+        if isinstance(value, IndirectObject):
+            return self.reference(value) if value.pdf is self.reader else value
+        if not isinstance(value, (DictionaryObject, ArrayObject)):
+            return value
+
+        result = type(value).__new__(type(value))
+        result.__dict__.update(vars(value))
+        if "indirect_reference" in vars(value):
+            result.indirect_reference = (
+                reference
+                if reference is not None
+                else self.copy(value.indirect_reference)
+            )
+        if isinstance(value, StreamObject):
+            result.decoded_self = None
+        if isinstance(value, DictionaryObject):
+            for key in value:
+                dict.__setitem__(result, key, self.copy(value.raw_get(key)))
+        else:
+            list.extend(result, (self.copy(each) for each in value))
+        return result
+
+
 class ClonePlan:
     """
     Keeps the objects cloned with the annotations of selected pages within those pages.
 
-    The plan is built from one source reader and edits that reader's objects in
-    memory before they are cloned, so the reader must not be used for anything
-    else afterwards. Every annotation listed by a selected page is cloned unless
+    The plan is built from the working copies of one source PDF, and it
+    changes those copies before they are cloned, never the source reader.
+    Every annotation listed by a selected page is cloned unless
     `select` rejects it or it is a link whose explicit destination is not a
     selected page. Before cloning:
 
@@ -125,17 +316,18 @@ class ClonePlan:
 
     def __init__(
         self,
-        reader: PdfReader,
+        source: SourceCopies,
         writer: PdfWriter,
         page_references: Dict[int, IndirectObject],
         select: Optional[Callable[[DictionaryObject], bool]] = None,
         get_full_name: Optional[Callable[[DictionaryObject], str]] = None,
     ) -> None:
         """
-        Plans which annotations of a source reader are cloned into a writer.
+        Plans which annotations of a source PDF are cloned into a writer.
 
         Args:
-            reader (PdfReader): The source reader, used only for this plan.
+            source (SourceCopies): The working copies of the source PDF, for
+                this writer.
             writer (PdfWriter): The writer the annotations are cloned into.
             page_references (Dict[int, IndirectObject]): The references that
                 replace each selected page, keyed by the object numbers of the
@@ -148,7 +340,8 @@ class ClonePlan:
                 when that error is raised. Defaults to None.
         """
         super().__init__()
-        self._reader = reader
+        reader = source.reader
+        self._source = source
         self._writer = writer
         self._get_full_name = get_full_name
         self._pages = set(page_references)
@@ -184,6 +377,7 @@ class ClonePlan:
                     if isinstance(annot, IndirectObject):
                         dropped.add(annot.idnum)
                     continue
+                annot = source.copy(annot)
                 obj = annot.get_object()
                 keep = self._is_selected(obj, select)
                 if isinstance(annot, IndirectObject):
@@ -192,7 +386,7 @@ class ClonePlan:
                     continue
                 selected.append((index, annot))
                 if P in obj and id(obj) not in owned:
-                    obj[NameObject(P)] = reference
+                    obj[NameObject(P)] = source.reference(reference)
                 owned.add(id(obj))
                 if obj.get(Subtype) == Widget:
                     self._kept_fields |= self._get_ancestors(obj)
@@ -313,11 +507,11 @@ class ClonePlan:
             while stack and not result:
                 node = stack.pop()
                 result = node.idnum in self._dropped
-                obj = node.get_object()
-                if isinstance(obj, DictionaryObject) and Kids in obj:
+                obj = self._source.peek(node)
+                if isinstance(obj, DictionaryObject):
                     kids = [
                         kid
-                        for kid in obj[Kids]
+                        for kid in self._source.peek_entry(obj, Kids, ArrayObject())
                         if isinstance(kid, IndirectObject) and kid.idnum not in seen
                     ]
                     seen.update(kid.idnum for kid in kids)
@@ -339,7 +533,7 @@ class ClonePlan:
         """
         return (
             isinstance(value, IndirectObject)
-            and value.pdf is self._reader
+            and value.pdf is self._source
             and value.idnum not in self._references
             and (value.idnum in self._forbidden or self._is_excluded_field(value))
         )
@@ -379,28 +573,32 @@ class ClonePlan:
         """
         if self._field_names is None:
             self._field_names = {}
-            acroform = (
-                self._reader.trailer[Root]
-                .get(AcroForm, DictionaryObject())
-                .get_object()
+            source = self._source
+            catalog = source.peek(source.reader.trailer.raw_get(Root))
+            acroform = source.peek_entry(catalog, AcroForm)
+            fields = (
+                source.peek_entry(acroform, Fields, ArrayObject())
+                if isinstance(acroform, DictionaryObject)
+                else ArrayObject()
             )
             stack = [
-                (field, "")
-                for field in acroform.get(Fields, ArrayObject()).get_object()
+                (source.reference(field), "")
+                for field in fields
                 if isinstance(field, IndirectObject)
             ]
             seen = {field.idnum for field, _ in stack}
             while stack:
                 reference, prefix = stack.pop()
-                node = cast(DictionaryObject, reference.get_object())
-                if _get_entry(node, T) is not None:
-                    prefix = f"{prefix}.{node[T]}" if prefix else str(node[T])
+                node = cast(DictionaryObject, source.peek(reference))
+                part = source.peek_entry(node, T)
+                if part is not None and not isinstance(part, NullObject):
+                    prefix = f"{prefix}.{part}" if prefix else str(part)
                     self._field_names.setdefault(prefix, reference)
                 kids = [
-                    kid
+                    source.reference(kid)
                     for kid in self._original_kids.get(
                         id(node),
-                        cast(ArrayObject, node.get(Kids, ArrayObject()).get_object()),
+                        cast(ArrayObject, source.peek_entry(node, Kids, ArrayObject())),
                     )
                     if isinstance(kid, IndirectObject) and kid.idnum not in seen
                 ]
@@ -670,7 +868,7 @@ class ClonePlan:
         """
         if (
             isinstance(value, IndirectObject)
-            and value.pdf is self._reader
+            and value.pdf is self._source
             and value.idnum in self._references
         ):
             return self._references[value.idnum]
