@@ -945,11 +945,11 @@ class PdfWrapper:
                 page in another way, such as an action that resets a field on
                 another page, or a field shared with another page has a
                 `/Parent` cycle before an entry it inherits. For `PdfWrapper`
-                itself, it is raised when that page is taken from the list.
-                For a subclass, every page is built when the list is
-                returned, so it is raised then. The error names such a field
-                by its full name when `widgets` is keyed by full names. It is
-                also a `ValueError`.
+                itself, it is raised when that page is taken from the list or
+                first used. For a subclass, it is raised when `.pages` is
+                accessed, since every page is built then. The error names such
+                a field by its full name when `widgets` is keyed by full names.
+                It is also a `ValueError`.
         """
 
         stream = self._read()
