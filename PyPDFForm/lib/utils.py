@@ -316,10 +316,7 @@ class PageSplitter:
         self._get_full_name = get_full_name
         self._page_fonts = page_fonts
         self.page_count = len(self.reader.pages)
-        try:
-            self.catalog_version = _read_catalog_version(self.reader)
-        except PyPdfError:
-            self.catalog_version = None
+        self.catalog_version = read_catalog_version(self.reader)
 
     def get_page_stream(self, index: int) -> bytes:
         """
@@ -498,7 +495,7 @@ def get_content_digest(obj: PdfObject) -> bytes:
 
 
 def _copy_form_fonts(
-    sources: Sequence[PdfReader | SourceCopies],
+    sources: Sequence[SourceCopies],
     output: PdfWriter,
     names: Optional[Container[str]] = None,
 ) -> None:
@@ -510,8 +507,8 @@ def _copy_form_fonts(
     names is copied once. An output without fonts gets no AcroForm.
 
     Args:
-        sources (Sequence[PdfReader | SourceCopies]): The PDFs, or the
-            working copies to copy them through.
+        sources (Sequence[SourceCopies]): The working copies of the PDFs,
+            which the fonts are copied through.
         output (PdfWriter): The output PDF, which has no AcroForm.
         names (Optional[Container[str]]): The names of the fonts to copy.
             Defaults to all of them.
@@ -541,9 +538,7 @@ def _copy_form_fonts(
         )
 
 
-def _copy_extensions(
-    sources: Sequence[PdfReader | SourceCopies], output: PdfWriter
-) -> None:
+def _copy_extensions(sources: Sequence[SourceCopies], output: PdfWriter) -> None:
     """
     Copies the developer extensions of PDFs into an output PDF.
 
@@ -566,8 +561,8 @@ def _copy_extensions(
     array, gets an array.
 
     Args:
-        sources (Sequence[PdfReader | SourceCopies]): The PDFs, or the
-            working copies to copy them through.
+        sources (Sequence[SourceCopies]): The working copies of the PDFs,
+            which the extensions are copied through.
         output (PdfWriter): The output PDF, which has no `/Extensions`.
     """
     kept: Dict[str, Dict[Optional[int], tuple]] = {}
@@ -1143,7 +1138,26 @@ def get_catalog_version(pdf: bytes) -> str | None:
         return None
 
     try:
-        return _read_catalog_version(PdfReader(BytesIO(pdf)))
+        reader = PdfReader(BytesIO(pdf))
+    except PyPdfError:
+        return None
+    return read_catalog_version(reader)
+
+
+def read_catalog_version(reader: PdfReader) -> str | None:
+    """
+    Gets the version that the catalog of a PDF that is already read declares.
+
+    Args:
+        reader (PdfReader): The PDF.
+
+    Returns:
+        str | None: The declared version, as `get_catalog_version` reads it,
+            or None when the catalog can't be read.
+    """
+
+    try:
+        return _read_catalog_version(reader)
     except PyPdfError:
         return None
 

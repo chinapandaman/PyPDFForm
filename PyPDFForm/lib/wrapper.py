@@ -396,7 +396,7 @@ class PdfWrapper:
         Creates a wrapper of a merged PDF whose content starts with this wrapper's.
 
         The new wrapper uses this wrapper's user parameters and inherits its
-        registered custom fonts, as `_register_fonts_of` describes. Its PDF
+        registered custom fonts, as `_register_fonts` describes. Its PDF
         version comes from `_set_merged_versions`.
 
         Args:
@@ -429,7 +429,12 @@ class PdfWrapper:
         )
         result._encryption = encryption  # noqa: SLF001 # pylint: disable=W0212
 
-        self._register_fonts_of(result, fonts_without_metrics)
+        self._register_fonts(
+            result,
+            self._font_resources,
+            self._font_register_events,
+            fonts_without_metrics,
+        )
         result._set_merged_versions(inputs, streams)  # noqa: SLF001 # pylint: disable=W0212
 
         return result
@@ -501,29 +506,6 @@ class PdfWrapper:
         if can_need_newer_version(version):
             self._baseline_version = baseline
 
-    def _register_fonts_of(
-        self, other: PdfWrapper, fonts_without_metrics: Dict[str, bytes]
-    ) -> None:
-        """
-        Registers this wrapper's custom fonts on a wrapper created from it.
-
-        The other wrapper's PDF has the fonts under the same resource names, so
-        they are registered without embedding them again.
-
-        Args:
-            other (PdfWrapper): The other wrapper, of a page or a merged PDF.
-            fonts_without_metrics (Dict[str, bytes]): The TTF stream of each
-                font of its PDF that still needs metrics in `read()`, by its
-                resource name.
-        """
-
-        self._register_fonts(
-            other,
-            self._font_resources,
-            self._font_register_events,
-            fonts_without_metrics,
-        )
-
     @staticmethod
     def _register_fonts(
         other: PdfWrapper,
@@ -532,13 +514,15 @@ class PdfWrapper:
         fonts_without_metrics: Dict[str, bytes],
     ) -> None:
         """
-        Registers custom fonts on a wrapper whose PDF already has them.
+        Registers custom fonts on a wrapper created from another one.
 
-        It is `_register_fonts_of` with the fonts given, so a page can be
-        built after the wrapper it comes from has changed.
+        The new wrapper's PDF already has the fonts under the same resource
+        names, so they are registered without embedding them again. The fonts
+        are passed in, rather than read from the other wrapper, so a page can
+        be built after the wrapper it comes from has changed.
 
         Args:
-            other (PdfWrapper): The wrapper to register the fonts on.
+            other (PdfWrapper): The new wrapper, of a page or a merged PDF.
             font_resources (Dict[Tuple[str, bytes], str]): The resource name
                 of each registered font, by its name and TTF stream.
             font_register_events (List[Tuple[str, bytes]]): The name and TTF
@@ -806,9 +790,8 @@ class PdfWrapper:
 
         `pages` adds each page it builds, so taking a page of the same PDF
         again doesn't build it again, even from another list. The registered
-        fonts are part of the key, since every page keeps them. Get it while
-        holding `_BUILT_PAGES_LOCK`, so threads that ask for the same key at
-        once get the same pages.
+        fonts are part of the key, since every page keeps them. Call
+        `_get_built_pages` instead, which holds the lock this needs.
 
         Args:
             stream (bytes): The PDF stream that the pages come from.
@@ -822,6 +805,27 @@ class PdfWrapper:
 
         return _BuiltPages()
 
+    @staticmethod
+    def _get_built_pages(stream: bytes, registered: frozenset[str]) -> _BuiltPages:
+        """
+        Gets the single-page PDFs already built from a PDF, from the cache.
+
+        An `lru_cache` can call its function twice when two threads ask for
+        the same key at once, and give them different results. So this holds
+        a lock, and threads that ask for the same PDF get the same pages.
+
+        Args:
+            stream (bytes): The PDF stream that the pages come from.
+            registered (frozenset[str]): The resource names of the registered
+                fonts.
+
+        Returns:
+            _BuiltPages: The single-page PDF streams built so far.
+        """
+
+        with _BUILT_PAGES_LOCK:
+            return PdfWrapper._get_page_stream_cache(stream, registered)
+
     @property
     def title(self) -> str | None:
         """
@@ -833,8 +837,7 @@ class PdfWrapper:
             str | None: The current document title, or None when no title exists.
         """
 
-        result = get_title(self._read())
-        return str(result) if result is not None else None
+        return get_title(self._read())
 
     @title.setter
     def title(self, value: str | None) -> None:
@@ -988,9 +991,8 @@ class PdfWrapper:
         The PDF is read once, when the list is returned, and each page is built
         the first time it is taken from the list or used, so taking one page
         doesn't build the others. For a subclass of `PdfWrapper`, every page is
-        built when the list is returned instead, as before, since a subclass
-        can read attributes in its own ways, such as from defaults on the
-        class. The list keeps the PDF and the settings of this
+        built when the list is returned instead, since a subclass can read
+        attributes in its own ways, such as from defaults on the class. The list keeps the PDF and the settings of this
         wrapper as they are now, so later changes to this wrapper don't change
         its pages. Get the list again to see them.
 
@@ -1013,8 +1015,7 @@ class PdfWrapper:
         splitter = PageSplitter(
             stream, lambda field: get_widget_key(field, True), PageFonts(registered)
         )
-        with _BUILT_PAGES_LOCK:
-            built = self._get_page_stream_cache(stream, registered)
+        built = self._get_built_pages(stream, registered)
         version = self._recorded_version()
         # pages don't keep the catalog, so a /Version override moves to the header
         version = get_newest_version([version, splitter.catalog_version]) or version
@@ -2400,7 +2401,7 @@ class _BuiltPages:
         self.lock = Lock()
 
 
-# held while getting `_BuiltPages` from the cache, so threads share one
+# held by `PdfWrapper._get_built_pages`, so threads share one `_BuiltPages`
 _BUILT_PAGES_LOCK = Lock()
 
 # the attribute of a page of `PdfWrapper.pages` that is built when it is used:
@@ -2415,9 +2416,9 @@ class _PendingPage:
 
     `pages` puts a page object for every page in its list, with only this in
     the object's attributes. So code that gets the object in any way, such as
-    `operator.concat([], pdf.pages)`, gets the page. Building creates the page
-    as `pages` did before, then gives the object the new page's attributes
-    all at once, so no other thread sees some of them without the others.
+    `operator.concat([], pdf.pages)`, gets the page. Building creates a page
+    with `build_page`, then gives the object that page's attributes all at
+    once, so no other thread sees some of them without the others.
 
     Attributes:
         build_page (Callable[[int], PdfWrapper]): Creates the page at an index.
@@ -2487,27 +2488,21 @@ def _is_own_attribute(obj: object, name: str) -> bool:
     return True
 
 
-def _build_if_pending(item: object) -> bool:
+def _build_if_pending(item: object) -> None:
     """
     Builds a page of `PdfWrapper.pages` if it isn't built yet.
 
     Args:
         item (object): Any object, such as an item of a `PdfArray`.
 
-    Returns:
-        bool: Whether it was a page that is built now.
-
     Raises:
         UnsupportedFeatureError: If the page can't be extracted, as
             `PdfWrapper.pages` describes.
     """
-    if not isinstance(item, PdfWrapper):
-        return False
-    pending = vars(item).get(_PAGE_STATE)
-    if not isinstance(pending, _PendingPage):
-        return False
-    pending.build(item)
-    return True
+    if isinstance(item, PdfWrapper):
+        pending = vars(item).get(_PAGE_STATE)
+        if isinstance(pending, _PendingPage):
+            pending.build(item)
 
 
 class PdfArray(list):
@@ -2587,7 +2582,6 @@ class PdfArray(list):
                 taken can't be extracted, as `PdfWrapper.pages` describes.
         """
 
-        # the list chooses the items, so it reads each index once
         if isinstance(key, slice):
             wrappers = super().__getitem__(key)
             for each in wrappers:

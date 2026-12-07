@@ -435,9 +435,21 @@ def build_numbered_form(page_count, title=None):
 
 def with_indirect_title(stream):
     # the document info's /Title is a separate object that it refers to
-    with Pdf.open(BytesIO(stream)) as pdf:
+    def change(pdf):
         pdf.docinfo.Title = pdf.make_indirect(pdf.docinfo.Title)
-        return save(pdf)
+
+    return edit_pdf(stream, change)
+
+
+def build_cross_page_reset_form():
+    # `build_cross_page_form`, with a button on page 1 that resets a field on
+    # page 2, so page 1 can't be extracted
+    def change(pdf):
+        pdf.pages[0].Annots[7].A = Dictionary(
+            S=Name.ResetForm, Fields=[pdf.Root.AcroForm.Fields[2]]
+        )
+
+    return edit_pdf(build_cross_page_form(), change)
 
 
 def build_cross_page_form(page_action=True):

@@ -15,9 +15,9 @@ from PyPDFForm import (
     PdfWrapper,
     RawElements,
 )
-from PyPDFForm.lib.utils import PageSplitter
 from tests.support.builders import (
     build_cross_page_form,
+    build_cross_page_reset_form,
     text_fields,
     with_encryption,
     with_extensions,
@@ -29,6 +29,7 @@ from tests.support.checks import (
     get_extensions,
     get_retained_content,
     get_values,
+    record_page_builds,
 )
 
 
@@ -43,14 +44,7 @@ def test_pages_inherit_attributes(template_stream):
 
 
 def test_pages_share_split_between_key_modes(template_stream, monkeypatch):
-    builds = []
-    build = PageSplitter.get_page_stream
-    monkeypatch.setattr(
-        PageSplitter,
-        "get_page_stream",
-        lambda self, index: builds.append(index) or build(self, index),
-    )
-    PdfWrapper._get_page_stream_cache.cache_clear()  # type: ignore # noqa: SLF001
+    builds = record_page_builds(monkeypatch)
 
     pages = [
         [page.read() for page in PdfWrapper(template_stream, **kwargs).pages]
@@ -64,20 +58,10 @@ def test_pages_share_split_between_key_modes(template_stream, monkeypatch):
 
 @pytest.mark.parametrize("use_full_widget_name", [False, True])
 def test_pages_split_once_when_raising(monkeypatch, use_full_widget_name):
-    with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
-        pdf.pages[0].Annots[7].A = Dictionary(
-            S=Name.ResetForm, Fields=[pdf.Root.AcroForm.Fields[2]]
-        )
-        stream = BytesIO()
-        pdf.save(stream)
-    builds = []
-    build = PageSplitter.get_page_stream
-    monkeypatch.setattr(
-        PageSplitter,
-        "get_page_stream",
-        lambda self, index: builds.append(index) or build(self, index),
+    builds = record_page_builds(monkeypatch)
+    form = PdfWrapper(
+        build_cross_page_reset_form(), use_full_widget_name=use_full_widget_name
     )
-    form = PdfWrapper(stream.getvalue(), use_full_widget_name=use_full_widget_name)
 
     with pytest.raises(
         ValueError, match=r"^Cannot copy page 1: /Annots\[7\]/A/Fields\[0\] refers"

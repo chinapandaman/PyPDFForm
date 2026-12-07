@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import time
 from collections import Counter
 from io import BytesIO
 
@@ -812,16 +813,19 @@ requires_parsing_limit = pytest.mark.skipif(
 )
 
 
-def record_page_builds(monkeypatch):
+def record_page_builds(monkeypatch, delay=0):
     # the index of each page that `pages` builds, in order; pages that earlier
-    # tests built aren't reused
+    # tests built aren't reused. A delay makes each build take that many
+    # seconds, so threads can take a page while another builds it
     builds = []
     build = PageSplitter.get_page_stream
-    monkeypatch.setattr(
-        PageSplitter,
-        "get_page_stream",
-        lambda self, index: builds.append(index) or build(self, index),
-    )
+
+    def record(self, index):
+        builds.append(index)
+        time.sleep(delay)
+        return build(self, index)
+
+    monkeypatch.setattr(PageSplitter, "get_page_stream", record)
     PdfWrapper._get_page_stream_cache.cache_clear()  # type: ignore # noqa: SLF001
     return builds
 

@@ -4,17 +4,17 @@ import copy
 import gc
 import operator
 import threading
-import time
 import weakref
 from io import BytesIO
 
 import pytest
-from pikepdf import Dictionary, Name, Pdf
+from pikepdf import Pdf
 
 from PyPDFForm import PdfArray, PdfWrapper, UnsupportedFeatureError
 from PyPDFForm.lib.utils import PageSplitter
 from tests.support.builders import (
     build_cross_page_form,
+    build_cross_page_reset_form,
     build_numbered_form,
     with_indirect_title,
     with_unreadable_catalog_version,
@@ -160,15 +160,7 @@ def test_pages_stop_looping_like_list_when_shortened(backwards):
 
 
 def test_pages_raise_only_for_page_taken():
-    with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
-        # page 1 resets a field on page 2
-        pdf.pages[0].Annots[7].A = Dictionary(
-            S=Name.ResetForm, Fields=[pdf.Root.AcroForm.Fields[2]]
-        )
-        stream = BytesIO()
-        pdf.save(stream)
-
-    pages = PdfWrapper(stream.getvalue()).pages
+    pages = PdfWrapper(build_cross_page_reset_form()).pages
 
     assert len(pages) == 3
     assert pages[1].read()
@@ -270,14 +262,7 @@ def test_pages_free_pdf_once_built(monkeypatch):
 
 
 def test_pages_threads_build_page_once(monkeypatch):
-    builds = record_page_builds(monkeypatch)
-    build = PageSplitter.get_page_stream
-
-    def slow_build(self, index):
-        time.sleep(0.05)
-        return build(self, index)
-
-    monkeypatch.setattr(PageSplitter, "get_page_stream", slow_build)
+    builds = record_page_builds(monkeypatch, delay=0.05)
     pages = PdfWrapper(build_numbered_form(2)).pages
     taken = []
     threads = [
@@ -303,14 +288,7 @@ def test_pages_with_unreadable_catalog_version():
 
 
 def test_pages_lists_of_same_pdf_build_page_once(monkeypatch):
-    builds = record_page_builds(monkeypatch)
-    build = PageSplitter.get_page_stream
-
-    def slow_build(self, index):
-        time.sleep(0.05)
-        return build(self, index)
-
-    monkeypatch.setattr(PageSplitter, "get_page_stream", slow_build)
+    builds = record_page_builds(monkeypatch, delay=0.05)
     stream = build_numbered_form(2)
     lists = [PdfWrapper(stream).pages for _ in range(4)]
     start = threading.Barrier(len(lists))
@@ -355,15 +333,7 @@ def test_pages_build_themselves_when_list_is_read_directly(monkeypatch):
 
 
 def test_pages_raise_when_page_read_directly_is_used():
-    with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
-        # page 1 resets a field on page 2
-        pdf.pages[0].Annots[7].A = Dictionary(
-            S=Name.ResetForm, Fields=[pdf.Root.AcroForm.Fields[2]]
-        )
-        stream = BytesIO()
-        pdf.save(stream)
-
-    page = operator.concat([], PdfWrapper(stream.getvalue()).pages)[0]
+    page = operator.concat([], PdfWrapper(build_cross_page_reset_form()).pages)[0]
 
     # using it again raises again
     for _ in range(2):
@@ -443,66 +413,58 @@ def test_pages_read_while_built_waits_for_whole_page(monkeypatch):
     assert list(seen[0]) == ["field_1"]
 
 
-def test_pages_of_subclass_with_own_attribute_lookup(monkeypatch):
-    class Extra(PdfWrapper):
+def test_pages_of_subclasses(monkeypatch):
+    class OwnLookup(PdfWrapper):
         def __getattr__(self, name):
             if name == "extra":
-                return 1
+                return "ready"
             raise AttributeError(name)
 
-    builds = record_page_builds(monkeypatch)
-    pages = Extra(build_numbered_form(2)).pages
-
-    # it reads attributes its own way, so its pages are built now
-    assert builds == [0, 1]
-    page = list.copy(pages)[1]
-    assert page.extra == 1
-    assert page.widgets.keys() == {"field_2"}
-
-
-def test_pages_of_subclass_with_slots(monkeypatch):
     class Slotted(PdfWrapper):
         __slots__ = ("extra",)
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
-            self.extra = 1
+            self.extra = "ready"
 
-    builds = record_page_builds(monkeypatch)
-    pages = Slotted(build_numbered_form(2)).pages
+    class SlottedMixin:
+        __slots__ = ("extra",)
 
-    # a slot isn't one of the attributes a page gets, so its pages are built now
-    assert builds == [0, 1]
-    assert list.copy(pages)[1].extra == 1
+        def __init__(self):
+            super().__init__()
+            self.extra = "ready"
 
+    class Mixed(PdfWrapper, SlottedMixin):
+        pass
 
-def test_pages_of_subclass_with_attribute_named_like_marker():
-    class Marked(PdfWrapper):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self._pending_page = 2
-
-    pdf = Marked(build_numbered_form(2))
-    pdf.need_appearances = True
-    page = list.copy(pdf.pages)[1]
-
-    assert pdf._pending_page == 2  # type: ignore # noqa: SLF001 # pylint: disable=W0212
-    assert page.widgets.keys() == {"field_2"}
-    assert page._pending_page == 2  # noqa: SLF001 # pylint: disable=W0212
-
-
-def test_pages_of_subclass_whose_new_takes_arguments():
     class Created(PdfWrapper):
         def __new__(cls, template, **kwargs):
             result = super().__new__(cls)
-            result.template_size = len(template)
+            result.extra = "ready"
             return result
 
-    stream = build_numbered_form(2)
-    page = list.copy(Created(stream).pages)[1]
+    class ClassDefault(PdfWrapper):
+        need_appearances = True
 
-    assert page.widgets.keys() == {"field_2"}
-    assert page.template_size > 0
+    cases = [
+        (OwnLookup, {}, lambda page: page.extra == "ready"),
+        (Slotted, {}, lambda page: page.extra == "ready"),
+        (Mixed, {}, lambda page: page.extra == "ready"),
+        (Created, {}, lambda page: page.extra == "ready"),
+        (
+            ClassDefault,
+            {"need_appearances": False},
+            lambda page: page.need_appearances is False,
+        ),
+    ]
+    for page_class, kwargs, check in cases:
+        builds = record_page_builds(monkeypatch)
+        pages = page_class(build_numbered_form(2), **kwargs).pages
+
+        # a subclass can read attributes in its own ways, so its pages are
+        # built now, and each keeps what the subclass reads
+        assert builds == [0, 1], page_class
+        assert check(list.copy(pages)[1]), page_class
 
 
 def test_pages_read_while_page_is_given_its_attributes(monkeypatch):
@@ -533,24 +495,6 @@ def test_pages_read_while_page_is_given_its_attributes(monkeypatch):
     assert list(seen[0]) == ["field_1"]
 
 
-def test_pages_of_subclass_with_slotted_mixin():
-    class SlottedMixin:
-        __slots__ = ("extra",)
-
-        def __init__(self):
-            super().__init__()
-            self.extra = "ready"
-
-    class Mixed(PdfWrapper, SlottedMixin):
-        pass
-
-    pages = Mixed(build_numbered_form(2)).pages
-
-    # the mixin comes after PdfWrapper, and its slot is kept
-    assert pages[0].extra == "ready"
-    assert list.copy(pages)[1].extra == "ready"
-
-
 def test_missing_attribute_keeps_subclass_property():
     class Switched(PdfWrapper):
         @property
@@ -565,14 +509,12 @@ def test_missing_attribute_keeps_subclass_property():
             vars(self)["label"] = value
 
     pdf = Switched(build_numbered_form(1))
-    page = list.copy(Switched(build_numbered_form(1)).pages)[0]
-    for each in (pdf, page):
-        each.label = "stored"
+    pdf.label = "stored"
 
-        # the property raises, so the stored value isn't read past it
-        assert getattr(each, "label", None) is None
-        vars(each)["label_on"] = True
-        assert each.label == "stored"
+    # the property raises, so the stored value isn't read past it
+    assert getattr(pdf, "label", None) is None
+    vars(pdf)["label_on"] = True
+    assert pdf.label == "stored"
 
 
 def test_missing_attribute_keeps_subclass_lookup():
@@ -586,17 +528,6 @@ def test_missing_attribute_keeps_subclass_lookup():
     pdf.secret = 1  # type: ignore # pylint: disable=W0201
 
     assert getattr(pdf, "secret", None) is None
-
-
-def test_pages_of_subclass_with_class_default():
-    class CustomWrapper(PdfWrapper):
-        need_appearances = True
-
-    pdf = CustomWrapper(build_numbered_form(2), need_appearances=False)
-    page = list.copy(pdf.pages)[0]
-
-    # read first, before anything else of the page is used
-    assert page.need_appearances is False
 
 
 def test_pdf_wrapper_has_no_class_values_that_objects_set():

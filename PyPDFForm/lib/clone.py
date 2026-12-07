@@ -173,7 +173,7 @@ class SourceCopies:
                 IndirectObject(reference.idnum, reference.generation, self.reader)
             )
             self._copies[reference.idnum] = (
-                self._copy(original, self.reference(reference))
+                self.copy(original, self.reference(reference))
                 if original is not None
                 else None
             )
@@ -203,18 +203,20 @@ class SourceCopies:
             )
         return value
 
-    def copy(self, value: Any) -> Any:
+    def peek_entry(self, obj: DictionaryObject, key: str, default: Any = None) -> Any:
         """
-        Gets the working form of a value of a source object.
+        Reads an entry of a dictionary without making a working copy, as `peek` does.
 
         Args:
-            value (Any): The value, such as a direct annotation of a page.
+            obj (DictionaryObject): A source dictionary or a working copy.
+            key (str): The entry's key.
+            default (Any): The value when the dictionary has no such entry.
+                Defaults to None.
 
         Returns:
-            Any: A reference that points at this map for a reference, a copy
-                for a direct dictionary or array, and other values as they are.
+            Any: The entry's value, read with `peek`, or `default`.
         """
-        return self._copy(value)
+        return self.peek(obj.raw_get(key)) if key in obj else default
 
     def copy_page(self, index: int) -> PageObject:
         """
@@ -232,12 +234,12 @@ class SourceCopies:
         page = self.reader.pages[index]
         return cast(
             PageObject,
-            self._copy(
+            self.copy(
                 page, self.reference(cast(IndirectObject, page.indirect_reference))
             ),
         )
 
-    def _copy(self, value: Any, reference: Optional[IndirectObject] = None) -> Any:
+    def copy(self, value: Any, reference: Optional[IndirectObject] = None) -> Any:
         """
         Copies a source value, pointing its references at this map.
 
@@ -255,7 +257,8 @@ class SourceCopies:
                 for a source object. Defaults to None, for a direct value.
 
         Returns:
-            Any: The copy.
+            Any: A reference that points at this map for a reference, a copy
+                for a dictionary or array, and other values as they are.
         """
         if isinstance(value, IndirectObject):
             return self.reference(value) if value.pdf is self.reader else value
@@ -268,15 +271,15 @@ class SourceCopies:
             result.indirect_reference = (
                 reference
                 if reference is not None
-                else self._copy(value.indirect_reference)
+                else self.copy(value.indirect_reference)
             )
         if isinstance(value, StreamObject):
             result.decoded_self = None
         if isinstance(value, DictionaryObject):
             for key in value:
-                dict.__setitem__(result, key, self._copy(value.raw_get(key)))
+                dict.__setitem__(result, key, self.copy(value.raw_get(key)))
         else:
-            list.extend(result, (self._copy(each) for each in value))
+            list.extend(result, (self.copy(each) for each in value))
         return result
 
 
@@ -505,10 +508,10 @@ class ClonePlan:
                 node = stack.pop()
                 result = node.idnum in self._dropped
                 obj = self._source.peek(node)
-                if isinstance(obj, DictionaryObject) and Kids in obj:
+                if isinstance(obj, DictionaryObject):
                     kids = [
                         kid
-                        for kid in self._source.peek(obj.raw_get(Kids))
+                        for kid in self._source.peek_entry(obj, Kids, ArrayObject())
                         if isinstance(kid, IndirectObject) and kid.idnum not in seen
                     ]
                     seen.update(kid.idnum for kid in kids)
@@ -572,12 +575,10 @@ class ClonePlan:
             self._field_names = {}
             source = self._source
             catalog = source.peek(source.reader.trailer.raw_get(Root))
-            acroform = source.peek(
-                catalog.raw_get(AcroForm) if AcroForm in catalog else None
-            )
+            acroform = source.peek_entry(catalog, AcroForm)
             fields = (
-                source.peek(acroform.raw_get(Fields))
-                if isinstance(acroform, DictionaryObject) and Fields in acroform
+                source.peek_entry(acroform, Fields, ArrayObject())
+                if isinstance(acroform, DictionaryObject)
                 else ArrayObject()
             )
             stack = [
@@ -589,7 +590,7 @@ class ClonePlan:
             while stack:
                 reference, prefix = stack.pop()
                 node = cast(DictionaryObject, source.peek(reference))
-                part = source.peek(node.raw_get(T)) if T in node else None
+                part = source.peek_entry(node, T)
                 if part is not None and not isinstance(part, NullObject):
                     prefix = f"{prefix}.{part}" if prefix else str(part)
                     self._field_names.setdefault(prefix, reference)
@@ -597,12 +598,7 @@ class ClonePlan:
                     source.reference(kid)
                     for kid in self._original_kids.get(
                         id(node),
-                        cast(
-                            ArrayObject,
-                            source.peek(node.raw_get(Kids))
-                            if Kids in node
-                            else ArrayObject(),
-                        ),
+                        cast(ArrayObject, source.peek_entry(node, Kids, ArrayObject())),
                     )
                     if isinstance(kid, IndirectObject) and kid.idnum not in seen
                 ]
