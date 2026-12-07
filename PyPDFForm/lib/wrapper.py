@@ -296,7 +296,8 @@ class PdfWrapper:
 
         Python calls this only for an attribute that the object doesn't have.
         A page of `pages` that isn't built yet has none of its own, so using
-        it in any way builds it first.
+        it in any way builds it first. If another thread built the page just
+        after the lookup missed, the attribute is read from the built page.
 
         Args:
             name (str): The name of the attribute.
@@ -311,10 +312,16 @@ class PdfWrapper:
                 `pages` describes.
         """
 
-        if not _build_if_pending(self):
-            msg = f"'{type(self).__name__}' object has no attribute '{name}'"
-            raise AttributeError(msg, name=name, obj=self)
-        return getattr(self, name)
+        if _build_if_pending(self):
+            return getattr(self, name)
+        # another thread may have built the page after the lookup missed; only
+        # the object's own attributes were missing then, so they are checked
+        # again, without calling a property twice
+        attributes = vars(self)
+        if name in attributes:
+            return attributes[name]
+        msg = f"'{type(self).__name__}' object has no attribute '{name}'"
+        raise AttributeError(msg, name=name, obj=self)
 
     def __delattr__(self, name: str) -> None:
         """
@@ -2423,16 +2430,13 @@ def _builds_when_used(page_class: type) -> bool:
         page_class (type): `PdfWrapper` or a subclass of it.
 
     Returns:
-        bool: False if the class or a class between it and `PdfWrapper`
-            changes one of `_PAGE_HOOKS` or has `__slots__`.
+        bool: False if the class changes one of `_PAGE_HOOKS`, or it or any
+            class it inherits from, such as a mixin, has `__slots__`.
     """
     return all(
         getattr(page_class, name, None) is getattr(PdfWrapper, name, None)
         for name in _PAGE_HOOKS
-    ) and not any(
-        "__slots__" in vars(each)
-        for each in page_class.__mro__[: page_class.__mro__.index(PdfWrapper)]
-    )
+    ) and not any("__slots__" in vars(each) for each in page_class.__mro__)
 
 
 class _PendingPage:

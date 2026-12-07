@@ -503,3 +503,49 @@ def test_pages_of_subclass_whose_new_takes_arguments():
 
     assert page.widgets.keys() == {"field_2"}
     assert page.template_size > 0
+
+
+def test_pages_read_while_page_is_given_its_attributes(monkeypatch):
+    pages = PdfWrapper(build_numbered_form(2)).pages
+    page = list.copy(pages)[0]
+    missed = threading.Event()
+    resume = threading.Event()
+    get_missing = PdfWrapper.__getattr__
+
+    def paused(self, name):
+        # after the lookup missed, before the page is checked
+        if name == "widgets" and threading.current_thread() is reader:
+            missed.set()
+            resume.wait(5)
+        return get_missing(self, name)
+
+    monkeypatch.setattr(PdfWrapper, "__getattr__", paused)
+    seen = []
+    reader = threading.Thread(target=lambda: seen.append(dict(page.widgets)))
+    reader.start()
+    assert missed.wait(5)
+
+    # the page is built while the reader is paused
+    assert pages[0] is page
+    resume.set()
+    reader.join()
+
+    assert list(seen[0]) == ["field_1"]
+
+
+def test_pages_of_subclass_with_slotted_mixin():
+    class SlottedMixin:
+        __slots__ = ("extra",)
+
+        def __init__(self):
+            super().__init__()
+            self.extra = "ready"
+
+    class Mixed(PdfWrapper, SlottedMixin):
+        pass
+
+    pages = Mixed(build_numbered_form(2)).pages
+
+    # the mixin comes after PdfWrapper, and its slot is kept
+    assert pages[0].extra == "ready"
+    assert list.copy(pages)[1].extra == "ready"
