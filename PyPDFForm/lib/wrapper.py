@@ -290,66 +290,6 @@ class PdfWrapper:
 
         self._init_helper()
 
-    def __getattr__(self, name: str) -> Any:
-        """
-        Builds a page of `pages` the first time it is used, then gets the attribute.
-
-        Python calls this only for an attribute that the object doesn't have.
-        A page of `pages` that isn't built yet has none of its own, so using
-        it in any way builds it first. The lookup missed only because the
-        page's own attributes weren't there yet, so one of them is read now,
-        as the usual lookup would read it. That is also the case for a page
-        that another thread built just after the lookup missed. Any other
-        object raises as usual.
-
-        Args:
-            name (str): The name of the attribute.
-
-        Returns:
-            Any: The attribute of the built page.
-
-        Raises:
-            AttributeError: If the object isn't a page waiting to be built, or
-                the built page doesn't have the attribute either.
-            UnsupportedFeatureError: If the page can't be extracted, as
-                `pages` describes.
-        """
-
-        state = vars(self).get(_PAGE_STATE)
-        if isinstance(state, _PendingPage):
-            state.build(self)
-        if state is None or not _is_own_attribute(self, name):
-            msg = f"'{type(self).__name__}' object has no attribute '{name}'"
-            raise AttributeError(msg, name=name, obj=self)
-        # the page was built after the lookup missed, which only its own
-        # attributes could have done
-        return vars(self)[name]
-
-    def __delattr__(self, name: str) -> None:
-        """
-        Deletes an attribute, building a page of `pages` first.
-
-        Args:
-            name (str): The name of the attribute.
-        """
-
-        _build_if_pending(self)
-        super().__delattr__(name)
-
-    def __reduce_ex__(self, protocol: Any) -> Any:
-        """
-        Builds a page of `pages` before it is copied or pickled.
-
-        Args:
-            protocol (Any): The pickle protocol.
-
-        Returns:
-            Any: What any object returns.
-        """
-
-        _build_if_pending(self)
-        return super().__reduce_ex__(protocol)
-
     def __setattr__(self, name: str, value: Any) -> None:
         """
         Sets an attribute, checking the user parameters that are assigned.
@@ -372,8 +312,6 @@ class PdfWrapper:
                 wrong type, such as `"no"` for `need_appearances`. It is also
                 a `TypeError`.
         """
-        # a page of `pages` is built before it changes
-        _build_if_pending(self)
         if name in self.USER_PARAM_RULES and name != "title":
             value = self.USER_PARAM_RULES[name].check(
                 value, f"PdfWrapper option '{name}'"
@@ -990,9 +928,11 @@ class PdfWrapper:
 
         The PDF is read once, when the list is returned, and each page is built
         the first time it is taken from the list or used, so taking one page
-        doesn't build the others. For a subclass of `PdfWrapper`, every page is
-        built when the list is returned instead, since a subclass can read
-        attributes in its own ways, such as from defaults on the class. The list keeps the PDF and the settings of this
+        doesn't build the others. Until a page is first used, its type is a
+        private subclass of `PdfWrapper`, so `isinstance` already works, and
+        it becomes a `PdfWrapper` once built. For a subclass of `PdfWrapper`,
+        every page is built when the list is returned instead, so each page
+        is of that subclass from the start. The list keeps the PDF and the settings of this
         wrapper as they are now, so later changes to this wrapper don't change
         its pages. Get the list again to see them.
 
@@ -1077,15 +1017,15 @@ class PdfWrapper:
             return page
 
         if page_class is not PdfWrapper:
-            # a subclass can read attributes in its own ways, such as from a
-            # default on the class, which a page that isn't built yet would
-            # answer wrongly, so its pages are built now
+            # an unbuilt page is a subclass of PdfWrapper, not of this class,
+            # so these pages are built now
             return PdfArray(build(index) for index in range(splitter.page_count))
         lock = Lock()
         result = []
         for index in range(splitter.page_count):
-            page = object.__new__(page_class)
-            vars(page)[_PAGE_STATE] = _PendingPage(build, index, lock)
+            page = object.__new__(_UnbuiltPage)
+            pending = _PendingPage(build, index, lock)
+            object.__getattribute__(page, "__dict__")[_PAGE_STATE] = pending
             result.append(page)
         return PdfArray(result)
 
@@ -2404,21 +2344,19 @@ class _BuiltPages:
 # held by `PdfWrapper._get_built_pages`, so threads share one `_BuiltPages`
 _BUILT_PAGES_LOCK = Lock()
 
-# the attribute of a page of `PdfWrapper.pages` that is built when it is used:
-# its `_PendingPage` until it is built, then True. It isn't a valid name, so
-# code that sets an attribute by name can't use it
+# the attribute of a page of `PdfWrapper.pages` that isn't built yet, which
+# holds its `_PendingPage`. It isn't a valid name, so code that sets an
+# attribute by name can't use it
 _PAGE_STATE = "<PyPDFForm page built when used>"
+
+# held while a built page's attributes and class are given to the object in
+# the list, so another thread waits until it has both
+_PUBLISH_LOCK = Lock()
 
 
 class _PendingPage:
     """
     Builds a page of `PdfWrapper.pages` the first time it is used.
-
-    `pages` puts a page object for every page in its list, with only this in
-    the object's attributes. So code that gets the object in any way, such as
-    `operator.concat([], pdf.pages)`, gets the page. Building creates a page
-    with `build_page`, then gives the object that page's attributes all at
-    once, so no other thread sees some of them without the others.
 
     Attributes:
         build_page (Callable[[int], PdfWrapper]): Creates the page at an index.
@@ -2434,7 +2372,7 @@ class _PendingPage:
         lock: Lock,
     ) -> None:
         """
-        Marks a page that isn't built yet.
+        Holds what builds a page.
 
         Args:
             build_page (Callable[[int], PdfWrapper]): Creates the page at an
@@ -2447,62 +2385,116 @@ class _PendingPage:
         self.index = index
         self.lock = lock
 
-    def build(self, page: PdfWrapper) -> None:
+    def build(self, page: _UnbuiltPage) -> None:
         """
         Builds the page, unless another thread has built it.
 
-        If building raises, the page is left as it was, so using it again
-        raises again.
+        The page is created with `build_page`, and the object in the list
+        gets its attributes and becomes a `PdfWrapper`. If building raises,
+        the object stays as it was, so using it again raises again.
 
         Args:
-            page (PdfWrapper): The page object.
+            page (_UnbuiltPage): The object in the list.
         """
         with self.lock:
-            if vars(page).get(_PAGE_STATE) is self:
+            if object.__getattribute__(page, "__dict__").get(_PAGE_STATE) is self:
                 built = self.build_page(self.index)
-                vars(built)[_PAGE_STATE] = True
-                # the object shares the attributes of the page that was built
-                object.__setattr__(page, "__dict__", vars(built))
+                with _PUBLISH_LOCK:
+                    object.__setattr__(page, "__dict__", vars(built))
+                    object.__setattr__(page, "__class__", PdfWrapper)
 
 
-def _is_own_attribute(obj: object, name: str) -> bool:
+class _UnbuiltPage(PdfWrapper):
     """
-    Checks whether the usual lookup of an attribute reads the object's own value.
+    A page of `PdfWrapper.pages` that isn't built yet.
 
-    It does when the object has its own value of that name, unless its class
-    has a data descriptor of that name, such as a property, which comes first.
+    `pages` puts one in its list for every page, so code that gets an item of
+    the list in any way, such as `operator.concat([], pdf.pages)`, gets a
+    page. Reading, setting, or deleting any of its attributes builds it
+    first, and that includes the lookups that copying and pickling do. Once
+    built, it is a `PdfWrapper`, so other wrappers never run these hooks.
+    """
+
+    def __getattribute__(self, name: str) -> Any:
+        """
+        Builds the page, then gets an attribute as a `PdfWrapper` does.
+
+        Args:
+            name (str): The name of the attribute.
+
+        Returns:
+            Any: The attribute of the built page.
+        """
+
+        _build_page(self)
+        return PdfWrapper.__getattribute__(self, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """
+        Builds the page, then sets an attribute as a `PdfWrapper` does.
+
+        Args:
+            name (str): The name of the attribute.
+            value (Any): The value of the attribute.
+        """
+
+        _build_page(self)
+        PdfWrapper.__setattr__(self, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        """
+        Builds the page, then deletes an attribute as a `PdfWrapper` does.
+
+        Args:
+            name (str): The name of the attribute.
+        """
+
+        _build_page(self)
+        PdfWrapper.__delattr__(self, name)
+
+    def __repr__(self) -> str:
+        """
+        Describes the page as it will be once built, without building it.
+
+        Returns:
+            str: What `repr` gives for the built page, the same object.
+        """
+
+        return f"<{PdfWrapper.__module__}.{PdfWrapper.__qualname__} object at {id(self):#x}>"
+
+
+def _build_page(page: _UnbuiltPage) -> None:
+    """
+    Builds a page of `PdfWrapper.pages` that isn't built yet.
 
     Args:
-        obj (object): The object.
-        name (str): The name of the attribute.
-
-    Returns:
-        bool: Whether the lookup reads the object's own value.
-    """
-    if name not in vars(obj):
-        return False
-    for each in type(obj).__mro__:
-        if name in vars(each):
-            kind = type(vars(each)[name])
-            return not (hasattr(kind, "__set__") or hasattr(kind, "__delete__"))
-    return True
-
-
-def _build_if_pending(item: object) -> None:
-    """
-    Builds a page of `PdfWrapper.pages` if it isn't built yet.
-
-    Args:
-        item (object): Any object, such as an item of a `PdfArray`.
+        page (_UnbuiltPage): The page.
 
     Raises:
         UnsupportedFeatureError: If the page can't be extracted, as
             `PdfWrapper.pages` describes.
     """
-    if isinstance(item, PdfWrapper):
-        pending = vars(item).get(_PAGE_STATE)
-        if isinstance(pending, _PendingPage):
-            pending.build(item)
+    pending = object.__getattribute__(page, "__dict__").get(_PAGE_STATE)
+    if isinstance(pending, _PendingPage):
+        pending.build(page)
+    # another thread may be giving the page its attributes and class
+    with _PUBLISH_LOCK:
+        pass
+
+
+def _build_if_pending(item: object) -> None:
+    """
+    Builds an item of a `PdfArray` if it is a page that isn't built yet.
+
+    Args:
+        item (object): The item.
+
+    Raises:
+        UnsupportedFeatureError: If the page can't be extracted, as
+            `PdfWrapper.pages` describes.
+    """
+    if isinstance(item, _UnbuiltPage):
+        _build_page(item)
 
 
 class PdfArray(list):

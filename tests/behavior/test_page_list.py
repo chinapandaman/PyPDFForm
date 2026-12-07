@@ -323,11 +323,15 @@ def test_pages_build_themselves_when_list_is_read_directly(monkeypatch):
     # the list's own code copies its items without taking them
     copied = operator.concat([], pages)
     also_copied = list.copy(pages)
+    unbuilt = repr(copied[1])
     assert builds == []
-    assert [type(page) for page in copied] == [PdfWrapper] * 3
+    assert all(isinstance(page, PdfWrapper) for page in copied)
 
+    # using a page builds it, and it becomes a PdfWrapper
     assert copied[1].widgets.keys() == {"field_2"}
     assert builds == [1]
+    assert type(copied[1]) is PdfWrapper
+    assert repr(copied[1]) == unbuilt
     assert also_copied[1] is copied[1] is pages[1]
     assert builds == [1]
 
@@ -467,40 +471,12 @@ def test_pages_of_subclasses(monkeypatch):
         assert check(list.copy(pages)[1]), page_class
 
 
-def test_pages_read_while_page_is_given_its_attributes(monkeypatch):
-    pages = PdfWrapper(build_numbered_form(2)).pages
-    page = list.copy(pages)[0]
-    missed = threading.Event()
-    resume = threading.Event()
-    get_missing = PdfWrapper.__getattr__
-
-    def paused(self, name):
-        # after the lookup missed, before the page is checked
-        if name == "widgets" and threading.current_thread() is reader:
-            missed.set()
-            resume.wait(5)
-        return get_missing(self, name)
-
-    monkeypatch.setattr(PdfWrapper, "__getattr__", paused)
-    seen = []
-    reader = threading.Thread(target=lambda: seen.append(dict(page.widgets)))
-    reader.start()
-    assert missed.wait(5)
-
-    # the page is built while the reader is paused
-    assert pages[0] is page
-    resume.set()
-    reader.join()
-
-    assert list(seen[0]) == ["field_1"]
-
-
 def test_missing_attribute_keeps_subclass_property():
     class Switched(PdfWrapper):
         @property
         def label(self):
             if not vars(self).get("label_on"):
-                msg = "label"
+                msg = "label is off"
                 raise AttributeError(msg)
             return vars(self)["label"]
 
@@ -511,7 +487,9 @@ def test_missing_attribute_keeps_subclass_property():
     pdf = Switched(build_numbered_form(1))
     pdf.label = "stored"
 
-    # the property raises, so the stored value isn't read past it
+    # the property raises its own error, so the stored value isn't read past it
+    with pytest.raises(AttributeError, match="^label is off$"):
+        pdf.label  # noqa: B018 # pylint: disable=W0104
     assert getattr(pdf, "label", None) is None
     vars(pdf)["label_on"] = True
     assert pdf.label == "stored"
@@ -530,29 +508,10 @@ def test_missing_attribute_keeps_subclass_lookup():
     assert getattr(pdf, "secret", None) is None
 
 
-def test_pdf_wrapper_has_no_class_values_that_objects_set():
-    # a page of `pages` that isn't built yet would read such a value from the
-    # class instead of building itself
-    pdf = PdfWrapper(build_numbered_form(1), title="Numbered")
-    pdf.read()
-    page = pdf.pages[0]
-    page.read()
-    class_values = {
-        name
-        for name, value in vars(PdfWrapper).items()
-        if not name.startswith("__")
-        and not callable(value)
-        and not isinstance(value, (property, staticmethod, classmethod))
-    }
-
-    assert class_values
-    assert not class_values & (set(vars(pdf)) | set(vars(page)))
-
-
 def test_missing_attribute_of_page_keeps_property(monkeypatch):
     def get_label(self):
         if not vars(self).get("label_on"):
-            msg = "label"
+            msg = "label is off"
             raise AttributeError(msg)
         return vars(self)["label"]
 
@@ -565,7 +524,9 @@ def test_missing_attribute_of_page_keeps_property(monkeypatch):
     page = list.copy(PdfWrapper(build_numbered_form(1)).pages)[0]
     page.label = "stored"  # type: ignore
 
-    # the property raises, so the stored value isn't read past it
+    # the property raises its own error, so the stored value isn't read past it
+    with pytest.raises(AttributeError, match="^label is off$"):
+        page.label  # type: ignore # noqa: B018 # pylint: disable=W0104
     assert getattr(page, "label", None) is None
     vars(page)["label_on"] = True
     assert page.label == "stored"  # type: ignore
