@@ -28,6 +28,9 @@ compare-pdf-diffs-acrobat:
 compare-widget-diffs:
 	bash ./scripts/diff_widget.sh $(F1) $(F2) $(KEY) $(LV)
 
+corpus:
+	bash ./scripts/corpus.sh
+
 benchmark:
 	bash ./scripts/benchmark.sh run $(ARGS)
 

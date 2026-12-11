@@ -67,7 +67,9 @@ Test modules contain only tests and their parametrize tables, and don't import e
 
 * `builders.py` builds PDFs for tests, such as nested, inherited, and cyclic field trees, fields with null entries, and forms with actions.
 * `checks.py` reads and checks PDFs. It implements the [shared assertions](#shared-assertions).
+* `corpus.py` reads the [corpus](#corpus) samples with pikepdf, without PyPDFForm.
 * `samples.py` has the fixtures for [sample directories](#sample-pdfs), template streams, and fill data. `tests/conftest.py` loads it for every test.
+* `sequences.py` runs the [operation sequences](#operation-sequences) and checks each step.
 * `snapshots.py` implements [`expect_pdf`](#comparing-with-expected-pdfs).
 
 ### Shared assertions
@@ -93,6 +95,42 @@ Use them when a change affects one of these properties. Not every PDF passes all
 * `expected/` has the expected PDFs, each named after the test that owns it: `expected/<directory under tests>/<module>/<test>.pdf`. For example, `tests/snapshots/test_fill.py::test_fill_sejda` owns `expected/snapshots/test_fill/test_fill_sejda.pdf`. A parametrized test adds its parameter ID, as in `<test>-<ID>.pdf`. The ID keeps lowercase letters, digits, `_`, `.`, and `-`, and writes any other character as `~` and its UTF-8 bytes in hexadecimal, so `ids=["A", "a b"]` gives `<test>-~41.pdf` and `<test>-a~20b.pdf`. That way, different IDs get different files, also on filesystems that ignore case. The `expected_pdfs` fixture is this directory.
 
 A test that reads another test's expected PDF, for example to inspect a filled form, joins its path to `expected_pdfs`. Add new inputs to `input/`. Expected PDFs are added by [regenerating](#expected-pdf-environment) them.
+
+### Corpus
+
+The corpus is a set of samples from different producers. Together they cover hidden fields, fields that inherit their type or appearance, named hierarchies, shared names, fields on several pages, non-widget annotations, fonts, encryption, and Korean and Chinese field names.
+
+`pdf_samples/corpus.json` lists them. For each sample, it records:
+
+* `path`: its path in `pdf_samples/input/`.
+* `source`: where it came from. `sources` says why each source's samples may be redistributed.
+* `features`: what it covers.
+* `read`: what `tests/support/corpus.py` reads from it with pikepdf, following ISO 32000-1 and the rules PyPDFForm documents for telling buttons apart. This is each field's name, kind, value, pages, and hidden flags, a text field's maximum length, font, font size, and color, each page's other annotations, the form's fields without a widget, and the pages that act on another page's fields.
+
+Five samples are synthetic: they cover what the other samples don't. They are in `pdf_samples/input/corpus/`, and `scripts/corpus.py` builds them with pikepdf.
+
+To add a sample:
+
+1. Make sure its source lets it be redistributed. If none of `sources` fits, add one that says why.
+2. Add its `path` and `source` to `samples` in `pdf_samples/corpus.json`, or add a synthetic sample to `scripts/corpus.py`.
+3. Run `make corpus`. It builds the synthetic samples, writing one only when its content changed, and rewrites `features` and `read` for every sample.
+4. Check the new entry against the PDF before committing it. A value that PyPDFForm reads differently is a finding, not a reason to change the entry.
+
+`tests/scenario/test_corpus.py` checks that `corpus.json` lists every synthetic sample, that each entry is what `tests/support/corpus.py` reads now, that PyPDFForm reads every recorded field, with and without full names, and that extracting a page raises exactly for the recorded pages.
+
+### Operation sequences
+
+`tests/scenario/test_sequences.py` runs seven walks of eight operations on every corpus sample. The operations are fill, restyle, rename, merge, extract, remove, and reopen, and together the walks have each operation followed by each operation once. Samples with a named hierarchy also run every walk with full names.
+
+Each step changes a model of what the PDF should contain, as the User Guide describes the operation. A fill writes text in Latin, Korean, Chinese, and Japanese script in turn. A merge adds the sample's first page with fields, so the merge renames its fields. After every step:
+
+* The wrapper and its reopened output read what the model says, and they have the same widgets and properties.
+* What `tests/support/corpus.py` reads from the output is what the model says, including the other annotations and the fields without a widget.
+* The output still passes `assert_valid_appearances` and `assert_page_ownership` if the sample did.
+
+A step that PyPDFForm rejects, such as renaming with full names, must raise the documented error and leave the PDF as it was. A step with nothing to act on, such as restyling a form without text fields, changes nothing. A failure names the step and the walk.
+
+A walk that fails because of a defect is marked `xfail(strict=True)` in `KNOWN_DEFECTS` with the issue. The walk passes once the defect is fixed, which fails the run until the mark is removed.
 
 ## Expected PDF environment
 
