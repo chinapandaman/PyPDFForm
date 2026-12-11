@@ -312,9 +312,10 @@ def get_peak_memory():
 
 def measure(name, source, runs):
     """Runs a task several times in this process and prints each run as JSON."""
-    import PyPDFForm
     import pypdf
     import reportlab.pdfgen.canvas
+
+    import PyPDFForm
 
     package = Path(PyPDFForm.__file__).resolve().parent
     if package != source / "PyPDFForm":
@@ -506,7 +507,6 @@ def check_fields(stream, widgets):
 def check_filled(before, stream, data, removed=()):
     """Checks that only the values and styles of fields changed."""
     from PyPDFForm import PdfWrapper
-
     from tests.support import checks
 
     reopened = PdfWrapper(stream)
@@ -535,6 +535,7 @@ def check_styled(stream, turn, _details):
 def check_image(stream, turn, _details):
     """Checks a form with a filled image and text fields."""
     from PIL import Image
+
     from PyPDFForm import PdfWrapper
 
     before = IMAGE_FORM.read_bytes()
@@ -566,7 +567,6 @@ def check_extracted(pages):
 
     def check(stream, _turn, _details):
         from PyPDFForm import PdfWrapper
-
         from tests.support import checks
 
         before = extract_input(pages).read_bytes()
