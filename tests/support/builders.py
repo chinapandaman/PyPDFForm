@@ -20,6 +20,7 @@ from pypdf.generic import (
     NameObject,
     NullObject,
     NumberObject,
+    PdfObject,
     TextStringObject,
 )
 
@@ -1704,3 +1705,287 @@ def drop_page_from_copies(widget):
     drop_page(widget)
     for kid in widget["/Parent"]["/Kids"]:
         drop_page(kid.get_object())
+
+
+# Inline widgets and the copies of them in the field tree
+def text_widget(name=None, value=None, rect=(0, 0, 10, 10), **entries):
+    # a text field's widget annotation, which a page can list inline or the
+    # field tree as a copy; "entries" adds others, by their key without "/"
+    widget = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/Widget"),
+            NameObject("/FT"): NameObject("/Tx"),
+            NameObject("/Rect"): ArrayObject(
+                each if isinstance(each, PdfObject) else NumberObject(each)
+                for each in rect
+            ),
+        }
+    )
+    if name is not None:
+        widget[NameObject(T)] = (
+            name if isinstance(name, PdfObject) else TextStringObject(name)
+        )
+    if value is not None:
+        widget[NameObject("/V")] = TextStringObject(value)
+    for key, each in entries.items():
+        widget[NameObject(f"/{key}")] = each
+    return widget
+
+
+def field_node(name, kids, **entries):
+    # a parent field, which a widget can have inline in its /Parent
+    node = DictionaryObject(
+        {NameObject(T): name if isinstance(name, PdfObject) else TextStringObject(name)}
+    )
+    node[NameObject("/Kids")] = kids
+    for key, each in entries.items():
+        node[NameObject(f"/{key}")] = each
+    return node
+
+
+def write_inline_form(make):
+    # a one-page form whose /Annots and /Fields "make" gives, as a function of
+    # the writer's _add_object, which makes an object indirect
+    writer = PdfWriter()
+    page = writer.add_blank_page(200, 200)
+    add_object = writer._add_object  # type: ignore # noqa: SLF001
+    annots, fields = make(add_object)
+    page[NameObject("/Annots")] = ArrayObject(annots)
+    writer.root_object[NameObject("/AcroForm")] = DictionaryObject(
+        {NameObject("/Fields"): ArrayObject(fields)}
+    )
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
+def build_inline_widgets(count, shape):
+    # a page that lists "count" text widgets inline:
+    # - "repeated": named "f", while /Fields lists another widget named "f",
+    #   with the same /Rect and on no page, "count" times
+    # - "shared_kids": each with an inline parent named "p", and the parents
+    #   share one /Kids array, which lists a widget like that "count" times
+    # - "copies": named "f0", "f1", and so on, with an older copy of each in
+    #   /Fields
+    # - "same_name_parents": each with its own inline parent named "p" and an
+    #   empty /Kids, and then a widget named "last" with an older copy in
+    #   /Fields
+    # - "long_arrays": named "f", with an /X of 2,000 nulls, while /Fields
+    #   lists "count" widgets like that whose /X ends with a 0 instead
+    # - "long_rects": named 5, which isn't indexed, with a /Rect of 1,000
+    #   strings "0", while /Fields lists "count" widgets like that with a /V
+    # - "shared_field": each at its own /Rect, with the same indirect parent
+    #   named "name", whose /Kids lists a copy of each
+    # - "long_copies": like "copies", with a /V of 64,000 characters
+    def make(add_object):
+        if shape == "repeated":
+            return (
+                [text_widget("f") for _ in range(count)],
+                [add_object(text_widget("f"))] * count,
+            )
+        if shape == "shared_kids":
+            kids = add_object(ArrayObject([add_object(text_widget("f"))] * count))
+            return [
+                text_widget("f", Parent=field_node("p", kids)) for _ in range(count)
+            ], []
+        if shape in {"copies", "long_copies"}:
+            text = "a" * 64_000 if shape == "long_copies" else ""
+            return [text_widget(f"f{index}", f"{text}new") for index in range(count)], [
+                add_object(text_widget(f"f{index}", f"{text}old"))
+                for index in range(count)
+            ]
+        if shape == "long_arrays":
+            return [
+                text_widget("f", X=ArrayObject([NullObject()] * 2000))
+                for _ in range(count)
+            ], [
+                add_object(
+                    text_widget(
+                        "f", X=ArrayObject([*[NullObject()] * 1999, NumberObject(0)])
+                    )
+                )
+                for _ in range(count)
+            ]
+        if shape == "shared_field":
+            parent = add_object(field_node("name", ArrayObject()))
+            rects = [(index, 0, index + 1, 10) for index in range(count)]
+            parent.get_object()[NameObject("/Kids")] = ArrayObject(
+                add_object(text_widget(rect=rect, Parent=parent)) for rect in rects
+            )
+            return [text_widget(rect=rect, Parent=parent) for rect in rects], [parent]
+        if shape == "long_rects":
+            rect = [TextStringObject("0")] * 1000
+            return [text_widget(NumberObject(5), rect=rect) for _ in range(count)], [
+                add_object(text_widget(NumberObject(5), "old", rect=rect))
+                for _ in range(count)
+            ]
+        return [
+            *(text_widget(Parent=field_node("p", ArrayObject())) for _ in range(count)),
+            text_widget("last", "new"),
+        ], [add_object(text_widget("last", "old"))]
+
+    return write_inline_form(make)
+
+
+def with_inline_copies(widget, copies, direct=()):
+    # a page that lists "widget" inline, while /Fields lists the "direct"
+    # entries as they are and then the "copies" as indirect objects
+    return write_inline_form(
+        lambda add_object: (
+            [widget],
+            [*direct, *(add_object(copy) for copy in copies)],
+        )
+    )
+
+
+def with_parent_that_is_widget(shape):
+    # a parent field named "x" is also a widget annotation, which is
+    # malformed. The page lists inline, in order, a widget named "x" at
+    # [1 1 2 2], a widget whose inline parent is "x" at [5 5 20 20], and a
+    # widget named "x" at [5 5 20 20]:
+    # - "merged": /Fields lists a copy of "x" at [0 0 10 10], whose /Kids
+    #   lists the copy of the second widget. The inline "x" has an inline
+    #   parent named "outer", whose /Kids lists the copy of "x" too
+    # - "added": /Fields is empty, and the inline "x" has an empty /Kids
+    def make(add_object):
+        second = text_widget()
+        if shape == "merged":
+            copy = add_object(text_widget())
+            fields = [
+                add_object(
+                    text_widget("x", rect=(0, 0, 10, 10), Kids=ArrayObject([copy]))
+                )
+            ]
+            parent = text_widget(
+                "x",
+                rect=(5, 5, 20, 20),
+                Kids=ArrayObject([copy]),
+                Parent=field_node("outer", ArrayObject(fields)),
+            )
+        else:
+            fields = []
+            parent = text_widget("x", rect=(5, 5, 20, 20), Kids=ArrayObject())
+        second[NameObject("/Parent")] = parent
+        return [
+            text_widget("x", rect=(1, 1, 2, 2)),
+            second,
+            text_widget("x", rect=(5, 5, 20, 20)),
+        ], fields
+
+    return write_inline_form(make)
+
+
+def with_inline_parent(name):
+    # a page lists a widget inline, whose inline parent named "name" lists the
+    # widget's copy in /Kids, while /Fields lists a copy of the parent
+    def make(add_object):
+        kids = ArrayObject([add_object(text_widget())])
+        return [text_widget(Parent=field_node(name, kids))], [
+            add_object(field_node(name, kids))
+        ]
+
+    return write_inline_form(make)
+
+
+def with_rebuilt_groups(count):
+    # a parent field named "x" is also a widget annotation, which is malformed,
+    # and /Fields lists it, "count" other widgets named "x", each at its own
+    # /Rect, and two widgets named "x" at [1 1 2 2], with the values "a" and
+    # "b". The page lists inline "count" times a widget named "x" at [1 1 2 2]
+    # without a value and a widget whose inline parent is named "x", and lists
+    # that widget's copy in /Kids, as "x" does. Then it lists a widget like
+    # each of the others in /Fields, and like each of the two
+    def make(add_object):
+        copies = [add_object(text_widget()) for _ in range(count)]
+        others = [(20 + index, 0, 21 + index, 1) for index in range(count)]
+        annots = []
+        for copy in copies:
+            annots += [
+                text_widget("x", rect=(1, 1, 2, 2)),
+                text_widget(Parent=text_widget("x", Kids=ArrayObject([copy]))),
+            ]
+        annots += [text_widget("x", rect=rect) for rect in others]
+        annots += [text_widget("x", value, rect=(1, 1, 2, 2)) for value in "ab"]
+        return annots, [
+            add_object(text_widget("x", Kids=ArrayObject(copies))),
+            *(add_object(text_widget("x", rect=rect)) for rect in others),
+            *(add_object(text_widget("x", value, rect=(1, 1, 2, 2))) for value in "ab"),
+        ]
+
+    return write_inline_form(make)
+
+
+def with_long_value(shape, length):
+    # a page lists a widget named "f" inline, with a long value:
+    # - "rect": a /Rect of "length" strings "0", while /Fields lists a widget
+    #   named "f" with a /Rect of four numbers
+    # - "array": an /X of "length" empty arrays, while /Fields lists two
+    #   widgets named "f" with an empty /X
+    # - "string": a /V of "length" characters, while /Fields lists a copy of it
+    #   and a widget named "f" with another /V
+    if shape == "rect":
+        widget = text_widget("f", rect=[TextStringObject("0")] * length)
+        copies = [text_widget("f")]
+    elif shape == "array":
+        widget = text_widget("f", X=ArrayObject([ArrayObject()] * length))
+        copies = [text_widget("f", X=ArrayObject()), text_widget("f", X=ArrayObject())]
+    else:
+        widget = text_widget("f", "a" * length)
+        copies = [text_widget("f", "a" * length), text_widget("f", "other")]
+    return with_inline_copies(widget, copies)
+
+
+def with_large_unmatched_widget(shape, length):
+    # a page lists inline a widget that has no copy it can reuse, with a value
+    # of "length" nulls, and then a widget named "b", while /Fields lists two
+    # widgets named "a" with other values and a copy of "b":
+    # - "content": the first widget is named "a", with an /X of nulls, so it
+    #   has the /T and /Rect of both widgets named "a" but neither is equal
+    # - "title": the first widget's /T is the nulls, which isn't indexed
+    # - "parent_title": the first widget's inline parent has the nulls as its
+    #   /T, which isn't indexed, and an empty /Kids
+    nulls = ArrayObject([NullObject()] * length)
+    if shape == "content":
+        first = text_widget("a", X=nulls)
+    elif shape == "title":
+        first = text_widget(nulls)
+    else:
+        first = text_widget(Parent=field_node(nulls, ArrayObject()))
+    return write_inline_form(
+        lambda add_object: (
+            [first, text_widget("b", "new")],
+            [
+                add_object(text_widget("a", "x")),
+                add_object(text_widget("a", "y")),
+                add_object(text_widget("b", "old")),
+            ],
+        )
+    )
+
+
+def with_repeated_copy(shape, length):
+    # /Fields lists the copy of an inline object twice, so it can't be the one
+    # copy equal to it, and then the copy of a widget named "b":
+    # - "widget": the page lists a widget named "a" with a /V of "length"
+    #   characters, and then "b"
+    # - "parent": the page lists a widget whose inline parent, named "p" with a
+    #   /V of "length" characters, lists the widget's copy in /Kids, and then
+    #   "b"
+    text = "a" * length
+
+    def make(add_object):
+        if shape == "widget":
+            first = text_widget("a", text)
+            copy = add_object(text_widget("a", text))
+        else:
+            kids = ArrayObject([add_object(text_widget())])
+            first = text_widget(Parent=field_node("p", kids, V=TextStringObject(text)))
+            copy = add_object(field_node("p", kids, V=TextStringObject(text)))
+        return [first, text_widget("b", "new")], [
+            copy,
+            copy,
+            add_object(text_widget("b", "old")),
+        ]
+
+    return write_inline_form(make)

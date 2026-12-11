@@ -16,6 +16,7 @@ from pypdf.generic import NameObject
 import PyPDFForm
 from PyPDFForm import PdfWrapper, PyPDFFormError
 from PyPDFForm.lib.constants import DR, AcroForm, Font
+from PyPDFForm.lib.field_tree import share_inline_objects
 from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.patterns import get_widget_field, get_widget_key
 from PyPDFForm.lib.utils import PageSplitter
@@ -866,3 +867,27 @@ def record_reads_and_writes(monkeypatch, source):
     )
     PdfWrapper._get_page_stream_cache.cache_clear()  # type: ignore # noqa: SLF001
     return counts
+
+
+def count_calls(monkeypatch, stream, owner, name):
+    # how many times sharing the inline widgets and parents of the PDF "stream"
+    # calls the method "name" of the class "owner", such as resolving an
+    # indirect reference, which grows with the values it reads
+    writer = PdfWriter(BytesIO(stream))
+    counts = Counter()
+    method = getattr(owner, name)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            owner,
+            name,
+            lambda *args: counts.update(calls=1) or method(*args),
+        )
+        share_inline_objects(writer)
+    return counts["calls"]
+
+
+def shared_inline(stream):
+    # a writer of the PDF "stream", with its inline widgets and parents shared
+    writer = PdfWriter(BytesIO(stream))
+    share_inline_objects(writer)
+    return writer
