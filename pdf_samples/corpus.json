@@ -11,7 +11,7 @@
       "features": ["checkbox", "field on several pages", "field with several widgets", "filled value", "maximum length", "named hierarchy", "several fonts", "text"],
       "read": {
         "version": "1.3",
-        "encrypted": false,
+        "encryption": null,
         "producer": "PyPDFForm corpus generator (pikepdf)",
         "pages": 2,
         "fields": [
@@ -19,7 +19,7 @@
           {"name": "applicant.address.street.line2", "key": "line2", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 10.0, "font_color": [0.0, 0.0, 1.0]},
           {"name": "applicant.name.first", "key": "first", "kind": "text", "pages": [0], "hidden": [false], "value": "Ada", "max_length": null, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 10.0, "font_color": [0.0, 0.0, 1.0]},
           {"name": "applicant.name.last", "key": "last", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 10.0, "font_color": [0.0, 0.0, 1.0]},
-          {"name": "consent.agree", "key": "agree", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "on": [true]},
+          {"name": "consent.agree", "key": "agree", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
           {"name": "applicant.signed_on", "key": "signed_on", "kind": "text", "pages": [0, 1], "hidden": [false, false], "value": "2026-12-11", "max_length": null, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 10.0, "font_color": [0.0, 0.0, 1.0]},
           {"name": "office.code", "key": "code", "kind": "text", "pages": [1], "hidden": [false], "value": "AB12", "max_length": 4, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]}
         ],
@@ -37,11 +37,11 @@
       "features": ["checkbox", "dropdown", "encrypted", "filled value", "text"],
       "read": {
         "version": "1.7",
-        "encrypted": true,
+        "encryption": {"V": 5, "R": 6, "P": -1028, "bits": 256, "stream_method": "aesv3", "string_method": "aesv3"},
         "producer": "PyPDFForm corpus generator (pikepdf)",
         "pages": 1,
         "fields": [
-          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "fruit", "key": "fruit", "kind": "dropdown", "pages": [0], "hidden": [false], "value": 1, "options": 3},
           {"name": "name", "key": "name", "kind": "text", "pages": [0], "hidden": [false], "value": "Encrypted", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]}
         ],
@@ -58,14 +58,14 @@
       "features": ["checkbox", "field without a widget", "filled value", "hidden field", "text"],
       "read": {
         "version": "1.3",
-        "encrypted": false,
+        "encryption": null,
         "producer": "PyPDFForm corpus generator (pikepdf)",
         "pages": 1,
         "fields": [
-          {"name": "hidden_check", "key": "hidden_check", "kind": "checkbox", "pages": [0], "hidden": [true], "value": true, "on": [true]},
+          {"name": "hidden_check", "key": "hidden_check", "kind": "checkbox", "pages": [0], "hidden": [true], "value": true, "parent_holds_value": false, "on": [true]},
           {"name": "hidden_text", "key": "hidden_text", "kind": "text", "pages": [0], "hidden": [true], "value": "secret", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
           {"name": "no_view", "key": "no_view", "kind": "text", "pages": [0], "hidden": [false], "value": "not on screen", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "shown_check", "key": "shown_check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "shown_check", "key": "shown_check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "visible", "key": "visible", "kind": "text", "pages": [0], "hidden": [false], "value": "shown", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]}
         ],
         "annotations": [
@@ -81,11 +81,11 @@
       "features": ["FreeText annotation", "Ink annotation", "Link annotation", "Popup annotation", "Square annotation", "Text annotation", "checkbox", "filled value", "text"],
       "read": {
         "version": "1.3",
-        "encrypted": false,
+        "encryption": null,
         "producer": "PyPDFForm corpus generator (pikepdf)",
         "pages": 2,
         "fields": [
-          {"name": "reviewed", "key": "reviewed", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "on": [true]},
+          {"name": "reviewed", "key": "reviewed", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
           {"name": "subject", "key": "subject", "kind": "text", "pages": [0], "hidden": [false], "value": "Review", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
           {"name": "page_two", "key": "page_two", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]}
         ],
@@ -113,7 +113,7 @@
       "features": ["field on several pages", "field with several widgets", "filled value", "named hierarchy", "radio", "shared short name", "text"],
       "read": {
         "version": "1.3",
-        "encrypted": false,
+        "encryption": null,
         "producer": "PyPDFForm corpus generator (pikepdf)",
         "pages": 2,
         "fields": [
@@ -139,7 +139,7 @@
       "features": ["dropdown"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
@@ -160,7 +160,7 @@
       "features": ["dropdown", "filled value"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "3.0.0.M8 (5.0.0.M6)",
         "pages": 1,
         "fields": [
@@ -181,13 +181,13 @@
       "features": ["checkbox", "dropdown", "field with several widgets", "radio", "text"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
-          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "dropdown_1", "key": "dropdown_1", "kind": "dropdown", "pages": [0], "hidden": [false], "value": null, "options": 4},
           {"name": "test_1", "key": "test_1", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
@@ -207,13 +207,13 @@
       "features": ["checkbox", "dropdown", "field with several widgets", "filled value", "radio", "text"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "pypdf",
         "pages": 1,
         "fields": [
-          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "on": [true]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "on": [true]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "on": [true]},
+          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
           {"name": "dropdown_1", "key": "dropdown_1", "kind": "dropdown", "pages": [0], "hidden": [false], "value": 0, "options": 4},
           {"name": "test_1", "key": "test_1", "kind": "text", "pages": [0], "hidden": [false], "value": "test_1", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [0], "hidden": [false], "value": "test_2", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
@@ -233,13 +233,13 @@
       "features": ["checkbox", "dropdown", "field with several widgets", "filled value", "radio", "text"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "pypdf",
         "pages": 1,
         "fields": [
-          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "on": [true]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "on": [true]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "on": [true]},
+          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
           {"name": "dropdown_1", "key": "dropdown_1", "kind": "dropdown", "pages": [0], "hidden": [false], "value": 1, "options": 4},
           {"name": "test_1", "key": "test_1", "kind": "text", "pages": [0], "hidden": [false], "value": "test_1", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [0], "hidden": [false], "value": "test_2", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
@@ -259,7 +259,7 @@
       "features": ["filled value", "maximum length", "text"],
       "read": {
         "version": "1.4",
-        "encrypted": false,
+        "encryption": null,
         "producer": "pypdf",
         "pages": 1,
         "fields": [
@@ -279,7 +279,7 @@
       "features": ["FreeText annotation", "Link annotation", "maximum length", "several fonts", "text"],
       "read": {
         "version": "1.6",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Microsoft® Word 2013",
         "pages": 2,
         "fields": [
@@ -306,7 +306,7 @@
       "features": ["text"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
@@ -330,11 +330,11 @@
       "features": ["checkbox", "dropdown", "field with several widgets", "filled value", "radio", "text"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "3.0.1 (5.0.0)",
         "pages": 3,
         "fields": [
-          {"name": "checkbox", "key": "checkbox", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "checkbox", "key": "checkbox", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": true, "on": [false]},
           {"name": "text__font_auto_left", "key": "text__font_auto_left", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "text_font_auto_center", "key": "text_font_auto_center", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "text_font_auto_right", "key": "text_font_auto_right", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
@@ -370,7 +370,7 @@
       "features": ["maximum length", "text"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
@@ -389,15 +389,15 @@
       "features": ["checkbox", "text"],
       "read": {
         "version": "1.7",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Microsoft® Word for Office 365",
         "pages": 3,
         "fields": [
-          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]}
         ],
         "annotations": [
@@ -415,15 +415,15 @@
       "features": ["checkbox", "filled value", "text"],
       "read": {
         "version": "1.7",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Microsoft® Word for Office 365",
         "pages": 3,
         "fields": [
-          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "on": [true]},
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
           {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": "test", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": true, "on": [true]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": "test2", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": true, "on": [true]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
           {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": "test3", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]}
         ],
         "annotations": [
@@ -441,22 +441,22 @@
       "features": ["Link annotation", "checkbox", "field with several widgets", "field without a widget", "radio", "text"],
       "read": {
         "version": "1.7",
-        "encrypted": false,
+        "encryption": null,
         "producer": "2.2.15 (4.2.4)",
         "pages": 2,
         "fields": [
-          {"name": "at_future_date", "key": "at_future_date", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "at_future_date", "key": "at_future_date", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": true, "on": [false]},
           {"name": "buyer_address", "key": "buyer_address", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "buyer_name", "key": "buyer_name", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "caliber", "key": "caliber", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "date", "key": "date", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
-          {"name": "date_of_this_bill", "key": "date_of_this_bill", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "date_of_this_bill", "key": "date_of_this_bill", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": true, "on": [false]},
           {"name": "exchange_for", "key": "exchange_for", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "future_date", "key": "future_date", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "future_year", "key": "future_year", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "make", "key": "make", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "model", "key": "model", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
-          {"name": "other", "key": "other", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "other", "key": "other", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": true, "on": [false]},
           {"name": "other_reason", "key": "other_reason", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "payment_amount", "key": "payment_amount", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
           {"name": "seller_address", "key": "seller_address", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
@@ -491,11 +491,11 @@
       "features": ["checkbox", "field with several widgets", "maximum length", "radio", "text"],
       "read": {
         "version": "1.6",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Adobe Acrobat Pro DC 15.6.30527",
         "pages": 1,
         "fields": [
-          {"name": "Awesomeness", "key": "Awesomeness", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "Awesomeness", "key": "Awesomeness", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "FirstName", "key": "FirstName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
           {"name": "LastName", "key": "LastName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 7, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
           {"name": "MiddleName", "key": "MiddleName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
@@ -514,11 +514,11 @@
       "features": ["checkbox", "field with several widgets", "maximum length", "radio", "text"],
       "read": {
         "version": "1.6",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
-          {"name": "Awesomeness", "key": "Awesomeness", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "Awesomeness", "key": "Awesomeness", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "FirstName", "key": "FirstName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
           {"name": "LastName", "key": "LastName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 7, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
           {"name": "MiddleName", "key": "MiddleName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
@@ -537,7 +537,7 @@
       "features": ["several fonts", "text"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
@@ -567,7 +567,7 @@
       "features": ["text"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
@@ -589,7 +589,7 @@
       "features": ["checkbox", "maximum length", "named hierarchy", "several fonts", "signature", "text"],
       "read": {
         "version": "1.6",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Adobe PDF Library 17.0",
         "pages": 5,
         "fields": [
@@ -621,9 +621,9 @@
           {"name": "Emissions annuelles p2", "key": "Emissions annuelles p2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
           {"name": "Energie finale p2", "key": "Energie finale p2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
           {"name": "Energie primaire p2", "key": "Energie primaire p2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
-          {"name": "Gain de 2 classes.0", "key": "0", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "on": [false]},
-          {"name": "Gain de 3 classes1", "key": "Gain de 3 classes1", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "on": [false]},
-          {"name": "Gain de 4 classes", "key": "Gain de 4 classes", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "on": [false]},
+          {"name": "Gain de 2 classes.0", "key": "0", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "Gain de 3 classes1", "key": "Gain de 3 classes1", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "Gain de 4 classes", "key": "Gain de 4 classes", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "référence", "key": "référence", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
           {"name": "surface p2", "key": "surface p2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
           {"name": "Coût des travaux en HT TTC 55", "key": "Coût des travaux en HT TTC 55", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
@@ -672,16 +672,16 @@
       "features": ["Link annotation", "checkbox", "image", "text"],
       "read": {
         "version": "1.7",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Microsoft® Word for Office 365",
         "pages": 3,
         "fields": [
-          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "image_1", "key": "image_1", "kind": "image", "pages": [0], "hidden": [false], "value": null},
           {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]}
         ],
         "annotations": [
@@ -705,11 +705,11 @@
       "features": ["checkbox", "field with several widgets", "maximum length", "radio", "text"],
       "read": {
         "version": "1.6",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
-          {"name": "Awesomeness", "key": "Awesomeness", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "Awesomeness", "key": "Awesomeness", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "FirstName", "key": "FirstName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "FTsahUfzQJ", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
           {"name": "LastName", "key": "LastName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 8, "has_da": true, "font": "FTsahUfzQJ", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
           {"name": "MiddleName", "key": "MiddleName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "FTsahUfzQJ", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
@@ -728,17 +728,17 @@
       "features": ["Link annotation", "checkbox", "field with several widgets", "radio", "text"],
       "read": {
         "version": "1.7",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Microsoft® Word for Office 365",
         "pages": 3,
         "fields": [
-          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
           {"name": "radio_1", "key": "radio_1", "kind": "radio", "pages": [0, 0], "hidden": [false, false], "value": null, "on": [false, false]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
           {"name": "radio_2", "key": "radio_2", "kind": "radio", "pages": [1, 1], "hidden": [false, false], "value": null, "on": [false, false]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
           {"name": "radio_3", "key": "radio_3", "kind": "radio", "pages": [2, 2, 2], "hidden": [false, false, false], "value": null, "on": [false, false, false]}
         ],
@@ -763,7 +763,7 @@
       "features": ["text"],
       "read": {
         "version": "1.6",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
@@ -784,7 +784,7 @@
       "features": ["maximum length", "text"],
       "read": {
         "version": "1.6",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Creo Normalizer JTP",
         "pages": 1,
         "fields": [
@@ -803,7 +803,7 @@
       "features": ["button", "checkbox", "field with several widgets", "maximum length", "named hierarchy", "radio", "text"],
       "read": {
         "version": "1.6",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Creo Normalizer JTP",
         "pages": 6,
         "fields": [
@@ -813,7 +813,7 @@
           {"name": "Applicant Address State", "key": "Applicant Address State", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
           {"name": "Applicant Address Street", "key": "Applicant Address Street", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 36, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
           {"name": "Applicant Address Zip Code", "key": "Applicant Address Zip Code", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 6, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
-          {"name": "Applicant Changing Gender", "key": "Applicant Changing Gender", "kind": "checkbox", "pages": [4], "hidden": [false], "value": null, "on": [false]},
+          {"name": "Applicant Changing Gender", "key": "Applicant Changing Gender", "kind": "checkbox", "pages": [4], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "Applicant DOB D", "key": "Applicant DOB D", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
           {"name": "Applicant DOB M", "key": "Applicant DOB M", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
           {"name": "Applicant DOB Y", "key": "Applicant DOB Y", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 4, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
@@ -840,8 +840,8 @@
           {"name": "Current Spouse Date of Birth", "key": "Current Spouse Date of Birth", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
           {"name": "Current Spouse Place of Birth", "key": "Current Spouse Place of Birth", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
           {"name": "Date of Marriage (mm/dd/yyyy)", "key": "Date of Marriage (mm/dd/yyyy)", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "Divorced No", "key": "Divorced No", "kind": "checkbox", "pages": [5], "hidden": [false], "value": null, "on": [false]},
-          {"name": "Divorced Yes", "key": "Divorced Yes", "kind": "checkbox", "pages": [5], "hidden": [false], "value": null, "on": [false]},
+          {"name": "Divorced No", "key": "Divorced No", "kind": "checkbox", "pages": [5], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "Divorced Yes", "key": "Divorced Yes", "kind": "checkbox", "pages": [5], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "Emergency Contact Address", "key": "Emergency Contact Address", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
           {"name": "Emergency Contact Apartment/Unit", "key": "Emergency Contact Apartment/Unit", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
           {"name": "Emergency Contact City", "key": "Emergency Contact City", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
@@ -908,7 +908,7 @@
       "features": ["field on several pages", "field with several widgets", "text"],
       "read": {
         "version": "1.3",
-        "encrypted": false,
+        "encryption": null,
         "producer": "pypdf",
         "pages": 2,
         "fields": [
@@ -928,7 +928,7 @@
       "features": ["filled value", "text"],
       "read": {
         "version": "1.3",
-        "encrypted": false,
+        "encryption": null,
         "producer": "ReportLab PDF Library - (opensource)",
         "pages": 1,
         "fields": [
@@ -947,7 +947,7 @@
       "features": ["field without a widget", "filled value", "signature", "text"],
       "read": {
         "version": "1.3",
-        "encrypted": false,
+        "encryption": null,
         "producer": "pypdf",
         "pages": 2,
         "fields": [
@@ -968,14 +968,14 @@
       "features": ["checkbox", "field without a widget", "filled value", "text"],
       "read": {
         "version": "1.3",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Microsoft® Word for Office 365",
         "pages": 3,
         "fields": [
-          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": true, "on": [true]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]}
         ],
         "annotations": [
@@ -993,13 +993,13 @@
       "features": ["checkbox", "field with several widgets", "radio", "text"],
       "read": {
         "version": "1.4",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
-          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_1", "key": "test_1", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "FTOjZEeUJF", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "FTOjZEeUJF", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
           {"name": "test_3", "key": "test_3", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "FTOjZEeUJF", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
@@ -1018,13 +1018,13 @@
       "features": ["checkbox", "field with several widgets", "radio", "text"],
       "read": {
         "version": "1.4",
-        "encrypted": false,
+        "encryption": null,
         "producer": "RAD PDF 3.19.2.2 - https://www.radpdf.com",
         "pages": 1,
         "fields": [
-          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_1", "key": "test_1", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
           {"name": "test_3", "key": "test_3", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
@@ -1043,7 +1043,7 @@
       "features": ["signature"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
@@ -1062,7 +1062,7 @@
       "features": ["dropdown"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "3.0.0.M8 (5.0.0.M4)",
         "pages": 1,
         "fields": [
@@ -1081,7 +1081,7 @@
       "features": ["several fonts", "text"],
       "read": {
         "version": "2.0",
-        "encrypted": false,
+        "encryption": null,
         "producer": "Soda PDF",
         "pages": 1,
         "fields": [
@@ -1108,7 +1108,7 @@
       "features": ["signature"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
@@ -1127,7 +1127,7 @@
       "features": ["signature"],
       "read": {
         "version": "1.5",
-        "encrypted": false,
+        "encryption": null,
         "producer": "DocFly",
         "pages": 1,
         "fields": [
@@ -1146,15 +1146,15 @@
       "features": ["checkbox", "filled value", "text"],
       "read": {
         "version": "1.7",
-        "encrypted": false,
+        "encryption": null,
         "producer": "pypdf",
         "pages": 3,
         "fields": [
-          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "on": [true]},
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
           {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": "test_1", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": "test_2", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": true, "on": [true]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
           {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": "test_3", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]}
         ],
         "annotations": [
@@ -1172,17 +1172,17 @@
       "features": ["Link annotation", "checkbox", "field with several widgets", "filled value", "radio", "text"],
       "read": {
         "version": "1.7",
-        "encrypted": false,
+        "encryption": null,
         "producer": "pypdf",
         "pages": 3,
         "fields": [
-          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
           {"name": "radio_1", "key": "radio_1", "kind": "radio", "pages": [0, 0], "hidden": [false, false], "value": 0, "on": [true, false]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
           {"name": "radio_2", "key": "radio_2", "kind": "radio", "pages": [1, 1], "hidden": [false, false], "value": 1, "on": [false, true]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
           {"name": "radio_3", "key": "radio_3", "kind": "radio", "pages": [2, 2, 2], "hidden": [false, false, false], "value": 2, "on": [false, false, true]}
         ],
@@ -1207,16 +1207,16 @@
       "features": ["checkbox", "filled value", "text"],
       "read": {
         "version": "1.7",
-        "encrypted": false,
+        "encryption": null,
         "producer": "pypdf",
         "pages": 3,
         "fields": [
-          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "foo", "key": "foo", "kind": "text", "pages": [0], "hidden": [false], "value": "", "max_length": null, "has_da": true, "font": "Helv", "base_font": null, "font_size": 12.0, "font_color": [0.0, 0.0, 0.0, 0.9]},
           {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": null, "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": null, "font_size": 0.0, "font_color": [0.0]},
-          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
           {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": null, "font_size": 0.0, "font_color": [0.0]}
         ],
         "annotations": [

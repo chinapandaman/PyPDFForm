@@ -18,6 +18,7 @@ from tests.support.checks import (
     assert_page_ownership,
     assert_valid_appearances,
     assert_widgets_match,
+    describe_encryption,
 )
 from tests.support.corpus import read_sample, sample_path
 
@@ -39,6 +40,9 @@ KINDS = {
 }
 # a key that no sample has, which removal ignores
 MISSING_KEY = "no field has this name"
+# filling a checkbox whose widget has no name writes the widget's /V and
+# leaves its parent field's /V as it was
+STALE_CHECKBOX = "PPF-2234"
 
 
 def _rotate(items, step):
@@ -80,6 +84,15 @@ class Model:
         self.full_names = full_names
         self.pages = [[dict(annot) for annot in page] for page in read["annotations"]]
         self.fields = [dict(field) for field in read["fields"]]
+        for field in self.fields:
+            if field.get("parent_holds_value"):
+                # the parent's /V, which a fill doesn't change (PPF-2234)
+                field["stale"] = field["value"]
+        # the output keeps the encryption, as the User Guide's "Open
+        # encrypted PDFs" says
+        self.encryption = read["encryption"]
+        # the known defects that changed what a step should give
+        self.defects = set()
         # writing lists the field of every widget on a page and never removes
         # a listed field, as `sync_acroform_fields` says, except that a field
         # listed as a copy of an inline field on a page becomes that field, as
@@ -184,6 +197,8 @@ class Model:
                 field["key"] = new
             field["pages"] = [page + offset for page in field["pages"]]
             self.fields.append(field)
+        # encrypted like the first encrypted input, as "Merge PDFs" says
+        self.encryption = self.encryption or other.encryption
         for page in other.pages:
             self.pages.append(
                 [
@@ -201,10 +216,11 @@ class Model:
 
 
 def _project(field):
-    # what is compared of a field read from a PDF
+    # what is compared of a field read from a PDF; a known defect keeps the
+    # stale value where the reader finds it
     return (
         field["kind"],
-        field["value"],
+        field["stale"] if "stale" in field else field["value"],
         field["pages"],
         field["hidden"],
         field.get("max_length"),
@@ -225,6 +241,7 @@ def _by_key(fields, key):
 
 def assert_output(read, model):
     # what pikepdf reads from the output is what the model says
+    assert read["encryption"] == model.encryption
     assert read["pages"] == len(model.pages)
     assert read["annotations"] == model.pages
     assert read["catalog"] == {
@@ -293,15 +310,26 @@ def held_invariants(path):
     return held
 
 
-def check(pdf, model, invariants):
+def check(pdf, model, invariants, owner):
     stream = pdf.read()
     reopened = PdfWrapper(stream, use_full_widget_name=model.full_names)
     for wrapper in (pdf, reopened):
         assert_reads(wrapper, model)
     assert_widgets_match(pdf, reopened)
     assert_output(read_sample(stream), model)
+    if model.encryption is not None:
+        # the same owner password opens the output as its owner
+        encryption = describe_encryption(stream)
+        assert encryption is not None
+        assert encryption[-1] == owner
     for invariant in invariants:
         invariant(stream)
+    if any(
+        (field["stale"] or None) != (field["value"] or None)
+        for field in model.fields
+        if "stale" in field
+    ):
+        model.defects.add(STALE_CHECKBOX)
 
 
 def fill(pdf, model, step, sample):
@@ -431,17 +459,25 @@ def run_walk(sample, walk, full_names):
     """
     Runs each operation of a walk on a sample, checking the result after
     each one. A failure names the step.
+
+    Returns the known defects, by issue, that changed what a step should
+    give. The checks expect what such a defect does, so they fail once it is
+    fixed.
     """
 
     path = sample_path(sample)
     model = Model(sample["read"], full_names)
     invariants = held_invariants(path)
+    with open(path, "rb") as f:
+        encryption = describe_encryption(f.read())
+    owner = encryption[-1] if encryption is not None else None
     pdf = PdfWrapper(path, use_full_widget_name=full_names)
-    check(pdf, model, invariants)
+    check(pdf, model, invariants, owner)
     for step, operation in enumerate(walk, 1):
         try:
             pdf = STEPS[operation](pdf, model, step, sample)
-            check(pdf, model, invariants)
+            check(pdf, model, invariants, owner)
         except BaseException as error:
             error.add_note(f"step {step} of {' -> '.join(walk)}: {operation}")
             raise
+    return model.defects

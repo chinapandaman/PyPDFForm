@@ -359,6 +359,9 @@ def read_pdf(pdf):
             )
         if kind == "dropdown":
             entry["options"] = len(_options(chain))
+        if kind == "checkbox":
+            # whether the value is the parent's, since the widget has no name
+            entry["parent_holds_value"] = field_of_parent
         if kind in ("checkbox", "radio"):
             # whether each widget's appearance state (/AS) selects an on state
             entry["on"] = [
@@ -443,6 +446,21 @@ def _cross_page_pages(pdf, pages, fields):
     return result
 
 
+def _encryption(pdf):
+    # how a PDF is encrypted and what it allows, or None when it isn't
+    if not pdf.is_encrypted:
+        return None
+    info = pdf.encryption
+    return {
+        "V": info.V,
+        "R": info.R,
+        "P": info.P,
+        "bits": info.bits,
+        "stream_method": info.stream_method.name,
+        "string_method": info.string_method.name,
+    }
+
+
 def read_sample(source):
     """
     Reads a corpus sample, from a path or from bytes, with pikepdf.
@@ -450,8 +468,9 @@ def read_sample(source):
     The fields are those with a widget on a page, keyed by their full names,
     each with its short key, kind, value, the page of each widget, and
     whether each widget is hidden. Text fields also have their maximum
-    length, font, and the font size and color their /DA sets, and checkboxes
-    and radio buttons whether each widget's /AS is on.
+    length, font, and the font size and color their /DA sets, checkboxes and
+    radio buttons whether each widget's /AS is on, and checkboxes whether
+    their value is their parent's.
     """
 
     opened = pikepdf.open(BytesIO(source) if isinstance(source, bytes) else source)
@@ -460,7 +479,7 @@ def read_sample(source):
         producer = info.get("/Producer")
         result = {
             "version": pdf.pdf_version,
-            "encrypted": pdf.is_encrypted,
+            "encryption": _encryption(pdf),
             "producer": _text(producer).strip() if producer is not None else None,
         }
         result.update(read_pdf(pdf))
@@ -496,7 +515,7 @@ def features(read):
     for page in read["annotations"]:
         for annot in page:
             found.add(f"{annot['subtype'][1:]} annotation")
-    if read["encrypted"]:
+    if read["encryption"]:
         found.add("encrypted")
     if read["catalog"]["without_widgets"]:
         found.add("field without a widget")

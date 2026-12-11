@@ -105,7 +105,7 @@ The corpus is a set of samples from different producers. Together they cover hid
 * `path`: its path in `pdf_samples/input/`.
 * `source`: where it came from. `sources` says why each source's samples may be redistributed.
 * `features`: what it covers.
-* `read`: what `tests/support/corpus.py` reads from it with pikepdf, following ISO 32000-1 and the rules PyPDFForm documents for telling buttons apart. This is each field's name, kind, value, pages, and hidden flags, a text field's maximum length, font, font size, and color, each page's other annotations, the form's fields without a widget, and the pages that act on another page's fields.
+* `read`: what `tests/support/corpus.py` reads from it with pikepdf, following ISO 32000-1 and the rules PyPDFForm documents for telling buttons apart. This is its encryption, each field's name, kind, value, pages, and hidden flags, a text field's maximum length, font, font size, and color, which widgets of a checkbox or radio button are on, whether a checkbox's value is its parent field's, each page's other annotations, the form's fields without a widget, and the pages that act on another page's fields.
 
 Five samples are synthetic: they cover what the other samples don't. They are in `pdf_samples/input/corpus/`, and `scripts/corpus.py` builds them with pikepdf.
 
@@ -125,12 +125,12 @@ To add a sample:
 Each step changes a model of what the PDF should contain, as the User Guide describes the operation. A fill writes text in Latin, Korean, Chinese, and Japanese script in turn. A merge adds the sample's first page with fields, so the merge renames its fields. After every step:
 
 * The wrapper and its reopened output read what the model says, and they have the same widgets and properties.
-* What `tests/support/corpus.py` reads from the output is what the model says, including the other annotations and the fields without a widget.
+* What `tests/support/corpus.py` reads from the output is what the model says, including the other annotations, the fields without a widget, and the encryption. An encrypted output opens as its owner with the same password as the sample.
 * The output still passes `assert_valid_appearances` and `assert_page_ownership` if the sample did.
 
 A step that PyPDFForm rejects, such as renaming with full names, must raise the documented error and leave the PDF as it was. A step with nothing to act on, such as restyling a form without text fields, changes nothing. A failure names the step and the walk.
 
-A walk that fails because of a defect is marked `xfail(strict=True)` in `KNOWN_DEFECTS` with the issue. The walk passes once the defect is fixed, which fails the run until the mark is removed.
+A known defect is part of the model: `tests/support/sequences.py` expects what the defect does to the output, so the walk still checks every step. `KNOWN_DEFECTS` in `tests/scenario/test_sequences.py` lists the walks in which each defect shows, by issue. A walk fails if it shows other defects than the list says, or if the output no longer shows the defect, as once it is fixed. The fix then removes the defect from both files.
 
 ## Expected PDF environment
 

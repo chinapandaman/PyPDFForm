@@ -19,7 +19,8 @@ WALKS = [
     ("rename", "restyle", "rename", "fill", "restyle", "restyle", "fill", "fill"),
 ]
 
-# the walks, by sample and number, that fail because of a defect, with its issue
+# the walks, by sample and number, in which a known defect shows, which the
+# checks expect, with its issue
 KNOWN_DEFECTS = {
     # filling a checkbox leaves its parent field's /V as it was
     **{("sample_template_sejda.pdf", index): "PPF-2234" for index in (1, 2, 4, 6, 7)},
@@ -45,19 +46,11 @@ CASES = [
         sample,
         walk,
         full_names,
+        {KNOWN_DEFECTS[sample["path"], index]}
+        if (sample["path"], index) in KNOWN_DEFECTS
+        else set(),
         id=f"{sample['path']}-{index}{'-full' if full_names else ''}",
-        marks=[
-            *([pytest.mark.slow] if sample["path"] in SLOW else []),
-            *(
-                [
-                    pytest.mark.xfail(
-                        strict=True, reason=KNOWN_DEFECTS[sample["path"], index]
-                    )
-                ]
-                if (sample["path"], index) in KNOWN_DEFECTS
-                else []
-            ),
-        ],
+        marks=[pytest.mark.slow] if sample["path"] in SLOW else [],
     )
     for sample in SAMPLES
     for full_names in (
@@ -80,6 +73,6 @@ def test_known_defects_name_samples():
     assert paths >= SLOW
 
 
-@pytest.mark.parametrize(("sample", "walk", "full_names"), CASES)
-def test_sequence(sample, walk, full_names):
-    run_walk(sample, walk, full_names)
+@pytest.mark.parametrize(("sample", "walk", "full_names", "defects"), CASES)
+def test_sequence(sample, walk, full_names, defects):
+    assert run_walk(sample, walk, full_names) == defects
