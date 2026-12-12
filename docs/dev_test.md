@@ -104,6 +104,7 @@ The corpus is a set of samples from different producers. Together they cover hid
 
 * `path`: its path in `pdf_samples/input/`.
 * `source`: where it came from. `sources` says why each source's samples may be redistributed.
+* `owner_password`: the owner password of an encrypted sample, when it is known. `make corpus` writes it for synthetic samples, and it is written by hand for others.
 * `features`: what it covers.
 * `read`: what `tests/support/corpus.py` reads from it with pikepdf, following ISO 32000-1 and the rules PyPDFForm documents for telling buttons apart. This is its encryption, each field's name, kind, value, pages, and hidden flags, a text field's maximum length, font, font size, and color, which widgets of a checkbox or radio button are on, whether a checkbox's value is its parent field's, each page's other annotations, the form's fields without a widget, and the pages that act on another page's fields.
 
@@ -112,11 +113,11 @@ Five samples are synthetic: they cover what the other samples don't. They are in
 To add a sample:
 
 1. Make sure its source lets it be redistributed. If none of `sources` fits, add one that says why.
-2. Add its `path` and `source` to `samples` in `pdf_samples/corpus.json`, or add a synthetic sample to `scripts/corpus.py`.
+2. Add its `path` and `source` to `samples` in `pdf_samples/corpus.json`, or add a synthetic sample to `scripts/corpus.py`. Add `owner_password` too if the sample is encrypted and you know it.
 3. Run `make corpus`. It builds the synthetic samples, writing one only when its content changed, and rewrites `features` and `read` for every sample.
 4. Check the new entry against the PDF before committing it. A value that PyPDFForm reads differently is a finding, not a reason to change the entry.
 
-`tests/scenario/test_corpus.py` checks that `corpus.json` lists every synthetic sample, that each entry is what `tests/support/corpus.py` reads now, that PyPDFForm reads every recorded field, with and without full names, and that extracting a page raises exactly for the recorded pages.
+`tests/scenario/test_corpus.py` checks that `corpus.json` lists every synthetic sample, that each entry is what `tests/support/corpus.py` reads now, that each `owner_password` opens its sample as its owner, that PyPDFForm reads every recorded field, with and without full names, and that extracting a page raises exactly for the recorded pages.
 
 ### Operation sequences
 
@@ -125,7 +126,7 @@ To add a sample:
 Each step changes a model of what the PDF should contain, as the User Guide describes the operation. A fill writes text in Latin, Korean, Chinese, and Japanese script in turn. A merge adds the sample's first page with fields, so the merge renames its fields. After every step:
 
 * The wrapper and its reopened output read what the model says, and they have the same widgets and properties.
-* What `tests/support/corpus.py` reads from the output is what the model says, including the other annotations, the fields without a widget, and the encryption. An encrypted output opens as its owner with the same password as the sample.
+* What `tests/support/corpus.py` reads from the output is what the model says, including the other annotations, the fields without a widget, and the encryption. An encrypted output has the sample's encryption and permissions, and opens as its owner with the sample's `owner_password`, when it has one.
 * The output still passes `assert_valid_appearances` and `assert_page_ownership` if the sample did.
 
 A step that PyPDFForm rejects, such as renaming with full names, must raise the documented error and leave the PDF as it was. A step with nothing to act on, such as restyling a form without text fields, changes nothing. A failure names the step and the walk.

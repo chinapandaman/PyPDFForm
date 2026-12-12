@@ -39,6 +39,8 @@ RADIO = 1 << 15
 NO_TOGGLE_TO_OFF = 1 << 14
 COMBO = 1 << 17
 WIDTH, HEIGHT = 612, 792
+# the owner password of the encrypted synthetic sample, which opens without one
+OWNER_PASSWORD = "owner"
 SOURCES = {
     "maintainer": (
         "Made by the maintainer, in Microsoft Word or with the PDF tool that its "
@@ -466,7 +468,7 @@ SYNTHETIC = {
     "deep_hierarchy.pdf": (deep_hierarchy, None),
     "shared_names.pdf": (shared_names, None),
     "mixed_annotations.pdf": (mixed_annotations, None),
-    "encrypted.pdf": (encrypted, Encryption(owner="owner", user="", R=6)),
+    "encrypted.pdf": (encrypted, Encryption(owner=OWNER_PASSWORD, user="", R=6)),
 }
 
 
@@ -549,6 +551,13 @@ def refresh_manifest():
         path = f"corpus/{name}"
         if path not in listed:
             samples.append({"path": path, "source": "synthetic"})
+    for entry in samples:
+        if entry["source"] != "synthetic":
+            continue
+        _, encryption = SYNTHETIC[entry["path"].removeprefix("corpus/")]
+        if encryption is not None:
+            # the sequences check that the output keeps it
+            entry["owner_password"] = encryption.owner
 
     refreshed = []
     for entry in sorted(samples, key=lambda each: each["path"]):
@@ -560,6 +569,12 @@ def refresh_manifest():
             {
                 "path": entry["path"],
                 "source": entry["source"],
+                # written by hand for a sample whose owner password is known
+                **(
+                    {"owner_password": entry["owner_password"]}
+                    if "owner_password" in entry
+                    else {}
+                ),
                 "features": features(read),
                 "read": read,
             }

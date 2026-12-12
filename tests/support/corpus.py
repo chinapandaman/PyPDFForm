@@ -461,6 +461,19 @@ def _encryption(pdf):
     }
 
 
+def opens_as_owner(source, password):
+    """Whether a password opens a PDF, from a path or bytes, as its owner."""
+
+    try:
+        opened = pikepdf.open(
+            BytesIO(source) if isinstance(source, bytes) else source, password=password
+        )
+    except pikepdf.PasswordError:
+        return False
+    with opened as pdf:
+        return pdf.owner_password_matched
+
+
 def read_sample(source):
     """
     Reads a corpus sample, from a path or from bytes, with pikepdf.

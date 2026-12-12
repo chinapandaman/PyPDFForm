@@ -34,6 +34,7 @@
     {
       "path": "corpus/encrypted.pdf",
       "source": "synthetic",
+      "owner_password": "owner",
       "features": ["checkbox", "dropdown", "encrypted", "filled value", "text"],
       "read": {
         "version": "1.7",

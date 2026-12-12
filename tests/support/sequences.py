@@ -18,9 +18,8 @@ from tests.support.checks import (
     assert_page_ownership,
     assert_valid_appearances,
     assert_widgets_match,
-    describe_encryption,
 )
-from tests.support.corpus import read_sample, sample_path
+from tests.support.corpus import opens_as_owner, read_sample, sample_path
 
 OPERATIONS = ("fill", "restyle", "rename", "merge", "extract", "remove", "reopen")
 # the kinds that PyPDFForm lists in `widgets`; a button without a value isn't
@@ -317,11 +316,9 @@ def check(pdf, model, invariants, owner):
         assert_reads(wrapper, model)
     assert_widgets_match(pdf, reopened)
     assert_output(read_sample(stream), model)
-    if model.encryption is not None:
-        # the same owner password opens the output as its owner
-        encryption = describe_encryption(stream)
-        assert encryption is not None
-        assert encryption[-1] == owner
+    if owner is not None:
+        # the sample's owner password opens the output as its owner
+        assert opens_as_owner(stream, owner)
     for invariant in invariants:
         invariant(stream)
     if any(
@@ -468,9 +465,9 @@ def run_walk(sample, walk, full_names):
     path = sample_path(sample)
     model = Model(sample["read"], full_names)
     invariants = held_invariants(path)
-    with open(path, "rb") as f:
-        encryption = describe_encryption(f.read())
-    owner = encryption[-1] if encryption is not None else None
+    # an encrypted sample's encryption and permissions are always compared,
+    # and its owner password only when the manifest has it
+    owner = sample.get("owner_password")
     pdf = PdfWrapper(path, use_full_widget_name=full_names)
     check(pdf, model, invariants, owner)
     for step, operation in enumerate(walk, 1):

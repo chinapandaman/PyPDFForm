@@ -13,6 +13,7 @@ from tests.support.corpus import (
 from tests.support.corpus import (
     features,
     load_manifest,
+    opens_as_owner,
     read_sample,
     sample_path,
 )
@@ -20,6 +21,11 @@ from tests.support.sequences import Model, assert_reads
 
 MANIFEST = load_manifest()
 SAMPLES = [pytest.param(sample, id=sample["path"]) for sample in MANIFEST["samples"]]
+WITH_OWNER_PASSWORD = [
+    pytest.param(sample, id=sample["path"])
+    for sample in MANIFEST["samples"]
+    if "owner_password" in sample
+]
 
 
 def test_manifest_lists_corpus():
@@ -47,6 +53,12 @@ def test_manifest_is_current(sample):
 
     assert read == sample["read"]
     assert features(read) == sample["features"]
+
+
+@pytest.mark.parametrize("sample", WITH_OWNER_PASSWORD)
+def test_owner_password_opens_sample(sample):
+    assert sample["read"]["encryption"] is not None
+    assert opens_as_owner(sample_path(sample), sample["owner_password"])
 
 
 @pytest.mark.parametrize("full_names", [False, True])
