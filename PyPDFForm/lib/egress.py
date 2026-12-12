@@ -141,10 +141,11 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
        adds a new one.
     2. Setting the /NeedAppearances flag in the AcroForm dictionary, which asks
        PDF viewers to generate appearance streams for form fields.
-    3. Optionally generating appearance streams explicitly using pikepdf if
-       `generate_appearance_streams` is True, then removing the ones that
-       `_remove_unsupported_appearances` describes, so PDF viewers draw those
-       fields instead.
+    3. Generating appearance streams with pikepdf if `generate_appearance_streams`
+       is True. `_generate_appearance_streams` restores the original values of
+       checkbox widgets without `/AP` after generation. Then
+       `_remove_unsupported_appearances` removes appearances that the generator
+       cannot draw correctly so PDF viewers draw those fields instead.
 
     The result is cached using lru_cache for performance.
 
@@ -177,7 +178,7 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
                 "ignore", message=".*/AcroForm.*"
             )  # handled by sync_acroform_fields
 
-            f.generate_appearance_streams()
+            _generate_appearance_streams(f)
             with BytesIO() as r:
                 f.save(r, deterministic_id=True)
                 r.seek(0)
@@ -186,6 +187,35 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
         result = _remove_unsupported_appearances(result)
 
     return result
+
+
+def _generate_appearance_streams(pdf: Pdf) -> None:
+    """
+    Generates appearances without changing the values of checkboxes without `/AP`.
+
+    qpdf can replace a widget's custom value with `/Yes` or add a value to
+    a widget that only had one on its parent. Restore the widget's own entry
+    so that writing the PDF again selects the same appearance state.
+
+    Args:
+        pdf (Pdf): The PDF whose appearances to generate.
+    """
+    form = pdf.acroform
+    values = []
+    for field in form.fields:
+        if field.is_checkbox:
+            for annotation in form.get_annotations_for_field(field):
+                widget = annotation.obj
+                if AP not in widget and AS in widget:
+                    values.append((widget, widget.get(V)))
+
+    pdf.generate_appearance_streams()
+
+    for widget, value in values:
+        if value is not None:
+            widget[V] = value
+        elif V in widget:
+            del widget[V]
 
 
 def _remove_unsupported_appearances(pdf: bytes) -> bytes:
@@ -373,7 +403,9 @@ def sync_acroform_fields(
     PDF. An AcroForm dictionary is created when necessary, and null entries
     are treated as absent. The appearance (`/AP`) of every page widget is
     made valid, as `_repair_appearance` describes, such as by removing the
-    value string that earlier versions of PyPDFForm wrote. When no page has
+    value string that earlier versions of PyPDFForm wrote. A checkbox left
+    without an appearance gets its state from its own value, as
+    `_repair_checkbox_state` describes. When no page has
     a widget annotation, the original PDF stream is returned unchanged to
     avoid an unnecessary rewrite.
 
@@ -411,6 +443,8 @@ def sync_acroform_fields(
             if not is_widget_annotation(widget):
                 continue
             _repair_appearance(writer, widget)
+            if AP not in widget and AS in widget:
+                _repair_checkbox_state(widget)
             field_ref = _get_root_field_reference(annot)
             field_key = _field_reference_key(field_ref)
             if field_key not in seen_fields:
@@ -500,6 +534,27 @@ def _repair_appearance(writer: PdfWriter, widget: DictionaryObject) -> None:
 
     if changes:
         _replace_appearance(widget, cast(DictionaryObject, appearance), changes)
+
+
+def _repair_checkbox_state(widget: DictionaryObject) -> None:
+    """
+    Repairs an existing appearance state when a checkbox has no appearance.
+
+    Without states to choose from, only the widget's own named value can
+    identify its on state. An inherited value can belong to another widget.
+    As with a dictionary of states, `/Off` is always a valid selection.
+
+    Args:
+        widget (DictionaryObject): A widget with `/AS` and no `/AP`.
+    """
+    value = get_entry(widget, V)
+    state = get_entry(widget, AS)
+    if (
+        isinstance(value, NameObject)
+        and not (isinstance(state, NameObject) and state in (Off, value))
+        and get_widget_type(widget) is Checkbox
+    ):
+        widget[NameObject(AS)] = value
 
 
 def _repair_button_states(

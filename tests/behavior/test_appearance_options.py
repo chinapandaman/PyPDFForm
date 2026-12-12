@@ -546,14 +546,28 @@ def test_output_keeps_appearance_shared_with_annotation(template_filled_stream):
     assert sorted(stamp["/AP"]) == ["/D", "/N"]
 
 
+@pytest.mark.parametrize(
+    ("value", "state", "expected"),
+    [
+        ("/On", "/Missing", "/On"),
+        ("/Off", "/Missing", "/Off"),
+        ("/Yes", "/Off", "/Off"),
+    ],
+)
 def test_output_removes_checkbox_appearance_without_states(
-    template_filled_stream, assert_valid_appearances, assert_widgets_match_output
+    value,
+    state,
+    expected,
+    template_filled_stream,
+    assert_valid_appearances,
+    assert_widgets_match_output,
 ):
-    # PyPDFForm reads the checkbox from its value, with or without it
-    template = change_widgets(
-        template_filled_stream,
-        {"check_2": lambda annot: setattr(annot.AP, "N", pikepdf.String("N"))},
-    )
+    def change(annot):
+        annot.AP.N = pikepdf.String("N")
+        annot.V = pikepdf.Name(value)
+        annot.AS = pikepdf.Name(state)
+
+    template = change_widgets(template_filled_stream, {"check_2": change})
     with pytest.raises(AssertionError):
         assert_valid_appearances(template)
 
@@ -561,7 +575,44 @@ def test_output_removes_checkbox_appearance_without_states(
     output = form.read()
 
     assert_valid_appearances(output)
-    assert "/AP" not in find_widget(output, "check_2")
+    widget = find_widget(output, "check_2")
+    assert "/AP" not in widget
+    assert widget["/V"] == value
+    assert widget["/AS"] == expected
+    assert_widgets_match_output(form)
+
+
+def test_generated_appearances_keep_custom_checkbox_state(template_filled_stream):
+    # qpdf can replace the widget's value with /Yes during generation.
+    def change(annot):
+        del annot.AP
+        annot.V = pikepdf.Name("/On")
+        annot.AS = pikepdf.Name("/Missing")
+
+    template = change_widgets(template_filled_stream, {"check_2": change})
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    for stream in (output, PdfWrapper(output).read()):
+        widget = find_widget(stream, "check_2")
+        assert widget["/AS"] == widget["/V"] == "/On"
+
+
+@pytest.mark.parametrize("generate", [False, True])
+def test_output_keeps_checkbox_state_without_appearance_or_own_value(
+    template_stream, generate, assert_widgets_match_output
+):
+    def change(annot):
+        del annot.AP
+        annot.AS = pikepdf.Name("/Missing")
+
+    template = change_widgets(
+        checkbox_field(template_stream, ["/On"], "/On"), {"check": change}
+    )
+    form = PdfWrapper(template, generate_appearance_streams=generate)
+    widget = find_widget(form.read(), "check")
+
+    assert "/V" not in widget
+    assert widget["/AS"] == "/Missing"
     assert_widgets_match_output(form)
 
 

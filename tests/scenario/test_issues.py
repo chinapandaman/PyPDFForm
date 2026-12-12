@@ -352,6 +352,29 @@ def test_ppf_2153_malformed_appearance_dictionaries(
 
 
 @pytest.mark.parametrize(
+    "options",
+    [{}, {"need_appearances": True}, {"generate_appearance_streams": True}],
+    ids=["default", "need-appearances", "generate-appearance-streams"],
+)
+def test_ppf_2239_checkbox_without_appearance(
+    template_filled_stream, options, assert_widgets_match_output
+):
+    def change(annot):
+        del annot.AP
+        annot.AS = pikepdf.Name("/Missing")
+
+    template = change_widgets(template_filled_stream, {"check_2": change})
+    form = PdfWrapper(template, **options)
+    assert form.data["check_2"] is True
+
+    widget = find_widget(form.read(), "check_2")
+
+    assert "/AP" not in widget
+    assert widget["/AS"] == widget["/V"] == "/Yes"
+    assert_widgets_match_output(form)
+
+
+@pytest.mark.parametrize(
     ("choices", "index"),
     [
         (["Cherry", "Pear"], None),
