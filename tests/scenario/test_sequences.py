@@ -19,6 +19,10 @@ WALKS = [
     ("rename", "restyle", "rename", "fill", "restyle", "restyle", "fill", "fill"),
 ]
 
+# the walks, by sample and number, in which a known defect shows, which the
+# checks expect, with its issue
+KNOWN_DEFECTS = {}
+
 # samples with a walk that takes several seconds
 SLOW = {
     "multi_language/zh_cn/zh_cn.pdf",
@@ -35,6 +39,9 @@ CASES = [
         sample,
         walk,
         full_names,
+        {KNOWN_DEFECTS[sample["path"], index]}
+        if (sample["path"], index) in KNOWN_DEFECTS
+        else set(),
         id=f"{sample['path']}-{index}{'-full' if full_names else ''}",
         marks=[pytest.mark.slow] if sample["path"] in SLOW else [],
     )
@@ -52,10 +59,13 @@ def test_walks_cover_every_pair():
     assert sorted(pairs) == sorted(itertools.product(OPERATIONS, repeat=2))
 
 
-def test_slow_samples_exist():
-    assert {sample["path"] for sample in SAMPLES} >= SLOW
+def test_known_defects_name_samples():
+    paths = {sample["path"] for sample in SAMPLES}
+
+    assert {path for path, _ in KNOWN_DEFECTS} <= paths
+    assert paths >= SLOW
 
 
-@pytest.mark.parametrize(("sample", "walk", "full_names"), CASES)
-def test_sequence(sample, walk, full_names):
-    run_walk(sample, walk, full_names)
+@pytest.mark.parametrize(("sample", "walk", "full_names", "defects"), CASES)
+def test_sequence(sample, walk, full_names, defects):
+    assert run_walk(sample, walk, full_names) == defects

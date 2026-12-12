@@ -139,8 +139,10 @@ def get_widget_field(annot: DictionaryObject) -> DictionaryObject:
     describes, and its `/Parent` is a dictionary, even when that parent has
     no name either. Otherwise it is the widget itself, which is merged with
     its field, so a null `/Parent`, or one that isn't a dictionary, is
-    absent. Fields above it can be shared with other fields, so changing the
-    widget never changes them.
+    absent. Fields above the widget's own field can be shared, so writes
+    stop at its own field. If a malformed parent mixes unnamed widgets and
+    named fields in `/Kids`, the named fields can inherit a value written
+    to that parent for an unnamed widget.
 
     Args:
         annot (DictionaryObject): The widget annotation dictionary.

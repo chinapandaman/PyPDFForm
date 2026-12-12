@@ -83,6 +83,8 @@ class Model:
         # the output keeps the encryption, as the User Guide's "Open
         # encrypted PDFs" says
         self.encryption = read["encryption"]
+        # the known defects that changed what a step should give
+        self.defects = set()
         # writing never removes a listed field, as `sync_acroform_fields`
         # says, except that a field listed as a copy of an inline field on a
         # page becomes that field, as E3-02 recorded
@@ -432,6 +434,10 @@ def run_walk(sample, walk, full_names):
     """
     Runs each operation of a walk on a sample, checking the result after
     each one. A failure names the step.
+
+    Returns the known defects, by issue, that changed what a step should
+    give. The checks expect what such a defect does, so they fail once it is
+    fixed.
     """
 
     path = sample_path(sample)
@@ -449,3 +455,4 @@ def run_walk(sample, walk, full_names):
         except BaseException as error:
             error.add_note(f"step {step} of {' -> '.join(walk)}: {operation}")
             raise
+    return model.defects
