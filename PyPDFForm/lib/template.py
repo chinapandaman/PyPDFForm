@@ -10,7 +10,6 @@ specific patterns for identifying and constructing different types of widgets.
 
 from collections import defaultdict
 from copy import deepcopy
-from functools import lru_cache
 from io import BytesIO
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple, cast
 
@@ -24,6 +23,7 @@ from pypdf.generic import (
 )
 
 from .annotations import AnnotationTypes, LinkAnnotation
+from .cache import cached
 from .constants import (
     COMB,
     JS,
@@ -218,7 +218,7 @@ def build_widgets(
     return deepcopy(widgets)
 
 
-@lru_cache(maxsize=8)
+@cached
 def _build_widget_cache(
     pdf_stream: bytes,
     use_full_widget_name: bool,

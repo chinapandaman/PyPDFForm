@@ -19,6 +19,7 @@ from PyPDFForm import (
     OutputError,
     PdfWrapper,
     UnsupportedFeatureError,
+    clear_caches,
 )
 from PyPDFForm.cli.root import cli_app
 from PyPDFForm.lib import egress
@@ -181,7 +182,7 @@ def test_write_failure_preserves_destination(
     if failure == "hook":
         monkeypatch.setattr("PyPDFForm.lib.hooks.update_text_field_font_size", fail)
     elif failure == "appearance":
-        egress.appearance_streams_handler.cache_clear()
+        clear_caches()
         monkeypatch.setattr(Pdf, "generate_appearance_streams", fail)
     elif failure in ("write", "close"):
         temporary_file = egress.NamedTemporaryFile

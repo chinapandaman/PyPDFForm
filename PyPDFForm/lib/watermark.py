@@ -10,7 +10,6 @@ and to copy specific widgets from the watermarks to the original PDF.
 
 from collections import defaultdict
 from collections.abc import Callable
-from functools import lru_cache
 from io import BytesIO
 from typing import Any, Dict, List, Optional
 
@@ -19,13 +18,14 @@ from pypdf.generic import ArrayObject, DictionaryObject, NameObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
+from .cache import cached
 from .clone import SourceCopies
 from .constants import Annots
 from .patterns import get_widget_key
 from .utils import clone_page_annotations, map_page_references
 
 
-@lru_cache(maxsize=8)
+@cached
 def _get_image_reader(image_stream: bytes) -> ImageReader:
     """
     Creates a cached ReportLab image reader for an image byte stream.
@@ -36,7 +36,14 @@ def _get_image_reader(image_stream: bytes) -> ImageReader:
     Returns:
         ImageReader: The cached ReportLab image reader.
     """
-    return ImageReader(BytesIO(image_stream))
+    reader = ImageReader(BytesIO(image_stream))
+    # ReportLab would otherwise materialize these bytes after insertion.
+    reader.getRGBData()
+    # drawImage with mask="auto" also decodes the alpha channel.
+    alpha = getattr(reader, "_dataA", None)
+    if alpha is not None:
+        alpha.getRGBData()
+    return reader
 
 
 def draw_text(canvas: Canvas, **kwargs) -> None:

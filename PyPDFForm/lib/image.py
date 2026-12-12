@@ -7,16 +7,16 @@ calculating the resolutions for drawing an image on a PDF page, taking into
 account whether to preserve the aspect ratio.
 """
 
-from functools import lru_cache
 from io import BytesIO
 from typing import Tuple
 
 from PIL import Image
 
+from .cache import cached
 from .constants import Rect
 
 
-@lru_cache(maxsize=8)
+@cached
 def rotate_image(image_stream: bytes, rotation: float | int) -> bytes:
     """
     Rotates an image by a specified angle in degrees.

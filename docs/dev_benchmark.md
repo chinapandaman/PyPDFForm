@@ -251,6 +251,55 @@ The main results are:
 * **Extracting one page does work for every page.** A cold `extract_100` parsed PDFs 508 times and wrote 101.
 * **The memory of `worker` grew.** The memory in use was 133 MiB after run 2, 161 MiB after run 10, and 170 MiB after run 50. The results don't show whether it would stop.
 
+## Cache retention
+
+[Worker controls](basic.md#manage-caches-in-a-worker) affect the following process-wide caches. Their keys include the bytes themselves. Neither dropping a wrapper nor changing its stream removes old entries.
+
+For the measurements below, start with empty caches and open `sample_template.pdf` encrypted with the default `with_encryption` test helper. Register `LiberationSerif-Regular.ttf` as `custom`, set it on `test` and fill that field with `sample`. Draw `small_icon.png` at (100, 100) on page 1, 48 points square, rotated 90 degrees. Enable `need_appearances`, read the form and read its first extracted page. Finally open and read `versions/1.2.pdf`. Drop the wrappers and collect cycles.
+
+The byte columns count byte strings and open buffers once per row, assigning shared data to keys first. For example, a version string adds no binary data, but its key holds the PDF. Rows can share data. Together the caches held 5,572,597 distinct bytes of binary data and charged 10,725,103 bytes to the budget.
+
+| Operation | Key | Result | Key bytes | Additional result bytes |
+| --- | --- | --- | ---: | ---: |
+| `load_form` | Original PDF | Prepared PDF, original encrypted bytes when needed, encryption PDF | 1,372,682 | 616,368 |
+| `_build_widget_cache` | PDF and naming mode | Widget prototypes with field data, positions and types | 2,092,278 | 6 |
+| `get_required_version` | PDF | Required version or None | 627,331 | 0 |
+| `get_catalog_version` | PDF | Catalog version or None | 627,331 | 0 |
+| `appearance_streams_handler` | PDF and appearance setting | Output PDF | 862,447 | 862,580 |
+| `_read_encryption` | Encryption PDF | Reader with its buffer and encryption state | 1,190 | 1,430 |
+| `PdfWrapper.pages` | Source PDF, registered resource names and page index | One extracted PDF | 724,032 | 131,672 |
+| `validate_font` | Font name and bytes | Validity | 146,324 | 0 |
+| `_get_base_font_name` | Font bytes | Font name | 146,324 | 0 |
+| `_compress_ttf` | Font bytes | Compressed font | 146,324 | 93,175 |
+| `_get_watermark_with_font` | Font bytes | Watermark PDF | 146,324 | 29,512 |
+| `add_font_metrics` | PDF and pairs of font names and bytes | PDF with metrics | 1,002,028 | 862,447 |
+| `rotate_image` | Image and rotation | Encoded image | 1,474 | 1,436 |
+| `_get_image_reader` | Image | Reader, input buffer, pixels and any alpha channel | 1,436 | 11,362 |
+
+Use `cached` in `lib/cache.py` only for results whose data won't grow after insertion. The cache charges the estimated size of each key and result together. It counts Python objects reachable through the garbage collector once per entry, including nested containers, and allows for in-memory streams and four bytes per Pillow pixel. An object shared by entries is charged in each. Python object sizes vary by interpreter. The estimate excludes shared code, cache bookkeeping and other allocations by native libraries. It doesn't bound process memory.
+
+Each function can keep eight results. Pages count individually, so a ninth page can evict the first. The page list owns its splitter and built wrappers. A wrapper owns its widget copies, font registrations and current PDF. The default field flags and error class caches only hold code and configuration. None of those are part of the shared data budget.
+
+### Choosing the budget
+
+At `3466a9d6`, ten distinct image fills in one process retained 114.4 MiB of byte data after the last job. The image reader held 7.4 MiB, loaded forms held 68.8 MiB and widget keys held another 38.2 MiB. Clearing between jobs released all of it, but also lost reuse of the same image. A shared 32 MiB limit preserved image reuse with less retained data than 64 MiB. These timings come from one process per policy and small differences can be noise.
+
+| Policy | Peak process memory | Retained byte data after job 10 | Median open, fill and read |
+| --- | ---: | ---: | ---: |
+| Eight entries per function | 290.8 MiB | 114.4 MiB | 0.709 s |
+| Clear after each document | 182.5 MiB | 0 MiB | 0.712 s |
+| Simulated 64 MiB | 226.0 MiB | 43.7 MiB | 0.677 s |
+| Simulated 32 MiB | 204.5 MiB | 25.6 MiB | 0.667 s |
+| Implemented 32 MiB | 206.3 MiB | 17.0 MiB | 0.730 s |
+
+To repeat the workload, use `scripts/benchmark.py`'s `IMAGE_FORM`, `IMAGE` and `get_fill_data`. For each turn from 0 through 9, use pikepdf to add a stream containing `random.Random(turn).randbytes(8 * 1024**2)` as `/Payload` on the catalog and save with `deterministic_id=True`. Open the resulting 8.6 MiB PDF, fill the same fields as `image_and_text` with that turn's data, call `read()` and drop the wrapper, input and output. Collect cycles between jobs. Record the process high-water mark separately from the sum of lengths of distinct byte strings and open `BytesIO` buffers reachable from cache keys and values. Count each object once by identity across caches. Buffers can share storage. The simulations charged this byte data per entry and evicted by least recent use. Clearing after each document approximated a cache scoped to one job.
+
+The implementation also charges object sizes and pixels. After every job the cache held 17.0 MiB of byte data and charged 24.9 MiB. Clearing brought the charge to zero. Process memory was still 125.5 MiB after collection.
+
+The default benchmarks against `3466a9d6` met every budget. The 50-job `worker` finished with 166.9 MiB in use, down from 179.5 MiB. Its peak fell from 188.5 to 171.7 MiB. Peak memory for warm `style_fill_write` rose from 144.3 to 150.0 MiB (+4.0%). Output sizes, parse and write counts, and object and resource counts stayed the same.
+
+Measured on Linux x86-64, AMD EPYC 7571, 2 CPUs, 3.8 GiB RAM, CPython 3.14.4, zlib 1.3.1, qpdf 12.4.2, cryptography 51.0.1, fonttools 4.69.1, pikepdf 10.18.4, Pillow 13.0.0, pypdf 7.3.1 and ReportLab 5.1.3.
+
 ## Limitations
 
 * Results from different machines can't be compared.

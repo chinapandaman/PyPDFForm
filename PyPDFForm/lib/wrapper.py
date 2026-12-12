@@ -24,7 +24,6 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from copy import copy, deepcopy
 from dataclasses import asdict
-from functools import lru_cache
 from io import StringIO
 from os import PathLike
 from threading import Lock
@@ -51,6 +50,7 @@ from .adapter import (
     set_position,
 )
 from .annotations import AnnotationTypes
+from .cache import cache
 from .clone import ParentCycleError
 from .constants import (
     CHOICES_HOOK,
@@ -718,52 +718,6 @@ class PdfWrapper:
 
         return self._available_fonts
 
-    @staticmethod
-    @lru_cache(maxsize=8)
-    def _get_page_stream_cache(  # pylint: disable=W0613
-        stream: bytes, registered: frozenset[str] = frozenset()
-    ) -> _BuiltPages:
-        """
-        Gets the single-page PDFs already built from a PDF, by page index.
-
-        `pages` adds each page it builds, so taking a page of the same PDF
-        again doesn't build it again, even from another list. The registered
-        fonts are part of the key, since every page keeps them. Call
-        `_get_built_pages` instead, which holds the lock this needs.
-
-        Args:
-            stream (bytes): The PDF stream that the pages come from.
-            registered (frozenset[str]): The resource names of the registered
-                fonts. Defaults to none.
-
-        Returns:
-            _BuiltPages: The single-page PDF streams built so far, which
-                starts empty.
-        """
-
-        return _BuiltPages()
-
-    @staticmethod
-    def _get_built_pages(stream: bytes, registered: frozenset[str]) -> _BuiltPages:
-        """
-        Gets the single-page PDFs already built from a PDF, from the cache.
-
-        An `lru_cache` can call its function twice when two threads ask for
-        the same key at once, and give them different results. So this holds
-        a lock, and threads that ask for the same PDF get the same pages.
-
-        Args:
-            stream (bytes): The PDF stream that the pages come from.
-            registered (frozenset[str]): The resource names of the registered
-                fonts.
-
-        Returns:
-            _BuiltPages: The single-page PDF streams built so far.
-        """
-
-        with _BUILT_PAGES_LOCK:
-            return PdfWrapper._get_page_stream_cache(stream, registered)
-
     @property
     def title(self) -> str | None:
         """
@@ -958,7 +912,6 @@ class PdfWrapper:
         splitter = PageSplitter(
             stream, lambda field: get_widget_key(field, True), PageFonts(registered)
         )
-        built = self._get_built_pages(stream, registered)
         version = self._recorded_version()
         # pages don't keep the catalog, so a /Version override moves to the header
         version = get_newest_version([version, splitter.catalog_version]) or version
@@ -984,17 +937,16 @@ class PdfWrapper:
         font_register_events = list(self._font_register_events)
 
         def build(index: int) -> PdfWrapper:
-            # so lists of the same PDF in other threads don't build it too
-            with built.lock:
-                if index not in built.streams:
-                    try:
-                        built.streams[index] = splitter.get_page_stream(index)
-                    except ParentCycleError as error:
-                        # by its full name, as the widgets are keyed
-                        if full_widget_keys and error.full_name_message is not None:
-                            error.args = (error.full_name_message,)
-                        raise
-            each = built.streams[index]
+            # Only the source, registered resources and index identify a
+            # page. The splitter belongs to this list and isn't cached.
+            key = (PageSplitter, stream, registered, index)
+            with _PAGE_LOCKS[hash(stream) % len(_PAGE_LOCKS)]:
+                try:
+                    each = cache.get(key, lambda: splitter.get_page_stream(index))
+                except ParentCycleError as error:
+                    if full_widget_keys and error.full_name_message is not None:
+                        error.args = (error.full_name_message,)
+                    raise
             # the stored stream's header may be a PDF writer's default
             page = page_class(set_version(each, get_version(each), version), **params)
             # so features that operations added still raise the page's version
@@ -2328,24 +2280,9 @@ class MergeResult(NamedTuple):
     names: List[dict]
 
 
-class _BuiltPages:
-    """
-    The single-page PDFs built so far from one PDF, shared by its page lists.
-
-    Attributes:
-        streams (Dict[int, bytes]): Each page's PDF stream, by page index.
-        lock (Lock): Held while a page is built, so it is built once.
-    """
-
-    def __init__(self) -> None:
-        """Starts with no page built."""
-        super().__init__()
-        self.streams: Dict[int, bytes] = {}
-        self.lock = Lock()
-
-
-# held by `PdfWrapper._get_built_pages`, so threads share one `_BuiltPages`
-_BUILT_PAGES_LOCK = Lock()
+# Lists of the same PDF share a lock so concurrent requests build a page
+# once. A fixed pool keeps no reference to the PDFs it protects.
+_PAGE_LOCKS = tuple(Lock() for _ in range(8))
 
 # the attribute of a page of `PdfWrapper.pages` that isn't built yet, which
 # holds its `_PendingPage`. It isn't a valid name, so code that sets an

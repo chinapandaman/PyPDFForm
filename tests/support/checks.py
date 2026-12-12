@@ -833,7 +833,7 @@ def record_page_builds(monkeypatch, delay=0):
         return build(self, index)
 
     monkeypatch.setattr(PageSplitter, "get_page_stream", record)
-    PdfWrapper._get_page_stream_cache.cache_clear()  # type: ignore # noqa: SLF001
+    PyPDFForm.clear_caches()
     return builds
 
 
@@ -871,7 +871,7 @@ def record_reads_and_writes(monkeypatch, source):
         "write",
         lambda self, stream: counts.update(writes=1) or write(self, stream),
     )
-    PdfWrapper._get_page_stream_cache.cache_clear()  # type: ignore # noqa: SLF001
+    PyPDFForm.clear_caches()
     return counts
 
 

@@ -20,6 +20,7 @@ __version__ = "7.1.0"
 
 from .lib.annotations import Annotations
 from .lib.assets.blank import BlankPage
+from .lib.cache import clear_caches, set_caching_enabled
 from .lib.errors import (
     InvalidInputError,
     InvalidOperationError,
@@ -35,6 +36,8 @@ from .lib.wrapper import PdfArray, PdfWrapper
 __all__ = [
     "PdfWrapper",
     "PdfArray",
+    "clear_caches",
+    "set_caching_enabled",
     "Annotations",
     "Fields",
     "BlankPage",

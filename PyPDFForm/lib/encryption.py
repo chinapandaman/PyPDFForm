@@ -31,7 +31,6 @@ Encrypting in a write that happens anyway is much faster than reading the
 finished output back in to encrypt it.
 """
 
-from functools import lru_cache
 from io import BytesIO
 from typing import Any, Optional, cast
 from warnings import catch_warnings, filterwarnings
@@ -40,6 +39,7 @@ from pikepdf import Pdf
 from pypdf import PasswordType, PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, BooleanObject, DictionaryObject, StreamObject
 
+from .cache import cached
 from .constants import (
     ID,
     XML,
@@ -118,13 +118,13 @@ def use_encryption(writer: PdfWriter, encryption: bytes) -> None:
     _use_encryption(writer, _read_encryption(encryption))
 
 
-@lru_cache(maxsize=8)
+@cached
 def _read_encryption(encryption: bytes) -> PdfReader:
     """
     Opens a PDF from `get_encryption`, so its encryption can be used.
 
-    pypdf opens it with the empty password. The result is cached using
-    lru_cache, so each encryption is only parsed once.
+    pypdf opens it with the empty password. The reader can be reused
+    while caching is enabled.
 
     Args:
         encryption (bytes): The PDF.

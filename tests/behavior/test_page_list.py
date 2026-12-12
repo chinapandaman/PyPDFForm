@@ -10,7 +10,13 @@ from io import BytesIO
 import pytest
 from pikepdf import Pdf
 
-from PyPDFForm import PdfArray, PdfWrapper, UnsupportedFeatureError
+from PyPDFForm import (
+    PdfArray,
+    PdfWrapper,
+    UnsupportedFeatureError,
+    clear_caches,
+    set_caching_enabled,
+)
 from PyPDFForm.lib.utils import PageSplitter
 from tests.support.builders import (
     build_cross_page_form,
@@ -194,7 +200,7 @@ def test_pages_page_doesnt_depend_on_pages_built_before():
 
     alone = []
     for index in range(len(together)):
-        PdfWrapper._get_page_stream_cache.cache_clear()  # type: ignore # noqa: SLF001
+        clear_caches()
         alone.append(PdfWrapper(stream).pages[index].read())
 
     assert together == alone
@@ -530,3 +536,23 @@ def test_missing_attribute_of_page_keeps_property(monkeypatch):
     assert getattr(page, "label", None) is None
     vars(page)["label_on"] = True
     assert page.label == "stored"  # type: ignore
+
+
+def test_pending_pages_respect_cache_controls(monkeypatch):
+    builds = record_page_builds(monkeypatch)
+    source = build_numbered_form(2)
+    lists = [PdfWrapper(source).pages for _ in range(4)]
+    page = lists[0][0]
+    clear_caches()
+    assert lists[1][0].data == page.data
+    try:
+        set_caching_enabled(False)
+        for pages in lists[2:]:
+            assert pages[0].data == page.data
+            assert pages[0] is pages[0]
+        assert builds == [0] * 4
+    finally:
+        set_caching_enabled(True)
+    assert PdfWrapper(source).pages[0].data == page.data
+    assert PdfWrapper(source).pages[0].data == page.data
+    assert builds == [0] * 5
