@@ -76,14 +76,14 @@ If your application accepts untrusted PDFs, images, or fonts, **isolate the work
 
 For a service that fills uploaded forms, take these steps for each request.
 
-1. Limit the total upload size as files arrive. Cap the number of concurrent jobs. Choose the file paths yourself, including paths for [signature images](fill.md#fill-signature-field) in the fill data.
+1. Limit the total upload size as files arrive. Cap the number of concurrent jobs. Choose the file paths yourself, including paths for [signature](fill.md#fill-signature-field) and [image](fill.md#fill-image-field) fields in the fill data.
 2. Start a fresh, low-privilege worker with access only to its inputs, a private working directory, and the software it needs. Keep application credentials and network access out of the worker.
 3. Limit CPU time, memory, temporary storage, and output size before the worker starts processing. Enforce a page limit inside the worker. Even a small file can take a lot of memory to open.
 4. Set a deadline outside the worker. If the job exceeds its deadline or a resource limit, stop the worker and its child processes. Discard partial output on any failure and clean up the working directory after every job.
 
 Choose limits by measuring the largest jobs you expect to accept. The limits in PyPDFForm's [isolated tests](dev_test.md#malformed-and-cyclic-pdfs) apply only to those test runs.
 
-Treat the output as untrusted too. Filling a form can leave [JavaScript](acro_js.md) in the PDF. See OWASP's [guidance on processing uploaded documents](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Document_and_Media_Rendering_Cheat_Sheet.html) for more on isolation.
+Treat the output as untrusted too. [JavaScript](acro_js.md) in an uploaded PDF can stay in the filled PDF. See OWASP's [guidance on processing uploaded documents](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Document_and_Media_Rendering_Cheat_Sheet.html) for more on isolation.
 
 ## What the tests verify
 
