@@ -22,7 +22,7 @@ from tests.support.checks import (
     assert_valid_appearances,
     assert_widgets_match_output,
 )
-from tests.support.corpus import SAMPLES, load_manifest, sample_path
+from tests.support.corpus import ROOT, SAMPLES, load_manifest, sample_path
 
 MODES = {
     "default": {},
@@ -31,7 +31,8 @@ MODES = {
 }
 TEMPLATE = Path(SAMPLES, "sample_template.pdf")
 FILLED = Path(SAMPLES, "sample_template_filled.pdf")
-FONT = Path("font_samples/LiberationSerif-BoldItalic.ttf")
+FONT = Path(ROOT, "font_samples/LiberationSerif-BoldItalic.ttf")
+TEMP = Path(ROOT, "temp")
 
 
 def filled_cases(options):
@@ -152,8 +153,17 @@ def pdfium_page(stream, page, scale, printing=False):
     with pdfium.PdfDocument(stream) as doc:
         doc.init_forms()
         widget_page = doc[page - 1]
+        if printing:
+            # The bitmap print flag alone still draws widgets for the screen.
+            # Flattening applies the print flags and invalidates the page handle.
+            widget_page.flatten(pdfium.raw.FLAT_PRINT)
+            widget_page.close()
+            widget_page = doc[page - 1]
         bitmap = widget_page.render(
-            scale=scale, optimize_mode="print" if printing else None
+            scale=scale,
+            optimize_mode="print" if printing else None,
+            may_draw_forms=not printing,
+            draw_annots=not printing,
         )
         return bitmap.to_pil().convert("RGB")
 
@@ -273,8 +283,8 @@ def main():
         msg = "Install pypdfium2 and PyMuPDF as described in docs/dev_test.md."
         raise SystemExit(msg) from error
 
-    Path("temp").mkdir(exist_ok=True)
-    directory = Path(tempfile.mkdtemp(prefix="viewers-", dir="temp"))
+    TEMP.mkdir(exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="viewers-", dir=TEMP))
     print("Writing to", directory, flush=True)
     appearances(directory)
     compare_corpus(directory)

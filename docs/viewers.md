@@ -9,12 +9,14 @@ These checks ran on Linux with PyPDFForm 7.1.0 on December 12, 2026. The results
 | Renderer | Screen | Print |
 | --- | --- | --- |
 | Poppler 26.12.0 | Tested with `pdftoppm` | Tested by printing to PDF with `pdftocairo -pdf` and rendering that PDF with `pdftoppm` |
-| PDFium 159.0.8149.0 | Tested with form drawing enabled | Tested with the same form drawing and the `FPDF_PRINTING` flag |
+| PDFium 159.0.8149.0 | Tested with form drawing enabled | Tested by flattening with `FLAT_PRINT`, reloading the page and rendering with `FPDF_PRINTING` |
 | MuPDF 1.28.2 | Tested with PyMuPDF | Unverified |
 | Apple CoreGraphics | Unverified on this version. An earlier check with `sips` showed only one line of a multiline field. | Unverified |
 | Adobe Acrobat and Reader | Unverified | Unverified |
 
-**Tested** means the output was rendered and inspected, including the failures below. **Unverified** means the path was not checked on this version. Browser viewers, interactive editing and physical printers are unverified.
+* **Tested** means the output was rendered and inspected. A tested renderer can still display a field incorrectly.
+* **Unsupported** means PyPDFForm's built-in generator leaves that feature to the viewer, even with `generate_appearance_streams=True`.
+* **Unverified** means the path was not checked on this version. This includes browser viewers, interactive editing and physical printers.
 
 ## Filled fields
 
@@ -31,29 +33,38 @@ These checks ran on Linux with PyPDFForm 7.1.0 on December 12, 2026. The results
 | Checked boxes on pages 1 and 2 | Lost the border with `need_appearances=True` | Kept the border | Kept the border |
 | `한국` and `홍길동` in `ko.pdf` | Both blank | Both blank until PDFium could find a Korean font | Both visible |
 
-For the registered font, setting `generate_appearance_streams=True` made MuPDF show the bold italic text. This option still leaves the viewer to draw fields with features **unsupported by the built-in generator**. These include multiline and comb layout, center and right alignment, dropdown labels that differ from export values, and characters outside the font's encoding.
+For the registered font, setting `generate_appearance_streams=True` made MuPDF show the bold italic text. Other fields still depend on the viewer.
 
-The Korean sample has an invalid font reference in its default appearance (`Courier 12 Tf`). Poppler reported a font error. In a separate check, giving PDFium a path to Noto CJK made both values visible on screen and in print mode. Results depend on the form and available fonts.
+| Feature | Built-in generator |
+| --- | --- |
+| Multiline or comb layout | Unsupported |
+| Center or right alignment | Unsupported |
+| Dropdown label that differs from the export value | Unsupported |
+| Characters outside the field font's encoding | Unsupported |
+
+The Korean sample has an invalid font reference in its default appearance (`Courier 12 Tf`). Poppler reported a font error. In a separate check, giving PDFium a path to Noto CJK made both values visible on screen and after flattening for print. Results depend on the form and available fonts.
 
 ## Screen and print differences
 
-* Poppler showed the field marked both **NoView** and **Print** only in print. It also shifted the page content slightly when printing `ko.pdf`.
-* PDFium produced identical screen and print images for the appearance cases, including the **NoView** field, which was missing in both.
+* Poppler and PDFium both showed the field marked **NoView** and **Print** only in print.
+* On pages with fractional dimensions in points, `pdftocairo -pdf` can shift the content slightly. The shift in `ko.pdf` disappeared when the page size changed from 595.2 × 841.92 to 595 × 842 points.
 * The hidden text and checked box in the visibility sample stayed hidden in every tested path.
 
 ## Missing or invalid appearances
 
-These cases use page 2 of `sample_template_filled.pdf`. The text field contains `test2`. The checkbox has a value of `/Yes` throughout. Its appearance dictionary (`/AP`) normally contains drawings for its on and off states under `/N`. The appearance state (`/AS`) selects one.
+These cases use page 2 of `sample_template_filled.pdf`. The text field contains `test2`. The checkbox has a value of `/Yes` throughout. Its appearance dictionary (`/AP`) normally contains drawings for its on and off states under `/N`. The appearance state (`/AS`) selects one. An empty box has an outline. A blank result has neither a check nor an outline.
 
 | Input before PyPDFForm reads it | Poppler | PDFium | MuPDF |
 | --- | --- | --- | --- |
 | Text field with no `/N` in `/AP` | Blank | Blank | `test2` |
-| Checkbox with states and an unknown `/AS` | Check without border | Empty box | Checked box |
+| Checkbox with states and an unknown `/AS` | Check without border | Empty box on screen, blank in print | Checked box |
 | Checkbox with states and no `/AS` | Empty box | Empty box | Empty box |
-| Checkbox with no `/N` and `/AS /Yes` | Blank | Empty box | Checked box |
+| Checkbox with no `/N` and `/AS /Yes` | Blank | Empty box on screen, blank in print | Checked box |
 | Checkbox with no `/AP` and `/AS /Yes` | Check without border | Checked box | Checked box |
-| Checkbox with no `/AP` and an unknown `/AS` | Check without border | Empty box | Checked box |
+| Checkbox with no `/AP` and an unknown `/AS` | Check without border | Empty box on screen, blank in print | Checked box |
 | Checkbox with neither `/AP` nor `/AS` | Blank | Empty box | Empty box |
+
+**Known defect.** With no `/AP`, `/V /Yes` and `/AS /Missing`, PyPDFForm reads the checkbox as `True` but keeps `/AS /Missing` when writing in all three modes. PDFium shows an empty box on screen and nothing in print.
 
 After `PdfWrapper(...).read()`, all three renderers showed `test2`. When the checkbox had both states and an unknown `/AS`, all three showed a check. Poppler omitted the border with `need_appearances=True`.
 
