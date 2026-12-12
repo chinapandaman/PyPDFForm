@@ -64,7 +64,7 @@ These cases use page 2 of `sample_template_filled.pdf`. The text field contains 
 | Checkbox with no `/AP` and an unknown `/AS` | Check without border | Empty box on screen, blank in print | Checked box |
 | Checkbox with neither `/AP` nor `/AS` | Blank | Empty box | Empty box |
 
-**Known defect.** With no `/AP`, `/V /Yes` and `/AS /Missing`, PyPDFForm reads the checkbox as `True` but keeps `/AS /Missing` when writing in all three modes. PDFium shows an empty box on screen and nothing in print.
+**Known defect ([#2239](https://github.com/chinapandaman/PyPDFForm/issues/2239)).** With no `/AP`, `/V /Yes` and `/AS /Missing`, PyPDFForm reads the checkbox as `True` but keeps `/AS /Missing` when writing in all three modes. PDFium shows an empty box on screen and nothing in print.
 
 After `PdfWrapper(...).read()`, all three renderers showed `test2`. When the checkbox had both states and an unknown `/AS`, all three showed a check. Poppler omitted the border with `need_appearances=True`.
 
