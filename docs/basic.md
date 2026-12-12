@@ -78,8 +78,9 @@ For a service that fills uploaded forms, take these steps for each request.
 
 1. Limit the total upload size as files arrive. Cap the number of concurrent jobs. Choose the file paths yourself, including paths for [signature](fill.md#fill-signature-field) and [image](fill.md#fill-image-field) fields in the fill data.
 2. Start a fresh, low-privilege worker with access only to its inputs, a private working directory, and the software it needs. Keep application credentials and network access out of the worker.
-3. Limit CPU time, memory, temporary storage, and output size before the worker starts processing. Enforce a page limit inside the worker. Even a small file can take a lot of memory to open.
-4. Set a deadline outside the worker. If the job exceeds its deadline or a resource limit, stop the worker and its child processes. Discard partial output on any failure and clean up the working directory after every job.
+3. Limit CPU time, memory, temporary storage, and output size before the worker opens the files. Set a deadline outside the worker. Even a small file can take a lot of memory to open.
+4. Check the page count inside the worker, since counting pages requires parsing the PDF. Reject forms over your limit before filling them. In Python, use `len(pdf.pages)` after opening the form. The CLI doesn't report a page count, so use a tool such as Poppler's `pdfinfo` before running `pypdfform fill`.
+5. If the job exceeds its deadline or a resource limit, stop the worker and its child processes. Discard partial output on any failure and clean up the working directory after every job.
 
 Choose limits by measuring the largest jobs you expect to accept. The limits in PyPDFForm's [isolated tests](dev_test.md#malformed-and-cyclic-pdfs) apply only to those test runs.
 
@@ -90,9 +91,9 @@ Treat the output as untrusted too. [JavaScript](acro_js.md) in an uploaded PDF c
 | Feature | Verification status |
 | --- | --- |
 | Encryption | **Tested** with RC4 and AES on PDFs that open without a password. PyPDFForm keeps the encryption, owner password, and permissions, such as restrictions on printing or copying. A [merge](utils.md#merge-multiple-pdfs) uses the first encrypted input's settings. PDFs that need a password to open are **unsupported**. |
-| Existing digital signatures | **Unverified.** Rewriting a PDF can invalidate a signature. Keep the signed original and use a signature validator on the output. [Filling a signature field](fill.md#fill-signature-field) draws an image. It doesn't digitally sign the PDF. |
-| Accessibility | **Unverified.** Inspect the output's tags and field labels. Test the [reading and tab order](https://www.w3.org/WAI/WCAG21/Techniques/pdf/PDF3) with a screen reader and keyboard. |
-| PDF/A | **Unverified.** Even if the input conforms to PDF/A, validate the output against the required PDF/A profile with a tool such as [veraPDF](https://docs.verapdf.org/validation/). |
+| Existing digital signatures | **Signature validation failed in testing.** Even without edits, `PdfWrapper(...).read()` can rewrite signed bytes and invalidate the signature. Keep the signed original and use a signature validator on the output. [Filling a signature field](fill.md#fill-signature-field) draws an image. It doesn't digitally sign the PDF. |
+| Accessibility | **Unverified overall.** [Merging multiple PDFs](utils.md#merge-multiple-pdfs) and [extracting pages](utils.md#extract-pages) drop the document's tags and language. Filling a signature or image field adds an untagged image. Inspect the output's tags and field labels. Test the [reading and tab order](https://www.w3.org/WAI/WCAG21/Techniques/pdf/PDF3) with a screen reader and keyboard. |
+| PDF/A | **Conformance unverified.** By default, filling a text field or dropdown removes its [appearance dictionary](#handling-appearance-streams), which PDF/A-2 and later require for fields with a nonzero width or height. `need_appearances=True` sets the PDF's `/NeedAppearances` flag to true, which PDF/A forbids. Merging multiple PDFs and extracting pages drop the PDF/A identification and output intents. Validate the output against the required profile with a tool such as [veraPDF](https://docs.verapdf.org/validation/). |
 
 ## Handling appearance streams
 
