@@ -355,7 +355,11 @@ def _resolve_entry(
 
 
 def sync_acroform_fields(
-    pdf: bytes, encryption: Optional[bytes] = None, keep_unchanged: bool = False
+    pdf: bytes,
+    encryption: Optional[bytes] = None,
+    keep_unchanged: bool = False,
+    *,
+    after_generation: bool = False,
 ) -> bytes:
     """
     Adds the fields of page widget annotations to the AcroForm `/Fields` array.
@@ -373,7 +377,9 @@ def sync_acroform_fields(
     PDF. An AcroForm dictionary is created when necessary, and null entries
     are treated as absent. The appearance (`/AP`) of every page widget is
     made valid, as `_repair_appearance` describes, such as by removing the
-    value string that earlier versions of PyPDFForm wrote. When no page has
+    value string that earlier versions of PyPDFForm wrote. A checkbox left
+    without an appearance gets its state from its own value, as
+    `_repair_checkbox_state` describes. When no page has
     a widget annotation, the original PDF stream is returned unchanged to
     avoid an unnecessary rewrite.
 
@@ -393,6 +399,9 @@ def sync_acroform_fields(
             has a widget annotation, even with `encryption`. `PdfWrapper.read()`
             uses this for an encrypted template that nothing changed, which
             keeps its original bytes. Defaults to False.
+        after_generation (bool): Whether this is the second pass after qpdf
+            generated appearances. Keep the checkbox state selected before
+            generation, since qpdf can replace a custom value with `/Yes`.
 
     Returns:
         bytes: The PDF stream with an updated AcroForm `/Fields` array, or the
@@ -411,6 +420,8 @@ def sync_acroform_fields(
             if not is_widget_annotation(widget):
                 continue
             _repair_appearance(writer, widget)
+            if not after_generation and AP not in widget and AS in widget:
+                _repair_checkbox_state(widget)
             field_ref = _get_root_field_reference(annot)
             field_key = _field_reference_key(field_ref)
             if field_key not in seen_fields:
@@ -500,6 +511,27 @@ def _repair_appearance(writer: PdfWriter, widget: DictionaryObject) -> None:
 
     if changes:
         _replace_appearance(widget, cast(DictionaryObject, appearance), changes)
+
+
+def _repair_checkbox_state(widget: DictionaryObject) -> None:
+    """
+    Repairs an existing appearance state when a checkbox has no appearance.
+
+    Without states to choose from, only the widget's own named value can
+    identify its on state. An inherited value can belong to another widget.
+    As with a dictionary of states, `/Off` is always a valid selection.
+
+    Args:
+        widget (DictionaryObject): A widget with `/AS` and no `/AP`.
+    """
+    value = get_entry(widget, V)
+    state = get_entry(widget, AS)
+    if (
+        isinstance(value, NameObject)
+        and not (isinstance(state, NameObject) and state in (Off, value))
+        and get_widget_type(widget) is Checkbox
+    ):
+        widget[NameObject(AS)] = value
 
 
 def _repair_button_states(

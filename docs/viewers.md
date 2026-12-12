@@ -64,10 +64,10 @@ These cases use page 2 of `sample_template_filled.pdf`. The text field contains 
 | Checkbox with no `/AP` and an unknown `/AS` | Check without border | Empty box on screen, blank in print | Checked box |
 | Checkbox with neither `/AP` nor `/AS` | Blank | Empty box | Empty box |
 
-**Known defect ([#2239](https://github.com/chinapandaman/PyPDFForm/issues/2239)).** With no `/AP`, `/V /Yes` and `/AS /Missing`, PyPDFForm reads the checkbox as `True` but keeps `/AS /Missing` when writing in all three modes. PDFium shows an empty box on screen and nothing in print.
-
 After `PdfWrapper(...).read()`, all three renderers showed `test2`. When the checkbox had both states and an unknown `/AS`, all three showed a check. Poppler omitted the border with `need_appearances=True`.
 
-With no `/AS`, the output had no `/AP` and no renderer drew a check. With no `/N` and `/AS /Yes`, the output looked like the row with no `/AP` and `/AS /Yes`. For the three checkboxes already missing `/AP`, each renderer showed the same checkbox state before and after writing.
+With no `/AP`, `/V /Yes` and `/AS /Missing`, PyPDFForm 7.1.0 kept `/AS /Missing`. With the [fix for #2239](https://github.com/chinapandaman/PyPDFForm/issues/2239), all three modes wrote `/AS /Yes`. The result matched the row with no `/AP` and `/AS /Yes`, including a checked box in PDFium on screen and in print.
+
+With no `/AS`, the output had no `/AP` and no renderer drew a check. With no `/N` and `/AS /Yes`, the output looked like the row with no `/AP` and `/AS /Yes`.
 
 See [how to repeat the checks](dev_test.md#checking-viewers) for the samples, renderer settings and results for the full corpus.

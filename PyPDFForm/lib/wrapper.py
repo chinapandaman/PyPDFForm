@@ -1179,7 +1179,9 @@ class PdfWrapper:
 
         # only while no step before it changed the stream
         keep = unchanged and result is stream
-        return sync_acroform_fields(result, encryption, keep)
+        return sync_acroform_fields(
+            result, encryption, keep, after_generation=self._generates_appearances
+        )
 
     def _choose_version(self, output: bytes, version: str | None) -> str | None:
         """
