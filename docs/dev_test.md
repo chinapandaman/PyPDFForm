@@ -68,6 +68,7 @@ Test modules contain only tests and their parametrize tables, and don't import e
 * `builders.py` builds PDFs for tests, such as nested, inherited, and cyclic field trees, fields with null entries, and forms with actions.
 * `checks.py` reads and checks PDFs. It implements the [shared assertions](#shared-assertions).
 * `corpus.py` reads the [corpus](#corpus) samples with pikepdf, without PyPDFForm.
+* `isolated.py` runs one [malformed or cyclic case](#malformed-and-cyclic-pdfs) with resource limits on Linux.
 * `samples.py` has the fixtures for [sample directories](#sample-pdfs), template streams, and fill data. `tests/conftest.py` loads it for every test.
 * `sequences.py` runs the [operation sequences](#operation-sequences) and checks each step.
 * `snapshots.py` implements [`expect_pdf`](#comparing-with-expected-pdfs).
@@ -132,6 +133,45 @@ Each step changes a model of what the PDF should contain, as the User Guide desc
 A step that PyPDFForm rejects, such as renaming with full names, must raise the documented error and leave the PDF as it was. A step with nothing to act on, such as restyling a form without text fields, changes nothing. A failure names the step and the walk.
 
 A known defect is part of the model: `tests/support/sequences.py` expects what the defect does to the output, so the walk still checks every step. `KNOWN_DEFECTS` in `tests/scenario/test_sequences.py` lists the walks in which each defect shows, by issue. A walk fails if it shows other defects than the list says, or if the output no longer shows the defect, as once it is fixed. The fix then removes the defect from both files.
+
+### Malformed and cyclic PDFs
+
+On Linux, `tests/scenario/test_isolated.py` runs six existing cases again, each in a fresh Python process. The original tests still run on all platforms. Use this command from the repository root to run just the isolated cases.
+
+```shell
+python -m pytest -v tests/scenario/test_isolated.py
+```
+
+The cases check that opening rejects invalid field flags, extraction handles a missing parent, and writing repairs invalid appearances. They also check removal under a self-reference, naming and filling under two parents that point to each other, and extraction from a three-field cycle. When an operation fails, the tests check the error and, for an open form, that the form is unchanged.
+
+Before collecting the case or building its PDF, the worker limits itself to 10 seconds of CPU time, 512 MiB of address space and 8 MiB per file, including its log. It keeps any tighter limits and disables core dumps. The parent stops the worker after 30 seconds of elapsed time. A timeout, crash, skipped case or failure to run the named test fails the check. These limits apply only to the extra runs.
+
+To add a case, use the full test ID from `python -m pytest --collect-only -q`, including the parameters in brackets. Pick one small, deterministic case with assertions about the result or the expected error. Update the ID if the original test is renamed.
+
+### Reviewing a fixture change
+
+1. Compare the proposal with its base revision. Read the operation and its documented behavior first. List the fields, values and objects that should change and what should stay the same. For a new input, check the source and permission to redistribute it. For a synthetic input, review the builder too.
+2. Inspect the proposed PDF and the old one, if any, independently of the code that produced the expectation. For a [corpus](#corpus) entry, use pypdf to check the values recorded by pikepdf. For an [expected PDF](#comparing-with-expected-pdfs), use pikepdf to inspect the output of the test that owns it. Follow the form's `/Fields` and the pages' `/Annots`, including inherited values, hidden fields and unrelated annotations. Check that each widget's `/AS` selects the intended state in `/AP/N` when it has appearance states. Compare references within each file, since object numbers can change between files.
+3. Run the owning test and its [behavior tests](#where-tests-go) without regenerating anything. For a corpus change, run `python -m pytest tests/scenario/test_corpus.py tests/scenario/test_sequences.py`. Check the results against the changes you listed. Report any unexplained difference before accepting the fixture.
+4. For a visible change, have the maintainer compare the same pages before and after in the same viewer, including unaffected fields. Check the displayed values, fonts, clipping and checkbox states. For an expected PDF, the maintainer can use `make compare-pdf-diffs` with the **old** expected files and the proposed code in a separate checkout. Record the viewer and version, pages checked and findings in the pull request.
+
+This example checks `applicant.signed_on` in the hierarchy sample independently of the corpus reader.
+
+```python
+from pypdf import PdfReader
+
+reader = PdfReader("pdf_samples/input/corpus/deep_hierarchy.pdf")
+for number, page in enumerate(reader.pages, 1):
+    for ref in page["/Annots"]:
+        field = ref.get_object()["/Parent"]
+        if field["/T"] == "signed_on":
+            print(
+                number, ref.idnum, field.indirect_reference.idnum,
+                field["/Parent"]["/T"], field["/V"],
+            )
+```
+
+Expect one line per page. The widget numbers differ, the field number is the same, and both lines end in `applicant 2026-12-11`. That accounts for one field on pages 0 and 1 in the manifest, which numbers pages from zero.
 
 ## Expected PDF environment
 
