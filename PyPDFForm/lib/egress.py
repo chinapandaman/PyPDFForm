@@ -177,7 +177,7 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
                 "ignore", message=".*/AcroForm.*"
             )  # handled by sync_acroform_fields
 
-            f.generate_appearance_streams()
+            _generate_appearance_streams(f)
             with BytesIO() as r:
                 f.save(r, deterministic_id=True)
                 r.seek(0)
@@ -186,6 +186,35 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
         result = _remove_unsupported_appearances(result)
 
     return result
+
+
+def _generate_appearance_streams(pdf: Pdf) -> None:
+    """
+    Generates appearances without changing the values of checkboxes without `/AP`.
+
+    qpdf can replace a widget's custom value with `/Yes` or add a value to
+    a widget that only had one on its parent. Restore the widget's own entry
+    so that writing the PDF again selects the same appearance state.
+
+    Args:
+        pdf (Pdf): The PDF whose appearances to generate.
+    """
+    form = pdf.acroform
+    values = []
+    for field in form.fields:
+        if field.is_checkbox:
+            for annotation in form.get_annotations_for_field(field):
+                widget = annotation.obj
+                if AP not in widget and AS in widget:
+                    values.append((widget, widget.get(V)))
+
+    pdf.generate_appearance_streams()
+
+    for widget, value in values:
+        if value is not None:
+            widget[V] = value
+        elif V in widget:
+            del widget[V]
 
 
 def _remove_unsupported_appearances(pdf: bytes) -> bytes:
@@ -355,11 +384,7 @@ def _resolve_entry(
 
 
 def sync_acroform_fields(
-    pdf: bytes,
-    encryption: Optional[bytes] = None,
-    keep_unchanged: bool = False,
-    *,
-    after_generation: bool = False,
+    pdf: bytes, encryption: Optional[bytes] = None, keep_unchanged: bool = False
 ) -> bytes:
     """
     Adds the fields of page widget annotations to the AcroForm `/Fields` array.
@@ -399,9 +424,6 @@ def sync_acroform_fields(
             has a widget annotation, even with `encryption`. `PdfWrapper.read()`
             uses this for an encrypted template that nothing changed, which
             keeps its original bytes. Defaults to False.
-        after_generation (bool): Whether this is the second pass after qpdf
-            generated appearances. Keep the checkbox state selected before
-            generation, since qpdf can replace a custom value with `/Yes`.
 
     Returns:
         bytes: The PDF stream with an updated AcroForm `/Fields` array, or the
@@ -420,7 +442,7 @@ def sync_acroform_fields(
             if not is_widget_annotation(widget):
                 continue
             _repair_appearance(writer, widget)
-            if not after_generation and AP not in widget and AS in widget:
+            if AP not in widget and AS in widget:
                 _repair_checkbox_state(widget)
             field_ref = _get_root_field_reference(annot)
             field_key = _field_reference_key(field_ref)

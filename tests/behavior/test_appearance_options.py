@@ -592,11 +592,14 @@ def test_generated_appearances_keep_custom_checkbox_state(template_filled_stream
     template = change_widgets(template_filled_stream, {"check_2": change})
     output = PdfWrapper(template, generate_appearance_streams=True).read()
 
-    assert find_widget(output, "check_2")["/AS"] == "/On"
+    for stream in (output, PdfWrapper(output).read()):
+        widget = find_widget(stream, "check_2")
+        assert widget["/AS"] == widget["/V"] == "/On"
 
 
+@pytest.mark.parametrize("generate", [False, True])
 def test_output_keeps_checkbox_state_without_appearance_or_own_value(
-    template_stream, assert_widgets_match_output
+    template_stream, generate, assert_widgets_match_output
 ):
     def change(annot):
         del annot.AP
@@ -605,7 +608,7 @@ def test_output_keeps_checkbox_state_without_appearance_or_own_value(
     template = change_widgets(
         checkbox_field(template_stream, ["/On"], "/On"), {"check": change}
     )
-    form = PdfWrapper(template)
+    form = PdfWrapper(template, generate_appearance_streams=generate)
     widget = find_widget(form.read(), "check")
 
     assert "/V" not in widget

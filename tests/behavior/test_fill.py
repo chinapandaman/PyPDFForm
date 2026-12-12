@@ -171,9 +171,8 @@ def test_fill_checkbox_without_on_state_keeps_its_value(template_filled_stream):
 def test_fill_separate_checkbox_widget_without_on_state(
     template_stream, options, before, value, state, assert_widgets_match_output
 ):
-    # viewers and other libraries read the value of the field; the widget's
-    # own value isn't checked, since qpdf sets it to /Yes when it generates
-    # appearances for a checked checkbox without one
+    # The widget and its field must still agree after reopening, even when
+    # qpdf would have replaced the widget's custom value with /Yes.
     template = change_widgets(
         checkbox_field(template_stream, ["/Yes"], before),
         {"check": lambda annot: delattr(annot, "AP")},
@@ -181,9 +180,9 @@ def test_fill_separate_checkbox_widget_without_on_state(
     form = PdfWrapper(template, **options)
     output = form.fill({"check": value}).read()
 
-    widget = find_widget(output, "check")
-    assert widget["/AS"] == state
-    assert widget["/Parent"]["/V"] == state
+    for stream in (output, PdfWrapper(output).read()):
+        widget = find_widget(stream, "check")
+        assert widget["/AS"] == widget["/V"] == widget["/Parent"]["/V"] == state
     fields = PdfReader(BytesIO(output)).get_fields()
     assert fields is not None
     assert fields["check"]["/V"] == state
