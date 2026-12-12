@@ -146,6 +146,13 @@ the user to confirm before any other GitHub request.
 Push pull request branches with `git` using the existing local Git
 configuration. Do not add, change, or switch Git credentials.
 
+When asked to review a pull request, post any findings as comments on that
+pull request.
+
+When addressing pull request review comments, reply directly in each thread
+after pushing the fixes. Mention the commit, what changed, and how you
+verified it. If you kept the original approach, explain why in the thread.
+
 If `gh` is not installed, or its credential is missing, rejected, or lacks the
 needed permission, stop before any further GitHub step and tell the user what
 failed. Do not work around the failure. Local changes already made stay in
