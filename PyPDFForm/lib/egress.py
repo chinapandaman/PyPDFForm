@@ -141,10 +141,11 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
        adds a new one.
     2. Setting the /NeedAppearances flag in the AcroForm dictionary, which asks
        PDF viewers to generate appearance streams for form fields.
-    3. Optionally generating appearance streams explicitly using pikepdf if
-       `generate_appearance_streams` is True, then removing the ones that
-       `_remove_unsupported_appearances` describes, so PDF viewers draw those
-       fields instead.
+    3. Generating appearance streams with pikepdf if `generate_appearance_streams`
+       is True. `_generate_appearance_streams` restores the original values of
+       checkbox widgets without `/AP` after generation. Then
+       `_remove_unsupported_appearances` removes appearances that the generator
+       cannot draw correctly so PDF viewers draw those fields instead.
 
     The result is cached using lru_cache for performance.
 
