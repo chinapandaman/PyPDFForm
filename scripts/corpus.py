@@ -25,7 +25,7 @@ from pikepdf import Array, Dictionary, Encryption, Name, Pdf, String
 
 from tests.support.corpus import (
     MANIFEST,
-    SAMPLES,
+    SYNTHETIC_SAMPLES,
     features,
     opens_as_owner,
     read_encryption,
@@ -33,7 +33,6 @@ from tests.support.corpus import (
     sample_path,
 )
 
-CORPUS = os.path.join(SAMPLES, "corpus")
 PRODUCER = "PyPDFForm corpus generator (pikepdf)"
 PRINT = 1 << 2
 HIDDEN = 1 << 1
@@ -497,7 +496,7 @@ def _content(stream):
 
 
 def build_synthetic():
-    os.makedirs(CORPUS, exist_ok=True)
+    os.makedirs(SYNTHETIC_SAMPLES, exist_ok=True)
     for name, (build, encryption) in SYNTHETIC.items():
         pdf = build()
         with BytesIO() as f:
@@ -506,7 +505,7 @@ def build_synthetic():
                 f, deterministic_id=encryption is None, encryption=encryption or False
             )
             stream = f.getvalue()
-        path = os.path.join(CORPUS, name)
+        path = os.path.join(SYNTHETIC_SAMPLES, name)
         if os.path.exists(path):
             with open(path, "rb") as f:
                 existing = f.read()

@@ -20,6 +20,8 @@ from pikepdf import Array, Dictionary, Name
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SAMPLES = os.path.join(ROOT, "pdf_samples", "input")
+# the synthetic samples, which scripts/corpus.py builds
+SYNTHETIC_SAMPLES = os.path.join(SAMPLES, "corpus")
 MANIFEST = os.path.join(ROOT, "pdf_samples", "corpus.json")
 
 HIDDEN = 1 << 1
@@ -34,7 +36,7 @@ COLORS = {
     "k": 4,
 }
 # the actions whose /Fields name fields, and the hide action, whose /T does
-FIELD_ACTIONS = ("/ResetForm", "/SubmitForm", "/ImportData")
+FIELD_ACTIONS = (Name.ResetForm, Name.SubmitForm, Name.ImportData)
 # the action of a button that PyPDFForm reads as an image field
 IMAGE_IMPORT_JAVASCRIPT = "event.target.buttonImportIcon();"
 
@@ -274,7 +276,7 @@ def _action_fields(action):
             continue
         seen.add(key)
         kind = action.get("/S")
-        if kind in (Name(each) for each in FIELD_ACTIONS):
+        if kind in FIELD_ACTIONS:
             found.extend(action.get("/Fields", []))
         if kind == Name.Hide:
             targets = action.get("/T")
@@ -462,13 +464,18 @@ def read_encryption(pdf):
     }
 
 
+def _open(source, password=""):
+    # a PDF from a path or bytes
+    return pikepdf.open(
+        BytesIO(source) if isinstance(source, bytes) else source, password=password
+    )
+
+
 def opens_as_owner(source, password):
     """Whether a password opens a PDF, from a path or bytes, as its owner."""
 
     try:
-        opened = pikepdf.open(
-            BytesIO(source) if isinstance(source, bytes) else source, password=password
-        )
+        opened = _open(source, password)
     except pikepdf.PasswordError:
         return False
     with opened as pdf:
@@ -487,8 +494,7 @@ def read_sample(source):
     their value is their parent's.
     """
 
-    opened = pikepdf.open(BytesIO(source) if isinstance(source, bytes) else source)
-    with opened as pdf:
+    with _open(source) as pdf:
         info = pdf.docinfo
         producer = info.get("/Producer")
         result = {

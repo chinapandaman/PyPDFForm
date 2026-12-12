@@ -8,9 +8,7 @@ import pytest
 from PyPDFForm import PdfWrapper
 from PyPDFForm.lib.errors import UnsupportedFeatureError
 from tests.support.corpus import (
-    SAMPLES as SAMPLE_DIRECTORY,
-)
-from tests.support.corpus import (
+    SYNTHETIC_SAMPLES,
     features,
     load_manifest,
     opens_as_owner,
@@ -42,8 +40,7 @@ def test_manifest_lists_corpus():
         sample["source"] in MANIFEST["sources"] for sample in MANIFEST["samples"]
     )
     assert synthetic == [
-        f"corpus/{name}"
-        for name in sorted(os.listdir(os.path.join(SAMPLE_DIRECTORY, "corpus")))
+        f"corpus/{name}" for name in sorted(os.listdir(SYNTHETIC_SAMPLES))
     ]
 
 

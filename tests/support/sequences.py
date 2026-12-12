@@ -92,15 +92,13 @@ class Model:
         self.encryption = read["encryption"]
         # the known defects that changed what a step should give
         self.defects = set()
-        # writing lists the field of every widget on a page and never removes
-        # a listed field, as `sync_acroform_fields` says, except that a field
-        # listed as a copy of an inline field on a page becomes that field, as
-        # E3-02 recorded
+        # writing never removes a listed field, as `sync_acroform_fields`
+        # says, except that a field listed as a copy of an inline field on a
+        # page becomes that field, as E3-02 recorded
         names = {field["name"] for field in self.fields}
         self.without_widgets = [
             name for name in read["catalog"]["without_widgets"] if name not in names
         ]
-        self.unlisted_widgets = 0
         self.cross_pages = list(read["cross_page_pages"])
 
     def key(self, field):
@@ -172,9 +170,7 @@ class Model:
             ]
         ]
         self.without_widgets = []
-        self.unlisted_widgets = 0
         self.cross_pages = []
-        return self
 
     def merge(self, other, renamed):
         # the other PDF's pages after these, with its fields renamed as the
@@ -211,7 +207,6 @@ class Model:
                 ]
             )
         self.without_widgets = []
-        self.unlisted_widgets = 0
 
 
 def _project(field):
@@ -245,21 +240,18 @@ def assert_output(read, model):
     assert read["annotations"] == model.pages
     assert read["catalog"] == {
         "without_widgets": sorted(model.without_widgets),
-        "unlisted_widgets": model.unlisted_widgets,
+        # writing lists the field of every widget on a page, as
+        # `sync_acroform_fields` says
+        "unlisted_widgets": 0,
     }
-    key = (
-        (lambda field: field["name"])
-        if model.full_names
-        else (lambda field: field["key"])
-    )
     expected = _by_key(model.fields, model.key)
     actual = _by_key(
         [
             field
             for field in read["fields"]
-            if field["kind"] in LISTED or key(field) in expected
+            if field["kind"] in LISTED or model.key(field) in expected
         ],
-        key,
+        model.key,
     )
     assert actual == expected
 
