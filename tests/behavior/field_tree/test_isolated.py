@@ -3,7 +3,6 @@
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -38,19 +37,20 @@ import pytest
         ),
     ],
 )
-def test_isolated(case, tmp_path):
+def test_isolated(case, tmp_path, pytestconfig):
     passed = tmp_path / "passed"
     # The original case already runs under coverage. On Python 3.12, tracing
     # pypdf's glyph table import alone can exhaust the worker's CPU limit.
     env = {**os.environ, "PYTEST_ADDOPTS": "", "PYTEST_PLUGINS": ""}
     env.pop("COVERAGE_PROCESS_CONFIG", None)
     env.pop("COVERAGE_PROCESS_START", None)
-    # Keep worker output in a size-limited file, including on a timeout.
+    # Run by path so pytest imports tests.support after installing its
+    # assertion rewriting hook, even with PYTHONSAFEPATH set.
     with (tmp_path / "worker.log").open("w+b") as log:
         try:
             subprocess.run(
-                [sys.executable, "-m", "tests.support.isolated", case, str(passed)],
-                cwd=Path(__file__).resolve().parents[2],
+                [sys.executable, "-u", "tests/support/isolated.py", case, str(passed)],
+                cwd=pytestconfig.rootpath,
                 env=env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -58,7 +58,8 @@ def test_isolated(case, tmp_path):
                 check=True,
             )
             assert passed.exists(), f"Worker did not pass {case}"
-        finally:
-            if not passed.exists():
-                log.seek(0)
-                sys.stderr.write(log.read(8192).decode(errors="replace"))
+        except BaseException:
+            # Include the final error even if shutdown failed after the test passed.
+            log.seek(max(0, log.seek(0, os.SEEK_END) - 8192))
+            sys.stderr.write(log.read().decode(errors="replace"))
+            raise

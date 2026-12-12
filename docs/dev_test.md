@@ -136,17 +136,19 @@ A known defect is part of the model: `tests/support/sequences.py` expects what t
 
 ### Malformed and cyclic PDFs
 
-On Linux, `tests/scenario/test_isolated.py` runs six existing cases again, each in a fresh Python process. The original tests still run on all platforms and count toward coverage. The extra runs omit coverage tracing because on Python 3.12 tracing imports alone can exhaust the worker's CPU limit. Use this command from the repository root to run just the isolated cases.
+On Linux, `tests/behavior/field_tree/test_isolated.py` runs selected cases again, each in a fresh Python process. The original tests still run on all platforms and count toward coverage. The extra runs omit coverage tracing because on Python 3.12 tracing imports alone can exhaust the worker's CPU limit. Use this command from the repository root to run just the isolated cases.
 
 ```shell
-python -m pytest -v tests/scenario/test_isolated.py
+python -m pytest -v tests/behavior/field_tree/test_isolated.py
 ```
 
 The cases check that opening rejects invalid field flags, extraction handles a missing parent, and writing repairs invalid appearances. They also check removal under a self-reference, naming and filling under two parents that point to each other, and extraction from a three-field cycle. When an operation fails, the tests check the error and, for an open form, that the form is unchanged.
 
-Before collecting the case or building its PDF, the worker limits itself to 10 seconds of CPU time, 512 MiB of address space and 8 MiB per file, including its log. It keeps any tighter limits and disables core dumps. The parent stops the worker after 30 seconds of elapsed time. A timeout, crash, skipped case or failure to run the named test fails the check. These limits apply only to the extra runs.
+Before collecting the case or building its PDF, the worker limits itself to 512 MiB of address space and 8 MiB per file, including its log. At 10 seconds of CPU time, it dumps the stack and lets Linux terminate it with `SIGXCPU`. The hard limit is 12 CPU seconds. It keeps any tighter limits and disables core dumps. If the worker hangs, it dumps the stack after 25 seconds of elapsed time and the parent stops it after 30 seconds.
 
-To add a case, use the full test ID from `python -m pytest --collect-only -q`, including the parameters in brackets. Pick one small, deterministic case with assertions about the result or the expected error. Update the ID if the original test is renamed.
+A timeout, crash, skipped case or failure to run the named test fails the check. On failure, pytest shows the last 8 KiB of `worker.log` from the test's temporary directory. These limits apply only to the extra runs.
+
+To add a case, use the full test ID from `python -m pytest --collect-only -q`, including the parameters in brackets. Pick one small, deterministic case with assertions about the result or the expected error. Update the description of the cases above when the selection changes, and update the ID if the original test is renamed.
 
 ### Reviewing a fixture change
 
