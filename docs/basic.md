@@ -1,6 +1,6 @@
 # Basic Usage
 
-This section covers the basic entry points for PyPDFForm's Python API and CLI, along with global options that affect PyPDFForm behavior.
+This page introduces PyPDFForm's Python API, CLI, and global options. It also explains how to [process untrusted files](#process-untrusted-files) and lists the [verification status](#verification-status) of features such as encryption and digital signatures.
 
 === "Library"
     The main user interface of the library is the `PdfWrapper` class. It implements most PyPDFForm APIs and accepts various optional parameters, the most important of which is the PDF form template.
@@ -90,7 +90,7 @@ Treat the output as untrusted too. [JavaScript](acro_js.md) in an uploaded PDF c
 
 | Feature | Status and limitations |
 | --- | --- |
-| Encryption | **Tested** with RC4 and AES on PDFs that open without a password. PyPDFForm keeps the encryption, owner password, and permissions, such as restrictions on printing or copying. A [merge](utils.md#merge-multiple-pdfs) uses the first encrypted input's settings. PDFs that need a password to open are **unsupported**. |
+| Encryption | **Tested** with RC4 and AES on PDFs that open without a password. PyPDFForm keeps the encryption, owner password, and permissions. It doesn't enforce those permissions, so it can fill a form even when the PDF forbids filling. A [merge](utils.md#merge-multiple-pdfs) uses the first encrypted input's settings. PDFs that need a password to open are **unsupported**. |
 | Preserving existing digital signatures | **Unsupported.** Writing the PDF with PyPDFForm, even without edits, can change signed bytes and invalidate the signature. Keep the signed original and use a signature validator on the output. [Filling a signature field](fill.md#fill-signature-field) draws an image. It doesn't digitally sign the PDF. |
 | Accessibility | **Unverified.** [Merging multiple PDFs](utils.md#merge-multiple-pdfs) and [extracting pages](utils.md#extract-pages) drop the document's tags and language. Filling a signature or image field adds an untagged image. Inspect the output's tags and field labels. Test the [reading and tab order](https://www.w3.org/WAI/WCAG21/Techniques/pdf/PDF3) with a screen reader and keyboard. |
 | PDF/A | **Unverified.** By default, filling a text field or dropdown removes its [appearance stream](#handling-appearance-streams), which PDF/A-2 and later require for fields with a nonzero width or height. Using `need_appearances=True` in Python or `--need-appearances` in the CLI sets the PDF's `/NeedAppearances` flag to true, which PDF/A forbids. Merging multiple PDFs and extracting pages drop the PDF/A identification and output intents. Validate the output against the required profile with a tool such as [veraPDF](https://docs.verapdf.org/validation/). |
