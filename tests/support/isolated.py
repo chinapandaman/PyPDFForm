@@ -39,10 +39,22 @@ if __name__ == "__main__":
     faulthandler.register(signal.SIGXCPU, chain=True)
     # Include time spent collecting the test and shutting down.
     faulthandler.dump_traceback_later(25)
+    # pytest's faulthandler plugin cancels the timer on a test failure.
+    # Keep it off and report fatal signals in the worker directly.
+    faulthandler.enable()
 
     results = Results()
     status = pytest.main(
-        ["--disable-plugin-autoload", "-p", "no:cacheprovider", "-s", "-q", case],
+        [
+            "--disable-plugin-autoload",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "no:faulthandler",
+            "-s",
+            "-q",
+            case,
+        ],
         plugins=[results],
     )
     # A skip or an early exit with status zero mustn't count as a pass.
