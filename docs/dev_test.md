@@ -120,6 +120,32 @@ To add a sample:
 
 `tests/scenario/test_corpus.py` checks that `corpus.json` lists every synthetic sample, that each entry is what `tests/support/corpus.py` reads now, that each `owner_password` opens its sample as its owner, that PyPDFForm reads every recorded field, with and without full names, and that extracting a page raises exactly for the recorded pages.
 
+### Checking viewers
+
+To repeat the checks in the [viewer and renderer matrix](viewers.md), run `make viewers` by hand. It needs Poppler's `pdftoppm` and `pdftocairo` on your path and two optional Python packages. After [setup](dev_intro.md#setup), run `make check-zlib` and use the same environment as for tests. These are the package versions used for the published results.
+
+```shell
+uv pip install pypdfium2==5.15.2 PyMuPDF==1.28.2
+make viewers
+```
+
+Keep Python's assertions on. The script prints the engine versions and writes to a new `temp/viewers-*` directory. It leaves the sample PDFs alone. CI doesn't run it.
+
+1. **Check the filled fields.** Each PNG in the top directory shows the same area of the accompanying PDF in five rows at 144 dpi. Compare them with the [filled field results](viewers.md#filled-fields). The suffixes `default`, `need` and `generated` correspond to the three [appearance settings](basic.md#handling-appearance-streams). Look for the displayed dropdown label, the weight and slant of the font, the second line, alignment and comb spacing. Compare `existing` on page 1 with `untouched` on page 2. The script checks that the supplied values survive reopening and that the output passes `assert_valid_appearances`.
+2. **Check printing.** In `visibility`, the labels are part of the page. Look below each label for the field value. Only Poppler's print row showed the words `not on screen`. The script prints a message for any difference between PDFium's screen and print pixels on the whole page. To check Poppler's page placement, run `pdftocairo -pdf korean-default.pdf print.pdf` in the output directory and compare both whole pages with `pdftoppm -r 144`.
+3. **Check [malformed appearances](viewers.md#missing-or-invalid-appearances).** Compare each `input` with the three outputs on page 2. For example, `states-Missing-input.pdf` has no normal appearance for the text field and selects a nonexistent checkbox state. In the default output, expect `test2` and a checked box in every row. Some renderers report errors for the malformed inputs or the invalid font reference in `ko.pdf`.
+4. **Review the corpus.** For each sample, `corpus.txt` lists the one-based pages whose screen pixels changed after `PdfWrapper(source).read()` at 72 dpi in each engine. Review the paired images under `changes/`. An empty list means the pixels matched. Both images can still have the same defect.
+
+The table lists every difference across the 77 pages of the 43 samples on Linux at `a730e652`.
+
+| Renderer | Pages that changed after writing |
+| --- | --- |
+| Poppler | None |
+| PDFium | Page 1 of `sample_template_sejda.pdf` lost a field outline. All three pages of `widget/sample_template_with_cmyk_color.pdf` gained checkbox outlines and page 1 gained a colored field. |
+| MuPDF | Values appeared on page 1 of `dropdown/test_dropdown_one.pdf` and `dropdown/test_dropdown_two.pdf` and on all three pages of `test_fill.pdf`. These inputs have strings where appearance dictionaries belong. |
+
+Record the operating system, engine versions, fonts and any differences when updating the matrix. This run used Liberation, URW Base 35 and Noto CJK with Fontconfig. PDFium used its own default font search. The separate Korean font check supplied the Noto CJK directory through PDFium's `m_pUserFontPaths`. The script leaves that setting alone.
+
 ### Operation sequences
 
 `tests/scenario/test_sequences.py` runs seven walks of eight operations on every corpus sample. The operations are fill, restyle, rename, merge, extract, remove, and reopen, and together the walks have each operation followed by each operation once. Samples with a named hierarchy also run every walk with full names.

@@ -101,13 +101,13 @@ For a PDF viewer to display content in a form field (especially text fields), it
 
 By default, when PyPDFForm fills a text field or dropdown, or changes how one looks, such as its font or alignment, it removes the field's old appearance stream, and the PDF viewer draws the field with its new value. A field is filled when its value is in the data or differs from the one in the PDF. Other fields keep their appearance streams.
 
-PyPDFForm offers two other ways to handle appearance streams.
+Check the [viewer and renderer matrix](viewers.md) for differences in fonts, line breaks, dropdowns and printing. PyPDFForm offers two other ways to handle appearance streams.
 
 === "Library"
     Appearance stream handling options are set with keyword arguments when instantiating `PdfWrapper`.
 
     === "Let the Viewer Generate Appearances"
-        Set `need_appearances=True` to instruct the PDF viewer to generate appearance streams. This is often the best choice when you expect the PDF to be opened in powerful, proprietary software like Adobe Acrobat, which has sophisticated rendering capabilities.
+        Set `need_appearances=True` to instruct the PDF viewer to generate appearance streams. A viewer may also redraw fields you left unchanged.
 
         ```python
         from PyPDFForm import PdfWrapper

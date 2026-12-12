@@ -8,6 +8,7 @@ nav:
   - 'User Guide':
     - install.md
     - basic.md
+    - viewers.md
     - coordinate.md
     - font.md
     - prepare.md

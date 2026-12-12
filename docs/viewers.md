@@ -1,0 +1,62 @@
+# Viewer and renderer matrix
+
+A field can hold the right value and still look blank or show different text. Try the filled PDF in the viewer your readers use. If they print it, check the printout too.
+
+## Tested renderers
+
+These checks ran on Linux with PyPDFForm 7.1.0 on December 12, 2026. The results cover all three [appearance settings](basic.md#handling-appearance-streams) unless stated otherwise.
+
+| Renderer | Screen | Print |
+| --- | --- | --- |
+| Poppler 26.12.0 | Tested with `pdftoppm` | Tested by printing to PDF with `pdftocairo -pdf` and rendering that PDF with `pdftoppm` |
+| PDFium 159.0.8149.0 | Tested with form drawing enabled | Tested with the same form drawing and the `FPDF_PRINTING` flag |
+| MuPDF 1.28.2 | Tested with PyMuPDF | Unverified |
+| Apple CoreGraphics | Unverified on this version. An earlier check with `sips` showed only one line of a multiline field. | Unverified |
+| Adobe Acrobat and Reader | Unverified | Unverified |
+
+**Tested** means the output was rendered and inspected, including the failures below. **Unverified** means the path was not checked on this version. Browser viewers, interactive editing and physical printers are unverified.
+
+## Filled fields
+
+| Sample | Poppler | PDFium | MuPDF |
+| --- | --- | --- | --- |
+| `café naïve` | Both accents | Both accents | Both accents |
+| Liberation Serif Bold Italic | Bold italic | Bold italic | Substituted a plain font unless PyPDFForm generated the appearance |
+| Two lines at automatic font size | Both lines | Both lines | Clipped the second line |
+| Centered and right-aligned text | Correct alignment | Correct alignment | Correct alignment |
+| Six comb cells | One letter per cell | One letter per cell | One letter per cell |
+| Dropdown labeled `Grape` with export value `G` | `Grape` | `Grape` | `G` |
+| New centered field with a blue border and yellow background | Kept both colors and centered the text | Same | Same |
+| Replaced `test` with `new` on page 1, left `test2` on page 2 | Both values correct | Both values correct | Both values correct |
+| Checked boxes on pages 1 and 2 | Lost the border with `need_appearances=True` | Kept the border | Kept the border |
+| `한국` and `홍길동` in `ko.pdf` | Both blank | Both blank until PDFium could find a Korean font | Both visible |
+
+For the registered font, setting `generate_appearance_streams=True` made MuPDF show the bold italic text. This option still leaves the viewer to draw fields with features **unsupported by the built-in generator**. These include multiline and comb layout, center and right alignment, dropdown labels that differ from export values, and characters outside the font's encoding.
+
+The Korean sample has an invalid font reference in its default appearance (`Courier 12 Tf`). Poppler reported a font error. In a separate check, giving PDFium a path to Noto CJK made both values visible on screen and in print mode. Results depend on the form and available fonts.
+
+## Screen and print differences
+
+* Poppler showed the field marked both **NoView** and **Print** only in print. It also shifted the page content slightly when printing `ko.pdf`.
+* PDFium produced identical screen and print images for the appearance cases, including the **NoView** field, which was missing in both.
+* The hidden text and checked box in the visibility sample stayed hidden in every tested path.
+
+## Missing or invalid appearances
+
+These cases use page 2 of `sample_template_filled.pdf`. The text field contains `test2`. The checkbox has a value of `/Yes` throughout. Its appearance dictionary (`/AP`) normally contains drawings for its on and off states under `/N`. The appearance state (`/AS`) selects one.
+
+| Input before PyPDFForm reads it | Poppler | PDFium | MuPDF |
+| --- | --- | --- | --- |
+| Text field with no `/N` in `/AP` | Blank | Blank | `test2` |
+| Checkbox with states and an unknown `/AS` | Check without border | Empty box | Checked box |
+| Checkbox with states and no `/AS` | Empty box | Empty box | Empty box |
+| Checkbox with no `/N` and `/AS /Yes` | Blank | Empty box | Checked box |
+| Checkbox with no `/AP` and `/AS /Yes` | Check without border | Checked box | Checked box |
+| Checkbox with no `/AP` and an unknown `/AS` | Check without border | Empty box | Checked box |
+| Checkbox with neither `/AP` nor `/AS` | Blank | Empty box | Empty box |
+
+After `PdfWrapper(...).read()`, all three renderers showed `test2`. When the checkbox had both states and an unknown `/AS`, all three showed a check. Poppler omitted the border with `need_appearances=True`.
+
+With no `/AS`, the output had no `/AP` and no renderer drew a check. With no `/N` and `/AS /Yes`, the output looked like the row with no `/AP` and `/AS /Yes`. For the three checkboxes already missing `/AP`, each renderer showed the same checkbox state before and after writing.
+
+See [how to repeat the checks](dev_test.md#checking-viewers) for the samples, renderer settings and results for the full corpus.
