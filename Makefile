@@ -28,6 +28,9 @@ compare-pdf-diffs-acrobat:
 compare-widget-diffs:
 	bash ./scripts/diff_widget.sh $(F1) $(F2) $(KEY) $(LV)
 
+viewers:
+	bash ./scripts/viewers.sh
+
 corpus:
 	bash ./scripts/corpus.sh
 
@@ -45,4 +48,4 @@ serve-files:
 
 clean-temp:
 	rm -f ./temp/*.pdf ./temp/*.png
-	rm -rf ./temp/pdf_diffs
+	rm -rf ./temp/pdf_diffs ./temp/viewers-*/
