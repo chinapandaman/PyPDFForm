@@ -164,8 +164,6 @@ Each step changes a model of what the PDF should contain, as the User Guide desc
 
 A step that PyPDFForm rejects, such as renaming with full names, must raise the documented error and leave the PDF as it was. A step with nothing to act on, such as restyling a form without text fields, changes nothing. A failure names the step and the walk.
 
-A known defect is part of the model: `tests/support/sequences.py` expects what the defect does to the output, so the walk still checks every step. `KNOWN_DEFECTS` in `tests/scenario/test_sequences.py` lists the walks in which each defect shows, by issue. A walk fails if it shows other defects than the list says, or if the output no longer shows the defect, as once it is fixed. The fix then removes the defect from both files.
-
 ### Malformed and cyclic PDFs
 
 On Linux, `tests/behavior/field_tree/test_isolated.py` runs selected cases again, each in a fresh Python process. The original tests still run on all platforms and count toward coverage. The extra runs omit coverage tracing because on Python 3.12 tracing imports alone can exhaust the worker's CPU limit. Use this command from the repository root to run just the isolated cases.

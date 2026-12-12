@@ -493,6 +493,13 @@ def test_fill_keeps_checkboxes_not_supplied(template_stream, expected_pdfs):
     assert get_checkbox_field_states(obj.fill({}).read()) == [
         ["/Off", "/Off"],
         ["/Off", "/Off"],
+        "/Off",
+    ]
+
+    # Each widget uses its own on state. The field takes the last widget's.
+    assert get_checkbox_field_states(obj.fill({"check": True}).read()) == [
+        ["/A", "/A"],
+        ["/B", "/B"],
         "/B",
     ]
 

@@ -243,9 +243,9 @@ def update_checkbox_value(annot: DictionaryObject, check: bool = False) -> None:
     (AP), so PDF viewers draw it from its value. It is checked with the
     first name other than `/Off` among its own value and the value of the
     field it belongs to, as `get_widget_field` describes, or else `/Yes`.
-    When the widget has no appearance state for the value it gets, that
-    field is given the value too, since viewers and other libraries read it
-    there.
+    The field gets the same value, since viewers and other libraries read
+    it there. If its widgets have different on states, each keeps its own
+    state and the field gets the last filled widget's state.
 
     Args:
         annot (DictionaryObject): The checkbox annotation dictionary.
@@ -269,7 +269,7 @@ def update_checkbox_value(annot: DictionaryObject, check: bool = False) -> None:
 
     annot[NameObject(AS)] = state
     annot[NameObject(V)] = state
-    if state not in _get_states(annot):
+    if field is not annot:
         field[NameObject(V)] = state
 
 
