@@ -21,14 +21,7 @@ WALKS = [
 
 # the walks, by sample and number, in which a known defect shows, which the
 # checks expect, with its issue
-KNOWN_DEFECTS = {
-    # filling a checkbox leaves its parent field's /V as it was
-    **{("sample_template_sejda.pdf", index): "PPF-2234" for index in (1, 2, 4, 6, 7)},
-    **{
-        ("paragraph/sample_template_sejda_complex.pdf", index): "PPF-2234"
-        for index in (1, 2, 4, 6, 7)
-    },
-}
+KNOWN_DEFECTS = {}
 
 # samples with a walk that takes several seconds
 SLOW = {

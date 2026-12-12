@@ -39,9 +39,6 @@ KINDS = {
 }
 # a key that no sample has, which removal ignores
 MISSING_KEY = "no field has this name"
-# filling a checkbox whose widget has no name writes the widget's /V and
-# leaves its parent field's /V as it was
-STALE_CHECKBOX = "PPF-2234"
 
 
 def _rotate(items, step):
@@ -83,10 +80,6 @@ class Model:
         self.full_names = full_names
         self.pages = [[dict(annot) for annot in page] for page in read["annotations"]]
         self.fields = [dict(field) for field in read["fields"]]
-        for field in self.fields:
-            if field.get("parent_holds_value"):
-                # the parent's /V, which a fill doesn't change (PPF-2234)
-                field["stale"] = field["value"]
         # the output keeps the encryption, as the User Guide's "Open
         # encrypted PDFs" says
         self.encryption = read["encryption"]
@@ -210,11 +203,10 @@ class Model:
 
 
 def _project(field):
-    # what is compared of a field read from a PDF; a known defect keeps the
-    # stale value where the reader finds it
+    # what is compared of a field read from a PDF
     return (
         field["kind"],
-        field["stale"] if "stale" in field else field["value"],
+        field["value"],
         field["pages"],
         field["hidden"],
         field.get("max_length"),
@@ -313,12 +305,6 @@ def check(pdf, model, invariants, owner):
         assert opens_as_owner(stream, owner)
     for invariant in invariants:
         invariant(stream)
-    if any(
-        (field["stale"] or None) != (field["value"] or None)
-        for field in model.fields
-        if "stale" in field
-    ):
-        model.defects.add(STALE_CHECKBOX)
 
 
 def fill(pdf, model, step, sample):

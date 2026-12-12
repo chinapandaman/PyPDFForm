@@ -101,6 +101,20 @@ def test_ppf_627_fill_1(issue_pdf_directory, expect_pdf):
     expect_pdf(obj.read())
 
 
+def test_ppf_2234_checkbox_field_value(sejda_template, assert_widgets_match_output):
+    key = "date_of_this_bill"
+    stream = sejda_template
+    for value, state in ((True, "/Yes"), (False, "/Off")):
+        form = PdfWrapper(stream).fill({key: value})
+        stream = form.read()
+        fields = PdfReader(BytesIO(stream)).get_fields()
+        assert fields is not None
+        field = fields[key]
+        widget = field["/Kids"][0].get_object()
+        assert field["/V"] == widget["/AS"] == state
+        assert_widgets_match_output(form)
+
+
 def test_ppf_2100_refill_inline_widget(issue_pdf_directory, assert_catalog_fields):
     # saved by PyPDFForm before PPF-2100 after checking check_2 and removing
     # test_2: check_2's widget is inline in /Annots, with a copy in /Fields
