@@ -32,8 +32,6 @@ This section covers the basic entry points for PyPDFForm's Python API and CLI, a
         PyPDFForm provides an adapter for different file interaction methods in Python, which allows you to pass your PDF form to `PdfWrapper` as a file path, an open file object, or a `bytes` file stream. File paths can be strings or path objects such as `pathlib.Path`. This file adaptation applies to all PyPDFForm APIs. You can replace file path parameters with file objects or streams throughout the documentation.
 
         A path that does not exist raises an [`InvalidInputError`](#handle-errors), which is also a `FileNotFoundError`. To start without a template, use `PdfWrapper()`.
-
-        A PDF can be encrypted so that anyone can open it, but it doesn't allow printing or copying text, for example. PyPDFForm keeps its encryption, so the PDF it writes has the same owner password and permissions. A PDF that needs a password to open isn't supported.
 === "CLI"
     To see CLI help, run:
 
@@ -71,6 +69,30 @@ This section covers the basic entry points for PyPDFForm's Python API and CLI, a
         ```
 
     In this data, a whole number with a decimal point, such as `1.0`, can be used where an integer is needed. It is read as `1`. The same is true for data given as options, such as `--dropdown_1 1.0` for `fill`. For other integer options, such as `--start` of `create extract`, write `1`.
+
+## Process untrusted files
+
+If your application accepts untrusted PDFs, images, or fonts, **isolate the work before opening any file**. Even constructing a `PdfWrapper` or running a CLI inspection command parses the PDF. Neither the library nor the CLI sets a time or memory limit for the job.
+
+For a service that fills uploaded forms, take these steps for each request.
+
+1. Limit the total upload size as files arrive. Cap the number of concurrent jobs. Choose the file paths yourself, including paths for [signature images](fill.md#fill-signature-field) in the fill data.
+2. Start a fresh, low-privilege worker with access only to its inputs, a private working directory, and the software it needs. Keep application credentials and network access out of the worker.
+3. Limit CPU time, memory, temporary storage, and output size before the worker starts processing. Enforce a page limit inside the worker. Even a small file can take a lot of memory to open.
+4. Set a deadline outside the worker. If the job exceeds its deadline or a resource limit, stop the worker and its child processes. Discard partial output on any failure and clean up the working directory after every job.
+
+Choose limits by measuring the largest jobs you expect to accept. The limits in PyPDFForm's [isolated tests](dev_test.md#malformed-and-cyclic-pdfs) apply only to those test runs.
+
+Treat the output as untrusted too. Filling a form can leave [JavaScript](acro_js.md) in the PDF. See OWASP's [guidance on processing uploaded documents](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Document_and_Media_Rendering_Cheat_Sheet.html) for more on isolation.
+
+## What the tests verify
+
+| Feature | Verification status |
+| --- | --- |
+| Encryption | **Tested** with RC4 and AES on PDFs that open without a password. PyPDFForm keeps the encryption, owner password, and permissions, such as restrictions on printing or copying. A [merge](utils.md#merge-multiple-pdfs) uses the first encrypted input's settings. PDFs that need a password to open are **unsupported**. |
+| Existing digital signatures | **Unverified.** Rewriting a PDF can invalidate a signature. Keep the signed original and use a signature validator on the output. [Filling a signature field](fill.md#fill-signature-field) draws an image. It doesn't digitally sign the PDF. |
+| Accessibility | **Unverified.** Inspect the output's tags and field labels. Test the [reading and tab order](https://www.w3.org/WAI/WCAG21/Techniques/pdf/PDF3) with a screen reader and keyboard. |
+| PDF/A | **Unverified.** Even if the input conforms to PDF/A, validate the output against the required PDF/A profile with a tool such as [veraPDF](https://docs.verapdf.org/validation/). |
 
 ## Handling appearance streams
 
