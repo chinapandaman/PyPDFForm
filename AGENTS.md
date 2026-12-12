@@ -146,12 +146,18 @@ the user to confirm before any other GitHub request.
 Push pull request branches with `git` using the existing local Git
 configuration. Do not add, change, or switch Git credentials.
 
-When asked to review a pull request, post any findings as comments on that
-pull request.
+When asked to review a pull request, submit a single review with `gh api`
+using `POST /repos/{owner}/{repo}/pulls/{number}/reviews`. In the `comments`
+array, include a separate inline comment for each finding tied to specific
+lines in the diff. Put other findings in the review body. If there are no
+findings, say so in the review body.
 
-When addressing pull request review comments, reply directly in each thread
-after pushing the fixes. Mention the commit, what changed, and how you
-verified it. If you kept the original approach, explain why in the thread.
+When addressing pull request review comments, push any fixes before replying.
+Reply to each inline comment in its thread. For feedback in a review body or
+the pull request conversation, reply on the pull request and link to the
+original review or comment. Mention the commit, what changed, and how you
+verified it. If you kept the original approach, explain why in your reply.
+Leave it to the reviewer to resolve each thread.
 
 If `gh` is not installed, or its credential is missing, rejected, or lacks the
 needed permission, stop before any further GitHub step and tell the user what
