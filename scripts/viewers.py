@@ -33,6 +33,7 @@ TEMPLATE = Path(SAMPLES, "sample_template.pdf")
 FILLED = Path(SAMPLES, "sample_template_filled.pdf")
 FONT = Path(ROOT, "font_samples/LiberationSerif-BoldItalic.ttf")
 TEMP = Path(ROOT, "temp")
+PRINT_THRESHOLD = 64
 
 
 def filled_cases(options):
@@ -174,11 +175,14 @@ def mupdf_page(stream, page, scale):
         return doc[page - 1].get_pixmap(dpi=72 * scale).pil_image().convert("RGB")
 
 
-def differs(before, after):
-    return (
-        before.size != after.size
-        or ImageChops.difference(before, after).getbbox() is not None
-    )
+def differs(before, after, *, threshold=None):
+    if before.size != after.size:
+        return True
+    difference = ImageChops.difference(before, after)
+    if threshold is None:
+        return difference.getbbox() is not None
+    # Ignore small antialiasing differences in the print comparison only.
+    return difference.convert("L").getextrema()[1] >= threshold
 
 
 def render(path, stream, page, box):
@@ -201,7 +205,7 @@ def render(path, stream, page, box):
     printed_page = pdfium_page(stream, page, 2, printing=True)
     row(2, "PDFium screen", screen)
     row(3, "PDFium print", printed_page)
-    if differs(screen, printed_page):
+    if differs(screen, printed_page, threshold=PRINT_THRESHOLD):
         print(f"PDFium screen and print differ on {path.name} page {page}")
     row(4, "MuPDF screen", mupdf_page(stream, page, 2))
     sheet.save(path.with_suffix(".png"))

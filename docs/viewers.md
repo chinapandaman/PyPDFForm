@@ -15,7 +15,7 @@ These checks ran on Linux with PyPDFForm 7.1.0 on December 12, 2026. The results
 | Adobe Acrobat and Reader | Unverified | Unverified |
 
 * **Tested** means the output was rendered and inspected. A tested renderer can still display a field incorrectly.
-* **Unsupported** means PyPDFForm's built-in generator leaves that feature to the viewer, even with `generate_appearance_streams=True`.
+* **Unsupported** means PyPDFForm writes no appearance for a field that uses the feature, even with `generate_appearance_streams=True`. The viewer draws the whole field.
 * **Unverified** means the path was not checked on this version. This includes browser viewers, interactive editing and physical printers.
 
 ## Filled fields
@@ -33,7 +33,7 @@ These checks ran on Linux with PyPDFForm 7.1.0 on December 12, 2026. The results
 | Checked boxes on pages 1 and 2 | Lost the border with `need_appearances=True` | Kept the border | Kept the border |
 | `한국` and `홍길동` in `ko.pdf` | Both blank | Both blank until PDFium could find a Korean font | Both visible |
 
-For the registered font, setting `generate_appearance_streams=True` made MuPDF show the bold italic text. Other fields still depend on the viewer.
+With `generate_appearance_streams=True`, MuPDF showed the registered bold italic font in the left-aligned field. Centering the same field left it without an appearance, so MuPDF used a plain font again.
 
 | Feature | Built-in generator |
 | --- | --- |
