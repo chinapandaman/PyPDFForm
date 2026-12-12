@@ -147,17 +147,23 @@ Push pull request branches with `git` using the existing local Git
 configuration. Do not add, change, or switch Git credentials.
 
 When asked to review a pull request, submit a single review with `gh api`
-using `POST /repos/{owner}/{repo}/pulls/{number}/reviews`. In the `comments`
-array, include a separate inline comment for each finding tied to specific
-lines in the diff. Put other findings in the review body. If there are no
-findings, say so in the review body.
+using `POST /repos/{owner}/{repo}/pulls/{number}/reviews`. Include
+`"event": "COMMENT"` in the request to publish the review. Do not approve
+the pull request or request changes. In the `comments` array, include a
+separate inline comment for each finding tied to specific lines in the diff.
+Put other findings in the review body. If there are no findings, say so in
+the review body.
 
 When addressing pull request review comments, push any fixes before replying.
-Reply to each inline comment in its thread. For feedback in a review body or
-the pull request conversation, reply on the pull request and link to the
-original review or comment. Mention the commit, what changed, and how you
-verified it. If you kept the original approach, explain why in your reply.
-Leave it to the reviewer to resolve each thread.
+Reply to each inline comment in its thread with `gh api` using
+`POST /repos/{owner}/{repo}/pulls/{number}/comments/{comment_id}/replies`.
+Set `{comment_id}` to the ID of the first comment in the thread. For feedback
+in a review body or the pull request conversation, reply on the pull request
+and link to the original review or comment.
+
+In each reply, mention the commit, what changed, and how you verified it.
+If you kept the original approach, explain why. Leave it to the reviewer to
+resolve each thread.
 
 If `gh` is not installed, or its credential is missing, rejected, or lacks the
 needed permission, stop before any further GitHub step and tell the user what
