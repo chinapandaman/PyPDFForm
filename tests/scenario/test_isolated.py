@@ -40,13 +40,18 @@ import pytest
 )
 def test_isolated(case, tmp_path):
     passed = tmp_path / "passed"
+    # The original case already runs under coverage. On Python 3.12, tracing
+    # pypdf's glyph table import alone can exhaust the worker's CPU limit.
+    env = {**os.environ, "PYTEST_ADDOPTS": "", "PYTEST_PLUGINS": ""}
+    env.pop("COVERAGE_PROCESS_CONFIG", None)
+    env.pop("COVERAGE_PROCESS_START", None)
     # Keep worker output in a size-limited file, including on a timeout.
     with (tmp_path / "worker.log").open("w+b") as log:
         try:
             subprocess.run(
                 [sys.executable, "-m", "tests.support.isolated", case, str(passed)],
                 cwd=Path(__file__).resolve().parents[2],
-                env={**os.environ, "PYTEST_ADDOPTS": "", "PYTEST_PLUGINS": ""},
+                env=env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 timeout=30,

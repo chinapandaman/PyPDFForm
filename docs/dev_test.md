@@ -136,7 +136,7 @@ A known defect is part of the model: `tests/support/sequences.py` expects what t
 
 ### Malformed and cyclic PDFs
 
-On Linux, `tests/scenario/test_isolated.py` runs six existing cases again, each in a fresh Python process. The original tests still run on all platforms. Use this command from the repository root to run just the isolated cases.
+On Linux, `tests/scenario/test_isolated.py` runs six existing cases again, each in a fresh Python process. The original tests still run on all platforms and count toward coverage. The extra runs omit coverage tracing because on Python 3.12 tracing imports alone can exhaust the worker's CPU limit. Use this command from the repository root to run just the isolated cases.
 
 ```shell
 python -m pytest -v tests/scenario/test_isolated.py
