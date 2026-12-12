@@ -234,6 +234,12 @@ def assert_widgets_match_output(pdf):
     # same as those of its reopened output
     stream = pdf.read()
     reopened = PdfWrapper(stream, use_full_widget_name=pdf.use_full_widget_name)
+    assert_widgets_match(pdf, reopened)
+
+
+def assert_widgets_match(pdf, reopened):
+    # the wrapper's fields, values, and properties read from the PDF are the
+    # same as those of another wrapper, such as one of its reopened output
     assert list(pdf.widgets) == list(reopened.widgets)
     for name, widget in pdf.widgets.items():
         other = reopened.widgets[name]

@@ -1,0 +1,1233 @@
+{
+  "sources": {
+    "maintainer": "Made by the maintainer, in Microsoft Word or with the PDF tool that its producer names. The maintainer confirmed in PPF-2163 that they may be redistributed.",
+    "us-federal": "Forms of the U.S. Department of State. Works of the U.S. federal government are in the public domain in the United States, under 17 U.S.C. 105.",
+    "synthetic": "Built by scripts/corpus.py with pikepdf. Run `make corpus` to rebuild them."
+  },
+  "samples": [
+    {
+      "path": "corpus/deep_hierarchy.pdf",
+      "source": "synthetic",
+      "features": ["checkbox", "field on several pages", "field with several widgets", "filled value", "maximum length", "named hierarchy", "several fonts", "text"],
+      "read": {
+        "version": "1.3",
+        "encryption": null,
+        "producer": "PyPDFForm corpus generator (pikepdf)",
+        "pages": 2,
+        "fields": [
+          {"name": "applicant.address.street.line1", "key": "line1", "kind": "text", "pages": [0], "hidden": [false], "value": "1 Main St", "max_length": null, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 10.0, "font_color": [0.0, 0.0, 1.0]},
+          {"name": "applicant.address.street.line2", "key": "line2", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 10.0, "font_color": [0.0, 0.0, 1.0]},
+          {"name": "applicant.name.first", "key": "first", "kind": "text", "pages": [0], "hidden": [false], "value": "Ada", "max_length": null, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 10.0, "font_color": [0.0, 0.0, 1.0]},
+          {"name": "applicant.name.last", "key": "last", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 10.0, "font_color": [0.0, 0.0, 1.0]},
+          {"name": "consent.agree", "key": "agree", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "applicant.signed_on", "key": "signed_on", "kind": "text", "pages": [0, 1], "hidden": [false, false], "value": "2026-12-11", "max_length": null, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 10.0, "font_color": [0.0, 0.0, 1.0]},
+          {"name": "office.code", "key": "code", "kind": "text", "pages": [1], "hidden": [false], "value": "AB12", "max_length": 4, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "corpus/encrypted.pdf",
+      "source": "synthetic",
+      "owner_password": "owner",
+      "features": ["checkbox", "dropdown", "encrypted", "filled value", "text"],
+      "read": {
+        "version": "1.7",
+        "encryption": {"V": 5, "R": 6, "P": -1028, "bits": 256, "stream_method": "aesv3", "string_method": "aesv3"},
+        "producer": "PyPDFForm corpus generator (pikepdf)",
+        "pages": 1,
+        "fields": [
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "fruit", "key": "fruit", "kind": "dropdown", "pages": [0], "hidden": [false], "value": 1, "options": 3},
+          {"name": "name", "key": "name", "kind": "text", "pages": [0], "hidden": [false], "value": "Encrypted", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "corpus/hidden_fields.pdf",
+      "source": "synthetic",
+      "features": ["checkbox", "field without a widget", "filled value", "hidden field", "text"],
+      "read": {
+        "version": "1.3",
+        "encryption": null,
+        "producer": "PyPDFForm corpus generator (pikepdf)",
+        "pages": 1,
+        "fields": [
+          {"name": "hidden_check", "key": "hidden_check", "kind": "checkbox", "pages": [0], "hidden": [true], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "hidden_text", "key": "hidden_text", "kind": "text", "pages": [0], "hidden": [true], "value": "secret", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "no_view", "key": "no_view", "kind": "text", "pages": [0], "hidden": [false], "value": "not on screen", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "shown_check", "key": "shown_check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "visible", "key": "visible", "kind": "text", "pages": [0], "hidden": [false], "value": "shown", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": ["catalog_only"], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "corpus/mixed_annotations.pdf",
+      "source": "synthetic",
+      "features": ["FreeText annotation", "Ink annotation", "Link annotation", "Popup annotation", "Square annotation", "Text annotation", "checkbox", "filled value", "text"],
+      "read": {
+        "version": "1.3",
+        "encryption": null,
+        "producer": "PyPDFForm corpus generator (pikepdf)",
+        "pages": 2,
+        "fields": [
+          {"name": "reviewed", "key": "reviewed", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "subject", "key": "subject", "kind": "text", "pages": [0], "hidden": [false], "value": "Review", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "page_two", "key": "page_two", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [
+            {"subtype": "/Text", "rect": [400.0, 650.0, 420.0, 670.0], "contents": "A note", "action": null, "uri": null, "destination_page": null},
+            {"subtype": "/Popup", "rect": [420.0, 560.0, 560.0, 660.0], "contents": null, "action": null, "uri": null, "destination_page": null},
+            {"subtype": "/FreeText", "rect": [300.0, 500.0, 500.0, 530.0], "contents": "Free text", "action": null, "uri": null, "destination_page": null},
+            {"subtype": "/Square", "rect": [300.0, 400.0, 400.0, 450.0], "contents": "A square", "action": null, "uri": null, "destination_page": null},
+            {"subtype": "/Link", "rect": [72.0, 300.0, 200.0, 320.0], "contents": null, "action": "/URI", "uri": "https://example.com/", "destination_page": null},
+            {"subtype": "/Link", "rect": [72.0, 250.0, 200.0, 270.0], "contents": null, "action": null, "uri": null, "destination_page": 1}
+          ],
+          [
+            {"subtype": "/Ink", "rect": [300.0, 300.0, 400.0, 400.0], "contents": null, "action": null, "uri": null, "destination_page": null},
+            {"subtype": "/Link", "rect": [72.0, 250.0, 200.0, 270.0], "contents": null, "action": "/GoTo", "uri": null, "destination_page": 0}
+          ]
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "corpus/shared_names.pdf",
+      "source": "synthetic",
+      "features": ["field on several pages", "field with several widgets", "filled value", "named hierarchy", "radio", "shared short name", "text"],
+      "read": {
+        "version": "1.3",
+        "encryption": null,
+        "producer": "PyPDFForm corpus generator (pikepdf)",
+        "pages": 2,
+        "fields": [
+          {"name": "buyer.date", "key": "date", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "buyer.name", "key": "name", "kind": "text", "pages": [0], "hidden": [false], "value": "Ana", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "seller.name", "key": "name", "kind": "text", "pages": [0], "hidden": [false], "value": "Bo", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "size", "key": "size", "kind": "radio", "pages": [0, 0], "hidden": [false, false], "value": null, "on": [false, false]},
+          {"name": "choice", "key": "choice", "kind": "radio", "pages": [0, 0, 1], "hidden": [false, false, false], "value": 1, "on": [false, true, false]},
+          {"name": "total", "key": "total", "kind": "text", "pages": [0, 1], "hidden": [false, false], "value": "10", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "seller.date", "key": "date", "kind": "text", "pages": [1], "hidden": [false], "value": "2026-01-02", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "dropdown/dropdown_alignment.pdf",
+      "source": "maintainer",
+      "features": ["dropdown"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "dropdown_center", "key": "dropdown_center", "kind": "dropdown", "pages": [0], "hidden": [false], "value": null, "options": 4},
+          {"name": "dropdown_left", "key": "dropdown_left", "kind": "dropdown", "pages": [0], "hidden": [false], "value": null, "options": 4},
+          {"name": "dropdown_right", "key": "dropdown_right", "kind": "dropdown", "pages": [0], "hidden": [false], "value": null, "options": 4}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "dropdown/dropdown_alignment_sejda.pdf",
+      "source": "maintainer",
+      "features": ["dropdown", "filled value"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "3.0.0.M8 (5.0.0.M6)",
+        "pages": 1,
+        "fields": [
+          {"name": "dropdown_center", "key": "dropdown_center", "kind": "dropdown", "pages": [0], "hidden": [false], "value": 0, "options": 3},
+          {"name": "dropdown_left", "key": "dropdown_left", "kind": "dropdown", "pages": [0], "hidden": [false], "value": 0, "options": 3},
+          {"name": "dropdown_right", "key": "dropdown_right", "kind": "dropdown", "pages": [0], "hidden": [false], "value": 0, "options": 3}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "dropdown/sample_template_with_dropdown.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "dropdown", "field with several widgets", "radio", "text"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "dropdown_1", "key": "dropdown_1", "kind": "dropdown", "pages": [0], "hidden": [false], "value": null, "options": 4},
+          {"name": "test_1", "key": "test_1", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "radio_1", "key": "radio_1", "kind": "radio", "pages": [0, 0, 0], "hidden": [false, false, false], "value": null, "on": [false, false, false]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "dropdown/test_dropdown_one.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "dropdown", "field with several widgets", "filled value", "radio", "text"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "pypdf",
+        "pages": 1,
+        "fields": [
+          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "dropdown_1", "key": "dropdown_1", "kind": "dropdown", "pages": [0], "hidden": [false], "value": 0, "options": 4},
+          {"name": "test_1", "key": "test_1", "kind": "text", "pages": [0], "hidden": [false], "value": "test_1", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [0], "hidden": [false], "value": "test_2", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [0], "hidden": [false], "value": "test_3", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "radio_1", "key": "radio_1", "kind": "radio", "pages": [0, 0, 0], "hidden": [false, false, false], "value": 1, "on": [false, true, false]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "dropdown/test_dropdown_two.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "dropdown", "field with several widgets", "filled value", "radio", "text"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "pypdf",
+        "pages": 1,
+        "fields": [
+          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "dropdown_1", "key": "dropdown_1", "kind": "dropdown", "pages": [0], "hidden": [false], "value": 1, "options": 4},
+          {"name": "test_1", "key": "test_1", "kind": "text", "pages": [0], "hidden": [false], "value": "test_1", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [0], "hidden": [false], "value": "test_2", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [0], "hidden": [false], "value": "test_3", "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "radio_1", "key": "radio_1", "kind": "radio", "pages": [0, 0, 0], "hidden": [false, false, false], "value": 1, "on": [false, true, false]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "multi_language/ko/ko.pdf",
+      "source": "maintainer",
+      "features": ["filled value", "maximum length", "text"],
+      "read": {
+        "version": "1.4",
+        "encryption": null,
+        "producer": "pypdf",
+        "pages": 1,
+        "fields": [
+          {"name": "상호", "key": "상호", "kind": "text", "pages": [0], "hidden": [false], "value": "", "max_length": 5, "has_da": true, "font": null, "base_font": null, "font_size": null, "font_color": [0.1, 0.1, 0.1]},
+          {"name": "성명", "key": "성명", "kind": "text", "pages": [0], "hidden": [false], "value": "", "max_length": 5, "has_da": true, "font": null, "base_font": null, "font_size": null, "font_color": [0.1, 0.1, 0.1]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 2},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "multi_language/zh_cn/zh_cn.pdf",
+      "source": "maintainer",
+      "features": ["FreeText annotation", "Link annotation", "maximum length", "several fonts", "text"],
+      "read": {
+        "version": "1.6",
+        "encryption": null,
+        "producer": "Microsoft® Word 2013",
+        "pages": 2,
+        "fields": [
+          {"name": "基金账户", "key": "基金账户", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 40, "has_da": true, "font": "AdobeSongStd-Light", "base_font": "AdobeSongStd-Light", "font_size": 12.0, "font_color": [0.0]},
+          {"name": "投资者名称", "key": "投资者名称", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 40, "has_da": true, "font": "MicrosoftYaHei", "base_font": "MicrosoftYaHei", "font_size": 12.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [
+            {"subtype": "/FreeText", "rect": [462.08, 120.27, 478.73, 133.53], "contents": "2020", "action": null, "uri": null, "destination_page": null},
+            {"subtype": "/FreeText", "rect": [506.74, 121.01, 521.14, 134.27], "contents": "9", "action": null, "uri": null, "destination_page": null},
+            {"subtype": "/FreeText", "rect": [534.42, 122.12, 548.82, 135.38], "contents": "25", "action": null, "uri": null, "destination_page": null}
+          ],
+          [
+            {"subtype": "/Link", "rect": [115.6, 70.27, 230.35, 85.87], "contents": null, "action": "/URI", "uri": "mailto:gfzxzx@gffunds.com.cn", "destination_page": null}
+          ]
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "paragraph/sample_template_paragraph_complex.pdf",
+      "source": "maintainer",
+      "features": ["text"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "paragraph_font_auto_center", "key": "paragraph_font_auto_center", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "paragraph_font_auto_left", "key": "paragraph_font_auto_left", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "paragraph_font_auto_right", "key": "paragraph_font_auto_right", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "paragraph_font_ten_center", "key": "paragraph_font_ten_center", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "paragraph_font_ten_left", "key": "paragraph_font_ten_left", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "paragraph_font_ten_right", "key": "paragraph_font_ten_right", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "paragraph/sample_template_sejda_complex.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "dropdown", "field with several widgets", "filled value", "radio", "text"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "3.0.1 (5.0.0)",
+        "pages": 3,
+        "fields": [
+          {"name": "checkbox", "key": "checkbox", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": true, "on": [false]},
+          {"name": "text__font_auto_left", "key": "text__font_auto_left", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "text_font_auto_center", "key": "text_font_auto_center", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "text_font_auto_right", "key": "text_font_auto_right", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "text_font_ten_center", "key": "text_font_ten_center", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "text_font_ten_left", "key": "text_font_ten_left", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "text_font_ten_right", "key": "text_font_ten_right", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "radio", "key": "radio", "kind": "radio", "pages": [0, 0], "hidden": [false, false], "value": null, "on": [false, false]},
+          {"name": "paragraph_font_auto_center", "key": "paragraph_font_auto_center", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.71, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "paragraph_font_auto_left", "key": "paragraph_font_auto_left", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.71, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "paragraph_font_auto_right", "key": "paragraph_font_auto_right", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.71, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "paragraph_font_ten_center", "key": "paragraph_font_ten_center", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "paragraph_font_ten_left", "key": "paragraph_font_ten_left", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "paragraph_font_ten_right", "key": "paragraph_font_ten_right", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "dropdown_font_auto_center", "key": "dropdown_font_auto_center", "kind": "dropdown", "pages": [2], "hidden": [false], "value": 0, "options": 3},
+          {"name": "dropdown_font_auto_left", "key": "dropdown_font_auto_left", "kind": "dropdown", "pages": [2], "hidden": [false], "value": 0, "options": 3},
+          {"name": "dropdown_font_auto_right", "key": "dropdown_font_auto_right", "kind": "dropdown", "pages": [2], "hidden": [false], "value": 0, "options": 3},
+          {"name": "dropdown_font_ten_center", "key": "dropdown_font_ten_center", "kind": "dropdown", "pages": [2], "hidden": [false], "value": 0, "options": 3},
+          {"name": "dropdown_font_ten_left", "key": "dropdown_font_ten_left", "kind": "dropdown", "pages": [2], "hidden": [false], "value": 0, "options": 3},
+          {"name": "dropdown_font_ten_right", "key": "dropdown_font_ten_right", "kind": "dropdown", "pages": [2], "hidden": [false], "value": 0, "options": 3}
+        ],
+        "annotations": [
+          [],
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "paragraph/sample_template_with_paragraph_max_length.pdf",
+      "source": "maintainer",
+      "features": ["maximum length", "text"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "paragraph", "key": "paragraph", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 30, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 14.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "text"],
+      "read": {
+        "version": "1.7",
+        "encryption": null,
+        "producer": "Microsoft® Word for Office 365",
+        "pages": 3,
+        "fields": [
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [],
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_filled.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "filled value", "text"],
+      "read": {
+        "version": "1.7",
+        "encryption": null,
+        "producer": "Microsoft® Word for Office 365",
+        "pages": 3,
+        "fields": [
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": "test", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": "test2", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": "test3", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [],
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_sejda.pdf",
+      "source": "maintainer",
+      "features": ["Link annotation", "checkbox", "field with several widgets", "field without a widget", "radio", "text"],
+      "read": {
+        "version": "1.7",
+        "encryption": null,
+        "producer": "2.2.15 (4.2.4)",
+        "pages": 2,
+        "fields": [
+          {"name": "at_future_date", "key": "at_future_date", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": true, "on": [false]},
+          {"name": "buyer_address", "key": "buyer_address", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "buyer_name", "key": "buyer_name", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "caliber", "key": "caliber", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "date", "key": "date", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "date_of_this_bill", "key": "date_of_this_bill", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": true, "on": [false]},
+          {"name": "exchange_for", "key": "exchange_for", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "future_date", "key": "future_date", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "future_year", "key": "future_year", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "make", "key": "make", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "model", "key": "model", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "other", "key": "other", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": true, "on": [false]},
+          {"name": "other_reason", "key": "other_reason", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "payment_amount", "key": "payment_amount", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "seller_address", "key": "seller_address", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "seller_name", "key": "seller_name", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "serial_number", "key": "serial_number", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "year", "key": "year", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "purchase_option", "key": "purchase_option", "kind": "radio", "pages": [0, 0, 0], "hidden": [false, false, false], "value": null, "on": [false, false, false]},
+          {"name": "buyer_dl_number", "key": "buyer_dl_number", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "buyer_dl_state", "key": "buyer_dl_state", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "buyer_name_printed", "key": "buyer_name_printed", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "buyer_signed_date", "key": "buyer_signed_date", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "seller_dl_number", "key": "seller_dl_number", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "seller_dl_state", "key": "seller_dl_state", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "seller_name_printed", "key": "seller_name_printed", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]},
+          {"name": "seller_signed_date", "key": "seller_signed_date", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0, 0.0, 0.0]}
+        ],
+        "annotations": [
+          [
+            {"subtype": "/Link", "rect": [405.0, 752.25, 612.0, 791.75], "contents": "", "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ],
+          [
+            {"subtype": "/Link", "rect": [405.0, 752.25, 612.0, 791.75], "contents": "", "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ]
+        ],
+        "catalog": {"without_widgets": ["20", "20_2", "At a future date no later than", "Buyer is receiving the Firearm as a Gift", "Buyers Name", "Caliber", "Date", "Date_2", "Date_3", "Drivers License Number", "Drivers License Number_2", "Make", "Other", "Print Name", "Print Name_2", "Seller accepts cash payment in the amount of", "Seller accepts trade for the Firearm in exchange for", "Sellers Name", "Serial Number SN", "State", "State_2", "The date of this bill of sale", "TypeModel", "to", "undefined", "undefined_2", "undefined_3", "undefined_4", "undefined_5"], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_with_comb_text_field.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "field with several widgets", "maximum length", "radio", "text"],
+      "read": {
+        "version": "1.6",
+        "encryption": null,
+        "producer": "Adobe Acrobat Pro DC 15.6.30527",
+        "pages": 1,
+        "fields": [
+          {"name": "Awesomeness", "key": "Awesomeness", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "FirstName", "key": "FirstName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
+          {"name": "LastName", "key": "LastName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 7, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "MiddleName", "key": "MiddleName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
+          {"name": "Gender", "key": "Gender", "kind": "radio", "pages": [0, 0], "hidden": [false, false], "value": null, "on": [false, false]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_with_comb_text_field_right_aligned.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "field with several widgets", "maximum length", "radio", "text"],
+      "read": {
+        "version": "1.6",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "Awesomeness", "key": "Awesomeness", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "FirstName", "key": "FirstName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
+          {"name": "LastName", "key": "LastName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 7, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "MiddleName", "key": "MiddleName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
+          {"name": "Gender", "key": "Gender", "kind": "radio", "pages": [0, 0], "hidden": [false, false], "value": null, "on": [false, false]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_with_complex_fonts.pdf",
+      "source": "maintainer",
+      "features": ["several fonts", "text"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "Courier", "key": "Courier", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Courier-Bold", "key": "Courier-Bold", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "CoBo", "base_font": "Courier-Bold", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Courier-BoldOblique", "key": "Courier-BoldOblique", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "CoBO", "base_font": "Courier-BoldOblique", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Courier-Oblique", "key": "Courier-Oblique", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "CoOb", "base_font": "Courier-Oblique", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Helvetica", "key": "Helvetica", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Helvetica-Bold", "key": "Helvetica-Bold", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "HeBo", "base_font": "Helvetica-Bold", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Helvetica-BoldOblique", "key": "Helvetica-BoldOblique", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "HeBO", "base_font": "Helvetica-BoldOblique", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Helvetica-Oblique", "key": "Helvetica-Oblique", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "HeOb", "base_font": "Helvetica-Oblique", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Times-Bold", "key": "Times-Bold", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "TiBo", "base_font": "Times-Bold", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Times-BoldItalic", "key": "Times-BoldItalic", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "TiBI", "base_font": "Times-BoldItalic", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Times-Italic", "key": "Times-Italic", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "TiIt", "base_font": "Times-Italic", "font_size": 13.0, "font_color": [0.0]},
+          {"name": "Times-Roman", "key": "Times-Roman", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "TiRo", "base_font": "Times-Roman", "font_size": 13.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_with_font_colors.pdf",
+      "source": "maintainer",
+      "features": ["text"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "blue_16", "key": "blue_16", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 16.0, "font_color": [0.0, 0.0, 1.0]},
+          {"name": "green_14", "key": "green_14", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 14.0, "font_color": [0.0, 1.0, 0.0]},
+          {"name": "mixed_auto", "key": "mixed_auto", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.52941, 0.43137, 0.35294]},
+          {"name": "red_12", "key": "red_12", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [1.0, 0.0, 0.0]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_with_full_key.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "maximum length", "named hierarchy", "several fonts", "signature", "text"],
+      "read": {
+        "version": "1.6",
+        "encryption": null,
+        "producer": "Adobe PDF Library 17.0",
+        "pages": 5,
+        "fields": [
+          {"name": "Classe énergétique", "key": "Classe énergétique", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Code postal", "key": "Code postal", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 5, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Date de réalisation de laudit énergétique Année", "key": "Date de réalisation de laudit énergétique Année", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 4, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Date de réalisation de laudit énergétique Jour", "key": "Date de réalisation de laudit énergétique Jour", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Date de réalisation de laudit énergétique Mois", "key": "Date de réalisation de laudit énergétique Mois", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Emissions annuelles", "key": "Emissions annuelles", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Energie finale", "key": "Energie finale", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Energie primaire", "key": "Energie primaire", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Identifiant", "key": "Identifiant", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "N SIRET", "key": "N SIRET", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 14, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Nom Prénom", "key": "Nom Prénom", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Raison sociale", "key": "Raison sociale", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Surface", "key": "Surface", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Ville", "key": "Ville", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Voie", "key": "Voie", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "cout HT", "key": "cout HT", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "cout TTC", "key": "cout TTC", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "n°", "key": "n°", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Classe énergétique P2", "key": "Classe énergétique P2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "Coût des travaux en HT TTC Row 2", "key": "Coût des travaux en HT TTC Row 2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Coût des travaux en HT TTC Row 3", "key": "Coût des travaux en HT TTC Row 3", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Coût des travaux en HT TTC Row1", "key": "Coût des travaux en HT TTC Row1", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Description des postes de travaux éligibles Row 2", "key": "Description des postes de travaux éligibles Row 2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Description des postes de travaux éligibles Row 3", "key": "Description des postes de travaux éligibles Row 3", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Description des postes de travaux éligibles Row 4", "key": "Description des postes de travaux éligibles Row 4", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Emissions annuelles p2", "key": "Emissions annuelles p2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "Energie finale p2", "key": "Energie finale p2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "Energie primaire p2", "key": "Energie primaire p2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "Gain de 2 classes.0", "key": "0", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "Gain de 3 classes1", "key": "Gain de 3 classes1", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "Gain de 4 classes", "key": "Gain de 4 classes", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "référence", "key": "référence", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "surface p2", "key": "surface p2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "Coût des travaux en HT TTC 55", "key": "Coût des travaux en HT TTC 55", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Coût des travaux en HT TTC 56", "key": "Coût des travaux en HT TTC 56", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Coût des travaux en HT TTC Row 6", "key": "Coût des travaux en HT TTC Row 6", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Coût des travaux en HT TTC Row 7", "key": "Coût des travaux en HT TTC Row 7", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Description des postes de travaux éligibles Row 5", "key": "Description des postes de travaux éligibles Row 5", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Description des postes de travaux éligibles Row 6", "key": "Description des postes de travaux éligibles Row 6", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Description des postes de travaux éligibles Row 7", "key": "Description des postes de travaux éligibles Row 7", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Description des postes de travaux éligibles Row 8", "key": "Description des postes de travaux éligibles Row 8", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Motifs Row 1", "key": "Motifs Row 1", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Motifs Row 2", "key": "Motifs Row 2", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Motifs Row 3", "key": "Motifs Row 3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Paroi opaque ou vitrée concernée Row 1", "key": "Paroi opaque ou vitrée concernée Row 1", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Paroi opaque ou vitrée concernée Row 2", "key": "Paroi opaque ou vitrée concernée Row 2", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Paroi opaque ou vitrée concernée Row 3", "key": "Paroi opaque ou vitrée concernée Row 3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Date année", "key": "Date année", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 4, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Date année (accompagnateur)", "key": "Date année (accompagnateur)", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 4, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Date mois", "key": "Date mois", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Date mois (accompagnateur)", "key": "Date mois (accompagnateur)", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Fait à", "key": "Fait à", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "Fait à (accompagnateur)", "key": "Fait à (accompagnateur)", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "N SIRET P5", "key": "N SIRET P5", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 14, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Nom Prénom Accompagnateur", "key": "Nom Prénom Accompagnateur", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "Nom Prénom P5", "key": "Nom Prénom P5", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "Raison sociale p5", "key": "Raison sociale p5", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "Signature17", "key": "Signature17", "kind": "signature", "pages": [4], "hidden": [false], "value": null},
+          {"name": "Signature19", "key": "Signature19", "kind": "signature", "pages": [4], "hidden": [false], "value": null},
+          {"name": "date jour", "key": "date jour", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "date jour (accompagnateur)", "key": "date jour (accompagnateur)", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Cour", "base_font": "Courier", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_with_image_field.pdf",
+      "source": "maintainer",
+      "features": ["Link annotation", "checkbox", "image", "text"],
+      "read": {
+        "version": "1.7",
+        "encryption": null,
+        "producer": "Microsoft® Word for Office 365",
+        "pages": 3,
+        "fields": [
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "image_1", "key": "image_1", "kind": "image", "pages": [0], "hidden": [false], "value": null},
+          {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [
+            {"subtype": "/Link", "rect": [555.0, 745.11, 611.89, 754.0], "contents": null, "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ],
+          [
+            {"subtype": "/Link", "rect": [555.0, 745.11, 611.89, 754.0], "contents": null, "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ],
+          [
+            {"subtype": "/Link", "rect": [555.0, 745.11, 611.89, 754.0], "contents": null, "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ]
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_with_max_length_text_field.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "field with several widgets", "maximum length", "radio", "text"],
+      "read": {
+        "version": "1.6",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "Awesomeness", "key": "Awesomeness", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "FirstName", "key": "FirstName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "FTsahUfzQJ", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
+          {"name": "LastName", "key": "LastName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 8, "has_da": true, "font": "FTsahUfzQJ", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "MiddleName", "key": "MiddleName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "FTsahUfzQJ", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
+          {"name": "Gender", "key": "Gender", "kind": "radio", "pages": [0, 0], "hidden": [false, false], "value": null, "on": [false, false]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_with_radio_button.pdf",
+      "source": "maintainer",
+      "features": ["Link annotation", "checkbox", "field with several widgets", "radio", "text"],
+      "read": {
+        "version": "1.7",
+        "encryption": null,
+        "producer": "Microsoft® Word for Office 365",
+        "pages": 3,
+        "fields": [
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "radio_1", "key": "radio_1", "kind": "radio", "pages": [0, 0], "hidden": [false, false], "value": null, "on": [false, false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "radio_2", "key": "radio_2", "kind": "radio", "pages": [1, 1], "hidden": [false, false], "value": null, "on": [false, false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "radio_3", "key": "radio_3", "kind": "radio", "pages": [2, 2, 2], "hidden": [false, false, false], "value": null, "on": [false, false, false]}
+        ],
+        "annotations": [
+          [
+            {"subtype": "/Link", "rect": [405.0, 752.25, 612.0, 791.75], "contents": "", "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ],
+          [
+            {"subtype": "/Link", "rect": [405.0, 752.25, 612.0, 791.75], "contents": "", "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ],
+          [
+            {"subtype": "/Link", "rect": [405.0, 752.25, 612.0, 791.75], "contents": "", "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ]
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "sample_template_with_right_aligned_text_field.pdf",
+      "source": "maintainer",
+      "features": ["text"],
+      "read": {
+        "version": "1.6",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "advisorname", "key": "advisorname", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "fulladdress", "key": "fulladdress", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]},
+          {"name": "name", "key": "name", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 10.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/existed/DS82.pdf",
+      "source": "us-federal",
+      "features": ["maximum length", "text"],
+      "read": {
+        "version": "1.6",
+        "encryption": null,
+        "producer": "Creo Normalizer JTP",
+        "pages": 1,
+        "fields": [
+          {"name": "LastName", "key": "LastName", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": 21, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/existed/ds11_pdf.pdf",
+      "source": "us-federal",
+      "features": ["button", "checkbox", "field with several widgets", "maximum length", "named hierarchy", "radio", "text"],
+      "read": {
+        "version": "1.6",
+        "encryption": null,
+        "producer": "Creo Normalizer JTP",
+        "pages": 6,
+        "fields": [
+          {"name": "Address Line 2", "key": "Address Line 2", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 36, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Address CIty", "key": "Applicant Address CIty", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 15, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Address Country", "key": "Applicant Address Country", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 11, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Address State", "key": "Applicant Address State", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Address Street", "key": "Applicant Address Street", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 36, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Address Zip Code", "key": "Applicant Address Zip Code", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 6, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Changing Gender", "key": "Applicant Changing Gender", "kind": "checkbox", "pages": [4], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "Applicant DOB D", "key": "Applicant DOB D", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant DOB M", "key": "Applicant DOB M", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant DOB Y", "key": "Applicant DOB Y", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 4, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Email", "key": "Applicant Email", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Applicant First Name", "key": "Applicant First Name", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 17, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Last Name", "key": "Applicant Last Name", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 21, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Middle Name", "key": "Applicant Middle Name", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 16, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Phone 1", "key": "Applicant Phone 1", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 3, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Phone 2", "key": "Applicant Phone 2", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 3, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Phone 3", "key": "Applicant Phone 3", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 4, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant Place of Birth", "key": "Applicant Place of Birth", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 18, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant SSN 1", "key": "Applicant SSN 1", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 3, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant SSN 2", "key": "Applicant SSN 2", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Applicant SSN 3", "key": "Applicant SSN 3", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 4, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "List all other name you have used", "key": "List all other name you have used", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 17, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "List all other names you have used", "key": "List all other names you have used", "kind": "text", "pages": [4], "hidden": [false], "value": null, "max_length": 17, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Regular or Large Book", "key": "Regular or Large Book", "kind": "radio", "pages": [4, 4], "hidden": [false, false], "value": null, "on": [false, false]},
+          {"name": "Gender", "key": "Gender", "kind": "radio", "pages": [4, 4, 4], "hidden": [false, false, false], "value": null, "on": [false, false, false]},
+          {"name": "Selection", "key": "Selection", "kind": "radio", "pages": [4, 4, 4], "hidden": [false, false, false], "value": null, "on": [false, false, false]},
+          {"name": "Applicant Additional Contact Phone Numbers", "key": "Applicant Additional Contact Phone Numbers", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Applicant DOB 2", "key": "Applicant DOB 2", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Clear", "key": "Clear", "kind": "button", "pages": [5], "hidden": [false], "value": null},
+          {"name": "Countries to be visited", "key": "Countries to be visited", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Current Spouse Date of Birth", "key": "Current Spouse Date of Birth", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Current Spouse Place of Birth", "key": "Current Spouse Place of Birth", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Date of Marriage (mm/dd/yyyy)", "key": "Date of Marriage (mm/dd/yyyy)", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Divorced No", "key": "Divorced No", "kind": "checkbox", "pages": [5], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "Divorced Yes", "key": "Divorced Yes", "kind": "checkbox", "pages": [5], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "Emergency Contact Address", "key": "Emergency Contact Address", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Emergency Contact Apartment/Unit", "key": "Emergency Contact Apartment/Unit", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Emergency Contact City", "key": "Emergency Contact City", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Emergency Contact Name", "key": "Emergency Contact Name", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Emergency Contact Phone", "key": "Emergency Contact Phone", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Emergency Contact State", "key": "Emergency Contact State", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Emergency Contact Zip Code", "key": "Emergency Contact Zip Code", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Employer or School", "key": "Employer or School", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Eye Color", "key": "Eye Color", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Full Name of Current Spouse or Most Recent Spouse (Last, first, Middle)", "key": "Full Name of Current Spouse or Most Recent Spouse (Last, first, Middle)", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Hair Color", "key": "Hair Color", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Height", "key": "Height", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Most Recent Passport Book Issue Date mm/dd/yyyy", "key": "Most Recent Passport Book Issue Date mm/dd/yyyy", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Most Recent Passport Card Issue Date mm/dd/yyyy", "key": "Most Recent Passport Card Issue Date mm/dd/yyyy", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Most recent U.S. passport book number", "key": " passport book number", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Most recent U.S. passport card number", "key": " passport card number", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Name as printed on your most recent passport card", "key": "Name as printed on your most recent passport card", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Name of Applicant 2", "key": "Name of Applicant 2", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Occupation", "key": "Occupation", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Parent 1 DOB", "key": "Parent 1 DOB", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Parent 1 FM Name", "key": "Parent 1 FM Name", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Parent 1 Last Name", "key": "Parent 1 Last Name", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Parent 1 Place of Birth", "key": "Parent 1 Place of Birth", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": 18, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Parent 2 DOB", "key": "Parent 2 DOB", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Parent 2 FM Name", "key": "Parent 2 FM Name", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Parent 2 Last Name", "key": "Parent 2 Last Name", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.0]},
+          {"name": "Parent 2 Place of Birth", "key": "Parent 2 Place of Birth", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": 18, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Permanent Address Apartment/Unit", "key": "Permanent Address Apartment/Unit", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Permanent Address City", "key": "Permanent Address City", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Permanent Address State", "key": "Permanent Address State", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": 2, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Permanent Address Street", "key": "Permanent Address Street", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Permanent Address Zip Code", "key": "Permanent Address Zip Code", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": 6, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Relationship to Applicant", "key": "Relationship to Applicant", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Travel Departure Date", "key": "Travel Departure Date", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Travel Return Date", "key": "Travel Return Date", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Widow/Divorce Date (mm/dd/yyyy)", "key": "Widow/Divorce Date (mm/dd/yyyy)", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 18.0, "font_color": [0.0]},
+          {"name": "Your name as printed on your most recent U.S. passport book and/or passport card", "key": " passport book and/or passport card", "kind": "text", "pages": [5], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "Ever Applied or Issued", "key": "Ever Applied or Issued", "kind": "radio", "pages": [5, 5], "hidden": [false, false], "value": null, "on": [false, false]},
+          {"name": "Ever Married", "key": "Ever Married", "kind": "radio", "pages": [5, 5], "hidden": [false, false], "value": null, "on": [false, false]},
+          {"name": "Parent 1 US Citizen", "key": "Parent 1 US Citizen", "kind": "radio", "pages": [5, 5], "hidden": [false, false], "value": null, "on": [false, false]},
+          {"name": "Parent 2 US Citizen", "key": "Parent 2 US Citizen", "kind": "radio", "pages": [5, 5], "hidden": [false, false], "value": null, "on": [false, false]},
+          {"name": "Spouse US Citizen", "key": "Spouse US Citizen", "kind": "radio", "pages": [5, 5], "hidden": [false, false], "value": null, "on": [false, false]},
+          {"name": "Parent 1 Gender", "key": "Parent 1 Gender", "kind": "radio", "pages": [5, 5, 5], "hidden": [false, false, false], "value": null, "on": [false, false, false]},
+          {"name": "Parent 2 Gender", "key": "Parent 2 Gender", "kind": "radio", "pages": [5, 5, 5], "hidden": [false, false, false], "value": null, "on": [false, false, false]},
+          {"name": "Additional #", "key": "Additional #", "kind": "radio", "pages": [5, 5, 5, 5], "hidden": [false, false, false, false], "value": null, "on": [false, false, false, false]},
+          {"name": "Book Status", "key": "Book Status", "kind": "radio", "pages": [5, 5, 5, 5], "hidden": [false, false, false, false], "value": null, "on": [false, false, false, false]},
+          {"name": "Card Status", "key": "Card Status", "kind": "radio", "pages": [5, 5, 5, 5], "hidden": [false, false, false, false], "value": null, "on": [false, false, false, false]}
+        ],
+        "annotations": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/issues/PPF-2100-hide-target.pdf",
+      "source": "maintainer",
+      "features": ["field on several pages", "field with several widgets", "text"],
+      "read": {
+        "version": "1.3",
+        "encryption": null,
+        "producer": "pypdf",
+        "pages": 2,
+        "fields": [
+          {"name": "shared", "key": "shared", "kind": "text", "pages": [0, 1], "hidden": [false, false], "value": null, "max_length": null, "has_da": false, "font": null, "base_font": null, "font_size": null, "font_color": null}
+        ],
+        "annotations": [
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 1},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/issues/PPF-2100-inline-parent.pdf",
+      "source": "maintainer",
+      "features": ["filled value", "text"],
+      "read": {
+        "version": "1.3",
+        "encryption": null,
+        "producer": "ReportLab PDF Library - (opensource)",
+        "pages": 1,
+        "fields": [
+          {"name": "name", "key": "name", "kind": "text", "pages": [0], "hidden": [false], "value": "old", "max_length": null, "has_da": false, "font": null, "base_font": null, "font_size": null, "font_color": null}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/issues/PPF-2100-inline-signature.pdf",
+      "source": "maintainer",
+      "features": ["field without a widget", "filled value", "signature", "text"],
+      "read": {
+        "version": "1.3",
+        "encryption": null,
+        "producer": "pypdf",
+        "pages": 2,
+        "fields": [
+          {"name": "text_1", "key": "text_1", "kind": "text", "pages": [0], "hidden": [false], "value": "", "max_length": null, "has_da": true, "font": "Helv", "base_font": null, "font_size": 12.0, "font_color": [0.1, 0.1, 0.1]},
+          {"name": "signature", "key": "signature", "kind": "signature", "pages": [1], "hidden": [false], "value": null}
+        ],
+        "annotations": [
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": ["signature"], "unlisted_widgets": 1},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/issues/PPF-2100.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "field without a widget", "filled value", "text"],
+      "read": {
+        "version": "1.3",
+        "encryption": null,
+        "producer": "Microsoft® Word for Office 365",
+        "pages": 3,
+        "fields": [
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [],
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": ["check_2"], "unlisted_widgets": 1},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/tools/docfly.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "field with several widgets", "radio", "text"],
+      "read": {
+        "version": "1.4",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_1", "key": "test_1", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "FTOjZEeUJF", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "FTOjZEeUJF", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "FTOjZEeUJF", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "radio_1", "key": "radio_1", "kind": "radio", "pages": [0, 0, 0], "hidden": [false, false, false], "value": null, "on": [false, false, false]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/tools/pdf_escape.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "field with several widgets", "radio", "text"],
+      "read": {
+        "version": "1.4",
+        "encryption": null,
+        "producer": "RAD PDF 3.19.2.2 - https://www.radpdf.com",
+        "pages": 1,
+        "fields": [
+          {"name": "check_1", "key": "check_1", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_1", "key": "test_1", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Helv", "base_font": "Helvetica", "font_size": 8.64, "font_color": [0.0]},
+          {"name": "radio_1", "key": "radio_1", "kind": "radio", "pages": [0, 0, 0], "hidden": [false, false, false], "value": null, "on": [false, false, false]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/tools/pdfgear.pdf",
+      "source": "maintainer",
+      "features": ["signature"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "signature", "key": "signature", "kind": "signature", "pages": [0], "hidden": [false], "value": null}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/tools/sejda_dropdown.pdf",
+      "source": "maintainer",
+      "features": ["dropdown"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "3.0.0.M8 (5.0.0.M4)",
+        "pages": 1,
+        "fields": [
+          {"name": "dropdown_1", "key": "dropdown_1", "kind": "dropdown", "pages": [0], "hidden": [false], "value": null, "options": 4}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "scenario/tools/soda.pdf",
+      "source": "maintainer",
+      "features": ["several fonts", "text"],
+      "read": {
+        "version": "2.0",
+        "encryption": null,
+        "producer": "Soda PDF",
+        "pages": 1,
+        "fields": [
+          {"name": "Text1", "key": "Text1", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "F0", "base_font": "Helvetica", "font_size": 8.0, "font_color": [0.2666667, 0.2666667, 0.2666667]},
+          {"name": "Text2", "key": "Text2", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "F0", "base_font": "Helvetica", "font_size": 12.0, "font_color": [0.2666667, 0.2666667, 0.2666667]},
+          {"name": "Text3", "key": "Text3", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "F0", "base_font": "Helvetica", "font_size": 24.0, "font_color": [0.2666667, 0.2666667, 0.2666667]},
+          {"name": "Text4", "key": "Text4", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "F1", "base_font": "Helvetica-Bold", "font_size": 8.0, "font_color": [0.9607843, 0.2627451, 0.2156863]},
+          {"name": "Text5", "key": "Text5", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "F1", "base_font": "Helvetica-Bold", "font_size": 12.0, "font_color": [0.9607843, 0.2627451, 0.2156863]},
+          {"name": "Text6", "key": "Text6", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "F1", "base_font": "Helvetica-Bold", "font_size": 24.0, "font_color": [0.9607843, 0.2627451, 0.2156863]},
+          {"name": "Text7", "key": "Text7", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "F2", "base_font": "Helvetica-Oblique", "font_size": 8.0, "font_color": [0.0, 0.4627451, 1.0]},
+          {"name": "Text8", "key": "Text8", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "F2", "base_font": "Helvetica-Oblique", "font_size": 12.0, "font_color": [0.0, 0.4627451, 1.0]},
+          {"name": "Text9", "key": "Text9", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "F2", "base_font": "Helvetica-Oblique", "font_size": 24.0, "font_color": [0.0, 0.4627451, 1.0]}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "signature/sample_template_with_signature.pdf",
+      "source": "maintainer",
+      "features": ["signature"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "signature", "key": "signature", "kind": "signature", "pages": [0], "hidden": [false], "value": null}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "signature/sample_template_with_signature_overlap.pdf",
+      "source": "maintainer",
+      "features": ["signature"],
+      "read": {
+        "version": "1.5",
+        "encryption": null,
+        "producer": "DocFly",
+        "pages": 1,
+        "fields": [
+          {"name": "signature", "key": "signature", "kind": "signature", "pages": [0], "hidden": [false], "value": null}
+        ],
+        "annotations": [
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "test_fill.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "filled value", "text"],
+      "read": {
+        "version": "1.7",
+        "encryption": null,
+        "producer": "pypdf",
+        "pages": 3,
+        "fields": [
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": "test_1", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": "test_2", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": true, "parent_holds_value": false, "on": [true]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": "test_3", "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [],
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "test_fill_radiobutton.pdf",
+      "source": "maintainer",
+      "features": ["Link annotation", "checkbox", "field with several widgets", "filled value", "radio", "text"],
+      "read": {
+        "version": "1.7",
+        "encryption": null,
+        "producer": "pypdf",
+        "pages": 3,
+        "fields": [
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "radio_1", "key": "radio_1", "kind": "radio", "pages": [0, 0], "hidden": [false, false], "value": 0, "on": [true, false]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "radio_2", "key": "radio_2", "kind": "radio", "pages": [1, 1], "hidden": [false, false], "value": 1, "on": [false, true]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": "Arial", "font_size": 0.0, "font_color": [0.0]},
+          {"name": "radio_3", "key": "radio_3", "kind": "radio", "pages": [2, 2, 2], "hidden": [false, false, false], "value": 2, "on": [false, false, true]}
+        ],
+        "annotations": [
+          [
+            {"subtype": "/Link", "rect": [405.0, 752.25, 612.0, 791.75], "contents": "", "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ],
+          [
+            {"subtype": "/Link", "rect": [405.0, 752.25, 612.0, 791.75], "contents": "", "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ],
+          [
+            {"subtype": "/Link", "rect": [405.0, 752.25, 612.0, 791.75], "contents": "", "action": "/URI", "uri": "http://cbs.wondershare.com/go.php?pid=5239&m=db", "destination_page": null}
+          ]
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 0},
+        "cross_page_pages": []
+      }
+    },
+    {
+      "path": "widget/sample_template_with_cmyk_color.pdf",
+      "source": "maintainer",
+      "features": ["checkbox", "filled value", "text"],
+      "read": {
+        "version": "1.7",
+        "encryption": null,
+        "producer": "pypdf",
+        "pages": 3,
+        "fields": [
+          {"name": "check", "key": "check", "kind": "checkbox", "pages": [0], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "foo", "key": "foo", "kind": "text", "pages": [0], "hidden": [false], "value": "", "max_length": null, "has_da": true, "font": "Helv", "base_font": null, "font_size": 12.0, "font_color": [0.0, 0.0, 0.0, 0.9]},
+          {"name": "test", "key": "test", "kind": "text", "pages": [0], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": null, "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_2", "key": "check_2", "kind": "checkbox", "pages": [1], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_2", "key": "test_2", "kind": "text", "pages": [1], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": null, "font_size": 0.0, "font_color": [0.0]},
+          {"name": "check_3", "key": "check_3", "kind": "checkbox", "pages": [2], "hidden": [false], "value": null, "parent_holds_value": false, "on": [false]},
+          {"name": "test_3", "key": "test_3", "kind": "text", "pages": [2], "hidden": [false], "value": null, "max_length": null, "has_da": true, "font": "Arial", "base_font": null, "font_size": 0.0, "font_color": [0.0]}
+        ],
+        "annotations": [
+          [],
+          [],
+          []
+        ],
+        "catalog": {"without_widgets": [], "unlisted_widgets": 7},
+        "cross_page_pages": []
+      }
+    }
+  ]
+}
