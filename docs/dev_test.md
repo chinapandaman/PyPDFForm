@@ -114,7 +114,7 @@ To add a sample:
 
 1. Make sure its source lets it be redistributed. If none of `sources` fits, add one that says why.
 2. Add its `path` and `source` to `samples` in `pdf_samples/corpus.json`, or add a synthetic sample to `scripts/corpus.py`. Add `owner_password` too if the sample is encrypted and you know it.
-3. Run `make corpus`. It builds the synthetic samples, writing one only when its content changed, and rewrites `features` and `read` for every sample.
+3. Run `make corpus`. It builds the synthetic samples, writing one only when its content or encryption changed or its owner password no longer opens it, and rewrites `features` and `read` for every sample.
 4. Check the new entry against the PDF before committing it. A value that PyPDFForm reads differently is a finding, not a reason to change the entry.
 
 `tests/scenario/test_corpus.py` checks that `corpus.json` lists every synthetic sample, that each entry is what `tests/support/corpus.py` reads now, that each `owner_password` opens its sample as its owner, that PyPDFForm reads every recorded field, with and without full names, and that extracting a page raises exactly for the recorded pages.

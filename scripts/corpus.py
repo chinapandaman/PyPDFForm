@@ -5,8 +5,9 @@ Builds the synthetic corpus samples and refreshes pdf_samples/corpus.json.
 The synthetic samples cover what the corpus's real-world samples don't:
 hidden fields, a deep named hierarchy, shared names, non-widget annotations,
 and encryption. They are built with pikepdf, not PyPDFForm, and written to
-pdf_samples/input/corpus/ only when their content changed, so rebuilding
-doesn't change their bytes.
+pdf_samples/input/corpus/ only when their content or encryption changed or
+their owner password no longer opens them, so rebuilding doesn't change their
+bytes.
 
 Each sample of the manifest keeps its path and source, which are written by
 hand. This script reads every sample with tests/support/corpus.py and writes
@@ -26,6 +27,8 @@ from tests.support.corpus import (
     MANIFEST,
     SAMPLES,
     features,
+    opens_as_owner,
+    read_encryption,
     read_sample,
     sample_path,
 )
@@ -473,7 +476,8 @@ SYNTHETIC = {
 
 
 def _content(stream):
-    # the objects of a PDF, decrypted, without what changes with each save
+    # the objects of a PDF, decrypted, and how it is encrypted, without what
+    # changes with each save, such as the salts of AES encryption
     with pikepdf.open(BytesIO(stream)) as pdf:
         encrypt = pdf.trailer.get("/Encrypt")
         skipped = (
@@ -489,7 +493,7 @@ def _content(stream):
                 objects.append((properties.unparse(), obj.read_bytes()))
             else:
                 objects.append(obj.unparse(resolved=True))
-        return pdf.pdf_version, objects, pdf.is_encrypted
+        return pdf.pdf_version, objects, read_encryption(pdf)
 
 
 def build_synthetic():
@@ -505,8 +509,13 @@ def build_synthetic():
         path = os.path.join(CORPUS, name)
         if os.path.exists(path):
             with open(path, "rb") as f:
-                if _content(f.read()) == _content(stream):
-                    continue
+                existing = f.read()
+            # the owner password isn't stored, so it is checked by opening
+            # the PDF with it
+            if _content(existing) == _content(stream) and (
+                encryption is None or opens_as_owner(existing, encryption.owner)
+            ):
+                continue
         with open(path, "wb") as f:
             f.write(stream)
         print(f"wrote {os.path.relpath(path)}")

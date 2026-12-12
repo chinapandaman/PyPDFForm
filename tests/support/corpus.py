@@ -446,8 +446,9 @@ def _cross_page_pages(pdf, pages, fields):
     return result
 
 
-def _encryption(pdf):
-    # how a PDF is encrypted and what it allows, or None when it isn't
+def read_encryption(pdf):
+    """How an open PDF is encrypted and what it allows, or None if it isn't."""
+
     if not pdf.is_encrypted:
         return None
     info = pdf.encryption
@@ -492,7 +493,7 @@ def read_sample(source):
         producer = info.get("/Producer")
         result = {
             "version": pdf.pdf_version,
-            "encryption": _encryption(pdf),
+            "encryption": read_encryption(pdf),
             "producer": _text(producer).strip() if producer is not None else None,
         }
         result.update(read_pdf(pdf))
