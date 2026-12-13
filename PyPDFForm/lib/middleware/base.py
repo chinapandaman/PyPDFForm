@@ -140,7 +140,19 @@ def property_update(
 def property_update(
     hook: PropertyHook, value: _Argument
 ) -> tuple[PropertyHook, _Argument]:
-    """Pair each hook with the argument accepted by its PDF update function."""
+    """
+    Pairs a property hook with its argument for the next PDF update.
+
+    The overloads describe the argument each hook accepts. The widget checks
+    the value against the property's rule before calling this function.
+
+    Args:
+        hook (PropertyHook): The name of the hook that updates the PDF.
+        value (_Argument): The validated argument to pass to the hook.
+
+    Returns:
+        PropertyUpdate: The hook name and its argument, ready to queue.
+    """
     return hook, value
 
 
@@ -625,12 +637,37 @@ class Widget(Generic[_Value]):  # pylint: disable=too-many-public-methods
         self.__dict__["_pdf_held"] = value
 
     def prepare_fill(self, value: object) -> Callable[[], None]:
-        """Bind the prepared value to the widget that will apply it after validation."""
+        """
+        Prepares a value for `PdfWrapper.fill` without changing the widget.
+
+        The wrapper waits until all fields pass validation before it calls
+        the returned function to apply the prepared value to this widget.
+
+        Args:
+            value (object): The value supplied for the field, other than None.
+
+        Returns:
+            Callable[[], None]: A function that applies the prepared value and
+                any related changes, such as new dropdown choices.
+
+        Raises:
+            InvalidInputError: If the widget rejects the value, such as a
+                selection outside the current options.
+        """
         update = self.prepare_value(self.check_value(value))
         return partial(self.apply_value, update)
 
     def validate_current_value(self) -> None:
-        """Check a retained value against this widget's current options."""
+        """
+        Checks the value of a field that `PdfWrapper.fill` leaves unchanged.
+
+        The widget prepares its current value without applying it, so a
+        retained selection is checked against the current options.
+
+        Raises:
+            InvalidInputError: If the widget rejects its current value, such
+                as a dropdown index that no longer exists.
+        """
         self.prepare_value(self.value)
 
     def prepare_value(self, value: _Value | None) -> PreparedValue[_Value]:
