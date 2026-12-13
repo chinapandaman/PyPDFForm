@@ -65,6 +65,13 @@ class _Cache:
         self.entries: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
         self.size = 0
 
+    def set_enabled(self, enabled: bool) -> None:
+        """Change the setting and clear entries atomically when disabling."""
+        with self.lock:
+            self.enabled = enabled
+            if not enabled:
+                self.clear()
+
     def clear(self) -> None:
         """Discard entries and invalidate outstanding misses."""
         with self.lock:
@@ -172,7 +179,4 @@ def set_caching_enabled(enabled: bool) -> None:
         InvalidInputError: If enabled isn't a boolean. It is also a TypeError.
     """
     Boolean().check(enabled, "enabled")
-    with cache.lock:
-        cache.enabled = enabled
-        if not enabled:
-            cache.clear()
+    cache.set_enabled(enabled)

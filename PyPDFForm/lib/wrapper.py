@@ -1126,7 +1126,7 @@ class PdfWrapper:
                 result = sync_acroform_fields(result)
             result = appearance_streams_handler(
                 result, getattr(self, "generate_appearance_streams")
-            )  # cached
+            )
 
         if not result:
             return result

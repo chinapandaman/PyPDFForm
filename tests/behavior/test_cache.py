@@ -2,6 +2,7 @@
 
 import gc
 import weakref
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock
@@ -160,14 +161,14 @@ def test_page_group_charges_source_once_and_skips_page_that_wont_fit(monkeypatch
     key = (object(), bytes(6000), frozenset())
     builds = []
 
-    def build():
-        builds.append(1)
+    def build(index):
+        builds.append(index)
         return bytes(2500)
 
     for index in (0, 1, 2, 0, 1, 2):
-        assert cache.get_page(key, index, build) == bytes(2500)
+        assert cache.get_page(key, index, partial(build, index)) == bytes(2500)
     # One source and two pages fit. Only the third page is built twice.
-    assert len(builds) == 4
+    assert builds == [0, 1, 2, 2]
     assert 11000 <= cache.size <= 12000
     clear_caches()
 
