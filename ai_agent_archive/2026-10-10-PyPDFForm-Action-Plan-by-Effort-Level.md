@@ -440,7 +440,7 @@ These items change a complete operation or helper. They fit within the current a
 
 **Completed with documented exceptions on December 13, 2026.** All seven items (E4-01 through E4-07) had landed on `master` by `f7ba7ed0`. At that commit on macOS, `make test-all` passed 2,868 tests with 100% package statement coverage and skipped six Linux-only tests. `make linting` passed. [PPF-2248](https://github.com/chinapandaman/PyPDFForm/issues/2248)
 
-- **E4-01 — Validation.** The [fill schema](../docs/inspect.md#generate-a-json-schema-that-describes-a-pdf-form) accepts some values that `fill()` rejects. For example, the CLI reads a radio button index of `1.0` as `1`, while `fill()` requires an `int`.
+- **E4-01 — Validation.** The [fill schema](../docs/inspect.md#generate-a-json-schema-that-describes-a-pdf-form) accepts some values that `fill()` rejects. For example, it accepts a radio button index of `1.0`. The CLI reads that as `1`, but `fill()` requires an `int`.
 - **E4-07 — Typing.** The maintainer chose [internal type checking](../docs/dev_changes.md#checking-types) only. The wheel has no `py.typed` marker, and the project makes no typing guarantee to callers.
 
 ### E4-01 — Unify validation and public error behavior
