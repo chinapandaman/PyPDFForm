@@ -267,7 +267,7 @@ The byte columns count byte strings and open buffers once per row, assigning sha
 | `get_catalog_version` | PDF | Catalog version or None | 627,331 | 0 |
 | `appearance_streams_handler` | PDF and appearance setting | Output PDF | 862,447 | 862,580 |
 | `_read_encryption` | Encryption PDF | Reader with its buffer and encryption state | 1,190 | 1,430 |
-| `PdfWrapper.pages` | Source PDF, registered resource names and page index | One extracted PDF | 724,032 | 131,672 |
+| `PdfWrapper.pages` | Source PDF and registered resource names | Map from page index to extracted PDF | 724,032 | 131,672 |
 | `validate_font` | Font name and bytes | Validity | 146,324 | 0 |
 | `_get_base_font_name` | Font bytes | Font name | 146,324 | 0 |
 | `_compress_ttf` | Font bytes | Compressed font | 146,324 | 93,175 |
