@@ -20,7 +20,9 @@ PyPDFForm uses annotations for internal checks. The installed package has no `py
 
 `make linting` runs `pyright .`, which includes [these examples](https://github.com/chinapandaman/PyPDFForm/blob/master/scripts/check_types.py). Use `pyright scripts/check_types.py` for a focused check. Each invalid example names the diagnostic Pyright must report. With `reportUnnecessaryTypeIgnoreComment` enabled, the check fails if Pyright starts accepting one. Keep a valid example alongside it.
 
-For example, a dropdown accepts `("Two", "2")` as a display and export pair. A third item is an error. A radio group stores each option's position, but the hook that moves the group takes one number. A field update needs the resolved annotation dictionary. A name or an indirect reference won't do.
+For example, a dropdown accepts `("Two", "2")` as a display and export pair. A third item is an error. A field update needs the resolved annotation dictionary. A name or an indirect reference won't do.
+
+For a radio group, `prepare_property` returns one position per option for the widget and a `PropertyUpdate` with one number for the hook. Pyright checks the returned pair and calls to `property_update` with known argument types. The widget rules still validate dynamically assigned values at runtime, and the writer looks up hooks by name.
 
 The files below enable these diagnostics as errors with file-level directives, in addition to the project settings in `pyproject.toml`.
 

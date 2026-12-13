@@ -12,7 +12,12 @@ from PyPDFForm.lib.hooks import (
     update_dropdown_choices,
     update_field_tooltip,
 )
-from PyPDFForm.lib.middleware.base import PreparedValue
+from PyPDFForm.lib.middleware.base import (
+    PreparedValue,
+    PropertyUpdate,
+    Widget,
+    property_update,
+)
 from PyPDFForm.lib.middleware.dropdown import Dropdown, DropdownOption
 from PyPDFForm.lib.middleware.radio import Radio
 from PyPDFForm.lib.middleware.text import Text
@@ -33,7 +38,15 @@ def check_choices(dropdown: Dropdown, text: Text, radio: Radio) -> None:
     radio.prepare_value("2")  # pyright: ignore[reportArgumentType]
 
 
-def check_properties(dropdown: Dropdown) -> None:
+def check_properties(widget: Widget, dropdown: Dropdown, radio: Radio) -> None:
+    assert_type(widget.prepare_property("x", 12.5)[1], PropertyUpdate)
+    assert_type(dropdown.prepare_property("choices", ["One"])[1], PropertyUpdate)
+    _, update = radio.prepare_property("x", 12.5)
+    assert_type(update, PropertyUpdate)
+    if update[0] == "update_field_x":
+        assert_type(update[1], float)
+    property_update("update_field_x", 12.5)
+    property_update("update_field_x", [12.5])  # pyright: ignore[reportCallIssue, reportArgumentType]
     dropdown.hooks_to_trigger.append(("update_field_x", 12.5))
     dropdown.hooks_to_trigger.append(("update_dropdown_choices", (("Two", "2"),)))
     dropdown.hooks_to_trigger.append(("update_field_x", [12.5]))  # pyright: ignore[reportArgumentType]

@@ -421,8 +421,7 @@ def update_dropdown_value(
             and background.
     """
     # update_widget only writes fields with a value.
-    index = widget.value
-    assert index is not None
+    index = cast(int, widget.value)
     option = widget.options[index]
     field = get_widget_field(annot)
     field[NameObject(V)] = TextStringObject(option.export)

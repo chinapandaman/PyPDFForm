@@ -12,7 +12,7 @@ document, allowing users to select one option from a group of choices.
 from typing import Any
 
 from ..errors import field_label
-from .base import PreparedValue
+from .base import PreparedValue, PropertyUpdate
 from .checkbox import Checkbox
 from .rules import Selection
 
@@ -49,7 +49,7 @@ class Radio(Checkbox[int]):
         self.number_of_options: int = 0
         self.unselectable_options: list[int] = []
 
-    def prepare_property(self, name: str, value: Any) -> tuple[Any, Any]:
+    def prepare_property(self, name: str, value: Any) -> tuple[object, PropertyUpdate]:
         """
         Validates a hooked property value before the radio group changes.
 
@@ -62,8 +62,8 @@ class Radio(Checkbox[int]):
             value (Any): The proposed value of the property.
 
         Returns:
-            tuple[Any, Any]: The value to store on the widget and the value to
-                pass to the property's hook.
+            tuple[object, PropertyUpdate]: The value to store on the widget and
+                the hook and argument to queue.
 
         Raises:
             InvalidInputError: Raised when a property that can't be cleared
@@ -72,11 +72,11 @@ class Radio(Checkbox[int]):
                 when a value is out of range or not finite, which is also a
                 `ValueError`.
         """
-        value, hook_value = super().prepare_property(name, value)
+        stored, update = super().prepare_property(name, value)
         if name in self.GEOMETRY_PROPERTIES & self.READ_PROPERTIES:
-            value = [value] * self.number_of_options
+            stored = [stored] * self.number_of_options
 
-        return value, hook_value
+        return stored, update
 
     def prepare_value(self, value: int | None) -> PreparedValue[int]:
         """

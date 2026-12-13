@@ -19,7 +19,7 @@ from typing import Any, NamedTuple, Optional, Sequence
 from pypdf.generic import ArrayObject, TextStringObject
 
 from ..errors import InvalidInputValueError, field_label
-from .base import PreparedValue, Widget
+from .base import PreparedValue, PropertyUpdate, Widget
 from .rules import FONT_RULES, Choice, Choices, Selection, nullable
 
 
@@ -234,7 +234,7 @@ class Dropdown(Widget[int]):
                 self._committed_values.setdefault("_pdf_held", held)
                 self.held_value = moved
 
-    def prepare_property(self, name: str, value: Any) -> tuple[Any, Any]:
+    def prepare_property(self, name: str, value: Any) -> tuple[object, PropertyUpdate]:
         """
         Validates a hooked property value before the widget changes.
 
@@ -251,8 +251,8 @@ class Dropdown(Widget[int]):
             value (Any): The proposed value of the property.
 
         Returns:
-            tuple[Any, Any]: The value to store on the widget and the value to
-                pass to the property's hook.
+            tuple[object, PropertyUpdate]: The value to store on the widget and
+                the hook and argument to queue.
 
         Raises:
             InvalidInputError: Raised when a property that can't be cleared
@@ -262,13 +262,14 @@ class Dropdown(Widget[int]):
                 length, such as a choice with three items, which is also a
                 `ValueError`.
         """
-        value, hook_value = super().prepare_property(name, value)
-        if name == "choices" and value is not None:
-            value = hook_value = tuple(
-                DropdownOption.from_choice(each).choice for each in value
+        stored, update = super().prepare_property(name, value)
+        if update[0] == "update_dropdown_choices":
+            choices = tuple(
+                DropdownOption.from_choice(each).choice for each in update[1]
             )
+            return choices, (update[0], choices)
 
-        return value, hook_value
+        return stored, update
 
     @staticmethod
     def follow_selection(
@@ -591,7 +592,7 @@ class Dropdown(Widget[int]):
             dict: A dictionary representing the schema definition.
         """
         result = nullable(self.value_rule.json_schema())
-        result["anyOf"][0].update(self._schema_description)
+        result["anyOf"][0].update(self.schema_description)
         return result
 
     @property
