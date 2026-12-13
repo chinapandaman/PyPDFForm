@@ -2,11 +2,20 @@
 
 import json
 import os
+from collections import defaultdict
+from io import BytesIO
+from pathlib import Path
 
 import pytest
+from pypdf import PdfReader
 
 from PyPDFForm import PdfWrapper
 from PyPDFForm.lib.errors import UnsupportedFeatureError
+from PyPDFForm.lib.field_graph import FieldGraph
+from PyPDFForm.lib.field_tree import get_fields
+from PyPDFForm.lib.form_fonts import load_form
+from PyPDFForm.lib.patterns import get_widget_type
+from PyPDFForm.lib.template import get_keyed_widgets
 from tests.support.corpus import (
     SYNTHETIC_SAMPLES,
     features,
@@ -76,3 +85,42 @@ def test_extraction_raises_as_recorded(sample):
                 pages[page]  # noqa: B018
         else:
             assert pages[page].read()
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_field_graph(sample):
+    stream, _, _ = load_form(Path(sample_path(sample)).read_bytes())
+    reader = PdfReader(BytesIO(stream))
+    graph = FieldGraph.discover(reader)
+    assert set(graph.nodes) == {id(obj) for obj in get_fields(reader)}
+    roots = (
+        reader.root_object["/AcroForm"]["/Fields"]
+        if "/AcroForm" in reader.root_object
+        else []
+    )
+    assert [id(root.obj) for root in graph.roots] == [
+        id(ref.get_object()) for ref in roots
+    ]
+    pages = defaultdict(list)
+    keys = []
+    indices = defaultdict(int)
+    for occurrence in graph.widgets:
+        page = occurrence.page
+        widget = occurrence.widget
+        assert (
+            reader.pages[page - 1]["/Annots"][occurrence.annotation_index].get_object()
+            is widget.obj
+        )
+        pages[widget.full_key].append(page - 1)
+        if get_widget_type(widget.obj) is not None:
+            keys.append(((page, indices[page]), widget))
+            indices[page] += 1
+    assert pages == {
+        field["name"]: field["pages"] for field in sample["read"]["fields"]
+    }
+    assert [(pos, node.short_key) for pos, node in keys] == get_keyed_widgets(
+        reader.pages, False
+    )
+    assert [(pos, node.full_key) for pos, node in keys] == get_keyed_widgets(
+        reader.pages, True
+    )

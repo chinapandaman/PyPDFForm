@@ -879,10 +879,13 @@ class InheritedEntry(NamedTuple):
             field the widget belongs to, as `get_widget_field` describes, so
             that the fields above it, which other fields can share, and the
             AcroForm default are never changed.
+        source (DictionaryObject | None): The dictionary supplying the value,
+            or None if the entry was absent throughout.
     """
 
     value: Any
     target: DictionaryObject
+    source: DictionaryObject | None
 
 
 def resolve_inherited_entry(
@@ -923,7 +926,7 @@ def resolve_inherited_entry(
     while True:
         value = get_entry(node, key)
         if value is not None:
-            return InheritedEntry(value, widget if node is widget else own_field)
+            return InheritedEntry(value, widget if node is widget else own_field, node)
 
         parent = get_dictionary(node, Parent)
         if parent is None:
@@ -936,9 +939,8 @@ def resolve_inherited_entry(
         seen.add(id(parent))
         node = parent
 
-    return InheritedEntry(
-        get_entry(acroform, key) if acroform is not None else None, own_field
-    )
+    value = get_entry(acroform, key) if acroform is not None else None
+    return InheritedEntry(value, own_field, acroform if value is not None else None)
 
 
 def check_field_flag(widget: DictionaryObject, flag: int) -> bool:

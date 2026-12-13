@@ -26,6 +26,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from copy import copy, deepcopy
 from dataclasses import asdict
+from functools import cached_property
 from io import StringIO
 from os import PathLike
 from threading import Lock
@@ -85,6 +86,7 @@ from .errors import (
     field_label,
     translating,
 )
+from .field_graph import FieldGraph
 from .field_tree import remove_widgets_by_keys
 from .filler import fill
 from .font import (
@@ -322,6 +324,7 @@ class PdfWrapper:
         A user parameter other than `title`, such as `need_appearances`, is
         checked by its rule in `USER_PARAM_RULES`, and `title` by its setter.
 
+        Assigning `_stream` discards the cached field graph.
         When a new PDF stream replaces the one the template loaded, the
         template's original bytes are let go. `read()` only returns them
         while the stream is the loaded one, so they would never be used
@@ -343,9 +346,40 @@ class PdfWrapper:
             )
         super().__setattr__(name, value)
 
+        if name == "_stream":
+            self.__dict__.pop("_field_graph", None)
+
         original = self.__dict__.get("_original")
         if name == "_stream" and original is not None and value is not original[0]:
             super().__setattr__("_original", None)
+
+    def __getstate__(self) -> dict | tuple[dict, dict]:
+        """
+        Gets the wrapper state for copying and pickling.
+
+        The graph indexes objects by identity, so each copy must build its
+        own graph from the stored PDF.
+
+        Returns:
+            dict | tuple[dict, dict]: The instance attributes without the
+                cached graph, paired with any subclass slot values.
+        """
+        state = super().__getstate__()
+        # Python stores a subclass's slots separately from its instance dictionary.
+        attributes = dict(vars(self))
+        attributes.pop("_field_graph", None)
+        return (attributes, state[1]) if isinstance(state, tuple) else attributes
+
+    @cached_property
+    def _field_graph(self) -> FieldGraph:
+        """
+        Discovers fields in the stored PDF without committing queued changes.
+
+        Returns:
+            FieldGraph: This wrapper's graph, cached until the next assignment
+                to `_stream`.
+        """
+        return FieldGraph.from_stream(self._stream)
 
     def _from_merged(
         self,

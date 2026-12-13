@@ -14,6 +14,23 @@ That said, your PR should follow these conventions:
 * If your change affects how PDFs are opened, filled, styled, merged, split, or written, or how caching works, [compare its benchmarks](dev_benchmark.md#when-to-compare) with `master` and put the result in the PR description.
 * Update the User Guide when a change affects how users use the Python API or CLI. Keep wording simple and avoid explaining intuitive behavior or internal implementation details. Update affected docstrings in the same style as the rest of the codebase.
 
+## Field graph
+
+`PdfWrapper._field_graph` builds a read-only view of the wrapper's stored PDF on first access. It sees the decrypted PDF after inline fields have been matched to their copies. It leaves queued edits alone. Assigning a stream discards the cached graph. Each wrapper owns its own graph, even when two wrappers opened the same bytes. Public inspection and edits still use the existing traversal.
+
+### Invariants
+
+* `FieldGraph.discover` starts with both the catalog's `/Fields` and every page's widget annotations. Follow `/Kids` and `/Parent` independently. A link may have no reverse link. A cycle ends discovery along a path when it reaches a known object.
+* Each resolved dictionary has one node, including inline dictionaries, catalog-only fields and unsupported types. The graph keeps the dictionaries alive and indexes them by Python identity. Use these identities only within that graph. Reopening or copying a PDF creates new identities. Treat the pypdf objects borrowed from the graph as read-only.
+* `roots` preserves catalog order. `widgets` has one occurrence per page entry, with a one-based page number and a zero-based index in the entire `/Annots` array. The widget holds the rectangle, appearance and state. The field is its parent when the widget is unnamed and has a parent, otherwise the widget itself. Two occurrences can share a field. Equal names alone never establish that relationship.
+* Read keys from the original node before copying an annotation so that a parent cycle stops at the original object. A short key can be `None`. Radio grouping and the choice of which widget a key exposes belong to the middleware view.
+* Resolve inherited entries on demand with `graph.inherited(node, key)`. The source supplies the value and can be an ancestor or, for `/DA` and `/Q`, the AcroForm. The target identifies where an edit would go without changing a shared default. A cycle can prevent resolution while still allowing inspection of the links.
+* Inspection and edits ignore `/Q` when its source is the AcroForm. In that case `widget.alignment` reads as `None`, meaning the form default applies. Appearance generation uses that default. An explicit `/Q` on the widget or an ancestor field supplies the public alignment.
+
+### Adding a field type
+
+Leave discovery independent of the supported types. Teach `patterns.get_widget_type` how to recognize the type, add its middleware and populate its properties in `template.py`. Define which entries it inherits and which belong to individual widgets. Test repeated widgets of one field and separate fields with equal keys. Check the catalog and page annotations independently after edits, including unrelated fields that lack middleware. Run the [corpus and operation sequence checks](dev_test.md#corpus).
+
 ## Checking types
 
 PyPDFForm uses annotations for internal checks. The installed package has no `py.typed` marker and makes no typing guarantee to callers.
