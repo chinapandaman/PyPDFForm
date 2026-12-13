@@ -190,6 +190,7 @@ def test_merge_3_times_values(template_stream, data_dict):
     obj = PdfWrapper(result.read())
 
     for k, v in obj.widgets.items():
+        assert k is not None
         if k.split("-")[0] in data_dict:
             assert (v.value or False) == data_dict[k.split("-")[0]]
 

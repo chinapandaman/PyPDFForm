@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Prepare PDF output and publish serialized PDFs to filesystem paths.
 
@@ -436,7 +438,7 @@ def sync_acroform_fields(
     root = writer._root_object  # type: ignore # noqa: SLF001 # # pylint: disable=W0212
 
     fields = ArrayObject([])
-    seen_fields = set()
+    seen_fields: set[_FieldKey] = set()
     for page in writer.pages:
         for annot in get_array(page, Annots):
             widget = annot.get_object()
@@ -527,13 +529,15 @@ def _repair_appearance(writer: PdfWriter, widget: DictionaryObject) -> None:
         ):
             _repair_button_states(writer, widget, _type, normal, changes)
 
+    # A valid normal appearance above requires an appearance dictionary.
+    appearance = cast(DictionaryObject, appearance)
     for key in (R, D):
         entry = get_entry(appearance, key)
         if entry is not None and not _is_valid_states_entry(entry):
             changes[key] = _get_stream_states(entry)
 
     if changes:
-        _replace_appearance(widget, cast(DictionaryObject, appearance), changes)
+        _replace_appearance(widget, appearance, changes)
 
 
 def _repair_checkbox_state(widget: DictionaryObject) -> None:
@@ -844,7 +848,10 @@ def _get_stream_states(entry: object) -> Optional[DictionaryObject]:
     return states or None
 
 
-def _get_root_field_reference(annot):
+_FieldKey = tuple[int, int] | tuple[int]
+
+
+def _get_root_field_reference(annot: IndirectObject) -> IndirectObject:
     """
     Returns the top-level AcroForm field reference for an annotation.
 
@@ -856,13 +863,13 @@ def _get_root_field_reference(annot):
     them.
 
     Args:
-        annot: The widget annotation reference.
+        annot (IndirectObject): The widget annotation reference.
 
     Returns:
         IndirectObject: The top-level AcroForm field reference.
     """
     field = annot
-    field_object = field.get_object()
+    field_object = cast(DictionaryObject, field.get_object())
     visited = set()
 
     while (parent := get_dictionary(field_object, Parent)) is not None and id(
@@ -875,23 +882,18 @@ def _get_root_field_reference(annot):
     return field
 
 
-def _field_reference_key(field_ref) -> tuple:
+def _field_reference_key(field_ref: IndirectObject | DictionaryObject) -> _FieldKey:
     """
     Returns a stable key for deduplicating root fields in one writer.
 
     Args:
-        field_ref: The field reference to identify.
+        field_ref (IndirectObject | DictionaryObject): A root reference or inline field.
 
     Returns:
-        tuple: A stable key for the field reference.
+        _FieldKey: Object number and generation, or the inline object's identity.
     """
     field_object = field_ref.get_object()
     indirect_reference = getattr(field_object, "indirect_reference", field_ref)
-    idnum = getattr(indirect_reference, "idnum", None)
-    generation = getattr(indirect_reference, "generation", None)
-
-    result = (id(field_object),)
-    if idnum is not None:
-        result = idnum, generation
-
-    return result
+    if isinstance(indirect_reference, IndirectObject):
+        return indirect_reference.idnum, indirect_reference.generation
+    return (id(field_object),)

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Module representing a dropdown widget.
 
@@ -17,8 +19,8 @@ from typing import Any, NamedTuple, Optional, Sequence
 from pypdf.generic import ArrayObject, TextStringObject
 
 from ..errors import InvalidInputValueError, field_label
-from .base import PreparedValue, Widget
-from .rules import FONT_RULES, Choices, Selection, nullable
+from .base import PreparedValue, PropertyUpdate, Widget
+from .rules import FONT_RULES, Choice, Choices, Selection, nullable
 
 
 class AddedOption(NamedTuple):
@@ -30,11 +32,11 @@ class AddedOption(NamedTuple):
     Attributes:
         position (int): The position of the choices change it queued among
             the widget's queued hooks.
-        choices (Any): The choices before it.
+        choices (tuple[Choice, ...] | None): The choices before it.
     """
 
     position: int
-    choices: Any
+    choices: tuple[Choice, ...] | None
 
 
 @dataclass(frozen=True)
@@ -56,12 +58,12 @@ class DropdownOption:
     export: str
 
     @classmethod
-    def from_choice(cls, choice: str | Sequence[str]) -> DropdownOption:
+    def from_choice(cls, choice: Choice) -> DropdownOption:
         """
         Creates an option from a public choice.
 
         Args:
-            choice (str | Sequence[str]): A string used as both the displayed
+            choice (Choice): A string used as both the displayed
                 text and export value, or a `(display, export)` sequence.
 
         Returns:
@@ -90,12 +92,12 @@ class DropdownOption:
         return cls(str(entry[1]), str(entry[0]))
 
     @property
-    def choice(self) -> str | tuple[str, str]:
+    def choice(self) -> Choice:
         """
         Returns the option in the public choices format.
 
         Returns:
-            str | tuple[str, str]: The displayed text when it equals the export
+            Choice: The displayed text when it equals the export
                 value, otherwise a `(display, export)` tuple.
         """
         if self.display == self.export:
@@ -114,7 +116,7 @@ class DropdownOption:
         )
 
 
-class Dropdown(Widget):
+class Dropdown(Widget[int]):
     """
     Represents a dropdown widget in a PDF form.
 
@@ -139,7 +141,7 @@ class Dropdown(Widget):
             stored as a tuple whatever sequence other than a string is
             assigned. Each is a string when its displayed text and export
             value are equal, or a `(display, export)` tuple when they differ.
-        value (int): The index of the selected choice in the choices.
+        value (int | None): The index of the selected choice in the choices.
 
     Methods:
         schema_definition: Returns a schema definition for the dropdown's value.
@@ -161,8 +163,8 @@ class Dropdown(Widget):
 
     def __init__(
         self,
-        name: str,
-        value: int = None,
+        name: str | None,
+        value: int | None = None,
     ) -> None:
         """
         Initializes a dropdown widget.
@@ -171,8 +173,8 @@ class Dropdown(Widget):
         and choice replacement.
 
         Args:
-            name (str): The name of the dropdown.
-            value (int): The initial value of the dropdown. Defaults to None.
+            name (str | None): The name of the dropdown.
+            value (int | None): The initial value of the dropdown. Defaults to None.
 
         Attributes:
             font (str): The font resource name of the dropdown field, such as
@@ -197,7 +199,7 @@ class Dropdown(Widget):
         self.font: Optional[str] = None
         self.font_size: Optional[float] = None
         self.font_color: Optional[tuple] = None
-        self.choices: Optional[tuple | list] = None
+        self.choices: Sequence[Choice] | None = None
 
     def __setattr__(self, name: str, value: Any) -> None:
         """
@@ -232,7 +234,7 @@ class Dropdown(Widget):
                 self._committed_values.setdefault("_pdf_held", held)
                 self.held_value = moved
 
-    def prepare_property(self, name: str, value: Any) -> tuple[Any, Any]:
+    def prepare_property(self, name: str, value: Any) -> tuple[object, PropertyUpdate]:
         """
         Validates a hooked property value before the widget changes.
 
@@ -249,8 +251,8 @@ class Dropdown(Widget):
             value (Any): The proposed value of the property.
 
         Returns:
-            tuple[Any, Any]: The value to store on the widget and the value to
-                pass to the property's hook.
+            tuple[object, PropertyUpdate]: The value to store on the widget and
+                the hook and argument to queue.
 
         Raises:
             InvalidInputError: Raised when a property that can't be cleared
@@ -260,13 +262,14 @@ class Dropdown(Widget):
                 length, such as a choice with three items, which is also a
                 `ValueError`.
         """
-        value, hook_value = super().prepare_property(name, value)
-        if name == "choices" and value is not None:
-            value = hook_value = tuple(
-                DropdownOption.from_choice(each).choice for each in value
+        stored, update = super().prepare_property(name, value)
+        if update[0] == "update_dropdown_choices":
+            choices = tuple(
+                DropdownOption.from_choice(each).choice for each in update[1]
             )
+            return choices, (update[0], choices)
 
-        return value, hook_value
+        return stored, update
 
     @staticmethod
     def follow_selection(
@@ -304,17 +307,17 @@ class Dropdown(Widget):
         return matches[0] if matches else None
 
     @property
-    def value(self) -> int:
+    def value(self) -> int | None:
         """
         Gets the current value of the dropdown.
 
         Returns:
-            int: The index of the selected choice.
+            int | None: The selected index, or None when nothing is selected.
         """
         return super().value
 
     @value.setter
-    def value(self, value: str | int) -> None:
+    def value(self, value: str | int | None) -> None:
         """
         Sets the value of the dropdown.
 
@@ -324,7 +327,7 @@ class Dropdown(Widget):
         against the current choices before being stored.
 
         Args:
-            value (str | int): The value to set. Can be a string
+            value (str | int | None): The value to set. Can be a string
                 (displayed text or export value) or an integer (index).
 
         Raises:
@@ -346,7 +349,7 @@ class Dropdown(Widget):
         """
         return tuple(DropdownOption.from_choice(each) for each in self.choices or ())
 
-    def prepare_value(self, value: Any) -> PreparedValue:
+    def prepare_value(self, value: str | int | None) -> PreparedValue[int]:
         """
         Prepares a dropdown selection without changing its value or choices.
 
@@ -357,7 +360,7 @@ class Dropdown(Widget):
         the prepared selection is applied.
 
         Args:
-            value (Any): The proposed displayed text, export value, or index.
+            value (str | int | None): The displayed text, export value, index, or None.
 
         Returns:
             PreparedValue: The selected index and any replacement choices.
@@ -371,13 +374,13 @@ class Dropdown(Widget):
         if isinstance(value, str):
             index = self._get_option_index(value)
             if index is None:
-                choices = list(self.choices or ()) + [value]
+                choices = (*(self.choices or ()), value)
                 return PreparedValue(len(choices) - 1, choices)
             value = index
 
         return super().prepare_value(value)
 
-    def apply_value(self, update: PreparedValue) -> None:
+    def apply_value(self, update: PreparedValue[int]) -> None:
         """
         Applies a previously prepared dropdown selection.
 

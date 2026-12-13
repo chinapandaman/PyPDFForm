@@ -260,6 +260,7 @@ def test_bulk_create_fields_stress_max(pdf_samples):
     }
 
     for k, v in obj.widgets.items():
+        assert k is not None
         for each, page in prefix_to_page.items():
             if k.startswith(each):
                 assert v.page_number == page

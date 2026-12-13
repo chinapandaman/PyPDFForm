@@ -137,7 +137,9 @@ def test_merge_keep_registered_fonts(font_form, font_samples):
     assert "Regular" not in merged.fonts
 
     merged.widgets["b"].font = "same"
-    key = next(key for key in merged.widgets if key.startswith("field"))
+    key = next(
+        key for key in merged.widgets if key is not None and key.startswith("field")
+    )
     assert get_used_fonts(merged.read()) == ["Bold", "Bold", "Regular"]
     merged.widgets[key].font = "other"
     assert get_used_fonts(merged.read())[2] == "Regular"

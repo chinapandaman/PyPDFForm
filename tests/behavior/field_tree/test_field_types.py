@@ -146,7 +146,9 @@ def test_field_type_with_parent_cycle(template_stream, shape, use_full_widget_na
 
     # the fields of the cycle aren't widgets, and the others can be filled
     obj = PdfWrapper(stream, use_full_widget_name=use_full_widget_name)
-    assert not any(key.split(".")[-1] in names for key in obj.widgets)
+    assert all(
+        key is not None and key.split(".")[-1] not in names for key in obj.widgets
+    )
     obj.fill({"check": True})
     assert PdfWrapper(obj.read()).data["check"] is True
 

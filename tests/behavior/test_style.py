@@ -53,6 +53,16 @@ def test_scalar_geometry(template_stream, template_with_radiobutton_stream, fiel
                 assert getattr(widget, name) == pytest.approx(expected_value)
 
 
+def test_radio_geometry_queues_one_number_per_group():
+    radio = Widgets.Radio("group")
+    radio.number_of_options = 3
+
+    radio.x = 12.5
+
+    assert radio.x == [12.5, 12.5, 12.5]
+    assert radio.hooks_to_trigger == [("update_field_x", 12.5)]
+
+
 def test_invalid_scalar_geometry(template_stream):
     form = PdfWrapper(template_stream)
     expected = form.read()

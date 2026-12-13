@@ -103,6 +103,22 @@ def test_update_field_schema_agrees_with_rules():
                 _assert_agree(schemas[name], rule, name in cls.CLEARABLE_PROPERTIES)
 
 
+@pytest.mark.parametrize(
+    ("cls", "name"),
+    [(cls, name) for cls in WIDGET_TYPES for name in sorted(cls.CLEARABLE_PROPERTIES)],
+)
+def test_clearable_property_queues_null_from_cli(cls, name):
+    widget = cls("field")
+    given = _cli_value(property_schemas()[name], None)
+
+    assert given is not None
+    assert given["value"] is None
+    setattr(widget, name, given["value"])
+
+    assert getattr(widget, name) is None
+    assert widget.hooks_to_trigger == [(widget.SET_ATTR_TRIGGER_HOOK_MAP[name], None)]
+
+
 def test_rename_schema_agrees_with_rules():
     schema = rename_options_schema()["properties"]
     for name, rule in RENAME_ARGUMENT_RULES.items():

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Module representing a radio button widget.
 
@@ -10,12 +12,12 @@ document, allowing users to select one option from a group of choices.
 from typing import Any
 
 from ..errors import field_label
-from .base import PreparedValue
+from .base import PreparedValue, PropertyUpdate
 from .checkbox import Checkbox
 from .rules import Selection
 
 
-class Radio(Checkbox):
+class Radio(Checkbox[int]):
     """
     Represents a radio button widget.
 
@@ -26,15 +28,15 @@ class Radio(Checkbox):
 
     def __init__(
         self,
-        name: str,
-        value: int = None,
+        name: str | None,
+        value: int | None = None,
     ) -> None:
         """
         Initializes a radio button widget.
 
         Args:
-            name (str): The name of the radio button.
-            value (int): The initial value of the radio button. Defaults to None.
+            name (str | None): The name of the radio button.
+            value (int | None): The initial value of the radio button. Defaults to None.
 
         Attributes:
             number_of_options (int): The number of options for the radio button.
@@ -45,9 +47,9 @@ class Radio(Checkbox):
         super().__init__(name, value)
 
         self.number_of_options: int = 0
-        self.unselectable_options: list = []
+        self.unselectable_options: list[int] = []
 
-    def prepare_property(self, name: str, value: Any) -> tuple[Any, Any]:
+    def prepare_property(self, name: str, value: Any) -> tuple[object, PropertyUpdate]:
         """
         Validates a hooked property value before the radio group changes.
 
@@ -60,8 +62,8 @@ class Radio(Checkbox):
             value (Any): The proposed value of the property.
 
         Returns:
-            tuple[Any, Any]: The value to store on the widget and the value to
-                pass to the property's hook.
+            tuple[object, PropertyUpdate]: The value to store on the widget and
+                the hook and argument to queue.
 
         Raises:
             InvalidInputError: Raised when a property that can't be cleared
@@ -70,13 +72,13 @@ class Radio(Checkbox):
                 when a value is out of range or not finite, which is also a
                 `ValueError`.
         """
-        value, hook_value = super().prepare_property(name, value)
+        stored, update = super().prepare_property(name, value)
         if name in self.GEOMETRY_PROPERTIES & self.READ_PROPERTIES:
-            value = [value] * self.number_of_options
+            stored = [stored] * self.number_of_options
 
-        return value, hook_value
+        return stored, update
 
-    def prepare_value(self, value: Any) -> PreparedValue:
+    def prepare_value(self, value: int | None) -> PreparedValue[int]:
         """
         Prepares a radio selection without changing the current value.
 
@@ -84,7 +86,7 @@ class Radio(Checkbox):
         inherited value setter and PDF filling use this same preparation step.
 
         Args:
-            value (Any): The proposed index of the option to select.
+            value (int | None): The proposed index of the option to select.
 
         Returns:
             PreparedValue: The selection to apply after validation succeeds.

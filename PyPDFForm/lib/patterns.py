@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 This module defines patterns and utility functions for interacting with PDF form fields.
 
@@ -9,7 +11,17 @@ for updating these widgets, and resolves the entries that a field inherits from
 its ancestors and the AcroForm, such as its default appearance and flags.
 """
 
-from typing import Any, List, NamedTuple, Optional, Sequence, Tuple, cast
+from typing import (
+    Any,
+    List,
+    Literal,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+    cast,
+    overload,
+)
 
 from pypdf.generic import (
     ArrayObject,
@@ -59,6 +71,7 @@ from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown, DropdownOption
 from .middleware.image import Image
 from .middleware.radio import Radio
+from .middleware.rules import Choice
 from .middleware.signature import Signature
 from .middleware.text import Text
 from .utils import (
@@ -79,7 +92,17 @@ IMAGE_PATTERN = {A: {JS: IMAGE_IMPORT_JAVASCRIPT}}
 FIELD_TYPES = ((Sig, Signature), (Tx, Text), (Ch, Dropdown))
 
 
-def get_widget_key(widget: dict, use_full_widget_name: bool) -> str:
+@overload
+def get_widget_key(
+    widget: DictionaryObject, use_full_widget_name: Literal[True]
+) -> str: ...
+
+
+@overload
+def get_widget_key(widget: dict, use_full_widget_name: bool) -> str | None: ...
+
+
+def get_widget_key(widget: dict, use_full_widget_name: bool) -> str | None:
     """
     Extracts the widget key from a widget dictionary.
 
@@ -91,7 +114,7 @@ def get_widget_key(widget: dict, use_full_widget_name: bool) -> str:
     name as its child, and before a dictionary is reached a second time, the
     widget included, so each field in a `/Parent` cycle is named once and a
     widget without a name gets its field's key. Dictionaries are recognized by
-    identity, so the widget must be the PDF's own object, not a copy of it. A
+    identity, so full names require the PDF's own annotation. A
     null name is absent, as `has_name` describes.
 
     Args:
@@ -100,7 +123,7 @@ def get_widget_key(widget: dict, use_full_widget_name: bool) -> str:
             (including parent names) as the widget key.
 
     Returns:
-        str: The extracted widget key. Without full names, it is None when
+        str | None: The extracted widget key. Without full names, it is None when
             neither the widget nor its parent has a name.
     """
     key = get_entry(widget, T)
@@ -109,7 +132,7 @@ def get_widget_key(widget: dict, use_full_widget_name: bool) -> str:
         if not key and parent is not None:
             key = get_entry(parent, T)
         # None when neither has a name
-        return cast(str, str(key) if key else None)
+        return str(key) if key else None
 
     names = []
     seen = {id(widget)}
@@ -397,10 +420,12 @@ def update_dropdown_value(
             which the generator then draws the value in, keeping its border
             and background.
     """
-    option = widget.options[widget.value]
+    # update_widget only writes fields with a value.
+    index = cast(int, widget.value)
+    option = widget.options[index]
     field = get_widget_field(annot)
     field[NameObject(V)] = TextStringObject(option.export)
-    field[NameObject(I)] = ArrayObject([NumberObject(widget.value)])
+    field[NameObject(I)] = ArrayObject([NumberObject(index)])
     if not generate_appearance_streams:
         remove_appearance(annot)
 
@@ -736,7 +761,7 @@ def _get_whole_number(value: Any) -> int | None:
     return None
 
 
-def get_dropdown_choices(widget: dict) -> Tuple[str | Tuple[str, str], ...]:
+def get_dropdown_choices(widget: dict) -> tuple[Choice, ...]:
     """
     Extracts the choices from a dropdown widget dictionary.
 
@@ -754,7 +779,7 @@ def get_dropdown_choices(widget: dict) -> Tuple[str | Tuple[str, str], ...]:
         widget (dict): The widget dictionary to extract the choices from.
 
     Returns:
-        Tuple[str | Tuple[str, str], ...]: The dropdown choices, or an empty
+        tuple[Choice, ...]: The dropdown choices, or an empty
             tuple when none exist.
     """
     choices = _get_inherited_value(cast(DictionaryObject, widget), Opt)
@@ -817,7 +842,7 @@ def get_field_rect(annot: DictionaryObject) -> Tuple[float, float, float, float]
     Returns:
         tuple: A tuple (x, y, width, height) representing the field's bounding box.
     """
-    rect = annot[Rect]
+    rect = cast(ArrayObject, annot[Rect])
 
     return (
         float(rect[0].get_object()),

@@ -12,9 +12,19 @@ stream before further processing.
 
 from os import PathLike
 from os.path import isfile
-from typing import Any, BinaryIO
+from typing import Any, Protocol, TypeVar
 
 from .errors import InvalidInputTypeError
+
+_Contents_co = TypeVar("_Contents_co", covariant=True)
+
+
+class Readable(Protocol[_Contents_co]):
+    """A source such as a file or BlankPage, read without a size argument."""
+
+    def read(self) -> _Contents_co:
+        """Return the source contents."""
+        ...
 
 
 def readable(obj: Any) -> bool:
@@ -74,7 +84,7 @@ def set_position(source: Any, position: Any) -> bool:
 
 
 def fp_or_f_obj_or_stream_to_stream(
-    fp_or_f_obj_or_stream: bytes | str | PathLike | BinaryIO,
+    fp_or_f_obj_or_stream: bytes | str | PathLike | Readable[bytes],
 ) -> bytes:
     """
     Adapt a file path, file object, or stream to a byte stream.
@@ -83,12 +93,12 @@ def fp_or_f_obj_or_stream_to_stream(
     It handles different input types, including:
         - byte streams (bytes)
         - file paths (str or PathLike)
-        - file-like objects with a read() method (BinaryIO)
+        - file-like objects with a read() method (Readable)
     Paths are opened directly, so a missing path raises ``FileNotFoundError``.
     Empty bytes and empty readable objects are returned as ``b""``.
 
     Args:
-        fp_or_f_obj_or_stream (bytes | str | PathLike | BinaryIO): The input to adapt.
+        fp_or_f_obj_or_stream (bytes | str | PathLike | Readable[bytes]): The input to adapt.
             It can be a byte stream, a file path, or a file object.
 
     Returns:
@@ -118,7 +128,7 @@ def fp_or_f_obj_or_stream_to_stream(
 
 
 def fp_or_f_obj_or_f_content_to_content(
-    fp_or_f_obj_or_f_content: str | BinaryIO,
+    fp_or_f_obj_or_f_content: str | Readable[object],
 ) -> str:
     """
     Adapt a file path, file object, or file content to file content.
@@ -127,13 +137,13 @@ def fp_or_f_obj_or_f_content_to_content(
     It handles different input types, including:
         - file content (str)
         - file paths (str)
-        - file-like objects with a read() method (BinaryIO)
+        - file-like objects with a read() method (Readable)
     Existing string paths are opened as UTF-8 text. Other strings are returned
     unchanged, so callers can pass literal script or text content directly.
     Readable objects are read and converted with ``str(...)``.
 
     Args:
-        fp_or_f_obj_or_f_content (str | BinaryIO): The input to adapt.
+        fp_or_f_obj_or_f_content (str | Readable[object]): The input to adapt.
             It can be file content, a file path (string), or a file object.
 
     Returns:

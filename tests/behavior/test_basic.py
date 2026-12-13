@@ -389,7 +389,7 @@ def test_invalid_input_error(template_stream, key, name, value, builtin, message
 
 def test_invalid_input_error_for_argument(template_stream):
     with pytest.raises(InvalidInputError) as error:
-        PdfWrapper(template_stream, foo=True)
+        PdfWrapper(template_stream, foo=True)  # pyright: ignore[reportCallIssue]
 
     assert_error_category(error.value, InvalidInputError, TypeError)
     assert str(error.value).startswith(

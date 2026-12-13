@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error
 """
 A module for wrapping PDF form operations, providing a high-level interface
 for filling, creating, and manipulating PDF forms.
@@ -40,9 +42,13 @@ from typing import (
     Sequence,
     TextIO,
     Tuple,
+    TypedDict,
+    Unpack,
+    cast,
 )
 
 from .adapter import (
+    Readable,
     fp_or_f_obj_or_f_content_to_content,
     fp_or_f_obj_or_stream_to_stream,
     get_position,
@@ -59,6 +65,7 @@ from .constants import (
     FULL_NAME_RENAME_MESSAGE,
     JAVASCRIPT_HOOKS,
     PDF_VERSIONS,
+    ScriptHook,
 )
 from .coordinate import check_coordinate_grid, generate_coordinate_grid
 from .deprecation import reject_unsupported_kwargs
@@ -91,11 +98,11 @@ from .font import (
 from .form_fonts import PageFonts, load_form
 from .hooks import (
     ClearedSelection,
-    FontChange,
     check_cleared_selections,
     trigger_widget_hooks,
 )
 from .merge import rename_collisions
+from .middleware.base import FontChange
 from .middleware.radio import Radio
 from .middleware.rules import (
     BinarySource,
@@ -160,6 +167,24 @@ RENAME_ARGUMENT_RULES = {"new_key": FieldName(), "index": Integer(minimum=0)}
 """The rules of `update_widget_key`'s new key and index, which the CLI's rename schema uses."""
 
 
+class _WrapperArguments(TypedDict, total=False):
+    """Optional settings accepted when opening a form."""
+
+    use_full_widget_name: bool
+    need_appearances: bool
+    generate_appearance_streams: bool
+    title: str | None
+
+
+_FillValue = str | bool | int | float | PathLike | Readable[bytes] | bytes | None
+
+
+class _FillArguments(TypedDict, total=False):
+    """Optional settings accepted when filling a form."""
+
+    readonly: bool
+
+
 class PdfWrapper:
     """
     A class to wrap PDF form operations, providing a simplified interface
@@ -202,7 +227,7 @@ class PdfWrapper:
     def __init__(
         self,
         template: bytes | str | PathLike | BinaryIO | BlankPage = b"",
-        **kwargs,
+        **kwargs: Unpack[_WrapperArguments],
     ) -> None:
         """
         Constructor method for the `PdfWrapper` class.
@@ -530,7 +555,7 @@ class PdfWrapper:
         )
         for key, index, text in scripts:
             hooks = result.widgets[key].hooks_to_trigger
-            hooks[index] = (hooks[index][0], StringIO(text))
+            hooks[index] = (cast(ScriptHook, hooks[index][0]), StringIO(text))
         result._full_widget_keys = self._full_widget_keys
         result._encryption = self._encryption
         original = self._original
@@ -550,7 +575,7 @@ class PdfWrapper:
 
         return result
 
-    def _read_queued_scripts(self) -> List[Tuple[str, int, str]]:
+    def _read_queued_scripts(self) -> List[Tuple[str | None, int, str]]:
         """
         Reads the queued scripts that are readable objects, leaving them queued.
 
@@ -560,7 +585,7 @@ class PdfWrapper:
         another object raises, so reading can be tried again.
 
         Returns:
-            List[Tuple[str, int, str]]: For each script, the key of its
+            List[Tuple[str | None, int, str]]: For each script, the key of its
                 widget, its index in the widget's queue, and its text.
         """
 
@@ -572,7 +597,9 @@ class PdfWrapper:
                     if readable(value):
                         if id(value) not in positions:
                             positions[id(value)] = (value, get_position(value))
-                        text = fp_or_f_obj_or_f_content_to_content(value)
+                        text = fp_or_f_obj_or_f_content_to_content(
+                            cast(Readable[object], value)
+                        )
                         result.append((key, index, text))
         finally:
             kept = {
@@ -584,11 +611,11 @@ class PdfWrapper:
                 hooks = self.widgets[key].hooks_to_trigger
                 hook, value = hooks[index]
                 if id(value) not in kept:
-                    hooks[index] = (hook, StringIO(text))
+                    hooks[index] = (cast(ScriptHook, hook), StringIO(text))
 
         return result
 
-    def _init_helper(self, repointed: Collection[str] = ()) -> None:
+    def _init_helper(self, repointed: Collection[str | None] = ()) -> None:
         """
         Helper method to initialize widgets.
 
@@ -603,7 +630,7 @@ class PdfWrapper:
         `Widget.copy_unread_state`.
 
         Args:
-            repointed (Collection[str]): Keys that remain but give access to
+            repointed (Collection[str | None]): Keys that remain but give access to
                 another field than before, such as after renaming the field a
                 key gave access to by index. Their widgets are built from the
                 PDF rather than kept.
@@ -921,14 +948,17 @@ class PdfWrapper:
         # the title comes from the same read, unless a subclass changes how
         # it is read
         own_title = page_class.title is PdfWrapper.title
-        params = {
-            param: (
-                read_title(splitter.reader)
-                if param == "title" and own_title
-                else getattr(self, param)
-            )
-            for param, _ in self.USER_PARAMS
-        }
+        params = cast(
+            _WrapperArguments,
+            {
+                param: (
+                    read_title(splitter.reader)
+                    if param == "title" and own_title
+                    else getattr(self, param)
+                )
+                for param, _ in self.USER_PARAMS
+            },
+        )
         full_widget_keys = self._full_widget_keys
         baseline_version = self._baseline_version
         encryption = self._encryption
@@ -1574,8 +1604,8 @@ class PdfWrapper:
 
     def fill(
         self,
-        data: Dict[str, str | bool | int | BinaryIO | bytes],
-        **kwargs,
+        data: Mapping[str, _FillValue] | Mapping[str | None, _FillValue],
+        **kwargs: Unpack[_FillArguments],
     ) -> PdfWrapper:
         """
         Fills the PDF form with data from a dictionary.
@@ -1607,7 +1637,7 @@ class PdfWrapper:
         image, widget values and the PDF are restored before the error propagates.
 
         Args:
-            data (Dict[str, str | bool | int | BinaryIO | bytes]): A dictionary where keys
+            data (Mapping[str, _FillValue] | Mapping[str | None, _FillValue]): A dictionary where keys
                 are form field names and values are the data to fill the fields with: a string,
                 integer, or float for a text field, True or False for a checkbox, an option index
                 for a radio group, an option index or a string for a dropdown, and a path, bytes,
@@ -1646,18 +1676,18 @@ class PdfWrapper:
         )
         # None leaves a field as it is, so it is neither staged nor written
         data = {key: value for key, value in data.items() if value is not None}
-        pending = {
-            key: self.widgets[key].prepare_value(self.widgets[key].check_value(value))
+        pending = [
+            self.widgets[key].prepare_fill(value)
             for key, value in data.items()
             if key in self.widgets
-        }
+        ]
         for key, widget in self.widgets.items():
             if key not in data:
-                widget.prepare_value(widget.value)
+                widget.validate_current_value()
 
         with self._restore_on_failure(defer=True) as cleared:
-            for key, update in pending.items():
-                self.widgets[key].apply_value(update)
+            for apply in pending:
+                apply()
 
             # the widget's own field lost its selection, so a value the
             # widget has was assigned since and is written

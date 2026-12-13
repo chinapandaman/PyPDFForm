@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Module representing a text field widget.
 
@@ -13,7 +15,7 @@ from .base import Widget
 from .rules import FONT_RULES, Boolean, Integer, TextValue, ValueRule
 
 
-class Text(Widget):
+class Text(Widget[str | int | float]):
     """
     Represents a text field widget.
 
@@ -57,15 +59,15 @@ class Text(Widget):
 
     def __init__(
         self,
-        name: str,
-        value: str = None,
+        name: str | None,
+        value: str | None = None,
     ) -> None:
         """
         Initializes a text field widget.
 
         Args:
-            name (str): The name of the text field.
-            value (str): The initial value of the text field. Defaults to None.
+            name (str | None): The name of the text field.
+            value (str | None): The initial value of the text field. Defaults to None.
 
         Attributes:
             font (str): The font resource name of the text field, such as
@@ -103,14 +105,14 @@ class Text(Widget):
         self.max_length: Optional[int] = None
 
     @property
-    def value(self) -> str:
+    def value(self) -> str | None:
         """
         Returns the value of the text field.
 
         If the value is an integer or float, it is converted to a string.
 
         Returns:
-            str: The value of the text field.
+            str | None: The text, or None when the field has no value.
         """
         if isinstance(self._value, (int, float)):
             return str(self._value)
@@ -118,12 +120,12 @@ class Text(Widget):
         return self._value
 
     @value.setter
-    def value(self, value: str | int | float) -> None:
+    def value(self, value: str | int | float | None) -> None:
         """
         Sets the value of the text field.
 
         Args:
-            value (str | int | float): The value to set, as `value_rule`
+            value (str | int | float | None): The value to set, as `value_rule`
                 describes, or None for the value the PDF holds, as
                 `assign_value` describes.
 

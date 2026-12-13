@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 This module defines widget hooks that allow for dynamic modification of PDF form fields.
 
@@ -11,7 +13,7 @@ and behavior.
 """
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from io import BytesIO
 from typing import Any, NamedTuple, Optional, TextIO, cast
 
@@ -76,7 +78,10 @@ from .errors import (
     name_field,
     naming_field,
 )
+from .middleware import WIDGET_TYPES
+from .middleware.base import FontChange
 from .middleware.dropdown import Dropdown, DropdownOption
+from .middleware.rules import Choice
 from .middleware.text import Text
 from .patterns import (
     check_field_flag,
@@ -101,20 +106,22 @@ from .patterns import (
 from .utils import get_dictionary, get_entry
 
 
-class FontChange(NamedTuple):
-    """
-    A font assigned to a text field or dropdown, as the wrapper passes it to
-    `update_text_field_font`.
+class _HookTarget(NamedTuple):
+    """A resolved PDF annotation and the widget whose hooks apply to it."""
 
-    Attributes:
-        name (str): The font as assigned, such as `Courier` or `/F1`.
-        resource (Optional[str]): The resource name of the registered font or
-            the font of the PDF with that name, such as `/F1`, or None when no
-            font has it.
-    """
+    annot: DictionaryObject
+    key: str | None
+    widget: WIDGET_TYPES
+    drawn: tuple | None
 
-    name: str
-    resource: Optional[str]
+
+class _Selection(NamedTuple):
+    """One field's last annotation, selection and ordered choice replacements."""
+
+    annot: DictionaryObject
+    key: str | None
+    before: Dropdown
+    choices: list[tuple[Choice, ...]]
 
 
 class ClearedSelection(NamedTuple):
@@ -126,7 +133,7 @@ class ClearedSelection(NamedTuple):
 
     Attributes:
         name (str): The field's full name.
-        key (str): The key of the widget the hook ran for.
+        key (str | None): The key of the widget the hook ran for.
         read (bool): Whether the field's widget is the one its key gives
             access to, as the wrapper reads it.
         error (ValueError): The error to raise if the field still inherits
@@ -134,7 +141,7 @@ class ClearedSelection(NamedTuple):
     """
 
     name: str
-    key: str
+    key: str | None
     read: bool
     error: ValueError
 
@@ -178,7 +185,7 @@ def check_cleared_selections(pdf: bytes, cleared: list[ClearedSelection]) -> Non
 
 def trigger_widget_hooks(
     pdf: bytes,
-    widgets: dict,
+    widgets: Mapping[str | None, WIDGET_TYPES],
     use_full_widget_name: bool,
     generate_appearance_streams: bool = False,
     cleared: Optional[list[ClearedSelection]] = None,
@@ -214,7 +221,7 @@ def trigger_widget_hooks(
 
     Args:
         pdf (bytes): The PDF file data as bytes.
-        widgets (dict): A dictionary of widgets, where keys are widget identifiers
+        widgets (Mapping[str | None, WIDGET_TYPES]): A dictionary of widgets, where keys are widget identifiers
             and values are widget objects containing information about the widget
             and its associated hooks.
         use_full_widget_name (bool): Whether to use the full widget name when
@@ -234,11 +241,11 @@ def trigger_widget_hooks(
     output = PdfWriter(BytesIO(pdf))
     acroform = get_dictionary(output.root_object, AcroForm) or DictionaryObject()
 
-    targets = []
+    targets: list[_HookTarget] = []
     for page in output.pages:
         for annot in page.get(Annots, []):
             annot = cast(DictionaryObject, annot.get_object())
-            key = get_widget_key(annot.get_object(), use_full_widget_name)
+            key = get_widget_key(annot, use_full_widget_name)
 
             widget = widgets.get(key)
             if widget is None or not widget.hooks_to_trigger:
@@ -262,7 +269,7 @@ def trigger_widget_hooks(
                     if drawn
                     else None
                 )
-            targets.append((annot, key, widget, before))
+            targets.append(_HookTarget(annot, key, widget, before))
 
     selections = _read_selections(targets)
 
@@ -293,7 +300,7 @@ def trigger_widget_hooks(
         return f.read()
 
 
-def _read_selections(targets: list) -> dict:
+def _read_selections(targets: list[_HookTarget]) -> dict[int, _Selection]:
     """
     Reads the selection of each dropdown field whose widgets get new choices.
 
@@ -301,31 +308,35 @@ def _read_selections(targets: list) -> dict:
     widget, as the wrapper reads it.
 
     Args:
-        targets (list): The `(annot, key, widget, drawn state)` of each
+        targets (list[_HookTarget]): The `(annot, key, widget, drawn state)` of each
             widget with queued hooks, in page order.
 
     Returns:
-        dict: The `(annot, key, selection, choices)` of each field, by the
+        dict[int, _Selection]: The `(annot, key, selection, choices)` of each field, by the
             `id` of the field: its last widget, the widget's key, the options
             and selection as `read_dropdown` reads them, and each list of new
             choices in order.
     """
-    selections = {}
+    selections: dict[int, _Selection] = {}
     for annot, key, widget, _ in targets:
         choices = [
-            value for hook, value in widget.hooks_to_trigger if hook == CHOICES_HOOK
+            update[1] for update in widget.hooks_to_trigger if update[0] == CHOICES_HOOK
         ]
         # only dropdowns queue choices, and their targets are dropdowns
         if choices:
             with naming_field(field_label(key, widget)):
                 selection = read_dropdown(annot)
-            selections[id(get_widget_field(annot))] = (annot, key, selection, choices)
+            selections[id(get_widget_field(annot))] = _Selection(
+                annot, key, selection, choices
+            )
 
     return selections
 
 
 def _move_selections(
-    selections: dict, targets: list, cleared: Optional[list[ClearedSelection]]
+    selections: dict[int, _Selection],
+    targets: list[_HookTarget],
+    cleared: Optional[list[ClearedSelection]],
 ) -> None:
     """
     Moves the selection of each dropdown field once, as `_move_dropdown_selection` does.
@@ -335,8 +346,8 @@ def _move_selections(
     `cleared`.
 
     Args:
-        selections (dict): The fields, as `_read_selections` returns them.
-        targets (list): The widgets with queued hooks, in page order.
+        selections (dict[int, _Selection]): The fields, as `_read_selections` returns them.
+        targets (list[_HookTarget]): The widgets with queued hooks, in page order.
         cleared (Optional[list[ClearedSelection]]): Where to collect one for
             a field whose cleared selection still inherits a value, or None to
             raise.
@@ -662,7 +673,7 @@ def update_text_field_font_color(
     _update_default_appearance(annot, acroform, lambda da: change_font_color(da, val))
 
 
-def update_text_field_alignment(annot: DictionaryObject, val: int) -> None:
+def update_text_field_alignment(annot: DictionaryObject, val: int | None) -> None:
     """
     Updates the text alignment of a text field annotation.
 
@@ -729,7 +740,7 @@ def update_text_field_comb(annot: DictionaryObject, val: bool) -> None:
         _update_field_flag(annot, COMB, bool(val))
 
 
-def update_text_field_max_length(annot: DictionaryObject, val: int) -> None:
+def update_text_field_max_length(annot: DictionaryObject, val: int | None) -> None:
     """
     Updates the maximum length of a text field annotation.
 
@@ -783,7 +794,7 @@ def update_check_radio_size(annot: DictionaryObject, val: int | float) -> None:
         val (int | float): The new size (width and height) for the check box or radio button.
     """
     val = _normalize_geometry_value(val)
-    rect = annot[Rect]
+    rect = cast(ArrayObject, annot[Rect])
     # scale from bottom left
     new_rect = [
         rect[0],
@@ -794,7 +805,7 @@ def update_check_radio_size(annot: DictionaryObject, val: int | float) -> None:
     annot[NameObject(Rect)] = ArrayObject(new_rect)
 
 
-def update_dropdown_choices(annot: DictionaryObject, val: tuple) -> None:
+def update_dropdown_choices(annot: DictionaryObject, val: tuple[Choice, ...]) -> None:
     """
     Updates the choices in a dropdown field annotation.
 
@@ -814,7 +825,7 @@ def update_dropdown_choices(annot: DictionaryObject, val: tuple) -> None:
 
     Args:
         annot (DictionaryObject): The annotation dictionary for the dropdown field.
-        val (tuple): The new choices, as strings or `(display, export)` pairs.
+        val (tuple[Choice, ...]): The new choices, as strings or `(display, export)` pairs.
 
     Raises:
         ValueError: If the `/Parent` chain has a cycle before any options are
@@ -826,7 +837,7 @@ def update_dropdown_choices(annot: DictionaryObject, val: tuple) -> None:
 
 
 def _move_dropdown_selection(
-    annot: DictionaryObject, before: Dropdown, choices: list
+    annot: DictionaryObject, before: Dropdown, choices: list[tuple[Choice, ...]]
 ) -> None:
     """
     Moves the selection of a dropdown field to follow its new choices.
@@ -849,7 +860,7 @@ def _move_dropdown_selection(
         annot (DictionaryObject): The last widget of the field.
         before (Dropdown): The options and selection the widget had, as
             `read_dropdown` reads them.
-        choices (list): Each list of choices the field got, in order.
+        choices (list[tuple[Choice, ...]]): Each replacement the field got, in order.
 
     Raises:
         ValueError: If a field above the field, which other fields can share,
@@ -926,9 +937,10 @@ def update_field_x(annot: DictionaryObject, val: int | float) -> None:
         val (int | float): The new X-coordinate for the left edge of the field.
     """
     val = _normalize_geometry_value(val)
-    diff = val - annot[Rect][0]
-    annot[NameObject(Rect)][0] = FloatObject(val)
-    annot[NameObject(Rect)][2] = FloatObject(annot[NameObject(Rect)][2] + diff)
+    rect = cast(ArrayObject, annot[Rect])
+    diff = val - rect[0]
+    rect[0] = FloatObject(val)
+    rect[2] = FloatObject(rect[2] + diff)
 
 
 def update_field_y(annot: DictionaryObject, val: int | float) -> None:
@@ -945,9 +957,10 @@ def update_field_y(annot: DictionaryObject, val: int | float) -> None:
         val (int | float): The new Y-coordinate for the bottom edge of the field.
     """
     val = _normalize_geometry_value(val)
-    diff = val - annot[Rect][1]
-    annot[NameObject(Rect)][1] = FloatObject(val)
-    annot[NameObject(Rect)][3] = FloatObject(annot[NameObject(Rect)][3] + diff)
+    rect = cast(ArrayObject, annot[Rect])
+    diff = val - rect[1]
+    rect[1] = FloatObject(val)
+    rect[3] = FloatObject(rect[3] + diff)
 
 
 def update_field_width(annot: DictionaryObject, val: int | float) -> None:
@@ -964,7 +977,8 @@ def update_field_width(annot: DictionaryObject, val: int | float) -> None:
         val (int | float): The new width of the field.
     """
     val = _normalize_geometry_value(val)
-    annot[NameObject(Rect)][2] = FloatObject(annot[Rect][0] + val)
+    rect = cast(ArrayObject, annot[Rect])
+    rect[2] = FloatObject(rect[0] + val)
 
 
 def update_field_height(annot: DictionaryObject, val: int | float) -> None:
@@ -981,10 +995,11 @@ def update_field_height(annot: DictionaryObject, val: int | float) -> None:
         val (int | float): The new height of the field.
     """
     val = _normalize_geometry_value(val)
-    annot[NameObject(Rect)][3] = FloatObject(annot[Rect][1] + val)
+    rect = cast(ArrayObject, annot[Rect])
+    rect[3] = FloatObject(rect[1] + val)
 
 
-def update_field_tooltip(annot: DictionaryObject, val: str) -> None:
+def update_field_tooltip(annot: DictionaryObject, val: str | None) -> None:
     """
     Updates the tooltip (alternate field name) of a form field annotation.
 
@@ -1067,16 +1082,12 @@ def _update_field_javascript(
     if AA not in annot:
         annot[NameObject(AA)] = DictionaryObject()
 
-    annot[NameObject(AA)][NameObject(trigger_event)] = DictionaryObject()
-    annot[NameObject(AA)][NameObject(trigger_event)][NameObject(Type)] = NameObject(
-        Action
-    )
-    annot[NameObject(AA)][NameObject(trigger_event)][NameObject(S)] = NameObject(
-        JavaScript
-    )
-    annot[NameObject(AA)][NameObject(trigger_event)][NameObject(JS)] = TextStringObject(
-        fp_or_f_obj_or_f_content_to_content(val)
-    )
+    actions = cast(DictionaryObject, annot[AA])
+    action = DictionaryObject()
+    actions[NameObject(trigger_event)] = action
+    action[NameObject(Type)] = NameObject(Action)
+    action[NameObject(S)] = NameObject(JavaScript)
+    action[NameObject(JS)] = TextStringObject(fp_or_f_obj_or_f_content_to_content(val))
 
 
 def update_field_on_hovered_over_javascript(

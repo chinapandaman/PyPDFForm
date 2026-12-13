@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Module containing base classes for middleware.
 
@@ -8,15 +10,157 @@ common attributes and methods for all form widgets, such as name, value,
 and schema definition.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, List, Optional, TextIO
+from functools import partial
+from typing import (
+    Any,
+    Generic,
+    List,
+    Literal,
+    NamedTuple,
+    Optional,
+    TextIO,
+    TypeVar,
+    overload,
+)
 
+from ..adapter import Readable
+from ..constants import ScriptHook
 from ..errors import InvalidInputAttributeError, InvalidInputTypeError, field_label
-from .rules import Boolean, Number, Script, String, ValueRule, nullable
+from .rules import Boolean, Choice, Number, Script, String, ValueRule, nullable
+
+
+class FontChange(NamedTuple):
+    """
+    A font assigned to a text field or dropdown, as the wrapper passes it to
+    `update_text_field_font`.
+
+    Attributes:
+        name (str): The font as assigned, such as `Courier` or `/F1`.
+        resource (Optional[str]): The resource name of the registered font or
+            the font of the PDF with that name, such as `/F1`, or None when no
+            font has it.
+    """
+
+    name: str
+    resource: Optional[str]
+
+
+NumericHook = Literal[
+    "update_field_x",
+    "update_field_y",
+    "update_field_width",
+    "update_field_height",
+    "update_check_radio_size",
+    "update_text_field_font_size",
+]
+FlagHook = Literal[
+    "update_field_readonly",
+    "update_field_required",
+    "update_field_hidden",
+    "update_text_field_multiline",
+    "update_text_field_comb",
+]
+IntegerHook = Literal["update_text_field_alignment", "update_text_field_max_length"]
+TooltipHook = Literal["update_field_tooltip"]
+FontHook = Literal["update_text_field_font"]
+ColorHook = Literal["update_text_field_font_color"]
+ChoicesHook = Literal["update_dropdown_choices"]
+PropertyHook = (
+    NumericHook
+    | FlagHook
+    | ScriptHook
+    | IntegerHook
+    | TooltipHook
+    | FontHook
+    | ColorHook
+    | ChoicesHook
+)
+PropertyUpdate = (
+    tuple[NumericHook, float]
+    | tuple[FlagHook, bool]
+    | tuple[ScriptHook, str | Readable[object]]
+    | tuple[TooltipHook, str | None]
+    | tuple[IntegerHook, int | None]
+    | tuple[FontHook, str | FontChange]
+    | tuple[ColorHook, tuple[float, float, float]]
+    | tuple[ChoicesHook, tuple[Choice, ...]]
+)
+"""A queued hook and its validated argument. Radio geometry is scalar here."""
+
+
+_Argument = TypeVar("_Argument")
+
+
+@overload
+def property_update(hook: NumericHook, value: float) -> tuple[NumericHook, float]: ...
+
+
+@overload
+def property_update(hook: FlagHook, value: bool) -> tuple[FlagHook, bool]: ...
+
+
+@overload
+def property_update(
+    hook: ScriptHook, value: str | Readable[object]
+) -> tuple[ScriptHook, str | Readable[object]]: ...
+
+
+@overload
+def property_update(
+    hook: TooltipHook, value: str | None
+) -> tuple[TooltipHook, str | None]: ...
+
+
+@overload
+def property_update(
+    hook: IntegerHook, value: int | None
+) -> tuple[IntegerHook, int | None]: ...
+
+
+@overload
+def property_update(
+    hook: FontHook, value: str | FontChange
+) -> tuple[FontHook, str | FontChange]: ...
+
+
+@overload
+def property_update(
+    hook: ColorHook, value: tuple[float, float, float]
+) -> tuple[ColorHook, tuple[float, float, float]]: ...
+
+
+@overload
+def property_update(
+    hook: ChoicesHook, value: tuple[Choice, ...]
+) -> tuple[ChoicesHook, tuple[Choice, ...]]: ...
+
+
+def property_update(
+    hook: PropertyHook, value: _Argument
+) -> tuple[PropertyHook, _Argument]:
+    """
+    Pairs a property hook with its argument for the next PDF update.
+
+    The overloads describe the argument each hook accepts. The widget checks
+    the value against the property's rule before calling this function.
+
+    Args:
+        hook (PropertyHook): The name of the hook that updates the PDF.
+        value (_Argument): The validated argument to pass to the hook.
+
+    Returns:
+        PropertyUpdate: The hook name and its argument, ready to queue.
+    """
+    return hook, value
+
+
+_Value = TypeVar("_Value")
 
 
 @dataclass(frozen=True)
-class PreparedValue:
+class PreparedValue(Generic[_Value]):
     """
     Represents a widget value prepared for assignment.
 
@@ -25,16 +169,17 @@ class PreparedValue:
     queued for PDF updates only when the prepared value is applied.
 
     Attributes:
-        value (Any): The value to store in the widget.
-        choices (list | None): Replacement dropdown choices, or None when the
+        value (_Value | None): The value to store in the widget.
+        choices (tuple[Choice, ...] | None): Replacement dropdown choices, or None when the
             choices should remain unchanged.
     """
 
-    value: Any
-    choices: list | None = None
+    value: _Value | None
+    choices: tuple[Choice, ...] | None = None
 
 
-class Widget:
+# Keep the existing widget methods available through PdfWrapper.widgets.
+class Widget(Generic[_Value]):  # pylint: disable=too-many-public-methods
     """
     Base class for form widget.
 
@@ -115,8 +260,8 @@ class Widget:
 
     def __init__(
         self,
-        name: str,
-        value: Any = None,
+        name: str | None,
+        value: _Value | None = None,
     ) -> None:
         """
         Initialize a new widget.
@@ -125,11 +270,11 @@ class Widget:
         attributes, and the map from public attribute names to hook functions.
 
         Args:
-            name (str): The name of the widget.
-            value (Any): The initial value of the widget. Defaults to None.
+            name (str | None): The name of the widget.
+            value (_Value | None): The initial value of the widget. Defaults to None.
         """
         super().__init__()
-        self.SET_ATTR_TRIGGER_HOOK_MAP = {
+        self.SET_ATTR_TRIGGER_HOOK_MAP: dict[str, PropertyHook] = {
             "x": "update_field_x",
             "y": "update_field_y",
             "width": "update_field_width",
@@ -154,7 +299,7 @@ class Widget:
         self.readonly: Optional[bool] = None
         self.required: Optional[bool] = None
         self.hidden: Optional[bool] = None
-        self.hooks_to_trigger: list = []
+        self.hooks_to_trigger: list[PropertyUpdate] = []
 
         # coordinate & dimension
         self.page_number: Optional[int] = None
@@ -200,13 +345,10 @@ class Widget:
         self.check_property_supported(name)
 
         # attributes are first assigned during construction, without hooks
-        hook = (
-            self.SET_ATTR_TRIGGER_HOOK_MAP.get(name) if name in self.__dict__ else None
-        )
-        if hook is not None:
-            value, hook_value = self.prepare_property(name, value)
+        if name in self.__dict__ and name in self.SET_ATTR_TRIGGER_HOOK_MAP:
+            value, update = self.prepare_property(name, value)
             self._committed_values.setdefault(name, self.__dict__[name])
-            self.hooks_to_trigger.append((hook, hook_value))
+            self.hooks_to_trigger.append(update)
         elif name in self.SETTING_RULES:
             subject = f"{field_label(self.name, self)} property '{name}'"
             if value is None:
@@ -216,7 +358,7 @@ class Widget:
 
         super().__setattr__(name, value)
 
-    def prepare_property(self, name: str, value: Any) -> tuple[Any, Any]:
+    def prepare_property(self, name: str, value: Any) -> tuple[object, PropertyUpdate]:
         """
         Validates a hooked property value before the widget changes.
 
@@ -235,8 +377,8 @@ class Widget:
             value (Any): The proposed value of the property.
 
         Returns:
-            tuple[Any, Any]: The value to store on the widget and the value to
-                pass to the property's hook.
+            tuple[object, PropertyUpdate]: The value to store on the widget and
+                the hook and argument to queue.
 
         Raises:
             InvalidInputError: Raised when a property that can't be cleared
@@ -245,17 +387,21 @@ class Widget:
                 of the wrong length, which is also a `ValueError`. The error
                 names the field and the property.
         """
+        hook = self.SET_ATTR_TRIGGER_HOOK_MAP[name]
         subject = f"{field_label(self.name, self)} property '{name}'"
         if value is None:
             if name not in self.CLEARABLE_PROPERTIES:
                 msg = f"{subject} cannot be None."
                 raise InvalidInputTypeError(msg)
-        else:
-            value = self.PROPERTY_RULES[name].check(value, subject)
-            if name == "tooltip" and value == "":
-                value = None
+            if hook == "update_field_tooltip":
+                return None, (hook, None)
+            if hook in ("update_text_field_alignment", "update_text_field_max_length"):
+                return None, (hook, None)
 
-        return value, value
+        checked = self.PROPERTY_RULES[name].check(value, subject)
+        if hook == "update_field_tooltip" and checked == "":
+            return None, (hook, None)
+        return checked, property_update(hook, checked)
 
     def save_state(self) -> dict:
         """
@@ -357,27 +503,27 @@ class Widget:
             raise InvalidInputAttributeError(msg)
 
     @property
-    def name(self) -> str:
+    def name(self) -> str | None:
         """
         Get the name of the widget.
 
         Returns:
-            str: The name of the widget.
+            str | None: The widget key, or None for an unnamed field with short keys.
         """
         return self._name
 
     @property
-    def value(self) -> Any:
+    def value(self) -> _Value | None:
         """
         Get the value of the widget.
 
         Returns:
-            Any: The value of the widget.
+            _Value | None: The value of the widget.
         """
         return self._value
 
     @value.setter
-    def value(self, value: Any) -> None:
+    def value(self, value: _Value | None) -> None:
         """
         Set the value of the widget.
 
@@ -386,7 +532,7 @@ class Widget:
         `assign_value` describes.
 
         Args:
-            value (Any): The value to set.
+            value (_Value | None): The value to set.
 
         Raises:
             InvalidInputError: If the value isn't allowed. The error names
@@ -466,7 +612,7 @@ class Widget:
         self.held_value = self.__dict__["_value"]
 
     @property
-    def held_value(self) -> Any:
+    def held_value(self) -> _Value | None:
         """
         Get the value the PDF holds, which assigning None puts back.
 
@@ -476,21 +622,55 @@ class Widget:
         field or a field without a value.
 
         Returns:
-            Any: The value the PDF holds.
+            _Value | None: The value the PDF holds.
         """
         return self.__dict__.get("_pdf_held")
 
     @held_value.setter
-    def held_value(self, value: Any) -> None:
+    def held_value(self, value: _Value | None) -> None:
         """
         Records the value the PDF holds.
 
         Args:
-            value (Any): The value the PDF holds.
+            value (_Value | None): The value the PDF holds.
         """
         self.__dict__["_pdf_held"] = value
 
-    def prepare_value(self, value: Any) -> PreparedValue:
+    def prepare_fill(self, value: object) -> Callable[[], None]:
+        """
+        Prepares a value for `PdfWrapper.fill` without changing the widget.
+
+        The wrapper waits until all fields pass validation before it calls
+        the returned function to apply the prepared value to this widget.
+
+        Args:
+            value (object): The value supplied for the field, other than None.
+
+        Returns:
+            Callable[[], None]: A function that applies the prepared value and
+                any related changes, such as new dropdown choices.
+
+        Raises:
+            InvalidInputError: If the widget rejects the value, such as a
+                selection outside the current options.
+        """
+        update = self.prepare_value(self.check_value(value))
+        return partial(self.apply_value, update)
+
+    def validate_current_value(self) -> None:
+        """
+        Checks the value of a field that `PdfWrapper.fill` leaves unchanged.
+
+        The widget prepares its current value without applying it, so a
+        retained selection is checked against the current options.
+
+        Raises:
+            InvalidInputError: If the widget rejects its current value, such
+                as a dropdown index that no longer exists.
+        """
+        self.prepare_value(self.value)
+
+    def prepare_value(self, value: _Value | None) -> PreparedValue[_Value]:
         """
         Prepares a value for assignment without changing the widget.
 
@@ -498,14 +678,14 @@ class Widget:
         validate or normalize it and stage related attribute changes here.
 
         Args:
-            value (Any): The proposed value of the widget.
+            value (_Value | None): The proposed value of the widget.
 
         Returns:
             PreparedValue: The value to apply after preparation succeeds.
         """
         return PreparedValue(value)
 
-    def apply_value(self, update: PreparedValue) -> None:
+    def apply_value(self, update: PreparedValue[_Value]) -> None:
         """
         Applies a previously prepared value to the widget.
 
