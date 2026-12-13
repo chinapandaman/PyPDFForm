@@ -10,7 +10,7 @@ from pikepdf import Pdf
 from pypdf import PdfReader
 from pypdf.generic import NameObject, StreamObject
 
-from PyPDFForm import PdfWrapper, clear_caches
+from PyPDFForm import PdfWrapper, clear_caches, set_caching_enabled
 from PyPDFForm.lib.field_graph import FieldGraph
 from PyPDFForm.lib.template import count_widget_occurrences, get_widget_positions
 from tests.support.builders import (
@@ -58,7 +58,7 @@ def test_document_graph(pdf_samples):
 
 
 @pytest.mark.parametrize(("full_names", "unnamed"), [(False, None), (True, "")])
-def test_inspection_uses_document_graph(full_names, unnamed):
+def test_inspection_defers_document_graph(full_names, unnamed):
     stream = write_inline_form(
         lambda add: (
             [
@@ -73,8 +73,8 @@ def test_inspection_uses_document_graph(full_names, unnamed):
     )
     clear_caches()
     form = PdfWrapper(stream, use_full_widget_name=full_names)
-    # Inspection already discovered this revision on the cache miss.
-    graph = vars(form)["_field_graph"]
+    assert "_field_graph" not in vars(form)
+    graph = field_graph(form)
     assert [w.annotation_index for w in graph.widgets] == [0, 2, 3, 4]
     assert form.data == {"same": "last", unnamed: "unnamed"}
     assert get_widget_positions(stream, full_names) == {"same": (1, 2), unnamed: (1, 1)}
@@ -85,6 +85,17 @@ def test_inspection_uses_document_graph(full_names, unnamed):
     assert other.data == form.data
     assert other.widgets["same"] is not form.widgets["same"]
     assert field_graph(other) is not graph
+
+
+def test_inspection_without_caching_defers_document_graph(template_stream):
+    set_caching_enabled(False)
+    try:
+        form = PdfWrapper(template_stream)
+        assert "test" in form.data
+        assert "_field_graph" not in vars(form)
+        assert field_graph(form).widgets
+    finally:
+        set_caching_enabled(True)
 
 
 def test_copied_wrappers_rebuild_graph(template_stream):

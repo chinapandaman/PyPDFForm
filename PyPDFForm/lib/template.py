@@ -9,7 +9,6 @@ specific patterns for identifying and constructing different types of widgets.
 """
 
 from collections import defaultdict
-from collections.abc import Callable
 from copy import deepcopy
 from io import BytesIO
 from typing import (
@@ -34,7 +33,7 @@ from pypdf.generic import (
 )
 
 from .annotations import AnnotationTypes, LinkAnnotation
-from .cache import cache
+from .cache import cached
 from .constants import (
     COMB,
     JS,
@@ -205,7 +204,6 @@ def set_on_open_javascript(pdf: bytes, script: str) -> bytes:
 def build_widgets(
     pdf_stream: bytes,
     use_full_widget_name: bool,
-    discover: Callable[[], FieldGraph] | None = None,
 ) -> Dict[str | None, WIDGET_TYPES]:
     """
     Builds an independent dictionary of widgets from a PDF stream.
@@ -218,36 +216,39 @@ def build_widgets(
         pdf_stream (bytes): The PDF stream to parse.
         use_full_widget_name (bool): Whether to use the full widget name
             (including parent names) as the widget key.
-        discover (Callable[[], FieldGraph] | None): Returns the wrapper's graph
-            on a cache miss. Omit for a stream still being staged.
 
     Returns:
         Dict[str | None, WIDGET_TYPES]: A dictionary of widgets, where keys are widget
             keys and values are widget objects.
     """
-    widgets, _ = _build_widget_cache(pdf_stream, use_full_widget_name, discover)
+    widgets, _ = _build_widget_cache(pdf_stream, use_full_widget_name)
     return deepcopy(widgets)
 
 
 _WidgetCache = Tuple[Dict[str | None, WIDGET_TYPES], Dict[str | None, Dict[type, None]]]
 
 
+@cached
 def _build_widget_cache(
     pdf_stream: bytes,
     use_full_widget_name: bool,
-    discover: Callable[[], FieldGraph] | None = None,
 ) -> _WidgetCache:
-    """Cache only the projection by stream and naming mode, never the wrapper or graph."""
+    """
+    Builds reusable widget prototypes from the graph of the supplied PDF.
 
-    def build() -> _WidgetCache:
-        if discover is not None:
-            return _inspect_widgets(discover(), use_full_widget_name)
-        # Staged and standalone reads need the reader only while projecting
-        # the graph. Release its object cache along with the input buffer.
-        with BytesIO(pdf_stream) as stream, PdfReader(stream) as reader:
-            return _inspect_widgets(FieldGraph.discover(reader), use_full_widget_name)
+    Every caller with the same bytes and naming mode can share these
+    prototypes. Treat them as read-only. Use `build_widgets` for copies
+    that can be changed.
 
-    return cache.get((_build_widget_cache, pdf_stream, use_full_widget_name), build)
+    Args:
+        pdf_stream (bytes): The PDF stream to inspect.
+        use_full_widget_name (bool): Whether to use full names as keys.
+
+    Returns:
+        _WidgetCache: The widget prototypes and all supported types for each key.
+    """
+    with BytesIO(pdf_stream) as stream, PdfReader(stream) as reader:
+        return _inspect_widgets(FieldGraph.discover(reader), use_full_widget_name)
 
 
 def _inspect_widgets(graph: FieldGraph, use_full_widget_name: bool) -> _WidgetCache:
@@ -256,6 +257,14 @@ def _inspect_widgets(graph: FieldGraph, use_full_widget_name: bool) -> _WidgetCa
 
     Positions count only supported widgets on each page. The graph also
     includes unsupported widgets and indexes among all annotations.
+
+    Args:
+        graph (FieldGraph): The graph of the PDF being inspected.
+        use_full_widget_name (bool): Whether to use full names as keys.
+
+    Returns:
+        _WidgetCache: The widget exposed by each key and the types seen for
+            that key in order of first occurrence.
     """
     results = {}
     radios = {}
@@ -373,6 +382,10 @@ def _process_widget(
         acroform (Optional[DictionaryObject]): The AcroForm dictionary, whose
             default appearance text fields and dropdowns can inherit.
         index (int): The index of the widget among the widgets on its page.
+
+    Returns:
+        WIDGET_TYPES | None: The widget, the shared group from `radios` for
+            a radio option, or None for an unsupported type.
     """
     _widget = construct_widget(widget, key)
     if _widget is not None:

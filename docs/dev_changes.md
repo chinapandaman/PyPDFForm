@@ -16,7 +16,7 @@ That said, your PR should follow these conventions:
 
 ## Field graph
 
-`PdfWrapper._field_graph` builds a read-only view of the wrapper's stored PDF on first access. It sees the decrypted PDF after inline fields have been matched to their copies. It leaves queued edits alone. Assigning a stream discards the cached graph. Each wrapper owns its own graph, even when two wrappers opened the same bytes. Inspection builds `PdfWrapper.widgets` from the graph. A cache hit reuses widget prototypes for the same PDF bytes and naming mode. The wrapper copies those prototypes and can defer building its own graph until needed. A readback of staged edits uses the staged PDF's graph. Fill, removal, merge and extraction still have their own traversals.
+`PdfWrapper._field_graph` builds a read-only view of the wrapper's stored PDF on first access. It sees the decrypted PDF after inline fields have been matched to their copies. It leaves queued edits alone. Assigning a stream discards the cached graph. Each wrapper owns its own graph, even when two wrappers opened the same bytes. Inspection builds `PdfWrapper.widgets` from a temporary graph of the bytes being inspected, including when reading back staged edits. It closes the reader after building the widget prototypes. Wrappers copy the prototypes, which the cache can reuse for the same bytes and naming mode. Opening a wrapper leaves `_field_graph` lazy even with caching disabled. Fill, removal, merge and extraction still have their own traversals.
 
 ### Invariants
 
