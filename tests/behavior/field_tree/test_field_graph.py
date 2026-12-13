@@ -124,12 +124,19 @@ def test_no_document():
 @pytest.mark.parametrize("owner", ["outer", "/AcroForm"])
 @pytest.mark.parametrize(("key", "default"), [("/DA", "/Helv 12 Tf 0 g"), ("/Q", 1)])
 def test_inherited_source_and_target(template_stream, owner, key, default):
-    reader = PdfReader(BytesIO(nest_fields(template_stream, {owner: default}, key)))
+    stream = nest_fields(template_stream, {owner: default}, key)
+    reader = PdfReader(BytesIO(stream))
     graph = FieldGraph.discover(reader)
     node = next(w.widget for w in graph.widgets if w.widget.short_key == "test")
     entry = graph.inherited(node, key)
     assert entry.value == default
     assert entry.target is node.obj
+    if key == "/Q":
+        alignment = PdfWrapper(stream).widgets["test"].alignment
+        if owner == "/AcroForm":
+            assert alignment is None
+        else:
+            assert alignment == default
     if owner == "/AcroForm":
         assert entry.source is reader.root_object["/AcroForm"]
     else:

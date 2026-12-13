@@ -354,7 +354,16 @@ class PdfWrapper:
             super().__setattr__("_original", None)
 
     def __getstate__(self) -> dict | tuple[dict, dict]:
-        """Omit the graph so copies and unpickled wrappers build their own node identities."""
+        """
+        Gets the wrapper state for copying and pickling.
+
+        The graph indexes objects by identity, so each copy must build its
+        own graph from the stored PDF.
+
+        Returns:
+            dict | tuple[dict, dict]: The instance attributes without the
+                cached graph, paired with any subclass slot values.
+        """
         state = super().__getstate__()
         # Python stores a subclass's slots separately from its instance dictionary.
         attributes = dict(vars(self))
@@ -363,7 +372,13 @@ class PdfWrapper:
 
     @cached_property
     def _field_graph(self) -> FieldGraph:
-        """Discover the stored revision without committing pending widget changes."""
+        """
+        Discovers fields in the stored PDF without committing queued changes.
+
+        Returns:
+            FieldGraph: This wrapper's graph, cached until the next assignment
+                to `_stream`.
+        """
         return FieldGraph.from_stream(self._stream)
 
     def _from_merged(
