@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 This module defines the `DropdownField` and `DropdownWidget` classes, which are
 used to represent and manipulate dropdown form fields within PDF documents.
@@ -14,7 +16,7 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple, Type
 
 from ..middleware.dropdown import Dropdown, DropdownOption
-from ..middleware.rules import Choices, Color, Number
+from ..middleware.rules import Choice, Choices, Color, Number
 from .base import REQUIRED_FIELD_ARGUMENTS, Field, Widget
 from .text import TextWidget
 
@@ -80,7 +82,7 @@ class DropdownField(Field):
 
     Attributes:
         _widget_class (Type[Widget]): The widget class associated with this field type.
-        options (Optional[List[str | Tuple[str, str]]]): A list of options
+        options (Optional[List[Choice]]): A list of options
             available in the dropdown, at least one, which is selected. Each
             option can be a string, using the same display and export value,
             or a tuple of strings (display value, export value).
@@ -112,7 +114,7 @@ class DropdownField(Field):
 
     _widget_class: Type[Widget] = DropdownWidget
 
-    options: Optional[List[str | Tuple[str, str]]] = None
+    options: Optional[List[Choice]] = None
     width: Optional[float] = None
     height: Optional[float] = None
     # pylint: disable=R0801

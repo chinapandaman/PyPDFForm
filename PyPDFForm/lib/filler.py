@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Module containing functions to fill PDF forms.
 
@@ -9,7 +11,7 @@ supports making the filled form read-only to prevent further modifications.
 """
 
 from io import BytesIO
-from typing import Dict, List, Set, cast
+from typing import Dict, List, Set, TypedDict, cast
 
 from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject
@@ -46,8 +48,20 @@ from .patterns import (
 from .watermark import create_watermarks_and_draw, merge_watermarks_with_pdf
 
 
+class _ImagePlacement(TypedDict):
+    """Decoded image input and its rectangle on the target page."""
+
+    stream: bytes
+    x: float
+    y: float
+    width: float
+    height: float
+
+
 def signature_image_handler(
-    widget: dict, middleware: Signature | Image, images_to_draw: list
+    widget: DictionaryObject,
+    middleware: Signature | Image,
+    images_to_draw: list[_ImagePlacement],
 ) -> None:
     """Handles signature and image widgets by extracting image data and preparing it for drawing.
 
@@ -59,9 +73,9 @@ def signature_image_handler(
     adds an image.
 
     Args:
-        widget (dict): The widget dictionary representing the signature or image field.
+        widget (DictionaryObject): The widget dictionary representing the signature or image field.
         middleware (Signature | Image): The middleware object containing the image data and properties.
-        images_to_draw (list): A list to store image data for drawing.
+        images_to_draw (list[_ImagePlacement]): A list to store image data for drawing.
 
     Raises:
         InvalidInputError: If the image can't be read, such as a path that
@@ -121,9 +135,9 @@ def _is_filled_by(widget: WIDGET_TYPES, annot: DictionaryObject) -> bool:
 def update_widget(
     annot: DictionaryObject,
     widget: WIDGET_TYPES,
-    key: str,
-    radio_options: Dict[str, List[DictionaryObject]],
-    images_to_draw_page: list,
+    key: str | None,
+    radio_options: Dict[str | None, List[DictionaryObject]],
+    images_to_draw_page: list[_ImagePlacement],
     generate_appearance_streams: bool,
     readonly: bool,
     write_value: bool = True,
@@ -144,10 +158,10 @@ def update_widget(
     Args:
         annot (DictionaryObject): The annotation object representing the widget in the PDF.
         widget (WIDGET_TYPES): The widget middleware object containing the new value.
-        key (str): The unique key identifying the widget.
-        radio_options (Dict[str, List[DictionaryObject]]): The options of
+        key (str | None): The unique key identifying the widget.
+        radio_options (Dict[str | None, List[DictionaryObject]]): The options of
             each radio group so far, by key, in the order they are filled.
-        images_to_draw_page (list): A list to store image data for the current page.
+        images_to_draw_page (list[_ImagePlacement]): A list to store image data for the current page.
         generate_appearance_streams (bool): If True, keeps the appearance of
             a text field or dropdown it writes, for the generator to draw in.
         readonly (bool): Whether to make the widget read-only to prevent further editing.
@@ -181,7 +195,7 @@ def update_widget(
 
 def handle_image_drawing(
     result: bytes,
-    images_to_draw: Dict[int, list],
+    images_to_draw: Dict[int, list[_ImagePlacement]],
 ) -> bytes:
     """Merges prepared images and signatures with the filled PDF.
 
@@ -191,7 +205,7 @@ def handle_image_drawing(
 
     Args:
         result (bytes): The filled PDF as bytes.
-        images_to_draw (Dict[int, list]): A dictionary mapping page numbers to lists of image data.
+        images_to_draw (Dict[int, list[_ImagePlacement]]): A dictionary mapping page numbers to lists of image data.
 
     Returns:
         bytes: The PDF with images and signatures merged.
@@ -207,12 +221,12 @@ def handle_image_drawing(
 
 def fill(
     template: bytes,
-    widgets: Dict[str, WIDGET_TYPES],
+    widgets: Dict[str | None, WIDGET_TYPES],
     generate_appearance_streams: bool,
     use_full_widget_name: bool,
-    supplied: Set[str],
+    supplied: Set[str | None],
     readonly: bool = False,
-) -> tuple:
+) -> tuple[bytes, bytes | None]:
     """Fills a PDF template with the given widgets.
 
     This function fills a PDF template with the provided widget values. It iterates through the
@@ -241,18 +255,18 @@ def fill(
 
     Args:
         template (bytes): The PDF template as bytes.
-        widgets (Dict[str, WIDGET_TYPES]): A dictionary of widgets to fill, where the keys are the
+        widgets (Dict[str | None, WIDGET_TYPES]): A dictionary of widgets to fill, where the keys are the
                                             widget names and the values are the widget objects.
         generate_appearance_streams (bool): If True, keeps the appearances of
             the text fields and dropdowns it writes, for the generator to
             draw in.
         use_full_widget_name (bool): Whether to use the full widget name when looking up widgets
                                       in the `widgets` dictionary.
-        supplied (Set[str]): The keys whose values the caller supplied.
+        supplied (Set[str | None]): The keys whose values the caller supplied.
         readonly (bool): Whether to make form fields read-only. Defaults to False.
 
     Returns:
-        tuple: A tuple containing the filled PDF as bytes and the image-drawn
+        tuple[bytes, bytes | None]: A tuple containing the filled PDF as bytes and the image-drawn
                stream as bytes when an image or signature was drawn. The second
                tuple item is None when no image drawing is needed.
 
@@ -266,8 +280,8 @@ def fill(
         for key, widget in widgets.items()
     }
 
-    radio_options = {}
-    images_to_draw = {}
+    radio_options: Dict[str | None, List[DictionaryObject]] = {}
+    images_to_draw: Dict[int, list[_ImagePlacement]] = {}
     any_image_to_draw = False
 
     for page_num, page in enumerate(out.pages):
@@ -280,7 +294,7 @@ def fill(
             annot = cast(DictionaryObject, reference.get_object())
             if annot.get(Subtype) != Widget:
                 continue
-            key = get_widget_key(annot.get_object(), use_full_widget_name)
+            key = get_widget_key(annot, use_full_widget_name)
 
             widget = widgets.get(key)
             if widget is None:

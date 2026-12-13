@@ -92,16 +92,16 @@ def test_remove_fields_in_parent_cycle(
         with_field_cycle(template_stream, shape),
         use_full_widget_name=use_full_widget_name,
     )
-    obj.fill(
-        {
-            key: key.split(".")[-1]
-            for key in obj.widgets
-            if key.split(".")[-1].startswith("test")
-        }
-    )
+    data = {}
+    for key in obj.widgets:
+        assert key is not None
+        short = key.split(".")[-1]
+        if short.startswith("test"):
+            data[key] = short
+    obj.fill(data)
     original = obj.read()
     keys = list(obj.widgets)
-    test = next(key for key in keys if key.split(".")[-1] == "test")
+    test = next(key for key, short in data.items() if short == "test")
 
     # which fields are below "test", and would go with it, isn't defined, so
     # removing it raises and changes nothing, including the other field
@@ -115,11 +115,7 @@ def test_remove_fields_in_parent_cycle(
     # a field outside the cycle can be removed
     obj.remove_fields(["check"])
     assert list(obj.widgets) == [key for key in keys if key != "check"]
-    assert all(
-        obj.data[key] == key.split(".")[-1]
-        for key in obj.widgets
-        if key.split(".")[-1].startswith("test")
-    )
+    assert all(obj.data[key] == value for key, value in data.items())
 
 
 @pytest.mark.parametrize(
@@ -162,7 +158,7 @@ def test_fill_consumed_widget_in_parent_cycle(
     assert {
         key: widget.value
         for key, widget in widgets.items()
-        if key.split(".")[-1] in ("first", "second")
+        if key is not None and key.split(".")[-1] in ("first", "second")
     } == ({} if second == "SignatureField" else {"first.second": "foo"})
     # and the form lists only the other field, which doesn't list it as a kid
     with Pdf.open(BytesIO(obj.read())) as pdf:

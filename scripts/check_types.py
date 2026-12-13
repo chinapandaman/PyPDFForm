@@ -1,0 +1,61 @@
+# pyright: reportArgumentType=error, reportAttributeAccessIssue=error, reportIndexIssue=error
+# pyright: reportGeneralTypeIssues=error, reportOperatorIssue=error, reportUnnecessaryTypeIgnoreComment=error
+"""Static examples checked by pyright . Each ignore must match an actual diagnostic."""
+
+from typing import assert_type
+
+from pypdf.generic import DictionaryObject, IndirectObject
+
+from PyPDFForm import PdfWrapper
+from PyPDFForm.lib.hooks import (
+    trigger_widget_hooks,
+    update_dropdown_choices,
+    update_field_tooltip,
+)
+from PyPDFForm.lib.middleware.base import PreparedValue
+from PyPDFForm.lib.middleware.dropdown import Dropdown, DropdownOption
+from PyPDFForm.lib.middleware.radio import Radio
+from PyPDFForm.lib.middleware.text import Text
+from PyPDFForm.lib.patterns import get_widget_field, get_widget_key
+
+
+def check_choices(dropdown: Dropdown, text: Text, radio: Radio) -> None:
+    dropdown.choices = ["One", ("Two", "2")]
+    dropdown.value = None
+    assert_type(dropdown.value, int | None)
+    assert_type(text.value, str | None)
+    assert_type(radio.value, int | None)
+    update = dropdown.prepare_value("2")
+    assert_type(update, PreparedValue[int])
+    dropdown.apply_value(update)
+    DropdownOption.from_choice(("Two", "2", "extra"))  # pyright: ignore[reportArgumentType]
+    dropdown.apply_value(PreparedValue("2"))  # pyright: ignore[reportArgumentType]
+    radio.prepare_value("2")  # pyright: ignore[reportArgumentType]
+
+
+def check_properties(dropdown: Dropdown) -> None:
+    dropdown.hooks_to_trigger.append(("update_field_x", 12.5))
+    dropdown.hooks_to_trigger.append(("update_dropdown_choices", (("Two", "2"),)))
+    dropdown.hooks_to_trigger.append(("update_field_x", [12.5]))  # pyright: ignore[reportArgumentType]
+    dropdown.hooks_to_trigger.append(("update_field_readonly", "yes"))  # pyright: ignore[reportArgumentType]
+    dropdown.hooks_to_trigger.append(("update_dropdown_choices", ("One", 2)))  # pyright: ignore[reportArgumentType]
+
+
+def check_fields(annot: DictionaryObject, reference: IndirectObject) -> None:
+    assert_type(get_widget_key(annot, True), str)
+    assert_type(get_widget_key(annot, False), str | None)
+    assert_type(get_widget_field(annot), DictionaryObject)
+    update_field_tooltip(annot, None)
+    update_dropdown_choices(annot, ("One", ("Two", "2")))
+    trigger_widget_hooks(b"", {"choice": Dropdown("choice")}, False)
+    trigger_widget_hooks(b"", {"choice": annot}, False)  # pyright: ignore[reportArgumentType]
+    get_widget_field(reference)  # pyright: ignore[reportArgumentType]
+    update_dropdown_choices("field", ("One",))  # pyright: ignore[reportArgumentType]
+
+
+def check_arguments(data: dict[str, str]) -> None:
+    form = PdfWrapper(need_appearances=True)
+    form.fill(data, readonly=True)
+    form.fill({"total": 1.5, "choice": None})
+    form.fill({}, readonly="yes")  # pyright: ignore[reportArgumentType]
+    form.fill({}, unknown=True)  # pyright: ignore[reportCallIssue]

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Module representing a radio button widget.
 
@@ -15,7 +17,7 @@ from .checkbox import Checkbox
 from .rules import Selection
 
 
-class Radio(Checkbox):
+class Radio(Checkbox[int]):
     """
     Represents a radio button widget.
 
@@ -26,15 +28,15 @@ class Radio(Checkbox):
 
     def __init__(
         self,
-        name: str,
-        value: int = None,
+        name: str | None,
+        value: int | None = None,
     ) -> None:
         """
         Initializes a radio button widget.
 
         Args:
-            name (str): The name of the radio button.
-            value (int): The initial value of the radio button. Defaults to None.
+            name (str | None): The name of the radio button.
+            value (int | None): The initial value of the radio button. Defaults to None.
 
         Attributes:
             number_of_options (int): The number of options for the radio button.
@@ -45,7 +47,7 @@ class Radio(Checkbox):
         super().__init__(name, value)
 
         self.number_of_options: int = 0
-        self.unselectable_options: list = []
+        self.unselectable_options: list[int] = []
 
     def prepare_property(self, name: str, value: Any) -> tuple[Any, Any]:
         """
@@ -76,7 +78,7 @@ class Radio(Checkbox):
 
         return value, hook_value
 
-    def prepare_value(self, value: Any) -> PreparedValue:
+    def prepare_value(self, value: int | None) -> PreparedValue[int]:
         """
         Prepares a radio selection without changing the current value.
 
@@ -84,7 +86,7 @@ class Radio(Checkbox):
         inherited value setter and PDF filling use this same preparation step.
 
         Args:
-            value (Any): The proposed index of the option to select.
+            value (int | None): The proposed index of the option to select.
 
         Returns:
             PreparedValue: The selection to apply after validation succeeds.

@@ -55,6 +55,26 @@ def test_sync_acroform_fields_ignores_note_title(assert_catalog_fields):
     assert reader.pages[0]["/Annots"][0].get_object()["/Contents"] == "keep note"
 
 
+def test_sync_acroform_fields_keeps_inline_fields_without_widgets(
+    template_stream, assert_catalog_fields
+):
+    # These fields have no indirect references. Each must keep its own identity.
+    with Pdf.open(BytesIO(template_stream)) as pdf:
+        for name in ("first", "second"):
+            pdf.Root.AcroForm.Fields.append(Dictionary(FT=Name.Tx, T=name, V=name))
+        stream = save(pdf)
+
+    result = egress.sync_acroform_fields(stream)
+
+    assert_catalog_fields(
+        result,
+        ["test", "check", "test_2", "check_2", "test_3", "check_3", "first", "second"],
+    )
+    with Pdf.open(BytesIO(result)) as pdf:
+        fields = pdf.Root.AcroForm.Fields
+        assert [str(fields[i].V) for i in (-2, -1)] == ["first", "second"]
+
+
 def test_sync_acroform_fields_inline_widget(assert_catalog_fields):
     # widget annotations should be indirect objects; an inline one is made one,
     # shared by the page and the catalog

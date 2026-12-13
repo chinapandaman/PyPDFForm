@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Rules for the values of widget properties and of placement arguments.
 
@@ -710,6 +712,10 @@ def _is_sequence(value: Any) -> bool:
     )
 
 
+Choice = str | tuple[str, str]
+"""One validated choice, with displayed text first and export value second."""
+
+
 class Choices(PropertyRule):
     """
     Dropdown choices: a sequence other than a string, such as a list or tuple,
@@ -731,7 +737,7 @@ class Choices(PropertyRule):
         super().__init__()
         self.min_items = min_items
 
-    def check(self, value: Any, subject: str) -> tuple:
+    def check(self, value: Any, subject: str) -> tuple[Choice, ...]:
         """
         Checks that a value is a sequence of choices and gives it as a tuple.
 
@@ -740,7 +746,7 @@ class Choices(PropertyRule):
             subject (str): What the value is, for errors.
 
         Returns:
-            tuple: The choices, each a string or a tuple of two strings, so
+            tuple[Choice, ...]: The choices, each a string or a tuple of two strings, so
                 changing an assigned list or pair afterwards doesn't change
                 the widget.
 
@@ -768,7 +774,7 @@ class Choices(PropertyRule):
         )
 
     @staticmethod
-    def _check_choice(choice: Any, subject: str) -> str | tuple:
+    def _check_choice(choice: Any, subject: str) -> Choice:
         """
         Checks one choice.
 
@@ -777,7 +783,7 @@ class Choices(PropertyRule):
             subject (str): What the choice is, for errors.
 
         Returns:
-            str | tuple: The choice, a pair as a tuple.
+            Choice: The choice, a pair as a tuple.
 
         Raises:
             InvalidInputError: If the choice is neither a string nor a pair of
@@ -797,7 +803,8 @@ class Choices(PropertyRule):
             msg = f"{subject} must have two items, not {len(choice)}."
             raise InvalidInputValueError(msg)
 
-        return tuple(choice)
+        display, export = choice
+        return display, export
 
     def json_schema(self) -> dict:
         """

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Module representing a checkbox widget.
 
@@ -6,13 +8,15 @@ This module defines the Checkbox class, which is a subclass of the
 Widget class. It represents a checkbox form field in a PDF document.
 """
 
-from typing import Any, Optional
+from typing import Any, Optional, TypeVar
 
 from .base import Widget
 from .rules import CheckboxValue, Number, ValueRule
 
+_ButtonValue = TypeVar("_ButtonValue", bound=int)
 
-class Checkbox(Widget):
+
+class Checkbox(Widget[_ButtonValue]):
     """
     Represents a checkbox widget.
 
@@ -27,15 +31,15 @@ class Checkbox(Widget):
 
     def __init__(
         self,
-        name: str,
-        value: bool = None,
+        name: str | None,
+        value: _ButtonValue | None = None,
     ) -> None:
         """
         Initializes a checkbox widget.
 
         Args:
-            name (str): The name of the checkbox.
-            value (bool): The initial value of the checkbox. Defaults to None.
+            name (str | None): The name of the checkbox.
+            value (_ButtonValue | None): A checkbox state or radio index. Defaults to None.
 
         Attributes:
             size (int): The size of the checkbox. Defaults to None.

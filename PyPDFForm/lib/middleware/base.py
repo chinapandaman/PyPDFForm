@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Module containing base classes for middleware.
 
@@ -8,15 +10,79 @@ common attributes and methods for all form widgets, such as name, value,
 and schema definition.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, List, Optional, TextIO
+from functools import partial
+from typing import (
+    Any,
+    Generic,
+    List,
+    Literal,
+    NamedTuple,
+    Optional,
+    TextIO,
+    TypeVar,
+    cast,
+)
 
+from ..adapter import Readable
+from ..constants import ScriptHook
 from ..errors import InvalidInputAttributeError, InvalidInputTypeError, field_label
-from .rules import Boolean, Number, Script, String, ValueRule, nullable
+from .rules import Boolean, Choice, Number, Script, String, ValueRule, nullable
+
+
+class FontChange(NamedTuple):
+    """
+    A font assigned to a text field or dropdown, as the wrapper passes it to
+    `update_text_field_font`.
+
+    Attributes:
+        name (str): The font as assigned, such as `Courier` or `/F1`.
+        resource (Optional[str]): The resource name of the registered font or
+            the font of the PDF with that name, such as `/F1`, or None when no
+            font has it.
+    """
+
+    name: str
+    resource: Optional[str]
+
+
+NumericHook = Literal[
+    "update_field_x",
+    "update_field_y",
+    "update_field_width",
+    "update_field_height",
+    "update_check_radio_size",
+    "update_text_field_font_size",
+]
+FlagHook = Literal[
+    "update_field_readonly",
+    "update_field_required",
+    "update_field_hidden",
+    "update_text_field_multiline",
+    "update_text_field_comb",
+]
+PropertyUpdate = (
+    tuple[NumericHook, float]
+    | tuple[FlagHook, bool]
+    | tuple[ScriptHook, str | Readable[object]]
+    | tuple[Literal["update_field_tooltip"], str | None]
+    | tuple[
+        Literal["update_text_field_alignment", "update_text_field_max_length"],
+        int | None,
+    ]
+    | tuple[Literal["update_text_field_font"], str | FontChange]
+    | tuple[Literal["update_text_field_font_color"], tuple[float, float, float]]
+    | tuple[Literal["update_dropdown_choices"], tuple[Choice, ...]]
+)
+"""A queued hook and its validated argument. Radio geometry is scalar here."""
+
+
+_Value = TypeVar("_Value")
 
 
 @dataclass(frozen=True)
-class PreparedValue:
+class PreparedValue(Generic[_Value]):
     """
     Represents a widget value prepared for assignment.
 
@@ -25,16 +91,16 @@ class PreparedValue:
     queued for PDF updates only when the prepared value is applied.
 
     Attributes:
-        value (Any): The value to store in the widget.
-        choices (list | None): Replacement dropdown choices, or None when the
+        value (_Value | None): The value to store in the widget.
+        choices (tuple[Choice, ...] | None): Replacement dropdown choices, or None when the
             choices should remain unchanged.
     """
 
-    value: Any
-    choices: list | None = None
+    value: _Value | None
+    choices: tuple[Choice, ...] | None = None
 
 
-class Widget:
+class Widget(Generic[_Value]):
     """
     Base class for form widget.
 
@@ -115,8 +181,8 @@ class Widget:
 
     def __init__(
         self,
-        name: str,
-        value: Any = None,
+        name: str | None,
+        value: _Value | None = None,
     ) -> None:
         """
         Initialize a new widget.
@@ -125,8 +191,8 @@ class Widget:
         attributes, and the map from public attribute names to hook functions.
 
         Args:
-            name (str): The name of the widget.
-            value (Any): The initial value of the widget. Defaults to None.
+            name (str | None): The name of the widget.
+            value (_Value | None): The initial value of the widget. Defaults to None.
         """
         super().__init__()
         self.SET_ATTR_TRIGGER_HOOK_MAP = {
@@ -154,7 +220,7 @@ class Widget:
         self.readonly: Optional[bool] = None
         self.required: Optional[bool] = None
         self.hidden: Optional[bool] = None
-        self.hooks_to_trigger: list = []
+        self.hooks_to_trigger: list[PropertyUpdate] = []
 
         # coordinate & dimension
         self.page_number: Optional[int] = None
@@ -206,7 +272,8 @@ class Widget:
         if hook is not None:
             value, hook_value = self.prepare_property(name, value)
             self._committed_values.setdefault(name, self.__dict__[name])
-            self.hooks_to_trigger.append((hook, hook_value))
+            # prepare_property checks the value for this dynamically named hook.
+            self.hooks_to_trigger.append(cast(PropertyUpdate, (hook, hook_value)))
         elif name in self.SETTING_RULES:
             subject = f"{field_label(self.name, self)} property '{name}'"
             if value is None:
@@ -357,36 +424,36 @@ class Widget:
             raise InvalidInputAttributeError(msg)
 
     @property
-    def name(self) -> str:
+    def name(self) -> str | None:
         """
         Get the name of the widget.
 
         Returns:
-            str: The name of the widget.
+            str | None: The widget key, or None for an unnamed field with short keys.
         """
         return self._name
 
     @property
-    def value(self) -> Any:
+    def value(self) -> _Value | None:
         """
         Get the value of the widget.
 
         Returns:
-            Any: The value of the widget.
+            _Value | None: The value of the widget.
         """
         return self._value
 
     @value.setter
-    def value(self, value: Any) -> None:
+    def value(self, value: _Value | None) -> None:
         """
         Set the value of the widget.
 
-        The value is checked by the widget's `value_rule`, as `check_value`
+        The value is checked by the widget's `value_rule`, as `_check_value`
         describes. None puts back the value the PDF holds, as
         `assign_value` describes.
 
         Args:
-            value (Any): The value to set.
+            value (_Value | None): The value to set.
 
         Raises:
             InvalidInputError: If the value isn't allowed. The error names
@@ -398,7 +465,7 @@ class Widget:
         """
         Assigns a value from the caller, as the `value` setter does.
 
-        A value other than None is checked by `check_value`. None puts back
+        A value other than None is checked by `_check_value`. None puts back
         the value the PDF holds, `held_value`, which
         cancels a value assigned but not filled yet, such as an image, so the
         widget again reads what reopening the PDF reads.
@@ -413,7 +480,7 @@ class Widget:
         if value is None:
             self.read_value(self.held_value)
         else:
-            self.apply_value(self.prepare_value(self.check_value(value)))
+            self.apply_value(self.prepare_value(self._check_value(value)))
 
     @property
     def value_rule(self) -> ValueRule:
@@ -428,7 +495,7 @@ class Widget:
         """
         raise NotImplementedError
 
-    def check_value(self, value: Any) -> Any:
+    def _check_value(self, value: Any) -> Any:
         """
         Checks a value from the caller before the widget is filled with it.
 
@@ -466,7 +533,7 @@ class Widget:
         self.held_value = self.__dict__["_value"]
 
     @property
-    def held_value(self) -> Any:
+    def held_value(self) -> _Value | None:
         """
         Get the value the PDF holds, which assigning None puts back.
 
@@ -476,21 +543,30 @@ class Widget:
         field or a field without a value.
 
         Returns:
-            Any: The value the PDF holds.
+            _Value | None: The value the PDF holds.
         """
         return self.__dict__.get("_pdf_held")
 
     @held_value.setter
-    def held_value(self, value: Any) -> None:
+    def held_value(self, value: _Value | None) -> None:
         """
         Records the value the PDF holds.
 
         Args:
-            value (Any): The value the PDF holds.
+            value (_Value | None): The value the PDF holds.
         """
         self.__dict__["_pdf_held"] = value
 
-    def prepare_value(self, value: Any) -> PreparedValue:
+    def prepare_fill(self, value: object) -> Callable[[], None]:
+        """Bind the prepared value to the widget that will apply it after validation."""
+        update = self.prepare_value(self._check_value(value))
+        return partial(self.apply_value, update)
+
+    def validate_current_value(self) -> None:
+        """Check a retained value against this widget's current options."""
+        self.prepare_value(self.value)
+
+    def prepare_value(self, value: _Value | None) -> PreparedValue[_Value]:
         """
         Prepares a value for assignment without changing the widget.
 
@@ -498,14 +574,14 @@ class Widget:
         validate or normalize it and stage related attribute changes here.
 
         Args:
-            value (Any): The proposed value of the widget.
+            value (_Value | None): The proposed value of the widget.
 
         Returns:
             PreparedValue: The value to apply after preparation succeeds.
         """
         return PreparedValue(value)
 
-    def apply_value(self, update: PreparedValue) -> None:
+    def apply_value(self, update: PreparedValue[_Value]) -> None:
         """
         Applies a previously prepared value to the widget.
 
@@ -531,11 +607,11 @@ class Widget:
         """
         return {
             **nullable(self.value_rule.json_schema()),
-            **self.schema_description,
+            **self._schema_description,
         }
 
     @property
-    def schema_description(self) -> dict:
+    def _schema_description(self) -> dict:
         """
         Get the description that the widget's schema definition has.
 

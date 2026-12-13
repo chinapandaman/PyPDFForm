@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
+# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
 """
 Module representing a signature widget.
 
@@ -7,15 +9,16 @@ Widget class. It represents a signature form field in a PDF document,
 allowing users to add their signature as an image.
 """
 
+from os import PathLike
 from os.path import expanduser
 
-from ..adapter import fp_or_f_obj_or_stream_to_stream
+from ..adapter import Readable, fp_or_f_obj_or_stream_to_stream
 from ..errors import InvalidInputTypeError, field_label
 from .base import Widget
 from .rules import Boolean, ImageValue, ValueRule
 
 
-class Signature(Widget):
+class Signature(Widget[bytes | str | PathLike | Readable[bytes]]):
     """
     Represents a signature widget.
 

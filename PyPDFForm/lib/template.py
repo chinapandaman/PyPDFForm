@@ -11,7 +11,17 @@ specific patterns for identifying and constructing different types of widgets.
 from collections import defaultdict
 from copy import deepcopy
 from io import BytesIO
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple, cast
+from typing import (
+    Dict,
+    List,
+    Literal,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+    cast,
+    overload,
+)
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
@@ -197,7 +207,7 @@ def set_on_open_javascript(pdf: bytes, script: str) -> bytes:
 def build_widgets(
     pdf_stream: bytes,
     use_full_widget_name: bool,
-) -> Dict[str, WIDGET_TYPES]:
+) -> Dict[str | None, WIDGET_TYPES]:
     """
     Builds an independent dictionary of widgets from a PDF stream.
 
@@ -211,7 +221,7 @@ def build_widgets(
             (including parent names) as the widget key.
 
     Returns:
-        Dict[str, WIDGET_TYPES]: A dictionary of widgets, where keys are widget
+        Dict[str | None, WIDGET_TYPES]: A dictionary of widgets, where keys are widget
             keys and values are widget objects.
     """
     widgets, _ = _build_widget_cache(pdf_stream, use_full_widget_name)
@@ -222,7 +232,7 @@ def build_widgets(
 def _build_widget_cache(
     pdf_stream: bytes,
     use_full_widget_name: bool,
-) -> Tuple[Dict[str, WIDGET_TYPES], Dict[str, Dict[type, None]]]:
+) -> Tuple[Dict[str | None, WIDGET_TYPES], Dict[str | None, Dict[type, None]]]:
     """
     Builds reusable widget objects from a PDF stream.
 
@@ -238,13 +248,13 @@ def _build_widget_cache(
             (including parent names) as the widget key.
 
     Returns:
-        Tuple[Dict[str, WIDGET_TYPES], Dict[str, Dict[type, None]]]: Cached
+        Tuple[Dict[str | None, WIDGET_TYPES], Dict[str | None, Dict[type, None]]]: Cached
             widget prototypes keyed by widget name, and the types of the
             widgets of each key, as `get_key_types` describes them.
     """
     results = {}
     radios = {}
-    types: Dict[str, Dict[type, None]] = defaultdict(dict)
+    types: Dict[str | None, Dict[type, None]] = defaultdict(dict)
     reader = PdfReader(BytesIO(pdf_stream))
     acroform = get_dictionary(reader.root_object, AcroForm)
 
@@ -264,7 +274,7 @@ def _build_widget_cache(
 
 def get_widget_positions(
     pdf_stream: bytes, use_full_widget_name: bool = False
-) -> Dict[str, tuple]:
+) -> Dict[str | None, tuple[int, int]]:
     """
     Gets where the widget that each key gives access to is in a PDF.
 
@@ -278,7 +288,7 @@ def get_widget_positions(
             Defaults to False.
 
     Returns:
-        Dict[str, tuple]: The `(page number, index)` of each key's widget.
+        Dict[str | None, tuple[int, int]]: The `(page number, index)` of each key's widget.
     """
     if not pdf_stream:
         return {}
@@ -287,9 +297,21 @@ def get_widget_positions(
     return {key: widget.__dict__["_position"] for key, widget in widgets.items()}
 
 
+@overload
+def get_keyed_widgets(
+    pages: Sequence, use_full_widget_name: Literal[True]
+) -> Sequence[tuple[tuple[int, int], str]]: ...
+
+
+@overload
 def get_keyed_widgets(
     pages: Sequence, use_full_widget_name: bool
-) -> List[Tuple[tuple, str]]:
+) -> Sequence[tuple[tuple[int, int], str | None]]: ...
+
+
+def get_keyed_widgets(
+    pages: Sequence, use_full_widget_name: bool
+) -> Sequence[tuple[tuple[int, int], str | None]]:
     """
     Gets the keys of the widgets of a PDF's pages, with their positions.
 
@@ -300,7 +322,7 @@ def get_keyed_widgets(
         use_full_widget_name (bool): Whether the keys are full names.
 
     Returns:
-        List[Tuple[tuple, str]]: The `(page number, index)` and key of each
+        Sequence[tuple[tuple[int, int], str | None]]: The `(page number, index)` and key of each
             widget, in page order.
     """
     return [
@@ -314,10 +336,10 @@ def get_keyed_widgets(
 
 def _process_widget(
     widget: dict,
-    key: str,
+    key: str | None,
     page_number: int,
-    results: Dict[str, WIDGET_TYPES],
-    radios: Dict[str, Radio],
+    results: Dict[str | None, WIDGET_TYPES],
+    radios: Dict[str | None, Radio],
     acroform: Optional[DictionaryObject],
     index: int,
 ) -> None:
@@ -332,11 +354,11 @@ def _process_widget(
 
     Args:
         widget (dict): The widget dictionary from the PDF.
-        key (str): The widget's key, computed from the PDF's own annotation,
+        key (str | None): The widget's key, computed from the PDF's own annotation,
             as `get_widget_key` requires.
         page_number (int): The 1-indexed page number the widget appears on.
-        results (Dict[str, WIDGET_TYPES]): The dictionary of widgets being built.
-        radios (Dict[str, Radio]): The radio groups being built, by key, kept
+        results (Dict[str | None, WIDGET_TYPES]): The dictionary of widgets being built.
+        radios (Dict[str | None, Radio]): The radio groups being built, by key, kept
             when a widget of another type replaces them in `results`.
         acroform (Optional[DictionaryObject]): The AcroForm dictionary, whose
             default appearance text fields and dropdowns can inherit.
@@ -457,7 +479,7 @@ def _populate_dropdown_properties(widget: dict, _widget: Dropdown) -> None:
 
 
 def _handle_radio_widget(
-    widget: dict, key: str, _widget: Radio, radios: Dict[str, Radio]
+    widget: dict, key: str | None, _widget: Radio, radios: Dict[str | None, Radio]
 ) -> None:
     """
     Handles the logic for radio widgets, including aggregating multiple options.
@@ -473,9 +495,9 @@ def _handle_radio_widget(
 
     Args:
         widget (dict): The widget dictionary from the PDF.
-        key (str): The widget key.
+        key (str | None): The widget key.
         _widget (Radio): The radio widget object.
-        radios (Dict[str, Radio]): The radio groups being built, by key.
+        radios (Dict[str | None, Radio]): The radio groups being built, by key.
     """
     field_rect = get_field_rect(widget)
 
@@ -599,7 +621,7 @@ def _is_widget(widget: dict) -> bool:
     return get_widget_type(widget) is not None
 
 
-def construct_widget(widget: dict, key: str) -> WIDGET_TYPES | None:
+def construct_widget(widget: dict, key: str | None) -> WIDGET_TYPES | None:
     """
     Constructs a widget object based on the widget dictionary and key.
 
@@ -609,7 +631,7 @@ def construct_widget(widget: dict, key: str) -> WIDGET_TYPES | None:
 
     Args:
         widget (dict): The widget dictionary to construct the object from.
-        key (str): The key of the widget.
+        key (str | None): The key of the widget.
 
     Returns:
         WIDGET_TYPES | None: The constructed widget object, or None
@@ -718,7 +740,7 @@ def create_annotations(
         return f.read()
 
 
-def count_widget_occurrences(template: bytes) -> Dict[str, int]:
+def count_widget_occurrences(template: bytes) -> Dict[str | None, int]:
     """
     Counts the widgets of each key, as renaming by index counts them.
 
@@ -730,9 +752,9 @@ def count_widget_occurrences(template: bytes) -> Dict[str, int]:
         template (bytes): The PDF.
 
     Returns:
-        Dict[str, int]: The number of widgets with each key.
+        Dict[str | None, int]: The number of widgets with each key.
     """
-    result: Dict[str, int] = defaultdict(int)
+    result: Dict[str | None, int] = defaultdict(int)
     for page in PdfReader(BytesIO(template)).pages:
         for annot in page.get(Annots, []):
             annot = cast(DictionaryObject, annot.get_object())
@@ -744,7 +766,7 @@ def count_widget_occurrences(template: bytes) -> Dict[str, int]:
 
 def get_key_types(
     pdf_stream: bytes, use_full_widget_name: bool
-) -> Dict[str, Dict[type, None]]:
+) -> Dict[str | None, Dict[type, None]]:
     """
     Gets the types of the widgets of each key, in page order.
 
@@ -759,7 +781,7 @@ def get_key_types(
         use_full_widget_name (bool): Whether the keys are full names.
 
     Returns:
-        Dict[str, Dict[type, None]]: The middleware types of the widgets with
+        Dict[str | None, Dict[type, None]]: The middleware types of the widgets with
             each key, such as `Text`, as the keys of a dictionary, in the
             order a widget of each type first comes in the PDF. They are
             copies, which callers can change.
@@ -806,7 +828,7 @@ class _Rename(NamedTuple):
 
 def update_widget_keys(
     template: bytes,
-    widgets: Dict[str, WIDGET_TYPES],
+    widgets: Dict[str | None, WIDGET_TYPES],
     updates: List[KeyUpdate],
 ) -> Tuple[bytes, List[Tuple[str, str, type]]]:
     """
@@ -821,7 +843,7 @@ def update_widget_keys(
 
     Args:
         template (bytes): The PDF template to update.
-        widgets (Dict[str, WIDGET_TYPES]): A dictionary of widgets in the template.
+        widgets (Dict[str | None, WIDGET_TYPES]): A dictionary of widgets in the template.
         updates (List[KeyUpdate]): The queued renames, in the order they
             were queued.
 
@@ -848,7 +870,7 @@ def update_widget_keys(
 
 def _apply_widget_key_updates(
     writer: PdfWriter,
-    widgets: Dict[str, WIDGET_TYPES],
+    widgets: Dict[str | None, WIDGET_TYPES],
     updates: List[KeyUpdate],
 ) -> List[Tuple[str, str, type]]:
     """
@@ -878,7 +900,7 @@ def _apply_widget_key_updates(
 
     Args:
         writer (PdfWriter): The PDF writer object.
-        widgets (Dict[str, WIDGET_TYPES]): A dictionary of widgets in the template.
+        widgets (Dict[str | None, WIDGET_TYPES]): A dictionary of widgets in the template.
         updates (List[KeyUpdate]): The queued renames, in the order they
             were queued.
 
@@ -908,7 +930,7 @@ def _apply_widget_key_updates(
     for page in writer.pages:
         for annot in page.get(Annots, []):
             annot = cast(DictionaryObject, annot.get_object())
-            key = get_widget_key(annot.get_object(), False)
+            key = get_widget_key(annot, False)
             if key not in lookup:
                 continue
 

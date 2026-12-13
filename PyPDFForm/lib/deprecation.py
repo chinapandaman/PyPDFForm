@@ -9,7 +9,7 @@ or were removed after deprecation.
 """
 
 from functools import wraps
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 from warnings import warn
 
 from .constants import (
@@ -85,7 +85,7 @@ def deprecation_notice(to_replace: str, param: str = "") -> callable:
 
 
 def reject_unsupported_kwargs(
-    obj: Any, method_name: str, kwargs: dict, supported: Sequence[str]
+    obj: Any, method_name: str, kwargs: Mapping[str, object], supported: Sequence[str]
 ) -> None:
     """
     Raises a TypeError for the first keyword argument a method does not support.
@@ -98,7 +98,7 @@ def reject_unsupported_kwargs(
     Args:
         obj (Any): The object whose method received the keyword arguments.
         method_name (str): The method name, such as "__init__" or "fill".
-        kwargs (dict): The keyword arguments passed to the method.
+        kwargs (Mapping[str, object]): The keyword arguments passed to the method.
         supported (Sequence[str]): The keyword arguments the method supports.
 
     Raises:
