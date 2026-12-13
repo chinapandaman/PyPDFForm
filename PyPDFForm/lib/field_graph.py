@@ -84,8 +84,9 @@ class WidgetOccurrence:
         Gets the widget's rectangle in PDF coordinates.
 
         Returns:
-            tuple: The resolved entries of `/Rect`, empty for a missing or
-                invalid array.
+            tuple: The resolved entries of `/Rect`, or an empty tuple if
+                `/Rect` is missing or isn't an array. The array length and
+                entry types are unchecked.
         """
         return tuple(each.get_object() for each in get_array(self.widget.obj, Rect))
 
