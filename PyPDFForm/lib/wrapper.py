@@ -939,10 +939,12 @@ class PdfWrapper:
         def build(index: int) -> PdfWrapper:
             # Only the source, registered resources and index identify a
             # page. The splitter belongs to this list and isn't cached.
-            key = (PageSplitter, stream, registered, index)
+            key = (PageSplitter, stream, registered)
             with _PAGE_LOCKS[hash(stream) % len(_PAGE_LOCKS)]:
                 try:
-                    each = cache.get(key, lambda: splitter.get_page_stream(index))
+                    each = cache.get_page(
+                        key, index, lambda: splitter.get_page_stream(index)
+                    )
                 except ParentCycleError as error:
                     if full_widget_keys and error.full_name_message is not None:
                         error.args = (error.full_name_message,)

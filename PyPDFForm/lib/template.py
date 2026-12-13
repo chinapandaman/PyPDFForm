@@ -201,9 +201,9 @@ def build_widgets(
     """
     Builds an independent dictionary of widgets from a PDF stream.
 
-    Widget discovery and construction are cached internally, then deep-copied
-    before returning so callers can safely mutate widget attributes without
-    changing cached objects or widgets returned by other calls.
+    Widget prototypes can be reused while caching is enabled. Each call
+    returns a deep copy so callers can change widget attributes without
+    changing the prototypes or widgets returned by other calls.
 
     Args:
         pdf_stream (bytes): The PDF stream to parse.
@@ -224,7 +224,7 @@ def _build_widget_cache(
     use_full_widget_name: bool,
 ) -> Tuple[Dict[str, WIDGET_TYPES], Dict[str, Dict[type, None]]]:
     """
-    Builds and caches reusable widget objects from a PDF stream.
+    Builds reusable widget objects from a PDF stream.
 
     The cached widgets must be treated as prototypes only. Use `build_widgets`
     to get independent copies that are safe to mutate. An error raised while
@@ -751,8 +751,8 @@ def get_key_types(
     A key can give access to fields of different types, but only to the one
     that comes last in the PDF, as `build_widgets` describes, so creating or
     renaming a field checks that its key covers fields of one type. The types
-    are recorded when the widgets are built, so a PDF whose widgets were
-    built isn't read again.
+    are recorded when the widgets are built. While that result is cached,
+    this lookup reuses it without reading the PDF again.
 
     Args:
         pdf_stream (bytes): The PDF, which isn't empty.

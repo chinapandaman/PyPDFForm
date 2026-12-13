@@ -556,3 +556,14 @@ def test_pending_pages_respect_cache_controls(monkeypatch):
     assert PdfWrapper(source).pages[0].data == page.data
     assert PdfWrapper(source).pages[0].data == page.data
     assert builds == [0] * 5
+
+
+def test_repeated_split_reuses_all_nine_pages(monkeypatch):
+    builds = record_page_builds(monkeypatch)
+    source = build_numbered_form(9)
+    first = [page.read() for page in PdfWrapper(source).pages]
+    assert builds == list(range(9))
+
+    builds.clear()
+    assert [page.read() for page in PdfWrapper(source).pages] == first
+    assert builds == []

@@ -2,8 +2,8 @@
 """
 Share the cost of cached PDF, font and image data across the process.
 
-Only cache results whose size won't grow after insertion. In particular,
-a page is cached when built, and an image is decoded before it is cached.
+A cached function's result must have its final size at insertion. Images
+are decoded first. For page groups, `get_page` accounts for each addition.
 Keys include the input bytes, so changing a file or a wrapper's stream
 leaves the old result eligible for eviction but can't return it for new data.
 """
@@ -28,7 +28,7 @@ _P = ParamSpec("_P")
 _T = TypeVar("_T")
 
 
-def _entry_size(key: tuple, result: Any) -> int:
+def _entry_size(*objects: Any) -> int:
     """
     Charge each object once per entry, including nested key and result data.
 
@@ -37,7 +37,7 @@ def _entry_size(key: tuple, result: Any) -> int:
     so charge the full buffer even when Python reports only the handle.
     Pillow stores decoded pixels outside the Python heap.
     """
-    pending = [key, result]
+    pending = list(objects)
     seen = set()
     size = 0
     while pending and size <= _BYTE_LIMIT:
@@ -92,6 +92,35 @@ class _Cache:
                 ):
                     self._insert(key, result, size)
         return result
+
+    def get_page(self, key: tuple, index: int, build: Callable[[], bytes]) -> bytes:
+        """
+        Keep one entry per source and registered font set, with pages by index.
+
+        The caller serializes builds for a source. A clear or eviction can
+        still happen during a build, so look up the group again afterwards.
+        Charge the source once and each immutable page as it arrives. The
+        index map is cache bookkeeping, like the outer ordered dictionary.
+        """
+        with self.lock:
+            generation = self.generation if self.enabled else None
+            entry = self.entries.get(key) if self.enabled else None
+            if entry is not None and index in entry[0]:
+                self.entries.move_to_end(key)
+                return entry[0][index]
+
+        page = build()
+        with self.lock:
+            if generation == self.generation:
+                entry = self.entries.get(key)
+                pages, size = entry if entry is not None else ({}, _entry_size(key))
+                size += getsizeof(index) + getsizeof(page)
+                if size <= _BYTE_LIMIT:
+                    if entry is not None:
+                        self.size -= self.entries.pop(key)[1]
+                    pages[index] = page
+                    self._insert(key, pages, size)
+        return page
 
     def _insert(self, key: tuple, result: Any, size: int) -> None:
         """Evict first by function, then across all functions."""

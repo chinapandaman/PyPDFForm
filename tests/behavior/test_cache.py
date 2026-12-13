@@ -152,3 +152,34 @@ def test_cache_counts_decoded_image(monkeypatch, image_samples):
     monkeypatch.setattr("PyPDFForm.lib.cache._BYTE_LIMIT", 6000)
     assert draw() is not draw()
     assert cache.size == 0
+
+
+def test_page_group_charges_source_once_and_skips_page_that_wont_fit(monkeypatch):
+    clear_caches()
+    monkeypatch.setattr("PyPDFForm.lib.cache._BYTE_LIMIT", 12000)
+    key = (object(), bytes(6000), frozenset())
+    builds = []
+
+    def build():
+        builds.append(1)
+        return bytes(2500)
+
+    for index in (0, 1, 2, 0, 1, 2):
+        assert cache.get_page(key, index, build) == bytes(2500)
+    # One source and two pages fit. Only the third page is built twice.
+    assert len(builds) == 4
+    assert 11000 <= cache.size <= 12000
+    clear_caches()
+
+
+def test_clear_during_page_build():
+    key = (object(), b"source", frozenset())
+
+    def build():
+        clear_caches()
+        return b"second"
+
+    cache.get_page(key, 0, lambda: b"first")
+    assert cache.get_page(key, 1, build) == b"second"
+    assert not cache.entries
+    assert cache.size == 0

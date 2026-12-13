@@ -255,7 +255,7 @@ The main results are:
 
 [Worker controls](basic.md#manage-caches-in-a-worker) affect the following process-wide caches. Their keys include the bytes themselves. Neither dropping a wrapper nor changing its stream removes old entries.
 
-For the measurements below, start with empty caches and open `sample_template.pdf` encrypted with the default `with_encryption` test helper. Register `LiberationSerif-Regular.ttf` as `custom`, set it on `test` and fill that field with `sample`. Draw `small_icon.png` at (100, 100) on page 1, 48 points square, rotated 90 degrees. Enable `need_appearances`, read the form and read its first extracted page. Finally open and read `versions/1.2.pdf`. Drop the wrappers and collect cycles.
+For the inventory measured at `9c9c3ae7`, start with empty caches and open `sample_template.pdf` encrypted with the default `with_encryption` test helper. Register `LiberationSerif-Regular.ttf` as `custom`, set it on `test` and fill that field with `sample`. Draw `small_icon.png` at (100, 100) on page 1, 48 points square, rotated 90 degrees. Enable `need_appearances`, read the form and read its first extracted page. Finally open and read `versions/1.2.pdf`. Drop the wrappers and collect cycles.
 
 The byte columns count byte strings and open buffers once per row, assigning shared data to keys first. For example, a version string adds no binary data, but its key holds the PDF. Rows can share data. Together the caches held 5,572,597 distinct bytes of binary data and charged 10,725,103 bytes to the budget.
 
@@ -278,7 +278,7 @@ The byte columns count byte strings and open buffers once per row, assigning sha
 
 Use `cached` in `lib/cache.py` only for results whose data won't grow after insertion. The cache charges the estimated size of each key and result together. It counts Python objects reachable through the garbage collector once per entry, including nested containers, and allows for in-memory streams and four bytes per Pillow pixel. An object shared by entries is charged in each. Python object sizes vary by interpreter. The estimate excludes shared code, cache bookkeeping and other allocations by native libraries. It doesn't bound process memory.
 
-Each function can keep eight results. Pages count individually, so a ninth page can evict the first. The page list owns its splitter and built wrappers. A wrapper owns its widget copies, font registrations and current PDF. The default field flags and error class caches only hold code and configuration. None of those are part of the shared data budget.
+Each function can keep eight results. For page extraction the limit applies to groups keyed by source PDF and registered resource names. The cache charges the source once per group and adds each page's index and bytes when built. If another page would put the group over budget, it keeps the pages it has and skips caching that page. The page list owns its splitter and built wrappers. A wrapper owns its widget copies, font registrations and current PDF. The default field flags and error class caches only hold code and configuration. None of those are part of the shared data budget.
 
 ### Choosing the budget
 
@@ -296,9 +296,32 @@ To repeat the workload, use `scripts/benchmark.py`'s `IMAGE_FORM`, `IMAGE` and `
 
 The implementation also charges object sizes and pixels. After every job the cache held 17.0 MiB of byte data and charged 24.9 MiB. Clearing brought the charge to zero. Process memory was still 125.5 MiB after collection.
 
-The default benchmarks against `3466a9d6` met every budget. The 50-job `worker` finished with 166.9 MiB in use, down from 179.5 MiB. Its peak fell from 188.5 to 171.7 MiB. Peak memory for warm `style_fill_write` rose from 144.3 to 150.0 MiB (+4.0%). Output sizes, parse and write counts, and object and resource counts stayed the same.
+The default benchmarks of `9c9c3ae7` against `3466a9d6` met every budget. The 50-job `worker` finished with 166.9 MiB in use, down from 179.5 MiB. Its peak fell from 188.5 to 171.7 MiB. Peak memory for warm `style_fill_write` rose from 144.3 to 150.0 MiB (+4.0%). Output sizes, parse and write counts, and object and resource counts stayed the same.
 
 Measured on Linux x86-64, AMD EPYC 7571, 2 CPUs, 3.8 GiB RAM, CPython 3.14.4, zlib 1.3.1, qpdf 12.4.2, cryptography 51.0.1, fonttools 4.69.1, pikepdf 10.18.4, Pillow 13.0.0, pypdf 7.3.1 and ReportLab 5.1.3.
+
+### Repeated splits
+
+A full pass over nine pages used to evict the first page before the next pass. At `9c9c3ae7`, four full passes over a 20-page form built 20 pages every time. Grouping pages by source reduced the builds on each repeat to zero, as on `3466a9d6`. The median of the three repeats was 0.725 s before grouping and 0.588 s after, compared with 0.573 s on `3466a9d6`.
+
+To repeat, use `build_form` from `scripts/benchmark.py` with the label `extract`, 20 pages and `extract_field_name`. Start a fresh process for each revision. On each pass open the same bytes in a new wrapper, iterate over `pages` and call `read()` on each page. Count `PageSplitter.get_page_stream` calls.
+
+For a 12-page form with a 4 MiB `/Payload` added as above with seed 0, fill `page_1_field_0` with `updated` and call `read()` before each split. After the first pass, the page cache charged 28.24 MiB for the last seven pages before grouping and 4.07 MiB for all twelve after grouping. The original form and widget entries still left their own caches when the eighth extracted page was opened. As on `3466a9d6`, opening the template again required loading it again.
+
+### Repeated reads of a large form
+
+A fixed budget limits data kept between operations. It can increase both time and peak memory during repeated reads of a live wrapper. An appearance entry needs room for the input and the generated PDF together. Two distinct PDFs of about 16 MiB each can already exceed the budget. A result that shares the input bytes can fit at larger input sizes.
+
+For each row, start a fresh process, add a `/Payload` to `sample_template.pdf` as above with seed 0, and open the saved bytes with `need_appearances=True` and `generate_appearance_streams=True`. Fill `test` with `filled` once. Time four calls to `read()` on that wrapper, dropping each output before the next call. Peak memory includes setup. Each row is one run, so the timings are approximate.
+
+| Payload | Revision | Appearance result cached | First read | Median of next three | Peak process memory |
+| --- | --- | --- | ---: | ---: | ---: |
+| 15 MiB | `3466a9d6` | Yes | 0.293 s | 0.105 s | 272.0 MiB |
+| 15 MiB | 32 MiB budget | Yes | 0.288 s | 0.119 s | 272.0 MiB |
+| 20 MiB | `3466a9d6` | Yes | 0.322 s | 0.117 s | 338.1 MiB |
+| 20 MiB | 32 MiB budget | No | 0.336 s | 0.292 s | 508.7 MiB |
+
+At 15 MiB the appearance entry cost 31.2 MiB. At 20 MiB every read generated appearances again. The cache still held the widget entry, charged at 20.6 MiB. All four reads of each form produced identical bytes within the run, and the filled value survived reopening.
 
 ## Limitations
 

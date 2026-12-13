@@ -240,7 +240,7 @@ def _get_watermark_with_font(ttf_stream: bytes) -> bytes:
     This function is primarily used to generate a dummy PDF page that includes
     a specific font. `register_font_acroform` can then inspect that page's font
     resources for descriptor values needed when `/NeedAppearances` support is
-    requested. The result is cached for performance.
+    requested. The result can be reused while caching is enabled.
 
     Args:
         ttf_stream (bytes): The TrueType font stream to use.
@@ -314,7 +314,8 @@ def add_font_metrics(pdf: bytes, fonts: tuple[tuple[str, bytes], ...]) -> bytes:
 
     `register_font_acroform` adds these metrics only when `need_appearances` is
     enabled. This adds the same entries to fonts registered without them, so each
-    font keeps its AcroForm resource name. The result is cached for performance.
+    font keeps its AcroForm resource name. The result can be reused while
+    caching is enabled.
 
     Args:
         pdf (bytes): The PDF file data.
