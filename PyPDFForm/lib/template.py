@@ -9,6 +9,7 @@ specific patterns for identifying and constructing different types of widgets.
 """
 
 from collections import defaultdict
+from collections.abc import Callable
 from copy import deepcopy
 from io import BytesIO
 from typing import (
@@ -33,14 +34,13 @@ from pypdf.generic import (
 )
 
 from .annotations import AnnotationTypes, LinkAnnotation
-from .cache import cached
+from .cache import cache
 from .constants import (
     COMB,
     JS,
     MULTILINE,
     READ_ONLY,
     REQUIRED,
-    AcroForm,
     Annots,
     Dest,
     JavaScript,
@@ -50,12 +50,11 @@ from .constants import (
 )
 from .errors import (
     InvalidInputValueError,
-    PyPDFFormError,
     field_label,
-    name_field,
     naming_field,
 )
-from .field_tree import keep_action_targets
+from .field_graph import FieldGraph
+from .field_tree import is_widget_annotation, keep_action_targets
 from .middleware import WIDGET_TYPES
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
@@ -81,7 +80,6 @@ from .patterns import (
     record_pdf_value,
     update_annotation_name,
 )
-from .utils import get_dictionary
 
 
 def get_title(pdf: bytes) -> str | None:
@@ -207,6 +205,7 @@ def set_on_open_javascript(pdf: bytes, script: str) -> bytes:
 def build_widgets(
     pdf_stream: bytes,
     use_full_widget_name: bool,
+    discover: Callable[[], FieldGraph] | None = None,
 ) -> Dict[str | None, WIDGET_TYPES]:
     """
     Builds an independent dictionary of widgets from a PDF stream.
@@ -219,55 +218,61 @@ def build_widgets(
         pdf_stream (bytes): The PDF stream to parse.
         use_full_widget_name (bool): Whether to use the full widget name
             (including parent names) as the widget key.
+        discover (Callable[[], FieldGraph] | None): Returns the wrapper's graph
+            on a cache miss. Omit for a stream still being staged.
 
     Returns:
         Dict[str | None, WIDGET_TYPES]: A dictionary of widgets, where keys are widget
             keys and values are widget objects.
     """
-    widgets, _ = _build_widget_cache(pdf_stream, use_full_widget_name)
+    widgets, _ = _build_widget_cache(pdf_stream, use_full_widget_name, discover)
     return deepcopy(widgets)
 
 
-@cached
+_WidgetCache = Tuple[Dict[str | None, WIDGET_TYPES], Dict[str | None, Dict[type, None]]]
+
+
 def _build_widget_cache(
     pdf_stream: bytes,
     use_full_widget_name: bool,
-) -> Tuple[Dict[str | None, WIDGET_TYPES], Dict[str | None, Dict[type, None]]]:
+    discover: Callable[[], FieldGraph] | None = None,
+) -> _WidgetCache:
+    """Cache only the projection by stream and naming mode, never the wrapper or graph."""
+
+    def build() -> _WidgetCache:
+        if discover is not None:
+            return _inspect_widgets(discover(), use_full_widget_name)
+        # Staged and standalone reads need the reader only while projecting
+        # the graph. Release its object cache along with the input buffer.
+        with BytesIO(pdf_stream) as stream, PdfReader(stream) as reader:
+            return _inspect_widgets(FieldGraph.discover(reader), use_full_widget_name)
+
+    return cache.get((_build_widget_cache, pdf_stream, use_full_widget_name), build)
+
+
+def _inspect_widgets(graph: FieldGraph, use_full_widget_name: bool) -> _WidgetCache:
     """
-    Builds reusable widget objects from a PDF stream.
+    Builds middleware prototypes and the types seen for each key.
 
-    The cached widgets must be treated as prototypes only. Use `build_widgets`
-    to get independent copies that are safe to mutate. An error raised while
-    reading a widget names its field, as `naming_field` describes. The types
-    of the widgets of each key are recorded too, for `get_key_types`, since a
-    key gives access only to its last widget.
-
-    Args:
-        pdf_stream (bytes): The PDF stream to parse.
-        use_full_widget_name (bool): Whether to use the full widget name
-            (including parent names) as the widget key.
-
-    Returns:
-        Tuple[Dict[str | None, WIDGET_TYPES], Dict[str | None, Dict[type, None]]]: Cached
-            widget prototypes keyed by widget name, and the types of the
-            widgets of each key, as `get_key_types` describes them.
+    Positions count only supported widgets on each page. The graph also
+    includes unsupported widgets and indexes among all annotations.
     """
     results = {}
     radios = {}
     types: Dict[str | None, Dict[type, None]] = defaultdict(dict)
-    reader = PdfReader(BytesIO(pdf_stream))
-    acroform = get_dictionary(reader.root_object, AcroForm)
-
-    for page_num, page in enumerate(reader.pages, start=1):
-        for index, (widget, annot) in enumerate(
-            _get_widget_annotations(page, use_full_widget_name)
-        ):
-            key = get_widget_key(annot, use_full_widget_name)
-            # the type isn't known until the widget is read
-            with naming_field(field_label(key)):
-                _process_widget(widget, key, page_num, results, radios, acroform, index)
-            # the widget just read, or the radio group it is an option of
-            types[key][type(results[key])] = None
+    indices: Dict[int, int] = defaultdict(int)
+    for occurrence in graph.widgets:
+        node = occurrence.widget
+        key = node.full_key if use_full_widget_name else node.short_key
+        page = occurrence.page
+        with naming_field(field_label(key)):
+            widget = _process_widget(
+                node.obj, key, page, radios, graph.acroform, indices[page]
+            )
+        if widget is not None:
+            results[key] = widget
+            types[key][type(widget)] = None
+            indices[page] += 1
 
     return results, dict(types)
 
@@ -325,26 +330,32 @@ def get_keyed_widgets(
         Sequence[tuple[tuple[int, int], str | None]]: The `(page number, index)` and key of each
             widget, in page order.
     """
-    return [
-        ((page_number, index), get_widget_key(annot, use_full_widget_name))
-        for page_number, page in enumerate(pages, start=1)
-        for index, (_, annot) in enumerate(
-            _get_widget_annotations(page, use_full_widget_name)
-        )
-    ]
+    # Merge passes pages from a writer whose names can change between calls.
+    result = []
+    for page_number, page in enumerate(pages, start=1):
+        index = 0
+        for reference in page.annotations or []:
+            annot = reference.get_object()
+            if not is_widget_annotation(annot):
+                continue
+            key = get_widget_key(annot, use_full_widget_name)
+            with naming_field(field_label(key)):
+                if get_widget_type(annot) is not None:
+                    result.append(((page_number, index), key))
+                    index += 1
+    return result
 
 
 def _process_widget(
     widget: dict,
     key: str | None,
     page_number: int,
-    results: Dict[str | None, WIDGET_TYPES],
     radios: Dict[str | None, Radio],
     acroform: Optional[DictionaryObject],
     index: int,
-) -> None:
+) -> WIDGET_TYPES | None:
     """
-    Processes a single widget and adds it to the results dictionary.
+    Reads a supported widget or returns None for an unsupported type.
 
     Common geometry and flags are populated for every recognized widget. Text,
     checkbox, dropdown, and radio widgets then get type-specific state. Radio
@@ -357,9 +368,8 @@ def _process_widget(
         key (str | None): The widget's key, computed from the PDF's own annotation,
             as `get_widget_key` requires.
         page_number (int): The 1-indexed page number the widget appears on.
-        results (Dict[str | None, WIDGET_TYPES]): The dictionary of widgets being built.
         radios (Dict[str | None, Radio]): The radio groups being built, by key, kept
-            when a widget of another type replaces them in `results`.
+            when a widget of another type replaces them in the public view.
         acroform (Optional[DictionaryObject]): The AcroForm dictionary, whose
             default appearance text fields and dropdowns can inherit.
         index (int): The index of the widget among the widgets on its page.
@@ -387,9 +397,8 @@ def _process_widget(
 
         if isinstance(_widget, Radio):
             _handle_radio_widget(widget, key, _widget, radios)
-            results[key] = radios[key]
-        else:
-            results[key] = _widget
+            return radios[key]
+    return _widget
 
 
 def _populate_common_properties(
@@ -544,81 +553,13 @@ def get_widgets_by_page(pdf: bytes) -> Dict[int, List[dict]]:
     """
     pdf_file = PdfReader(BytesIO(pdf))
 
-    result = {}
-
-    for i, page in enumerate(pdf_file.pages):
-        result[i + 1] = _get_widgets_on_page(page)
-
+    result: Dict[int, List[dict]] = {i: [] for i in range(1, len(pdf_file.pages) + 1)}
+    for occurrence in FieldGraph.discover(pdf_file).widgets:
+        node = occurrence.widget
+        with naming_field(field_label(node.short_key)):
+            if get_widget_type(node.obj) is not None:
+                result[occurrence.page].append(dict(node.obj))
     return result
-
-
-def _get_widgets_on_page(page) -> List[dict]:
-    """
-    Retrieves widgets from a single PDF page.
-
-    Page annotations are dereferenced and copied into plain dictionaries before
-    they are filtered against the supported widget patterns.
-
-    Args:
-        page: The PDF page object.
-
-    Returns:
-        List[dict]: A list of widget dictionaries found on the page.
-    """
-    return [widget for widget, _ in _get_widget_annotations(page)]
-
-
-def _get_widget_annotations(
-    page, use_full_widget_name: bool = False
-) -> List[Tuple[dict, DictionaryObject]]:
-    """
-    Retrieves the widgets of a single PDF page with their annotations.
-
-    Each widget is a plain dictionary copied from the page annotation, as
-    `_get_widgets_on_page` returns it, and is paired with the annotation
-    itself, which is the PDF's own object that `get_widget_key` requires. An
-    error raised while reading an annotation's type, such as for flags (`/Ff`)
-    that aren't a number, names its field by its key.
-
-    Args:
-        page: The PDF page object.
-        use_full_widget_name (bool): Whether a field is named by its full key
-            in errors. Defaults to False.
-
-    Returns:
-        List[Tuple[dict, DictionaryObject]]: The widget dictionaries found on
-            the page, each with its annotation.
-    """
-    annotations = page.annotations
-    result = []
-    if annotations:
-        for reference in annotations:
-            annot = reference.get_object()
-            widget = dict(annot)
-            try:
-                found = _is_widget(widget)
-            except PyPDFFormError as error:
-                key = get_widget_key(annot, use_full_widget_name)
-                name_field(error, field_label(key))
-                raise
-            if found:
-                result.append((widget, annot))
-    return result
-
-
-def _is_widget(widget: dict) -> bool:
-    """
-    Checks if a dictionary represents a valid widget.
-
-    A widget is considered valid when `get_widget_type` finds its type.
-
-    Args:
-        widget (dict): The dictionary to check.
-
-    Returns:
-        bool: True if the dictionary represents a widget, False otherwise.
-    """
-    return get_widget_type(widget) is not None
 
 
 def construct_widget(widget: dict, key: str | None) -> WIDGET_TYPES | None:
@@ -755,11 +696,10 @@ def count_widget_occurrences(template: bytes) -> Dict[str | None, int]:
         Dict[str | None, int]: The number of widgets with each key.
     """
     result: Dict[str | None, int] = defaultdict(int)
-    for page in PdfReader(BytesIO(template)).pages:
-        for annot in page.get(Annots, []):
-            annot = cast(DictionaryObject, annot.get_object())
-            if get_widget_type(annot) is not None:
-                result[get_widget_key(annot, False)] += 1
+    for occurrence in FieldGraph.from_stream(template).widgets:
+        node = occurrence.widget
+        if get_widget_type(node.obj) is not None:
+            result[node.short_key] += 1
 
     return dict(result)
 
