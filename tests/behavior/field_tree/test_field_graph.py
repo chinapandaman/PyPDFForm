@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 
 import os
+import pickle
+from copy import copy, deepcopy
 from io import BytesIO
 
 import pytest
@@ -52,6 +54,31 @@ def test_document_graph(pdf_samples):
     assert graph.inherited(first.widget, "/V").value == "2026-12-11"
 
 
+def test_copied_wrappers_rebuild_graph(template_stream):
+    form = PdfWrapper(template_stream)
+    original = field_graph(form)
+    for other in (copy(form), deepcopy(form), pickle.loads(pickle.dumps(form))):
+        assert "_field_graph" not in vars(other)
+        graph = field_graph(other)
+        assert graph is not original
+        assert graph.widgets[0].widget is not original.widgets[0].widget
+        assert all(graph.nodes[id(node.obj)] is node for node in graph.nodes.values())
+        assert other.data == form.data
+    assert field_graph(form) is original
+
+
+def test_copy_preserves_subclass_slots(template_stream):
+    class Slotted(PdfWrapper):
+        __slots__ = ("extra",)
+
+    form = Slotted(template_stream)
+    form.extra = "ready"
+    original = field_graph(form)
+    other = deepcopy(form)
+    assert other.extra == "ready"
+    assert field_graph(other) is not original
+
+
 def test_inline_and_unsupported_fields():
     stream = write_inline_form(
         lambda add: (
@@ -95,12 +122,12 @@ def test_no_document():
 
 
 @pytest.mark.parametrize("owner", ["outer", "/AcroForm"])
-def test_inherited_source_and_target(template_stream, owner):
-    default = "/Helv 12 Tf 0 g"
-    reader = PdfReader(BytesIO(nest_fields(template_stream, {owner: default})))
+@pytest.mark.parametrize(("key", "default"), [("/DA", "/Helv 12 Tf 0 g"), ("/Q", 1)])
+def test_inherited_source_and_target(template_stream, owner, key, default):
+    reader = PdfReader(BytesIO(nest_fields(template_stream, {owner: default}, key)))
     graph = FieldGraph.discover(reader)
     node = next(w.widget for w in graph.widgets if w.widget.short_key == "test")
-    entry = graph.inherited(node, "/DA")
+    entry = graph.inherited(node, key)
     assert entry.value == default
     assert entry.target is node.obj
     if owner == "/AcroForm":

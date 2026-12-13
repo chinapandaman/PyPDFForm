@@ -324,6 +324,7 @@ class PdfWrapper:
         A user parameter other than `title`, such as `need_appearances`, is
         checked by its rule in `USER_PARAM_RULES`, and `title` by its setter.
 
+        Assigning `_stream` discards the cached field graph.
         When a new PDF stream replaces the one the template loaded, the
         template's original bytes are let go. `read()` only returns them
         while the stream is the loaded one, so they would never be used
@@ -351,6 +352,14 @@ class PdfWrapper:
         original = self.__dict__.get("_original")
         if name == "_stream" and original is not None and value is not original[0]:
             super().__setattr__("_original", None)
+
+    def __getstate__(self) -> dict | tuple[dict, dict]:
+        """Omit the graph so copies and unpickled wrappers build their own node identities."""
+        state = super().__getstate__()
+        # Python stores a subclass's slots separately from its instance dictionary.
+        attributes = dict(vars(self))
+        attributes.pop("_field_graph", None)
+        return (attributes, state[1]) if isinstance(state, tuple) else attributes
 
     @cached_property
     def _field_graph(self) -> FieldGraph:

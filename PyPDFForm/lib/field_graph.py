@@ -9,7 +9,7 @@ from types import MappingProxyType
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject
 
-from .constants import AP, AS, DA, AcroForm, Annots, Fields, Kids, Parent, Rect
+from .constants import AP, AS, DA, AcroForm, Annots, Fields, Kids, Parent, Q, Rect
 from .field_tree import is_widget_annotation
 from .patterns import (
     InheritedEntry,
@@ -131,5 +131,5 @@ class FieldGraph:
     def inherited(self, node: FieldNode, key: str) -> InheritedEntry:
         """Resolve on demand so a cyclic path cannot prevent structural discovery."""
         return resolve_inherited_entry(
-            node.obj, key, self._acroform if key == DA else None
+            node.obj, key, self._acroform if key in (DA, Q) else None
         )
