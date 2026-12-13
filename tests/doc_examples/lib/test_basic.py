@@ -5,7 +5,7 @@ from io import BytesIO
 
 import pytest
 
-from PyPDFForm import InvalidInputError, PdfWrapper
+from PyPDFForm import InvalidInputError, PdfWrapper, clear_caches, set_caching_enabled
 
 
 def test_create_pdf_wrapper(static_pdfs):
@@ -93,3 +93,17 @@ def test_handle_errors_reading_files(static_pdfs, monkeypatch, tmp_path):
         "Image field 'image_1': [Errno 2] No such file or directory: 'missing.png'"
     )
     assert isinstance(error.value, FileNotFoundError)
+
+
+def test_worker_caches(static_pdfs):
+    template = os.path.join(static_pdfs, "sample_template.pdf")
+    try:
+        pdf = PdfWrapper(template).fill({"test": "first"})
+        clear_caches()
+        assert PdfWrapper(pdf.read()).data["test"] == "first"
+
+        set_caching_enabled(False)
+        pdf = PdfWrapper(template).fill({"test": "second"})
+        assert PdfWrapper(pdf.read()).data["test"] == "second"
+    finally:
+        set_caching_enabled(True)

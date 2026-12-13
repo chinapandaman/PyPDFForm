@@ -8,7 +8,6 @@ for extracting font information from TTF streams and managing font names within 
 """
 
 from contextlib import contextmanager
-from functools import lru_cache
 from io import BytesIO
 from re import sub
 from typing import Generator
@@ -29,6 +28,7 @@ from reportlab.pdfbase.pdfmetrics import _fonts
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 
 from .assets.blank import BlankPage
+from .cache import cached
 from .constants import (
     DEFAULT_ASSUMED_GLYPH_WIDTH,
     DR,
@@ -67,7 +67,7 @@ from .raw.text import RawText
 from .watermark import create_watermarks_and_draw
 
 
-@lru_cache(maxsize=8)
+@cached
 def validate_font(font_name: str, ttf_stream: bytes) -> bool:
     """
     Validates a TrueType font stream.
@@ -232,7 +232,7 @@ def temporary_font_registration(
                 del _fonts[rl_name]
 
 
-@lru_cache(maxsize=8)
+@cached
 def _get_watermark_with_font(ttf_stream: bytes) -> bytes:
     """
     Creates a watermark PDF with a single space character using the specified font.
@@ -240,7 +240,7 @@ def _get_watermark_with_font(ttf_stream: bytes) -> bytes:
     This function is primarily used to generate a dummy PDF page that includes
     a specific font. `register_font_acroform` can then inspect that page's font
     resources for descriptor values needed when `/NeedAppearances` support is
-    requested. The result is cached for performance.
+    requested. The result can be reused while caching is enabled.
 
     Args:
         ttf_stream (bytes): The TrueType font stream to use.
@@ -255,7 +255,7 @@ def _get_watermark_with_font(ttf_stream: bytes) -> bytes:
         )[0]
 
 
-@lru_cache(maxsize=8)
+@cached
 def _compress_ttf(ttf_stream: bytes) -> bytes:
     """
     Compresses a TrueType font stream for embedding in a PDF.
@@ -307,14 +307,15 @@ def _add_metrics(
         )
 
 
-@lru_cache(maxsize=8)
+@cached
 def add_font_metrics(pdf: bytes, fonts: tuple[tuple[str, bytes], ...]) -> bytes:
     """
     Adds the font metrics that appearance generation uses to registered fonts.
 
     `register_font_acroform` adds these metrics only when `need_appearances` is
     enabled. This adds the same entries to fonts registered without them, so each
-    font keeps its AcroForm resource name. The result is cached for performance.
+    font keeps its AcroForm resource name. The result can be reused while
+    caching is enabled.
 
     Args:
         pdf (bytes): The PDF file data.
@@ -429,7 +430,7 @@ def register_font_acroform(
         return f.read(), new_font_name
 
 
-@lru_cache(maxsize=8)
+@cached
 def _get_base_font_name(ttf_stream: bytes) -> str:
     """
     Extracts the base font name from a TrueType font stream.

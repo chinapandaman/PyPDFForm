@@ -70,6 +70,34 @@ This page introduces PyPDFForm's Python API, CLI, and global options. It also ex
 
     In this data, a whole number with a decimal point, such as `1.0`, can be used where an integer is needed. It is read as `1`. The same is true for data given as options, such as `--dropdown_1 1.0` for `fill`. For other integer options, such as `--start` of `create extract`, write `1`.
 
+## Manage caches in a worker
+
+PyPDFForm reuses PDF, font and image data across wrappers in the same Python process. The caches can keep input bytes, decrypted content and filled values after you drop a wrapper. A changed file or form has different bytes, so it won't reuse the old result. Earlier versions can stay cached until eviction.
+
+The caches share a 32 MiB budget for [estimated data in keys and results](dev_benchmark.md#cache-retention). Each operation keeps up to eight entries. Extracted pages from the same PDF with the same registered fonts share one entry. PyPDFForm evicts the least recently used entries to make room.
+
+If a key and its result together exceed the budget, PyPDFForm skips caching that result, even while the wrapper is open. For example, generating appearances for a 20 MiB form can produce another 20 MiB PDF. Repeated calls to `read()` then generate the appearances again, which can increase both runtime and peak memory. If you need the same output several times, keep the bytes returned by `read()`.
+
+Call `clear_caches()` between jobs to release cached data and keep the current setting. To prevent reuse across jobs, call `set_caching_enabled(False)` when the worker starts. It clears the caches and stops lookups and storage until you call `set_caching_enabled(True)`.
+
+```python
+from PyPDFForm import PdfWrapper, clear_caches, set_caching_enabled
+
+template = "sample_template.pdf"
+pdf = PdfWrapper(template).fill({"test": "first"})
+clear_caches()
+assert PdfWrapper(pdf.read()).data["test"] == "first"
+
+set_caching_enabled(False)
+pdf = PdfWrapper(template).fill({"test": "second"})
+assert PdfWrapper(pdf.read()).data["test"] == "second"
+set_caching_enabled(True)
+```
+
+These calls affect every thread in the process. A lookup already computing a result when you clear the caches won't put that result back. Later lookups can fill the caches again if enabled, including during a job that already started. Set the policy in each worker before it accepts jobs.
+
+Live wrappers and page lists keep their own state. Clearing caches doesn't release those references, guarantee that the process returns memory to the operating system, or securely erase data.
+
 ## Process untrusted files
 
 If your application accepts untrusted PDFs, images, or fonts, **isolate the work before opening any file**. Even constructing a `PdfWrapper` or running a CLI inspection command parses the PDF. Neither the library nor the CLI sets a time or memory limit for the job.

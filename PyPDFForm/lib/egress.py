@@ -15,7 +15,6 @@ existing permission bits, and cleans up failed temporary writes.
 import os
 import stat
 from contextlib import suppress
-from functools import lru_cache
 from io import BytesIO
 from tempfile import NamedTemporaryFile
 from typing import Dict, Optional, cast
@@ -32,6 +31,7 @@ from pypdf.generic import (
     StreamObject,
 )
 
+from .cache import cached
 from .constants import (
     AP,
     AS,
@@ -130,7 +130,7 @@ def write_path(dest: str | bytes | os.PathLike, content: bytes) -> None:
                     os.unlink(temporary_path)
 
 
-@lru_cache(maxsize=8)
+@cached
 def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) -> bytes:
     """
     Handles appearance streams and the /NeedAppearances flag for a PDF form.
@@ -147,7 +147,7 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
        `_remove_unsupported_appearances` removes appearances that the generator
        cannot draw correctly so PDF viewers draw those fields instead.
 
-    The result is cached using lru_cache for performance.
+    The result can be reused while caching is enabled.
 
     Args:
         pdf (bytes): The PDF file content as a bytes stream.

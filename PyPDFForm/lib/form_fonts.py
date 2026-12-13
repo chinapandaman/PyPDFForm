@@ -38,7 +38,6 @@ as Poppler still use the font of some broken `/DA` strings, such as
 
 from collections.abc import Iterable
 from contextlib import suppress
-from functools import lru_cache
 from io import BytesIO
 from typing import Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple
 from warnings import catch_warnings, filterwarnings
@@ -52,6 +51,7 @@ from pypdf.generic import (
     TextStringObject,
 )
 
+from .cache import cached
 from .constants import (
     DA,
     DEFAULT_FONT,
@@ -581,9 +581,8 @@ class LoadedForm(NamedTuple):
         original (Optional[bytes]): The PDF's original bytes, when it is
             encrypted and nothing but decrypting changed it, so that
             `PdfWrapper.read()` can return them; otherwise None. Renaming
-            resources or sharing inline fields changes it. These are the
-            bytes that the cache of `load_form` already keeps, so every
-            wrapper of the same PDF shares them.
+            resources or sharing inline fields changes it. Wrappers can
+            share these bytes while the result is cached.
     """
 
     stream: bytes
@@ -591,7 +590,7 @@ class LoadedForm(NamedTuple):
     original: Optional[bytes]
 
 
-@lru_cache(maxsize=8)
+@cached
 def load_form(pdf: bytes) -> LoadedForm:
     """
     Prepares a PDF that a wrapper is created from.
@@ -607,8 +606,7 @@ def load_form(pdf: bytes) -> LoadedForm:
     writes the PDF with pypdf would change their names. Inline fields are
     then shared with the field tree, as `share_inline_fields` describes. The
     header version of `pdf` is kept. pypdf reads the PDF once, and again only
-    after a step changed it. The result is cached using lru_cache for
-    performance.
+    after a step changed it. The result can be reused while caching is enabled.
 
     Args:
         pdf (bytes): The PDF stream, which can be empty.

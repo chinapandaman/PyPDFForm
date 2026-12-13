@@ -14,7 +14,6 @@ It includes functions for:
 """
 
 from collections.abc import Callable, Container, Sequence
-from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypeGuard, cast
@@ -33,6 +32,7 @@ from pypdf.generic import (
     StreamObject,
 )
 
+from .cache import cached
 from .clone import ClonePlan, SourceCopies
 from .constants import (
     ALPHA_VERSION,
@@ -937,7 +937,7 @@ def _get_feature_version(key: str, value: Any) -> str | None:
     )
 
 
-@lru_cache(maxsize=8)
+@cached
 def get_required_version(pdf: bytes) -> str | None:
     """
     Gets the lowest PDF version that supports the features PyPDFForm can add.
@@ -946,7 +946,7 @@ def get_required_version(pdf: bytes) -> str | None:
     tables in constants, such as interactive forms (1.2), JavaScript actions
     (1.3), and comb text fields (1.5), and so is the title in the document
     information dictionary (1.1). Features that PyPDFForm doesn't add are not
-    checked. The result is cached using lru_cache for performance.
+    checked. The result can be reused while caching is enabled.
 
     Args:
         pdf (bytes): The PDF stream to inspect.
@@ -1116,7 +1116,7 @@ def get_output_version(
     return required
 
 
-@lru_cache(maxsize=8)
+@cached
 def get_catalog_version(pdf: bytes) -> str | None:
     """
     Gets the PDF version that the document catalog's `/Version` entry declares.
@@ -1124,7 +1124,7 @@ def get_catalog_version(pdf: bytes) -> str | None:
     A catalog `/Version` overrides the header's version when it is newer. It
     is lost when only some pages are copied into a new document, so their
     version has to come from the header and this entry together. The result
-    is cached using lru_cache for performance.
+    can be reused while caching is enabled.
 
     Args:
         pdf (bytes): The PDF stream to inspect.
