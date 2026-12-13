@@ -10,8 +10,9 @@ from pikepdf import Pdf
 from pypdf import PdfReader
 from pypdf.generic import NameObject, StreamObject
 
-from PyPDFForm import PdfWrapper
+from PyPDFForm import PdfWrapper, clear_caches, set_caching_enabled
 from PyPDFForm.lib.field_graph import FieldGraph
+from PyPDFForm.lib.template import count_widget_occurrences, get_widget_positions
 from tests.support.builders import (
     checkbox_field,
     nest_fields,
@@ -27,6 +28,8 @@ def test_document_graph(pdf_samples):
     path = os.path.join(pdf_samples, "corpus", "deep_hierarchy.pdf")
     form = PdfWrapper(path, use_full_widget_name=True)
     key = "applicant.signed_on"
+    assert (form.widgets[key].page_number, form.widgets[key].y) == (2, 580)
+    assert form.data[key] == "2026-12-11"
     graph = field_graph(form)
     assert field_graph(form) is graph
     assert field_graph(PdfWrapper(path)) is not graph
@@ -52,6 +55,47 @@ def test_document_graph(pdf_samples):
         if w.widget.full_key == key
     ] == ["updated", "updated"]
     assert graph.inherited(first.widget, "/V").value == "2026-12-11"
+
+
+@pytest.mark.parametrize(("full_names", "unnamed"), [(False, None), (True, "")])
+def test_inspection_defers_document_graph(full_names, unnamed):
+    stream = write_inline_form(
+        lambda add: (
+            [
+                text_widget("same", "first"),
+                text_widget("note", Subtype=NameObject("/Text")),
+                text_widget("same", FT=NameObject("/Unknown")),
+                text_widget(value="unnamed"),
+                text_widget("same", "last"),
+            ],
+            [add(text_widget("catalog"))],
+        )
+    )
+    clear_caches()
+    form = PdfWrapper(stream, use_full_widget_name=full_names)
+    assert "_field_graph" not in vars(form)
+    graph = field_graph(form)
+    assert [w.annotation_index for w in graph.widgets] == [0, 2, 3, 4]
+    assert form.data == {"same": "last", unnamed: "unnamed"}
+    assert get_widget_positions(stream, full_names) == {"same": (1, 2), unnamed: (1, 1)}
+    assert count_widget_occurrences(stream) == {"same": 2, None: 1}
+
+    other = PdfWrapper(stream, use_full_widget_name=full_names)
+    assert "_field_graph" not in vars(other)
+    assert other.data == form.data
+    assert other.widgets["same"] is not form.widgets["same"]
+    assert field_graph(other) is not graph
+
+
+def test_inspection_without_caching_defers_document_graph(template_stream):
+    set_caching_enabled(False)
+    try:
+        form = PdfWrapper(template_stream)
+        assert "test" in form.data
+        assert "_field_graph" not in vars(form)
+        assert field_graph(form).widgets
+    finally:
+        set_caching_enabled(True)
 
 
 def test_copied_wrappers_rebuild_graph(template_stream):

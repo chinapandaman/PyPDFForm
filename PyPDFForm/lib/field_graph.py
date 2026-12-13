@@ -141,12 +141,13 @@ class FieldGraph:
             each resolved dictionary within this graph.
         widgets (tuple[WidgetOccurrence, ...]): Widget occurrences in page
             and annotation order.
+        acroform (DictionaryObject | None): The form supplying document defaults.
     """
 
     roots: tuple[FieldNode, ...]
     nodes: Mapping[int, FieldNode]
     widgets: tuple[WidgetOccurrence, ...]
-    _acroform: DictionaryObject | None
+    acroform: DictionaryObject | None
 
     @classmethod
     def from_stream(cls, stream: bytes) -> "FieldGraph":
@@ -231,5 +232,5 @@ class FieldGraph:
             ValueError: If the parent chain cycles before the entry is found.
         """
         return resolve_inherited_entry(
-            node.obj, key, self._acroform if key in (DA, Q) else None
+            node.obj, key, self.acroform if key in (DA, Q) else None
         )
