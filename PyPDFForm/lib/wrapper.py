@@ -26,6 +26,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from copy import copy, deepcopy
 from dataclasses import asdict
+from functools import cached_property
 from io import StringIO
 from os import PathLike
 from threading import Lock
@@ -85,6 +86,7 @@ from .errors import (
     field_label,
     translating,
 )
+from .field_graph import FieldGraph
 from .field_tree import remove_widgets_by_keys
 from .filler import fill
 from .font import (
@@ -343,9 +345,17 @@ class PdfWrapper:
             )
         super().__setattr__(name, value)
 
+        if name == "_stream":
+            self.__dict__.pop("_field_graph", None)
+
         original = self.__dict__.get("_original")
         if name == "_stream" and original is not None and value is not original[0]:
             super().__setattr__("_original", None)
+
+    @cached_property
+    def _field_graph(self) -> FieldGraph:
+        """Discover the stored revision without committing pending widget changes."""
+        return FieldGraph.from_stream(self._stream)
 
     def _from_merged(
         self,

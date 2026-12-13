@@ -23,6 +23,11 @@ from PyPDFForm.lib.utils import PageSplitter
 from tests.support.builders import with_actions
 
 
+def field_graph(form: PdfWrapper):
+    """Read the wrapper-owned graph without committing queued edits."""
+    return form._field_graph  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+
+
 def _read_stream(obj):
     try:
         return obj.read_bytes()
