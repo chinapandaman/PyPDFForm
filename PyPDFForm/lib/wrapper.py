@@ -23,7 +23,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from copy import copy, deepcopy
 from dataclasses import asdict
 from functools import cached_property
@@ -165,6 +166,11 @@ from .widgets import (
 
 if TYPE_CHECKING:
     from .assets.blank import BlankPage
+
+_PENDING_WRITE: ContextVar[tuple[PdfWrapper, ExitStack] | None] = ContextVar(
+    "_PENDING_WRITE", default=None
+)
+
 
 RENAME_ARGUMENT_RULES = {"new_key": FieldName(), "index": Integer(minimum=0)}
 """The rules of `update_widget_key`'s new key and index, which the CLI's rename schema uses."""
@@ -1140,8 +1146,28 @@ class PdfWrapper:
                 also a `ValueError`.
         """
 
+        pending = _PENDING_WRITE.get()
+        if pending is not None and pending[0] is self:
+            return pending[1].enter_context(self._staged_output())
         with self._staged_output() as content:
             return content
+
+    @contextmanager
+    def _read_for_write(self) -> Iterator[bytes]:
+        """
+        Calls the public read method, including any subclass override.
+
+        Keep this wrapper's staged output open until the destination accepts
+        the bytes. Restore the previous context before calling the destination
+        so reads it initiates are independent of this write.
+        """
+        with ExitStack() as stack:
+            token = _PENDING_WRITE.set((self, stack))
+            try:
+                content = self.read()
+            finally:
+                _PENDING_WRITE.reset(token)
+            yield content
 
     @contextmanager
     def _staged_output(self) -> Iterator[bytes]:
@@ -1575,11 +1601,12 @@ class PdfWrapper:
 
     def write(self, dest: str | bytes | PathLike | BinaryIO) -> PdfWrapper:
         """
-        Serialize the PDF, then write it to a path or an open binary stream.
+        Call `read()`, then write its result to a path or an open binary stream.
 
         Paths use atomic replacement after a sibling temporary file closes; failures preserve existing bytes.
         Symlinks are followed and permission bits preserved; new files are private (0600 on POSIX).
         Other metadata and hard links are not preserved. Stream write failures can leave partial output.
+        Streams may return None when they do not report a byte count.
         If output fails after applying the hooks, the edits stay queued for retry.
 
         Args:
@@ -1606,14 +1633,16 @@ class PdfWrapper:
             raise InvalidInputTypeError(msg)
 
         with (
-            self._staged_output() as content,
+            self._read_for_write() as content,
             translating(OutputError, "Cannot write the PDF"),
         ):
             if is_path:
                 write_path(dest, content)
-            elif dest.write(content) != len(content):
-                message = "The PDF stream write was incomplete."
-                raise OutputOSError(message)
+            else:
+                written = dest.write(content)
+                if written is not None and written != len(content):
+                    message = "The PDF stream write was incomplete."
+                    raise OutputOSError(message)
 
         return self
 

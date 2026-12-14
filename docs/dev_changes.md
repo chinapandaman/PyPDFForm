@@ -20,7 +20,7 @@ The wrapper owns the committed PDF bytes. Its widgets show assigned properties i
 
 `read()` and `write()` use `_staged_output`. It runs `_read` on a working wrapper with copies of the widgets that have hooks and a separate font lookup. A hook or read-back failure discards the batch on the live widgets. A later failure leaves the batch available for retry. Only after output succeeds does the wrapper adopt the staged PDF and update the same widget objects in place. Appearance generation, output encryption and header changes belong only to the returned or written bytes.
 
-For another output destination, keep every fallible step, including checking the write result, inside the `_staged_output` block. Let exceptions propagate so the block skips publication. If a step changes additional state, isolate it on the working wrapper and publish it on success. Test failures before and after the hooks, check retained widget references and the stored PDF, then retry and reopen the result.
+For another output destination, use `_read_for_write()` to call the public `read()` method so subclass overrides apply. It keeps the staged output open on an `ExitStack` until the destination accepts the bytes. Keep every fallible step, including checking the write result, inside that block. Let exceptions propagate so the block skips publication. If a step changes additional state, isolate it on the working wrapper and publish it on success. Test failures before and after the hooks, check retained widget references and the stored PDF, then retry and reopen the result.
 
 ## Field graph
 

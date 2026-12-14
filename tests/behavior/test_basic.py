@@ -790,3 +790,61 @@ def test_read_encrypts_dictionary_of_unencrypted_metadata():
     assert b"(Kept)" not in output
     assert get_metadata_entry(output, "/Note") == "Kept"
     assert get_xmp(output, "dc:title") == "Title"
+
+
+def test_write_without_byte_count(template_stream, monkeypatch):
+    form = PdfWrapper(template_stream)
+    output = BytesIO()
+    chunks = []
+    monkeypatch.setattr(output, "write", chunks.append)
+
+    assert form.write(output) is form
+    assert chunks == [form.read()]
+
+
+def test_write_calls_overridden_read(template_stream, monkeypatch):
+    class Stamped(PdfWrapper):
+        def read(self):
+            return super().read() + b"%stamped\n"
+
+    form = Stamped(template_stream)
+    widget = form.widgets["test"]
+    widget.font_size = 17
+    before = vars(form)["_stream"]
+    output = BytesIO()
+    with monkeypatch.context() as patch:
+        patch.setattr(output, "write", lambda data: len(data) - 1)
+        with pytest.raises(OutputError, match="incomplete"):
+            form.write(output)
+
+    assert vars(form)["_stream"] is before
+    assert widget.hooks_to_trigger
+    form.write(output)
+    assert output.getvalue().endswith(b"%stamped\n")
+    assert PdfWrapper(output.getvalue()).widgets["test"].font_size == 17
+    assert not widget.hooks_to_trigger
+
+
+def test_read_override_failure_ends_write_deferral(template_stream):
+    other = PdfWrapper(template_stream)
+    other.widgets["test"].font_size = 12
+
+    class Failing(PdfWrapper):
+        def read(self):
+            super().read()
+            other.read()
+            message = "stamp failed"
+            raise RuntimeError(message)
+
+    form = Failing(template_stream)
+    widget = form.widgets["test"]
+    widget.font_size = 17
+    dest = BytesIO()
+    with pytest.raises(RuntimeError, match="stamp failed"):
+        form.write(dest)
+
+    assert not dest.getvalue()
+    assert not other.widgets["test"].hooks_to_trigger
+    assert widget.hooks_to_trigger
+    assert PdfWrapper(PdfWrapper.read(form)).widgets["test"].font_size == 17
+    assert not widget.hooks_to_trigger
