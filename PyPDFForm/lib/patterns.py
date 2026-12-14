@@ -23,11 +23,13 @@ from typing import (
     overload,
 )
 
+from pikepdf import String
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
     NameObject,
     NumberObject,
+    StreamObject,
     TextStringObject,
 )
 
@@ -618,6 +620,11 @@ def is_unchanged(widget: Any) -> bool:
     ] == _get_fill_state(widget, widget.value)
 
 
+def decode_text_stream(value: StreamObject) -> str:
+    """Decode a text stream using the same encoding rules as a PDF text string."""
+    return str(String(value.get_data()))
+
+
 def get_text_value(annot: DictionaryObject, widget: Text) -> None:
     """
     Retrieves the text value of a text annotation and updates the widget.
@@ -632,7 +639,10 @@ def get_text_value(annot: DictionaryObject, widget: Text) -> None:
         annot (DictionaryObject): The text annotation dictionary.
         widget (Text): The Text widget object to update with the retrieved value.
     """
-    widget.read_value(_get_inherited_value(get_widget_field(annot), V))
+    value = _get_inherited_value(get_widget_field(annot), V)
+    if isinstance(value, StreamObject):
+        value = decode_text_stream(value)
+    widget.read_value(value)
 
 
 def get_text_field_max_length(widget: dict) -> int | None:

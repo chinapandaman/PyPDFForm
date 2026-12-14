@@ -22,7 +22,7 @@ from tempfile import NamedTemporaryFile
 from typing import Dict, Optional, cast
 from warnings import catch_warnings, filterwarnings
 
-from pikepdf import Pdf
+from pikepdf import Pdf, Stream, String
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -71,6 +71,7 @@ from .middleware.radio import Radio
 from .middleware.text import Text
 from .patterns import (
     check_field_flag,
+    decode_text_stream,
     get_field_rect,
     get_selected_option,
     get_text_field_style,
@@ -145,7 +146,7 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
        PDF viewers to generate appearance streams for form fields.
     3. Generating appearance streams with pikepdf if `generate_appearance_streams`
        is True. `_generate_appearance_streams` restores the original values of
-       checkbox widgets without `/AP` after generation. Then
+       text streams and checkboxes without `/AP` after generation. Then
        `_remove_unsupported_appearances` removes appearances that the generator
        cannot draw correctly so PDF viewers draw those fields instead.
 
@@ -193,7 +194,10 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
 
 def _generate_appearance_streams(pdf: Pdf) -> None:
     """
-    Generates appearances without changing the values of checkboxes without `/AP`.
+    Generates appearances while preserving text streams and checkbox values.
+
+    qpdf draws a stream value as empty text. Give it a temporary text string
+    on the field, then restore the stream or remove the override if inherited.
 
     qpdf can replace a widget's custom value with `/Yes` or add a value to
     a widget that only had one on its parent. Restore the widget's own entry
@@ -205,7 +209,10 @@ def _generate_appearance_streams(pdf: Pdf) -> None:
     form = pdf.acroform
     values = []
     for field in form.fields:
-        if field.is_checkbox:
+        if field.is_text and isinstance(value := field.value, Stream):
+            values.append((field.obj, field.obj.get(V)))
+            field.obj[V] = String(value.read_bytes())
+        elif field.is_checkbox:
             for annotation in form.get_annotations_for_field(field):
                 widget = annotation.obj
                 if AP not in widget and AS in widget:
@@ -313,6 +320,8 @@ def _can_generator_draw_value(
             text than its value, and True otherwise.
     """
     value = _resolve_entry(widget, V, None)
+    if _type is Text and isinstance(value, StreamObject):
+        value = decode_text_stream(value)
     if not isinstance(value, str):
         return True
     option = get_selected_option(widget) if _type is Dropdown else None
