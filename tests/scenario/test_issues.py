@@ -2774,16 +2774,29 @@ def test_ppf_2256_inherited_text_stream(template_stream, assert_round_trip):
 
 
 @pytest.mark.parametrize(
-    ("filter_name", "raw", "expected"),
-    [("/FooDecode", b"Hello", None), ("/FlateDecode", b"not zlib", "")],
+    ("filter_name", "raw", "params", "expected"),
+    [
+        ("/FooDecode", b"Hello", None, None),
+        ("/FlateDecode", b"not zlib", None, ""),
+        ("/ASCII85Decode", b"\xff\xfe\xfd~>", None, None),
+        (
+            "/FlateDecode",
+            zlib.compress(b"Hello"),
+            {"Predictor": 12, "Columns": -1},
+            None,
+        ),
+        ("/ASCIIHexDecode", b"\xc2>", None, None),
+    ],
 )
 def test_ppf_2256_unreadable_stream(
-    template_stream, assert_round_trip, filter_name, raw, expected
+    template_stream, assert_round_trip, filter_name, raw, params, expected
 ):
     with pikepdf.open(BytesIO(template_stream)) as pdf:
         field = get_field(pdf, "test")
         field.V = pdf.make_stream(raw)
         field.V.Filter = pikepdf.Name(filter_name)
+        if params is not None:
+            field.V.DecodeParms = pikepdf.Dictionary(**params)
         stream = save(pdf)
 
     form = PdfWrapper(stream, need_appearances=True, generate_appearance_streams=True)

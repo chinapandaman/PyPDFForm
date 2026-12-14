@@ -622,10 +622,20 @@ def is_unchanged(widget: Any) -> bool:
 
 
 def decode_text_stream(value: StreamObject) -> str | bytes | None:
-    """Read a stream as a PDF string, or return None if its filters fail."""
+    """
+    Reads a text stream using the same encoding rules as a PDF text string.
+
+    Args:
+        value (StreamObject): The stream holding the text field's value.
+
+    Returns:
+        str | bytes | None: The decoded text, a `ByteStringObject` if pypdf
+            cannot interpret the bytes as text, or None if the stream's
+            filters cannot be decoded.
+    """
     try:
         data = value.get_data()
-    except (DependencyError, NotImplementedError, PdfReadError):
+    except (DependencyError, NotImplementedError, PdfReadError, ValueError):
         return None
     return create_string_object(data)
 
@@ -638,7 +648,8 @@ def get_text_value(annot: DictionaryObject, widget: Text) -> None:
     `get_widget_field` describes. A field without a value of its own takes
     the one inherited from the fields above it, as `resolve_inherited_entry`
     resolves it. A null value is absent, and a `/Parent` cycle before a value
-    is found reads as no value.
+    is found reads as no value. A stream is decoded like a PDF text string.
+    A stream whose filters cannot be decoded reads as no value.
 
     Args:
         annot (DictionaryObject): The text annotation dictionary.

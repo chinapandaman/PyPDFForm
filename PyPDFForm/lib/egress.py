@@ -213,7 +213,7 @@ def _generate_appearance_streams(pdf: Pdf) -> None:
         if field.is_text and isinstance(value := field.value, Stream):
             try:
                 data = value.read_bytes()
-            except PdfError:
+            except (PdfError, ValueError):
                 continue
             values.append((field.obj, field.obj.get(V)))
             field.obj[V] = String(data)
