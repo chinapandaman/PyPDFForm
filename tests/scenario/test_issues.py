@@ -2771,3 +2771,38 @@ def test_ppf_2256_inherited_text_stream(template_stream, assert_round_trip):
     assert "/V" not in widget
     assert widget["/Parent"]["/V"].get_data() == b"Hello"
     assert b"(Hello) Tj" in widget["/AP"]["/N"].get_data()
+
+
+@pytest.mark.parametrize(
+    ("filter_name", "raw", "expected"),
+    [("/FooDecode", b"Hello", None), ("/FlateDecode", b"not zlib", "")],
+)
+def test_ppf_2256_unreadable_stream(
+    template_stream, assert_round_trip, filter_name, raw, expected
+):
+    with pikepdf.open(BytesIO(template_stream)) as pdf:
+        field = get_field(pdf, "test")
+        field.V = pdf.make_stream(raw)
+        field.V.Filter = pikepdf.Name(filter_name)
+        stream = save(pdf)
+
+    form = PdfWrapper(stream, need_appearances=True, generate_appearance_streams=True)
+    assert form.data["test"] == expected
+    form.fill({"test_2": "Updated"})
+    assert_round_trip(form, {"test": expected, "test_2": "Updated"})
+    with pikepdf.open(BytesIO(form.read())) as pdf:
+        field = get_field(pdf, "test")
+        assert field.V.Filter == filter_name
+        assert field.V.read_raw_bytes() == raw
+        assert b"() Tj" in field.AP.N.read_bytes()
+
+
+@pytest.mark.parametrize("raw", [b"\x7f", b"\xfe\xff\x00", b"\xfe\xff\xd8\x00"])
+def test_ppf_2256_malformed_text_stream_matches_string(template_stream, raw):
+    with pikepdf.open(BytesIO(template_stream)) as pdf:
+        get_field(pdf, "test").V = pdf.make_stream(raw)
+        get_field(pdf, "test_2").V = pikepdf.String(raw)
+        stream = save(pdf)
+
+    data = PdfWrapper(stream).data
+    assert data["test"] == data["test_2"] == raw

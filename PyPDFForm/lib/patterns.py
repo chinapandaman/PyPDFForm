@@ -23,7 +23,7 @@ from typing import (
     overload,
 )
 
-from pikepdf import String
+from pypdf.errors import DependencyError, PdfReadError
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
@@ -31,6 +31,7 @@ from pypdf.generic import (
     NumberObject,
     StreamObject,
     TextStringObject,
+    create_string_object,
 )
 
 from .constants import (
@@ -620,9 +621,13 @@ def is_unchanged(widget: Any) -> bool:
     ] == _get_fill_state(widget, widget.value)
 
 
-def decode_text_stream(value: StreamObject) -> str:
-    """Decode a text stream using the same encoding rules as a PDF text string."""
-    return str(String(value.get_data()))
+def decode_text_stream(value: StreamObject) -> str | bytes | None:
+    """Read a stream as a PDF string, or return None if its filters fail."""
+    try:
+        data = value.get_data()
+    except (DependencyError, NotImplementedError, PdfReadError):
+        return None
+    return create_string_object(data)
 
 
 def get_text_value(annot: DictionaryObject, widget: Text) -> None:

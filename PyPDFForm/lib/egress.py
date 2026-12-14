@@ -22,7 +22,7 @@ from tempfile import NamedTemporaryFile
 from typing import Dict, Optional, cast
 from warnings import catch_warnings, filterwarnings
 
-from pikepdf import Pdf, Stream, String
+from pikepdf import Pdf, PdfError, Stream, String
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -198,6 +198,7 @@ def _generate_appearance_streams(pdf: Pdf) -> None:
 
     qpdf draws a stream value as empty text. Give it a temporary text string
     on the field, then restore the stream or remove the override if inherited.
+    Leave streams qpdf cannot decode in place so it draws empty text.
 
     qpdf can replace a widget's custom value with `/Yes` or add a value to
     a widget that only had one on its parent. Restore the widget's own entry
@@ -210,8 +211,12 @@ def _generate_appearance_streams(pdf: Pdf) -> None:
     values = []
     for field in form.fields:
         if field.is_text and isinstance(value := field.value, Stream):
+            try:
+                data = value.read_bytes()
+            except PdfError:
+                continue
             values.append((field.obj, field.obj.get(V)))
-            field.obj[V] = String(value.read_bytes())
+            field.obj[V] = String(data)
         elif field.is_checkbox:
             for annotation in form.get_annotations_for_field(field):
                 widget = annotation.obj
