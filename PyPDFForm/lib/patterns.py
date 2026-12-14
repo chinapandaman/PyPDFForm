@@ -649,7 +649,8 @@ def get_text_value(annot: DictionaryObject, widget: Text) -> None:
     the one inherited from the fields above it, as `resolve_inherited_entry`
     resolves it. A null value is absent, and a `/Parent` cycle before a value
     is found reads as no value. A stream is decoded like a PDF text string.
-    Undecodable text and streams with unreadable filters read as no value.
+    Only strings and numbers are retained. Undecodable text, streams with
+    unreadable filters and unsupported value types read as no value.
 
     Args:
         annot (DictionaryObject): The text annotation dictionary.
@@ -658,7 +659,7 @@ def get_text_value(annot: DictionaryObject, widget: Text) -> None:
     value = _get_inherited_value(get_widget_field(annot), V)
     if isinstance(value, StreamObject):
         value = decode_text_stream(value)
-    widget.read_value(None if isinstance(value, bytes) else value)
+    widget.read_value(value if isinstance(value, (str, int, float)) else None)
 
 
 def get_text_field_max_length(widget: dict) -> int | None:

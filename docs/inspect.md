@@ -119,7 +119,7 @@ To inspect the current values in a filled PDF form, use the `.data` attribute. F
     }
     ```
 
-If PyPDFForm cannot decode a text field’s value as text, both the widget’s `.value` and its entry in `.data` are `None`. The CLI prints `null` for that field. This applies to both PDF strings and streams.
+If a text field's value cannot be decoded or has an unsupported type, such as an array or a boolean, the widget's `.value` and its entry in `.data` are `None`. The CLI prints `null` for that field.
 
 ## Generate sample data
 
