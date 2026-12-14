@@ -2785,6 +2785,13 @@ def test_ppf_2256_inherited_text_stream(template_stream, assert_round_trip):
             {"Predictor": 12, "Columns": -1},
             None,
         ),
+        ("/FlateDecode", zlib.compress(b"Hello"), {"Predictor": 12, "Colors": 0}, None),
+        (
+            "/FlateDecode",
+            zlib.compress(b"Hello"),
+            {"Predictor": 12, "BitsPerComponent": 3},
+            None,
+        ),
         ("/ASCIIHexDecode", b"\xc2>", None, None),
     ],
 )

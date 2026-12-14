@@ -22,7 +22,7 @@ from tempfile import NamedTemporaryFile
 from typing import Dict, Optional, cast
 from warnings import catch_warnings, filterwarnings
 
-from pikepdf import Pdf, PdfError, Stream, String
+from pikepdf import Pdf, PikepdfError, Stream, String
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -213,7 +213,7 @@ def _generate_appearance_streams(pdf: Pdf) -> None:
         if field.is_text and isinstance(value := field.value, Stream):
             try:
                 data = value.read_bytes()
-            except (PdfError, ValueError):
+            except (PikepdfError, ValueError):
                 continue
             values.append((field.obj, field.obj.get(V)))
             field.obj[V] = String(data)
