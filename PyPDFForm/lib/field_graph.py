@@ -283,6 +283,18 @@ class FieldGraph:
             seen.add(node)
             node = self.nodes[node.parent]
 
+    def last_in_lineage(self, node: FieldNode) -> FieldNode:
+        """Return the root, or the last distinct node before a parent repeats.
+
+        In a cycle the returned node's parent identifies the first repeated node.
+        """
+        if node.parent is None:
+            return node
+        last = node
+        for ancestor in self.lineage(node):
+            last = ancestor
+        return last
+
     def inherited(self, node: FieldNode, key: str) -> InheritedEntry:
         """
         Resolves an inherited entry on demand so a cycle cannot prevent discovery.

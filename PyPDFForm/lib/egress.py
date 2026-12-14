@@ -447,7 +447,7 @@ def sync_acroform_fields(
             _repair_checkbox_state(widget)
         # Inline references were shared above. In a cycle the first
         # repeated field remains the catalog entry, as on earlier writes.
-        last = list(graph.lineage(occurrence.widget))[-1]
+        last = graph.last_in_lineage(occurrence.widget)
         field = last if last.parent is None else graph.nodes[last.parent]
         field_ref = cast(IndirectObject, field.obj.indirect_reference)
         field_key = _field_reference_key(field_ref)

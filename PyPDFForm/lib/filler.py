@@ -392,7 +392,7 @@ def _replacement_parent(
         siblings = (
             get_array(graph.acroform, Fields) if graph.acroform is not None else []
         )
-    elif list(graph.lineage(node))[-1].parent != key:
+    elif graph.last_in_lineage(node).parent != key:
         parent[NameObject(Parent)] = node.obj.raw_get(Parent)
         siblings = get_array(graph.nodes[node.parent].obj, Kids)
     else:

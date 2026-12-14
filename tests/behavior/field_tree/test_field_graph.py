@@ -153,7 +153,9 @@ def test_cycle_uses_original_annotation(template_stream):
     graph = FieldGraph.discover(reader)
     node = graph.widgets[0].widget
     assert node.full_key == "a.test"
-    assert graph.nodes[node.parent].parent == id(node.obj)
+    last = graph.last_in_lineage(node)
+    assert last is graph.nodes[node.parent]
+    assert last.parent == id(node.obj)
     with pytest.raises(ValueError, match="cycle"):
         graph.inherited(node, "/Ff")
 

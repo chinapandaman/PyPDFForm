@@ -36,7 +36,7 @@ from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
 from .constants import T
-from .field_graph import FieldGraph, FieldNode
+from .field_graph import FieldGraph
 from .field_tree import (
     get_full_name,
     keep_action_targets,
@@ -310,7 +310,7 @@ def _get_tops(graph: FieldGraph) -> List[DictionaryObject]:
     Returns:
         List[DictionaryObject]: The fields.
     """
-    pending = [_get_root(graph, occurrence.widget) for occurrence in graph.widgets]
+    pending = [graph.last_in_lineage(occurrence.widget) for occurrence in graph.widgets]
     pending.extend(graph.roots)
     pending.reverse()  # a stack, whose last item is taken first
 
@@ -349,11 +349,6 @@ def _get_full_names(graph: FieldGraph, widgets_only: bool) -> List[str]:
         names.extend(get_full_name(node.obj) for node in graph.nodes.values())
 
     return [name for name in names if name]
-
-
-def _get_root(graph: FieldGraph, node: FieldNode) -> FieldNode:
-    """Follow parents up to the last distinct node, including in a cycle."""
-    return list(graph.lineage(node))[-1]
 
 
 def _first_part(name: str) -> str:
