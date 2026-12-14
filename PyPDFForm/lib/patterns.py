@@ -23,12 +23,15 @@ from typing import (
     overload,
 )
 
+from pypdf.errors import DependencyError, PdfReadError
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
     NameObject,
     NumberObject,
+    StreamObject,
     TextStringObject,
+    create_string_object,
 )
 
 from .constants import (
@@ -618,6 +621,25 @@ def is_unchanged(widget: Any) -> bool:
     ] == _get_fill_state(widget, widget.value)
 
 
+def decode_text_stream(value: StreamObject) -> str | bytes | None:
+    """
+    Reads a text stream using the same encoding rules as a PDF text string.
+
+    Args:
+        value (StreamObject): The stream holding the text field's value.
+
+    Returns:
+        str | bytes | None: The decoded text, a `ByteStringObject` if pypdf
+            cannot interpret the bytes as text, or None if the stream's
+            filters cannot be decoded.
+    """
+    try:
+        data = value.get_data()
+    except (DependencyError, NotImplementedError, PdfReadError, ValueError):
+        return None
+    return create_string_object(data)
+
+
 def get_text_value(annot: DictionaryObject, widget: Text) -> None:
     """
     Retrieves the text value of a text annotation and updates the widget.
@@ -626,13 +648,17 @@ def get_text_value(annot: DictionaryObject, widget: Text) -> None:
     `get_widget_field` describes. A field without a value of its own takes
     the one inherited from the fields above it, as `resolve_inherited_entry`
     resolves it. A null value is absent, and a `/Parent` cycle before a value
-    is found reads as no value.
+    is found reads as no value. A stream is decoded like a PDF text string.
+    A stream whose filters cannot be decoded reads as no value.
 
     Args:
         annot (DictionaryObject): The text annotation dictionary.
         widget (Text): The Text widget object to update with the retrieved value.
     """
-    widget.read_value(_get_inherited_value(get_widget_field(annot), V))
+    value = _get_inherited_value(get_widget_field(annot), V)
+    if isinstance(value, StreamObject):
+        value = decode_text_stream(value)
+    widget.read_value(value)
 
 
 def get_text_field_max_length(widget: dict) -> int | None:

@@ -41,14 +41,17 @@ from tests.support.builders import (
     drop_page,
     drop_page_from_copies,
     edit_pdf,
+    get_field,
     hide_target_form,
     javascript,
     make_form,
     make_resource,
     rename_font,
+    save,
     set_default_appearance,
     set_flags,
     text_fields,
+    under_parents,
     use_font,
     with_encryption,
     with_font_name,
@@ -2733,3 +2736,93 @@ def test_dropdown_tutorial(expect_pdf):
     )
 
     expect_pdf(obj.read())
+
+
+@pytest.mark.parametrize(
+    ("raw", "text"),
+    [(b"Hello", "Hello"), (b"\xa0", "€"), (b"\xfe\xff\x4e\x2d", "中"), (b"", "")],
+)
+def test_ppf_2256_text_stream(template_stream, assert_round_trip, raw, text):
+    with pikepdf.open(BytesIO(template_stream)) as pdf:
+        get_field(pdf, "test").V = pdf.make_stream(raw)
+        stream = save(pdf)
+
+    form = PdfWrapper(stream, need_appearances=True, generate_appearance_streams=True)
+    assert form.widgets["test"].value == text
+    assert_round_trip(form, {"test": text})
+    widget = find_widget(form.read(), "test")
+    assert widget["/V"].get_data() == raw
+    if text == "Hello":
+        assert b"(Hello) Tj" in widget["/AP"]["/N"].get_data()
+    elif text == "中":
+        assert "/AP" not in widget
+
+
+def test_ppf_2256_inherited_text_stream(template_stream, assert_round_trip):
+    stream = under_parents(template_stream, ["test"], "child")
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        parent = get_field(pdf, "test")
+        parent.V = pdf.make_stream(b"Hello")
+        stream = save(pdf)
+
+    form = PdfWrapper(stream, need_appearances=True, generate_appearance_streams=True)
+    assert_round_trip(form, {"child": "Hello"})
+    widget = find_widget(form.read(), "child")
+    assert "/V" not in widget
+    assert widget["/Parent"]["/V"].get_data() == b"Hello"
+    assert b"(Hello) Tj" in widget["/AP"]["/N"].get_data()
+
+
+@pytest.mark.parametrize(
+    ("filter_name", "raw", "params", "expected"),
+    [
+        ("/FooDecode", b"Hello", None, None),
+        ("/FlateDecode", b"not zlib", None, ""),
+        ("/ASCII85Decode", b"\xff\xfe\xfd~>", None, None),
+        (
+            "/FlateDecode",
+            zlib.compress(b"Hello"),
+            {"Predictor": 12, "Columns": -1},
+            None,
+        ),
+        ("/FlateDecode", zlib.compress(b"Hello"), {"Predictor": 12, "Colors": 0}, None),
+        (
+            "/FlateDecode",
+            zlib.compress(b"Hello"),
+            {"Predictor": 12, "BitsPerComponent": 3},
+            None,
+        ),
+        ("/ASCIIHexDecode", b"\xc2>", None, None),
+    ],
+)
+def test_ppf_2256_unreadable_stream(
+    template_stream, assert_round_trip, filter_name, raw, params, expected
+):
+    with pikepdf.open(BytesIO(template_stream)) as pdf:
+        field = get_field(pdf, "test")
+        field.V = pdf.make_stream(raw)
+        field.V.Filter = pikepdf.Name(filter_name)
+        if params is not None:
+            field.V.DecodeParms = pikepdf.Dictionary(**params)
+        stream = save(pdf)
+
+    form = PdfWrapper(stream, need_appearances=True, generate_appearance_streams=True)
+    assert form.data["test"] == expected
+    form.fill({"test_2": "Updated"})
+    assert_round_trip(form, {"test": expected, "test_2": "Updated"})
+    with pikepdf.open(BytesIO(form.read())) as pdf:
+        field = get_field(pdf, "test")
+        assert field.V.Filter == filter_name
+        assert field.V.read_raw_bytes() == raw
+        assert b"() Tj" in field.AP.N.read_bytes()
+
+
+@pytest.mark.parametrize("raw", [b"\x7f", b"\xfe\xff\x00", b"\xfe\xff\xd8\x00"])
+def test_ppf_2256_malformed_text_stream_matches_string(template_stream, raw):
+    with pikepdf.open(BytesIO(template_stream)) as pdf:
+        get_field(pdf, "test").V = pdf.make_stream(raw)
+        get_field(pdf, "test_2").V = pikepdf.String(raw)
+        stream = save(pdf)
+
+    data = PdfWrapper(stream).data
+    assert data["test"] == data["test_2"] == raw
