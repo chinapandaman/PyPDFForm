@@ -11,12 +11,13 @@ supports making the filled form read-only to prevent further modifications.
 """
 
 from io import BytesIO
+from itertools import pairwise
 from typing import Dict, List, Set, TypedDict, cast
 
 from pypdf import PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject
 
-from .constants import Annots, Kids, Parent, T
+from .constants import Annots, Fields, Kids, Parent, T
 from .errors import (
     InvalidInputError,
     UnsupportedFeatureValueError,
@@ -348,23 +349,56 @@ def _detach_consumed(
             ref for ref in annotations if id(ref.get_object()) not in consumed
         ]
 
+    # Find every consumed ancestor needed by a surviving field. Work from
+    # the original links so adjacent consumed widgets can share a branch.
+    children: dict[int, dict[int, DictionaryObject]] = {}
+    for key, node in graph.nodes.items():
+        if key in consumed or node.parent not in consumed:
+            continue
+        for child, ancestor in pairwise(graph.lineage(node)):
+            parent = id(ancestor.obj)
+            if parent not in consumed:
+                break
+            children.setdefault(parent, {})[id(child.obj)] = child.obj
+
+    replacements = {key: _replacement_parent(writer, graph, key) for key in children}
     for widget in consumed.values():
         detach_field(writer, widget)
 
-    # A widget can itself be another widget's parent, even in a cycle.
-    # Preserve the name without retaining the graphic, its state, or a
-    # back edge to the child. The new root is listed by sync_acroform_fields.
-    parents: dict[int, DictionaryObject] = {}
-    for key, node in graph.nodes.items():
-        if key in consumed or node.parent is None or node.parent not in consumed:
-            continue
-        if node.parent not in parents:
-            original = consumed[node.parent]
-            parent = DictionaryObject({NameObject(Kids): ArrayObject()})
-            if T in original:
-                parent[NameObject(T)] = original.raw_get(T)
-            writer._add_object(parent)  # type: ignore[attr-defined] # noqa: SLF001 # pylint: disable=W0212
-            parents[node.parent] = parent
-        parent = parents[node.parent]
-        get_array(parent, Kids).append(node.obj.indirect_reference)
-        node.obj[NameObject(Parent)] = parent.indirect_reference
+    for key, kids in children.items():
+        replacement = replacements[key]
+        # Preserve /Kids order and include children linked only by /Parent.
+        for child_key in dict.fromkeys((*graph.nodes[key].children, *kids)):
+            if child_key in kids:
+                obj = replacements.get(child_key, kids[child_key])
+                ref = writer._add_object(obj)  # type: ignore[attr-defined] # noqa: SLF001 # pylint: disable=W0212
+                get_array(replacement, Kids).append(ref)
+                obj[NameObject(Parent)] = replacement.indirect_reference
+
+
+def _replacement_parent(
+    writer: PdfWriter, graph: FieldGraph, key: int
+) -> DictionaryObject:
+    """Keep a consumed field's place in the tree without its widget data."""
+    node = graph.nodes[key]
+    parent = DictionaryObject({NameObject(Kids): ArrayObject()})
+    if T in node.obj:
+        parent[NameObject(T)] = node.obj.raw_get(T)
+    reference = writer._add_object(parent)  # type: ignore[attr-defined] # noqa: SLF001 # pylint: disable=W0212
+
+    # Replace the original before detaching it, so an only child doesn't
+    # leave an empty ancestor. A cycle must end at the replacement instead.
+    if node.parent is None:
+        siblings = (
+            get_array(graph.acroform, Fields) if graph.acroform is not None else []
+        )
+    elif list(graph.lineage(node))[-1].parent != key:
+        parent[NameObject(Parent)] = node.obj.raw_get(Parent)
+        siblings = get_array(graph.nodes[node.parent].obj, Kids)
+    else:
+        return parent
+
+    for index, sibling in enumerate(siblings):
+        if sibling.get_object() is node.obj:
+            siblings[index] = reference
+    return parent
