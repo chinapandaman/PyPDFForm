@@ -397,3 +397,21 @@ def test_cli_create_checkbox_button_style(template_stream, tmp_path, button_styl
 
     assert result.exit_code == 0, result.output
     assert "new" in PdfWrapper(str(output)).widgets
+
+
+@pytest.mark.cli_test
+def test_inspect_data_malformed_text_values(template_stream, tmp_path):
+    path = tmp_path / "input.pdf"
+    with Pdf.open(BytesIO(template_stream)) as pdf:
+        get_field(pdf, "test").V = String(b"\x7f")
+        get_field(pdf, "test_2").V = pdf.make_stream(b"\xfe\xff\xd8\x00")
+        get_field(pdf, "test_3").V = String("Hello")
+        pdf.save(path)
+
+    result = CliRunner().invoke(cli_app, ["inspect", "data", str(path)])
+
+    assert result.exit_code == 0
+    data = json.loads(result.stdout)
+    assert data["test"] is None
+    assert data["test_2"] is None
+    assert data["test_3"] == "Hello"
