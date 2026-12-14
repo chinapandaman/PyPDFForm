@@ -2818,11 +2818,17 @@ def test_ppf_2256_unreadable_stream(
 
 
 @pytest.mark.parametrize("raw", [b"\x7f", b"\xfe\xff\x00", b"\xfe\xff\xd8\x00"])
-def test_ppf_2256_malformed_text_stream_matches_string(template_stream, raw):
+def test_ppf_2259_malformed_text_values(template_stream, raw, assert_round_trip):
     with pikepdf.open(BytesIO(template_stream)) as pdf:
         get_field(pdf, "test").V = pdf.make_stream(raw)
         get_field(pdf, "test_2").V = pikepdf.String(raw)
         stream = save(pdf)
 
-    data = PdfWrapper(stream).data
-    assert data["test"] == data["test_2"] == raw
+    form = PdfWrapper(stream)
+    assert form.widgets["test"].value is None
+    assert form.widgets["test_2"].value is None
+    form.fill({"test_3": "Updated"})
+    assert_round_trip(form, {"test": None, "test_2": None, "test_3": "Updated"})
+    with pikepdf.open(BytesIO(form.read())) as pdf:
+        assert get_field(pdf, "test").V.read_bytes() == raw
+        assert bytes(get_field(pdf, "test_2").V) == raw

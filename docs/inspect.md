@@ -119,6 +119,8 @@ To inspect the current values in a filled PDF form, use the `.data` attribute. F
     }
     ```
 
+If a text field's value cannot be decoded or has an unsupported type, such as an array or a boolean, the widget's `.value` and its entry in `.data` are `None`. The CLI prints `null` for that field.
+
 ## Generate sample data
 
 PyPDFForm can also generate sample fill data for a PDF form. Dropdowns use their last option, and radio groups use the last option that can be selected. Fields without a usable sample value, including dropdowns and radio groups with no options, are omitted so the generated data remains valid against the form's schema.
