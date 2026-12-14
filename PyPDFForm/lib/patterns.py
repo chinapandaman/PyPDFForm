@@ -185,7 +185,9 @@ def _get_states(annot: DictionaryObject) -> list:
     of states, or the elements of `/N` when it is an array. A widget without
     an appearance dictionary (`/AP`), or whose `/N` is missing, a stream, or
     any other object, has none. An `/AP` that is a stream isn't an appearance
-    dictionary, even when it has an `/N` entry, since output removes it.
+    dictionary, even when it has an `/N` entry. Filling ignores those states.
+    When writing an untouched checkbox, `_repair_appearance` can recover
+    the states that identify its inherited value.
 
     Args:
         annot (DictionaryObject): The checkbox or radio button annotation.

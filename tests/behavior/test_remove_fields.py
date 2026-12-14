@@ -10,6 +10,7 @@ from pypdf import PdfReader, PdfWriter
 from PyPDFForm import InvalidInputError, PdfWrapper
 from tests.support.builders import (
     build_action,
+    get_field,
     save,
     with_actions,
     with_catalog_extras,
@@ -750,3 +751,31 @@ def test_remove_fields_keys_from_iterable(template_stream):
 
     assert "test" not in obj.widgets
     assert "test_2" in obj.widgets
+
+
+@pytest.mark.parametrize("child_first", [False, True])
+@pytest.mark.parametrize("also_root", [False, True])
+def test_remove_parent_widget_with_named_child(template_stream, child_first, also_root):
+    with Pdf.open(BytesIO(template_stream)) as pdf:
+        parent = get_field(pdf, "test")
+        child = get_field(pdf, "check")
+        child.Parent = parent
+        parent.Kids = Array([child])
+        pdf.Root.AcroForm.Fields = Array(
+            field
+            for field in pdf.Root.AcroForm.Fields
+            if also_root or field.objgen != child.objgen
+        )
+        pdf.pages[0].Annots = Array([child, parent] if child_first else [parent, child])
+        stream = save(pdf)
+
+    form = PdfWrapper(stream, use_full_widget_name=True)
+    assert "test.check" in form.widgets
+    form.remove_fields(["test"])
+    assert "test.check" not in form.widgets
+    assert "test_2" in form.widgets
+    with Pdf.open(BytesIO(form.read())) as pdf:
+        assert not pdf.pages[0].get("/Annots")
+        assert all(
+            field.T not in ("test", "check") for field in pdf.Root.AcroForm.Fields
+        )

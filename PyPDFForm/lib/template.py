@@ -53,7 +53,7 @@ from .errors import (
     naming_field,
 )
 from .field_graph import FieldGraph
-from .field_tree import is_widget_annotation, keep_action_targets
+from .field_tree import keep_action_targets
 from .middleware import WIDGET_TYPES
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
@@ -313,18 +313,18 @@ def get_widget_positions(
 
 @overload
 def get_keyed_widgets(
-    pages: Sequence, use_full_widget_name: Literal[True]
+    graph: FieldGraph, use_full_widget_name: Literal[True]
 ) -> Sequence[tuple[tuple[int, int], str]]: ...
 
 
 @overload
 def get_keyed_widgets(
-    pages: Sequence, use_full_widget_name: bool
+    graph: FieldGraph, use_full_widget_name: bool
 ) -> Sequence[tuple[tuple[int, int], str | None]]: ...
 
 
 def get_keyed_widgets(
-    pages: Sequence, use_full_widget_name: bool
+    graph: FieldGraph, use_full_widget_name: bool
 ) -> Sequence[tuple[tuple[int, int], str | None]]:
     """
     Gets the keys of the widgets of a PDF's pages, with their positions.
@@ -332,26 +332,23 @@ def get_keyed_widgets(
     The positions are the ones `get_widget_positions` gives.
 
     Args:
-        pages (Sequence): The pages, such as a `PdfWriter`'s.
+        graph (FieldGraph): The graph of the PDF being merged.
         use_full_widget_name (bool): Whether the keys are full names.
 
     Returns:
         Sequence[tuple[tuple[int, int], str | None]]: The `(page number, index)` and key of each
             widget, in page order.
     """
-    # Merge passes pages from a writer whose names can change between calls.
     result = []
-    for page_number, page in enumerate(pages, start=1):
-        index = 0
-        for reference in page.annotations or []:
-            annot = reference.get_object()
-            if not is_widget_annotation(annot):
-                continue
-            key = get_widget_key(annot, use_full_widget_name)
-            with naming_field(field_label(key)):
-                if get_widget_type(annot) is not None:
-                    result.append(((page_number, index), key))
-                    index += 1
+    indices: Dict[int, int] = defaultdict(int)
+    for occurrence in graph.widgets:
+        node = occurrence.widget
+        key = node.full_key if use_full_widget_name else node.short_key
+        with naming_field(field_label(key)):
+            if get_widget_type(node.obj) is not None:
+                page = occurrence.page
+                result.append(((page, indices[page]), key))
+                indices[page] += 1
     return result
 
 
@@ -812,7 +809,7 @@ def update_widget_keys(
     """
     out = PdfWriter(BytesIO(template))
 
-    with keep_action_targets(out):
+    with keep_action_targets(out, FieldGraph.discover(out)):
         renamed = _apply_widget_key_updates(out, widgets, updates)
 
     with BytesIO() as f:

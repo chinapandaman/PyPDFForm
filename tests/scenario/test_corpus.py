@@ -12,9 +12,8 @@ from pypdf import PdfReader
 from PyPDFForm import PdfWrapper
 from PyPDFForm.lib.errors import UnsupportedFeatureError
 from PyPDFForm.lib.field_graph import FieldGraph
-from PyPDFForm.lib.field_tree import get_fields
 from PyPDFForm.lib.form_fonts import load_form
-from PyPDFForm.lib.patterns import get_widget_type
+from PyPDFForm.lib.patterns import get_widget_key, get_widget_type
 from PyPDFForm.lib.template import get_keyed_widgets
 from tests.support.corpus import (
     SYNTHETIC_SAMPLES,
@@ -92,7 +91,12 @@ def test_field_graph(sample):
     stream, _, _ = load_form(Path(sample_path(sample)).read_bytes())
     reader = PdfReader(BytesIO(stream))
     graph = FieldGraph.discover(reader)
-    assert set(graph.nodes) == {id(obj) for obj in get_fields(reader)}
+    for node in graph.nodes.values():
+        assert node.children == tuple(
+            id(kid.get_object()) for kid in node.obj.get("/Kids", [])
+        )
+        if node.parent is not None:
+            assert graph.nodes[node.parent].obj is node.obj["/Parent"]
     roots = (
         reader.root_object["/AcroForm"]["/Fields"]
         if "/AcroForm" in reader.root_object
@@ -102,8 +106,6 @@ def test_field_graph(sample):
         id(ref.get_object()) for ref in roots
     ]
     pages = defaultdict(list)
-    keys = []
-    indices = defaultdict(int)
     for occurrence in graph.widgets:
         page = occurrence.page
         widget = occurrence.widget
@@ -112,15 +114,19 @@ def test_field_graph(sample):
             is widget.obj
         )
         pages[widget.full_key].append(page - 1)
-        if get_widget_type(widget.obj) is not None:
-            keys.append(((page, indices[page]), widget))
-            indices[page] += 1
     assert pages == {
         field["name"]: field["pages"] for field in sample["read"]["fields"]
     }
-    assert [(pos, node.short_key) for pos, node in keys] == get_keyed_widgets(
-        reader.pages, False
-    )
-    assert [(pos, node.full_key) for pos, node in keys] == get_keyed_widgets(
-        reader.pages, True
-    )
+
+    keys = []
+    for number, raw_page in enumerate(reader.pages, 1):
+        index = 0
+        for reference in raw_page.get("/Annots", []):
+            annot = reference.get_object()
+            if get_widget_type(annot) is not None:
+                keys.append(((number, index), annot))
+                index += 1
+    for full in (False, True):
+        assert get_keyed_widgets(graph, full) == [
+            (pos, get_widget_key(annot, full)) for pos, annot in keys
+        ]

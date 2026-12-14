@@ -5,7 +5,7 @@ import re
 from io import BytesIO
 
 import pytest
-from pikepdf import Array, Name, Pdf, String
+from pikepdf import Array, Dictionary, Name, Pdf, String
 from pypdf import PdfWriter
 from pypdf.generic import (
     IndirectObject,
@@ -120,7 +120,11 @@ def test_remove_fields_in_parent_cycle(
 
 @pytest.mark.parametrize(
     ("first", "second"),
-    [("SignatureField", "SignatureField"), ("ImageField", "TextField")],
+    [
+        ("SignatureField", "SignatureField"),
+        ("SignatureField", "TextField"),
+        ("ImageField", "TextField"),
+    ],
 )
 @pytest.mark.parametrize("listing", [False, True], ids=["parents", "listing"])
 def test_fill_consumed_widget_in_parent_cycle(
@@ -152,6 +156,7 @@ def test_fill_consumed_widget_in_parent_cycle(
         }
     )
     widgets = PdfWrapper(obj.read(), use_full_widget_name=True).widgets
+    assert obj.data == {key: widget.value for key, widget in widgets.items()}
 
     # an image or signature widget is drawn and leaves the page, which doesn't
     # change the other field's key before it is filled
@@ -160,19 +165,130 @@ def test_fill_consumed_widget_in_parent_cycle(
         for key, widget in widgets.items()
         if key is not None and key.split(".")[-1] in ("first", "second")
     } == ({} if second == "SignatureField" else {"first.second": "foo"})
-    # and the form lists only the other field, which doesn't list it as a kid
     with Pdf.open(BytesIO(obj.read())) as pdf:
-        assert [
-            str(each.get("/T"))
-            for each in pdf.Root.AcroForm.Fields
-            if str(each.get("/T")) in ("first", "second")
-        ] == ([] if second == "SignatureField" else ["second"])
-        assert not [
-            kid
+        roots = [
+            field
+            for field in pdf.Root.AcroForm.Fields
+            if str(field.get("/T")) in ("first", "second")
+        ]
+        remaining = [
+            annot
             for page in pdf.pages
             for annot in page.get("/Annots", [])
-            for kid in annot.get("/Kids", [])
+            if str(annot.get("/T")) in ("first", "second")
         ]
+        if second == "SignatureField":
+            assert not roots
+            assert not remaining
+        else:
+            (child,) = remaining
+            (parent,) = roots
+            assert child.T == "second"
+            assert child.Parent.objgen == parent.objgen
+            assert set(parent.keys()) == {"/T", "/Kids"}
+            assert parent.T == "first"
+            assert [kid.objgen for kid in parent.Kids] == [child.objgen]
+            assert not child.get("/Kids")
+
+
+@pytest.mark.parametrize("kind", ["ImageField", "SignatureField"])
+@pytest.mark.parametrize("siblings", [False, True])
+def test_fill_consumed_widget_below_parent(
+    template_stream, image_samples, kind, siblings
+):
+    obj = PdfWrapper(template_stream).bulk_create_fields(
+        [
+            getattr(Fields, kind)("first", 1, 100, 600, width=100, height=40),
+            Fields.TextField("second", 1, 300, 600, width=100, height=40),
+        ]
+    )
+    with Pdf.open(BytesIO(obj.read())) as pdf:
+        first, second = get_field(pdf, "first"), get_field(pdf, "second")
+        top = pdf.make_indirect(Dictionary(T=String("top"), Kids=Array([first])))
+        if siblings:
+            top.Kids = Array(
+                [
+                    Dictionary(T="before", FT=Name.Tx),
+                    first,
+                    Dictionary(T="after", FT=Name.Tx),
+                ]
+            )
+        first.Parent = top
+        first.Kids = Array([second])
+        second.Parent = first
+        pdf.Root.AcroForm.Fields = Array(
+            [
+                field
+                for field in pdf.Root.AcroForm.Fields
+                if field.objgen not in (first.objgen, second.objgen)
+            ]
+            + [top]
+        )
+        stream = save(pdf)
+
+    form = PdfWrapper(stream, use_full_widget_name=True)
+    image = os.path.join(image_samples, "sample_signature.png")
+    form.fill({"top.first": image, "top.first.second": "foo"})
+    output = form.read()
+    assert form.data["top.first.second"] == "foo"
+    assert form.data == PdfWrapper(output, use_full_widget_name=True).data
+    with Pdf.open(BytesIO(output)) as pdf:
+        top = get_field(pdf, "top")
+        assert [str(kid.T) for kid in top.Kids] == (
+            ["before", "first", "after"] if siblings else ["first"]
+        )
+        parent = top.Kids[1 if siblings else 0]
+        assert set(parent.keys()) == {"/T", "/Kids", "/Parent"}
+        assert parent.Parent.objgen == top.objgen
+        (child,) = parent.Kids
+        assert child.Parent.objgen == parent.objgen
+        assert [
+            a.objgen
+            for a in pdf.pages[0].Annots
+            if str(a.get("/T")) in ("first", "second")
+        ] == [child.objgen]
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_fill_consumed_widget_with_inline_child(template_stream, image_samples, nested):
+    fields = [Fields.ImageField("first", 1, 100, 600, width=100, height=40)]
+    image = os.path.join(image_samples, "sample_signature.png")
+    data = {"first": image}
+    if nested:
+        fields.append(Fields.SignatureField("outer", 1, 300, 600, width=100, height=40))
+        data["outer"] = image
+    obj = PdfWrapper(template_stream).bulk_create_fields(fields)
+    with Pdf.open(BytesIO(obj.read())) as pdf:
+        first = get_field(pdf, "first")
+        first.Kids = Array([Dictionary(T="note", FT=Name.Tx, V="kept", Parent=first)])
+        if nested:
+            outer = get_field(pdf, "outer")
+            first.Parent = outer
+            outer.Kids = Array([first])
+            pdf.Root.AcroForm.Fields = Array(
+                field
+                for field in pdf.Root.AcroForm.Fields
+                if field.objgen != first.objgen
+            )
+        stream = save(pdf)
+
+    form = PdfWrapper(stream).fill(data)
+    assert data.keys().isdisjoint(form.widgets)
+    with Pdf.open(BytesIO(form.read())) as pdf:
+        parent = get_field(pdf, "outer" if nested else "first")
+        assert set(parent.keys()) == {"/T", "/Kids"}
+        if nested:
+            (inner,) = parent.Kids
+            assert inner.Parent.objgen == parent.objgen
+            assert inner.T == "first"
+            assert set(inner.keys()) == {"/T", "/Kids", "/Parent"}
+            parent = inner
+        (child,) = parent.Kids
+        assert child.is_indirect
+        assert child.T == "note"
+        assert child.V == "kept"
+        assert child.Parent.objgen == parent.objgen
+        assert all(str(annot.get("/T")) not in data for annot in pdf.pages[0].Annots)
 
 
 @pytest.mark.parametrize(

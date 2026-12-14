@@ -11,7 +11,7 @@ one read of a PDF can be used to copy each of its pages.
 """
 
 from collections.abc import Callable
-from typing import Any, Dict, Iterable, List, NoReturn, Optional, cast
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, NoReturn, Optional, cast
 
 from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.generic import (
@@ -36,7 +36,6 @@ from .constants import (
     Btn,
     D,
     Dest,
-    Fields,
     GoTo,
     Kids,
     Link,
@@ -54,6 +53,9 @@ from .constants import (
     Widget,
 )
 from .errors import UnsupportedFeatureValueError, field_label, name_field
+
+if TYPE_CHECKING:
+    from .field_graph import FieldGraph
 
 
 def _get_entry(obj: DictionaryObject, key: str) -> object:
@@ -366,7 +368,6 @@ class ClonePlan:
         kept = set()
         dropped = set()
         owned = set()
-        self._kept_fields: set[int] = set()
         for page in reader.pages:
             reference = cast(IndirectObject, page.indirect_reference)
             forbidden |= self._get_ancestors(page)
@@ -388,15 +389,43 @@ class ClonePlan:
                 if P in obj and id(obj) not in owned:
                     obj[NameObject(P)] = source.reference(reference)
                 owned.add(id(obj))
-                if obj.get(Subtype) == Widget:
-                    self._kept_fields |= self._get_ancestors(obj)
             self.annotations.append(selected)
 
+        self._kept_fields = self._selected_ancestors()
         self._dropped = dropped - kept
         self._excluded_fields: Dict[int, bool] = {}
         self._field_names: Optional[Dict[str, IndirectObject]] = None
-        self._original_kids: Dict[int, ArrayObject] = {}
         self._forbidden = (forbidden | self._dropped) - set(self._references)
+
+    def _source_graph(
+        self, selection: dict[int, list[int]] | None = None
+    ) -> "FieldGraph":
+        """Read source links before any working copies are pruned."""
+        # FieldGraph uses the entry readers in utils, which imports ClonePlan.
+        from .field_graph import FieldGraph  # pylint: disable=import-outside-toplevel
+
+        return FieldGraph.discover(self._source.reader, selection=selection)
+
+    def _selected_ancestors(self) -> set[int]:
+        """Find source fields needed by selected widgets before pruning any copies."""
+        graph = self._source_graph(
+            {
+                page: [index for index, _ in annotations]
+                for page, annotations in enumerate(self.annotations, 1)
+                if annotations
+            }
+        )
+        result = set()
+        for occurrence in graph.widgets:
+            parent = occurrence.widget.parent
+            if parent is None:
+                continue
+            for node in graph.lineage(graph.nodes[parent]):
+                reference = getattr(node.obj, "indirect_reference", None)
+                if reference is None or reference.idnum in result:
+                    break
+                result.add(reference.idnum)
+        return result
 
     @staticmethod
     def _get_destination_page(destination: Any) -> int | None:
@@ -471,7 +500,7 @@ class ClonePlan:
         Collects the object numbers along the `/Parent` chain of an object.
 
         Args:
-            obj (DictionaryObject): A page, page tree node, or field.
+            obj (DictionaryObject): A page or page tree node.
 
         Returns:
             set[int]: The object numbers of its ancestors.
@@ -573,37 +602,25 @@ class ClonePlan:
         """
         if self._field_names is None:
             self._field_names = {}
-            source = self._source
-            catalog = source.peek(source.reader.trailer.raw_get(Root))
-            acroform = source.peek_entry(catalog, AcroForm)
-            fields = (
-                source.peek_entry(acroform, Fields, ArrayObject())
-                if isinstance(acroform, DictionaryObject)
-                else ArrayObject()
-            )
-            stack = [
-                (source.reference(field), "")
-                for field in fields
-                if isinstance(field, IndirectObject)
-            ]
-            seen = {field.idnum for field, _ in stack}
+            graph = self._source_graph()
+            stack = [(node, "") for node in graph.roots]
+            seen = {node for node, _ in stack}
             while stack:
-                reference, prefix = stack.pop()
-                node = cast(DictionaryObject, source.peek(reference))
-                part = source.peek_entry(node, T)
-                if part is not None and not isinstance(part, NullObject):
+                node, prefix = stack.pop()
+                reference = getattr(node.obj, "indirect_reference", None)
+                if reference is None:
+                    continue
+                part = _get_entry(node.obj, T)
+                if part is not None:
                     prefix = f"{prefix}.{part}" if prefix else str(part)
-                    self._field_names.setdefault(prefix, reference)
-                kids = [
-                    source.reference(kid)
-                    for kid in self._original_kids.get(
-                        id(node),
-                        cast(ArrayObject, source.peek_entry(node, Kids, ArrayObject())),
+                    self._field_names.setdefault(
+                        prefix, self._source.reference(reference)
                     )
-                    if isinstance(kid, IndirectObject) and kid.idnum not in seen
-                ]
-                seen.update(kid.idnum for kid in kids)
-                stack.extend((kid, prefix) for kid in kids)
+                for key in node.children:
+                    child = graph.nodes[key]
+                    if child not in seen:
+                        seen.add(child)
+                        stack.append((child, prefix))
         return self._field_names.get(name)
 
     def _check_named_targets(
@@ -737,7 +754,6 @@ class ClonePlan:
                     error.full_name_message = f"{full_label}: {error}"
                 name_field(error, field_label(name))
             raise
-        self._original_kids[id(field)] = kids
         field[NameObject(Kids)] = ArrayObject(kids[index] for index in keep)
 
     @staticmethod
