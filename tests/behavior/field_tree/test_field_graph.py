@@ -159,10 +159,12 @@ def test_cycle_uses_original_annotation(template_stream):
 
 
 def test_no_document():
-    graph = field_graph(PdfWrapper())
+    form = PdfWrapper()
+    graph = field_graph(form)
     assert not graph.nodes
     assert not graph.widgets
     assert not graph.roots
+    assert not PdfWrapper(form.fill({}).read()).widgets
 
 
 @pytest.mark.parametrize("owner", ["outer", "/AcroForm"])
@@ -187,13 +189,16 @@ def test_inherited_source_and_target(template_stream, owner, key, default):
         assert entry.source is node.obj["/Parent"]["/Parent"]
 
 
-def test_malformed_appearance_preserves_inherited_value(template_stream):
+def test_malformed_appearance_preserves_inherited_value(
+    template_stream, assert_valid_appearances
+):
     with Pdf.open(BytesIO(checkbox_field(template_stream, ["/Yes"], "/Yes"))) as pdf:
         widget = pdf.Root.AcroForm.Fields[-1].Kids[0]
         appearance = pdf.make_stream(b"")
         appearance.N = widget.AP.N
         widget.AP = appearance
-        graph = FieldGraph.from_stream(save(pdf))
+        stream = save(pdf)
+        graph = FieldGraph.from_stream(stream)
 
     check = next(w for w in graph.widgets if w.widget.short_key == "check")
     assert isinstance(check.appearance, StreamObject)
@@ -202,3 +207,18 @@ def test_malformed_appearance_preserves_inherited_value(template_stream):
     entry = graph.inherited(check.widget, "/V")
     assert entry.source is check.field.obj
     assert entry.value == check.state
+
+    form = PdfWrapper(stream)
+    assert form.data["check"] is True
+    output = form.read()
+    assert PdfWrapper(output).data["check"] is True
+    assert_valid_appearances(output)
+    with Pdf.open(BytesIO(output)) as pdf:
+        widget = next(
+            annot
+            for page in pdf.pages
+            for annot in page.Annots
+            if "/Parent" in annot and annot.Parent.T == "check"
+        )
+        assert widget.Parent.V == widget.AS == "/Yes"
+        assert "/Yes" in widget.AP.N

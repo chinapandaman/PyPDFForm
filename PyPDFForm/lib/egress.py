@@ -52,7 +52,6 @@ from .constants import (
     MacRomanEncoding,
     N,
     Off,
-    Parent,
     Q,
     R,
     Resources,
@@ -64,7 +63,8 @@ from .constants import (
 )
 from .encryption import use_encryption
 from .errors import OutputOSError
-from .field_tree import is_widget_annotation, share_inline_objects
+from .field_graph import FieldGraph, field_writer
+from .field_tree import share_inline_objects
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
 from .middleware.radio import Radio
@@ -433,25 +433,27 @@ def sync_acroform_fields(
             original stream when no page has a widget annotation and there is
             no encryption, or `keep_unchanged` is True.
     """
-    writer = PdfWriter(BytesIO(pdf))
+    writer = field_writer(pdf)
     share_inline_objects(writer)
     root = writer._root_object  # type: ignore # noqa: SLF001 # # pylint: disable=W0212
 
     fields = ArrayObject([])
     seen_fields: set[_FieldKey] = set()
-    for page in writer.pages:
-        for annot in get_array(page, Annots):
-            widget = annot.get_object()
-            if not is_widget_annotation(widget):
-                continue
-            _repair_appearance(writer, widget)
-            if AP not in widget and AS in widget:
-                _repair_checkbox_state(widget)
-            field_ref = _get_root_field_reference(annot)
-            field_key = _field_reference_key(field_ref)
-            if field_key not in seen_fields:
-                fields.append(field_ref)
-                seen_fields.add(field_key)
+    graph = FieldGraph.discover(writer)
+    for occurrence in graph.widgets:
+        widget = occurrence.widget.obj
+        _repair_appearance(writer, widget)
+        if AP not in widget and AS in widget:
+            _repair_checkbox_state(widget)
+        # Inline references were shared above. In a cycle the first
+        # repeated field remains the catalog entry, as on earlier writes.
+        last = list(graph.lineage(occurrence.widget))[-1]
+        field = last if last.parent is None else graph.nodes[last.parent]
+        field_ref = cast(IndirectObject, field.obj.indirect_reference)
+        field_key = _field_reference_key(field_ref)
+        if field_key not in seen_fields:
+            fields.append(field_ref)
+            seen_fields.add(field_key)
 
     if seen_fields:
         acroform = get_dictionary(root, AcroForm)
@@ -480,7 +482,8 @@ def _repair_appearance(writer: PdfWriter, widget: DictionaryObject) -> None:
     Makes the appearance (`/AP`) of a page widget valid.
 
     An appearance that isn't an appearance dictionary, such as the value
-    string that earlier versions of PyPDFForm wrote or a stream, is removed,
+    string that earlier versions of PyPDFForm wrote or a stream, is removed
+    (after recovering any checkbox state dictionary from a stream),
     and so is one whose normal appearance (`/N`) is missing or is neither a
     stream nor a dictionary or array of appearance states. When `/N` is a
     dictionary of states, each state must be a stream and the appearance
@@ -510,6 +513,15 @@ def _repair_appearance(writer: PdfWriter, widget: DictionaryObject) -> None:
     if AP not in widget:
         return
     appearance = widget[AP].get_object()
+    # A malformed stream can still hold the states that identify which
+    # widget displays its parent's value. Salvage those without stream data.
+    if (
+        isinstance(appearance, StreamObject)
+        and is_appearance_dictionary(get_entry(appearance, N))
+        and get_widget_type(widget) is Checkbox
+    ):
+        appearance = DictionaryObject({NameObject(N): appearance.raw_get(N)})
+        widget[NameObject(AP)] = appearance
     normal = get_entry(appearance, N) if is_appearance_dictionary(appearance) else None
     # pypdf's streams are dictionaries too, so a single appearance passes
     if not isinstance(normal, (DictionaryObject, ArrayObject)):
@@ -849,37 +861,6 @@ def _get_stream_states(entry: object) -> Optional[DictionaryObject]:
 
 
 _FieldKey = tuple[int, int] | tuple[int]
-
-
-def _get_root_field_reference(annot: IndirectObject) -> IndirectObject:
-    """
-    Returns the top-level AcroForm field reference for an annotation.
-
-    Widget annotations can be leaf nodes under a parent field dictionary. The
-    catalog `/AcroForm/Fields` array must point at root fields rather than
-    child widgets, otherwise readers such as pypdf will not expose hierarchical
-    fields like radio groups via `get_fields`. The annotation and its parents
-    are expected to be referenced indirectly, as `share_inline_objects` makes
-    them.
-
-    Args:
-        annot (IndirectObject): The widget annotation reference.
-
-    Returns:
-        IndirectObject: The top-level AcroForm field reference.
-    """
-    field = annot
-    field_object = cast(DictionaryObject, field.get_object())
-    visited = set()
-
-    while (parent := get_dictionary(field_object, Parent)) is not None and id(
-        field_object
-    ) not in visited:
-        visited.add(id(field_object))
-        field = field_object.raw_get(Parent)
-        field_object = parent
-
-    return field
 
 
 def _field_reference_key(field_ref: IndirectObject | DictionaryObject) -> _FieldKey:

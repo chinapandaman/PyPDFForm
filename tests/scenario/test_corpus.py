@@ -12,7 +12,6 @@ from pypdf import PdfReader
 from PyPDFForm import PdfWrapper
 from PyPDFForm.lib.errors import UnsupportedFeatureError
 from PyPDFForm.lib.field_graph import FieldGraph
-from PyPDFForm.lib.field_tree import get_fields
 from PyPDFForm.lib.form_fonts import load_form
 from PyPDFForm.lib.patterns import get_widget_type
 from PyPDFForm.lib.template import get_keyed_widgets
@@ -92,7 +91,12 @@ def test_field_graph(sample):
     stream, _, _ = load_form(Path(sample_path(sample)).read_bytes())
     reader = PdfReader(BytesIO(stream))
     graph = FieldGraph.discover(reader)
-    assert set(graph.nodes) == {id(obj) for obj in get_fields(reader)}
+    for node in graph.nodes.values():
+        assert node.children == tuple(
+            id(kid.get_object()) for kid in node.obj.get("/Kids", [])
+        )
+        if node.parent is not None:
+            assert graph.nodes[node.parent].obj is node.obj["/Parent"]
     roots = (
         reader.root_object["/AcroForm"]["/Fields"]
         if "/AcroForm" in reader.root_object
@@ -119,8 +123,8 @@ def test_field_graph(sample):
         field["name"]: field["pages"] for field in sample["read"]["fields"]
     }
     assert [(pos, node.short_key) for pos, node in keys] == get_keyed_widgets(
-        reader.pages, False
+        graph, False
     )
     assert [(pos, node.full_key) for pos, node in keys] == get_keyed_widgets(
-        reader.pages, True
+        graph, True
     )

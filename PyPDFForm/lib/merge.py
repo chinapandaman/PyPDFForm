@@ -32,20 +32,18 @@ from typing import (
     Set,
 )
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
-from .constants import AcroForm, Fields, Kids, Parent, T
+from .constants import T
+from .field_graph import FieldGraph, FieldNode
 from .field_tree import (
-    get_fields,
     get_full_name,
-    get_page_widgets,
     keep_action_targets,
 )
 from .form_fonts import FontNames, KeptFonts
-from .patterns import get_widget_field, get_widget_key, update_annotation_name
 from .template import get_keyed_widgets, get_widget_positions
-from .utils import get_array, get_dictionary, get_entry, has_name
+from .utils import get_entry, has_name
 
 
 class RenamedFields(NamedTuple):
@@ -153,7 +151,7 @@ class _Names:
             taken = self.taken = set()
             for stream in self.streams:
                 if stream:
-                    taken.update(_get_reserved(PdfReader(BytesIO(stream))))
+                    taken.update(_get_reserved(FieldGraph.from_stream(stream)))
 
         number = self.counts.get(name, 1)
         while f"{name}-{number}" in taken:
@@ -214,21 +212,20 @@ def rename_collisions(
         new_keys = {}
         if stream:
             writer = PdfWriter(BytesIO(stream))
+            graph = FieldGraph.discover(writer)
             if several:
-                fonts = font_names.keep(writer)
+                fonts = font_names.keep(writer, graph)
             collisions = _find_collisions(
-                writer, earlier, use_full_widget_name, widgets_only
+                graph, earlier, use_full_widget_name, widgets_only
             )
             renames = rename and bool(collisions.reported or collisions.full_names)
             if renames:
-                with keep_action_targets(writer):
+                with keep_action_targets(writer, graph):
                     if widgets_only:
-                        _replace_widgets(
-                            writer, collisions, names, use_full_widget_name
-                        )
+                        _replace_widgets(graph, collisions, names, use_full_widget_name)
                     else:
                         _replace(
-                            writer,
+                            graph,
                             {part: names.give(part) for part in collisions.parts},
                         )
             if renames or fonts.changed:
@@ -236,10 +233,10 @@ def rename_collisions(
                     writer.write(f)
                     renamed = f.getvalue()
 
-            new_keys = dict(get_keyed_widgets(writer.pages, use_full_widget_name))
+            new_keys = dict(get_keyed_widgets(graph, use_full_widget_name))
             earlier.keys.update(key for key in new_keys.values() if key)
-            earlier.tops.update(_get_name(field) for field in _get_tops(writer))
-            earlier.full_names.update(_get_full_names(writer, widgets_only))
+            earlier.tops.update(_get_name(field) for field in _get_tops(graph))
+            earlier.full_names.update(_get_full_names(graph, widgets_only))
 
         result.streams.append(renamed)
         result.names.append(
@@ -271,33 +268,33 @@ def _get_name(field: DictionaryObject) -> str:
     return "" if name is None else str(name)
 
 
-def _get_reserved(pdf: PdfReader | PdfWriter) -> Set[str]:
+def _get_reserved(graph: FieldGraph) -> Set[str]:
     """
     Gets the names that a new name of a field can't be.
 
     These are the parts between periods of the name of each field, as
-    `get_fields` finds them, and of each full key, such as `a-1` and `x` of a
+    the graph records them, and of each full key, such as `a-1` and `x` of a
     field named `a-1.x`. A new name has no periods and replaces a part of field
     names, so a key or name with a new name that isn't one of them, such as
     `a-2.x`, can't be one that a PDF has. Renaming adds only new names as
     parts, so the parts before renaming are enough.
 
     Args:
-        pdf (PdfReader | PdfWriter): The PDF.
+        graph (FieldGraph): The fields of the PDF.
 
     Returns:
         Set[str]: The names.
     """
     result = set()
-    for name in [_get_name(field) for field in get_fields(pdf) if has_name(field)] + [
-        key for _, key in get_keyed_widgets(pdf.pages, True)
-    ]:
+    for name in [
+        _get_name(node.obj) for node in graph.nodes.values() if has_name(node.obj)
+    ] + [key for _, key in get_keyed_widgets(graph, True)]:
         result.update(name.split("."))
 
     return result
 
 
-def _get_tops(writer: PdfWriter) -> List[DictionaryObject]:
+def _get_tops(graph: FieldGraph) -> List[DictionaryObject]:
     """
     Gets the outermost fields of a PDF that have a name.
 
@@ -308,77 +305,55 @@ def _get_tops(writer: PdfWriter) -> List[DictionaryObject]:
     wrapper stores, such as that of a page `pages` gives, can lack them.
 
     Args:
-        writer (PdfWriter): The PDF.
+        graph (FieldGraph): The fields of the PDF.
 
     Returns:
         List[DictionaryObject]: The fields.
     """
-    pending = [_get_root(widget) for widget in get_page_widgets(writer.pages)]
-    acroform = get_dictionary(writer.root_object, AcroForm)
-    if acroform is not None:
-        pending.extend(get_array(acroform, Fields))
+    pending = [_get_root(graph, occurrence.widget) for occurrence in graph.widgets]
+    pending.extend(graph.roots)
     pending.reverse()  # a stack, whose last item is taken first
 
     result = []
     seen = set()
     while pending:
-        obj = pending.pop().get_object()
-        if not isinstance(obj, DictionaryObject) or id(obj) in seen:
+        node = pending.pop()
+        if node in seen:
             continue
-        seen.add(id(obj))
-        if get_entry(obj, T) is not None:
-            result.append(obj)
+        seen.add(node)
+        if has_name(node.obj):
+            result.append(node.obj)
         else:
-            pending.extend(reversed(get_array(obj, Kids)))
+            pending.extend(graph.nodes[key] for key in reversed(node.children))
 
     return result
 
 
-def _get_full_names(writer: PdfWriter, widgets_only: bool) -> List[str]:
+def _get_full_names(graph: FieldGraph, widgets_only: bool) -> List[str]:
     """
     Gets the full names of the fields of a PDF.
 
     These are the full keys of its widgets, and the fully qualified names of
-    all its fields, as `get_fields` finds them, which differ when a `/Parent`
+    all its fields, as the graph records them, which differ when a `/Parent`
     chain has a field without a name.
 
     Args:
-        writer (PdfWriter): The PDF.
+        graph (FieldGraph): The fields of the PDF.
         widgets_only (bool): Whether to leave out the names of fields.
 
     Returns:
         List[str]: The names, without empty ones.
     """
-    names = [key for _, key in get_keyed_widgets(writer.pages, True)]
+    names = [key for _, key in get_keyed_widgets(graph, True)]
     if not widgets_only:
-        names.extend(get_full_name(field) for field in get_fields(writer))
+        names.extend(get_full_name(node.obj) for node in graph.nodes.values())
 
     return [name for name in names if name]
 
 
-def _get_root(widget: DictionaryObject) -> DictionaryObject:
-    """
-    Gets the root field of a widget.
-
-    The `/Parent` chain is followed until a field without a parent, or one
-    reached a second time in a cycle.
-
-    Args:
-        widget (DictionaryObject): The widget annotation.
-
-    Returns:
-        DictionaryObject: The root field, which is the widget when it has no
-            parent.
-    """
-    field = widget
-    seen = {id(field)}
-    while (parent := get_dictionary(field, Parent)) is not None and id(
-        parent
-    ) not in seen:
-        seen.add(id(parent))
-        field = parent
-
-    return field
+def _get_root(graph: FieldGraph, node: FieldNode) -> FieldNode:
+    """Follow parents up to the last distinct node, including in a cycle."""
+    return list(graph.lineage(node))[-1]
 
 
 def _first_part(name: str) -> str:
@@ -422,7 +397,7 @@ def _get_starts(keys: Iterable[str], names: Container[str]) -> Set[str]:
 
 
 def _find_collisions(
-    writer: PdfWriter, earlier: _Earlier, use_full_widget_name: bool, widgets_only: bool
+    graph: FieldGraph, earlier: _Earlier, use_full_widget_name: bool, widgets_only: bool
 ) -> _Collisions:
     """
     Finds the fields of a PDF whose names collide with an earlier PDF's.
@@ -439,7 +414,7 @@ def _find_collisions(
     the parts to replace aren't needed.
 
     Args:
-        writer (PdfWriter): The PDF.
+        graph (FieldGraph): The fields of the PDF.
         earlier (_Earlier): The names of the fields of earlier PDFs.
         use_full_widget_name (bool): Whether the keys are full names.
         widgets_only (bool): Whether to compare only widgets.
@@ -450,8 +425,8 @@ def _find_collisions(
     collided: Dict[str, None] = {}  # the colliding keys, in page order
     full: Dict[str, None] = {}  # the other colliding full names, in order
     for (_, key), (_, full_name) in zip(
-        get_keyed_widgets(writer.pages, use_full_widget_name),
-        get_keyed_widgets(writer.pages, True),
+        get_keyed_widgets(graph, use_full_widget_name),
+        get_keyed_widgets(graph, True),
         strict=True,
     ):
         if key in earlier.keys:
@@ -462,13 +437,13 @@ def _find_collisions(
         return _Collisions(list(collided), [], [], list(full))
 
     roots: Dict[str, None] = {}  # the colliding outermost names, in order
-    for field in _get_tops(writer):
+    for field in _get_tops(graph):
         name = _get_name(field)
         if name and name in earlier.tops:
             roots[name] = None
     starts = _get_starts(collided, roots) if roots else set()
     # a full name below a colliding outermost name is renamed with it
-    for name in _get_full_names(writer, widgets_only=False):
+    for name in _get_full_names(graph, widgets_only=False):
         if (
             name in earlier.full_names
             and name not in collided
@@ -493,7 +468,7 @@ def _find_collisions(
     )
 
 
-def _replace(writer: PdfWriter, new_names: Dict[str, str]) -> None:
+def _replace(graph: FieldGraph, new_names: Dict[str, str]) -> None:
     """
     Replaces parts of the names of the fields of a PDF.
 
@@ -504,10 +479,11 @@ def _replace(writer: PdfWriter, new_names: Dict[str, str]) -> None:
     keys stay distinct, and no key is an earlier PDF's.
 
     Args:
-        writer (PdfWriter): The PDF.
+        graph (FieldGraph): The fields of the PDF.
         new_names (Dict[str, str]): The new name of each part to replace.
     """
-    for field in get_fields(writer):
+    for node in graph.nodes.values():
+        field = node.obj
         name = _get_name(field)
         renamed = ".".join(new_names.get(part, part) for part in name.split("."))
         if has_name(field) and renamed != name:
@@ -515,7 +491,7 @@ def _replace(writer: PdfWriter, new_names: Dict[str, str]) -> None:
 
 
 def _replace_widgets(
-    writer: PdfWriter,
+    graph: FieldGraph,
     collisions: _Collisions,
     names: _Names,
     use_full_widget_name: bool,
@@ -529,7 +505,7 @@ def _replace_widgets(
     that are renamed get the same new name, which no PDF has.
 
     Args:
-        writer (PdfWriter): The PDF.
+        graph (FieldGraph): The fields of the PDF.
         collisions (_Collisions): The colliding keys and full names.
         names (_Names): Gives the new names.
         use_full_widget_name (bool): Whether the keys are full names.
@@ -538,16 +514,20 @@ def _replace_widgets(
     full_names = set(collisions.full_names)
     new_names: Dict[str, str] = {}
     # every name is read before one is written, since it can change them
-    for widget, key, full_name in [
+    for field, key, full_name in [
         (
-            widget,
-            get_widget_key(widget, use_full_widget_name),
-            get_widget_key(widget, True),
+            occurrence.field.obj,
+            occurrence.widget.full_key
+            if use_full_widget_name
+            else occurrence.widget.short_key,
+            occurrence.widget.full_key,
         )
-        for widget in get_page_widgets(writer.pages)
+        for occurrence in graph.widgets
     ]:
         if key in keys or (key and full_name in full_names):
-            parts = _get_name(get_widget_field(widget)).split(".")
+            parts = _get_name(field).split(".")
             if key not in new_names:
                 new_names[key] = names.give(key.split(".")[-1])
-            update_annotation_name(widget, ".".join([*parts[:-1], new_names[key]]))
+            field[NameObject(T)] = TextStringObject(
+                ".".join([*parts[:-1], new_names[key]])
+            )

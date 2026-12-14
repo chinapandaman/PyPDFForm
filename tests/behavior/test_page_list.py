@@ -49,6 +49,17 @@ def test_one_page_reads_pdf_once_and_writes_one_page(monkeypatch, page_count):
     assert page.widgets.keys() == {"field_1"}
 
 
+def test_splitter_leaves_unrelated_widgets_unread():
+    splitter = PageSplitter(build_numbered_form(2))
+    unrelated = splitter.reader.pages[1]["/Annots"][0]
+    output = splitter.get_page_stream(0)
+    assert (
+        unrelated.generation,
+        unrelated.idnum,
+    ) not in splitter.reader.resolved_objects
+    assert PdfWrapper(output).data == {"field_1": "value 1"}
+
+
 def test_pages_build_only_the_pages_taken(monkeypatch):
     builds = record_page_builds(monkeypatch)
     pages = PdfWrapper(build_numbered_form(5)).pages

@@ -1,16 +1,29 @@
 # -*- coding: utf-8 -*-
 """Read-only field discovery for one parsed PDF, independent of middleware."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from io import BytesIO
 from types import MappingProxyType
+from typing import TypeGuard
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject
 
-from .constants import AP, AS, DA, AcroForm, Annots, Fields, Kids, Parent, Q, Rect
-from .field_tree import is_widget_annotation
+from .constants import (
+    AP,
+    AS,
+    DA,
+    AcroForm,
+    Annots,
+    Fields,
+    Kids,
+    Parent,
+    Q,
+    Rect,
+    Subtype,
+    Widget,
+)
 from .patterns import (
     InheritedEntry,
     get_widget_field,
@@ -18,6 +31,33 @@ from .patterns import (
     resolve_inherited_entry,
 )
 from .utils import get_array, get_dictionary, get_entry
+
+
+def field_writer(stream: bytes) -> PdfWriter:
+    """Clone a form and release the source reader before building the writer graph."""
+    if not stream:
+        return PdfWriter()
+    with BytesIO(stream) as source, PdfReader(source) as reader:
+        writer = PdfWriter(clone_from=reader)
+        writer.reset_translation()
+        return writer
+
+
+def is_widget_annotation(obj: object) -> TypeGuard[DictionaryObject]:
+    """
+    Checks whether an object is a widget annotation dictionary.
+
+    The field tree and `sync_acroform_fields` both use it, so they treat the
+    same page annotations as widgets.
+
+    Args:
+        obj (object): A resolved object, such as a page annotation.
+
+    Returns:
+        bool: True if `obj` is a dictionary whose `/Subtype`, resolved as
+            `get_widget_type` resolves it, is `/Widget`.
+    """
+    return isinstance(obj, DictionaryObject) and get_entry(obj, Subtype) == Widget
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -133,7 +173,8 @@ def _dictionaries(obj: DictionaryObject, key: str) -> tuple[DictionaryObject, ..
 @dataclass(frozen=True, slots=True, eq=False)
 class FieldGraph:
     """
-    A view of a single PDF revision. Treat borrowed PDF objects as read-only.
+    A snapshot of links in one PDF revision. Reader objects are read-only.
+    Writer objects may be edited, but structural edits invalidate the links.
 
     Attributes:
         roots (tuple[FieldNode, ...]): Fields listed in the catalog.
@@ -163,7 +204,12 @@ class FieldGraph:
         return cls.discover(PdfReader(BytesIO(stream)) if stream else PdfWriter())
 
     @classmethod
-    def discover(cls, pdf: PdfReader | PdfWriter) -> "FieldGraph":
+    def discover(
+        cls,
+        pdf: PdfReader | PdfWriter,
+        *,
+        selection: Mapping[int, list[int]] | None = None,
+    ) -> "FieldGraph":
         """
         Discovers fields from the catalog and page widgets.
 
@@ -172,18 +218,31 @@ class FieldGraph:
 
         Args:
             pdf (PdfReader | PdfWriter): The parsed document.
+            selection (Mapping[int, list[int]] | None): For copying annotations,
+                start only at these annotation indices by one-based page.
+                By default start at every widget and all catalog roots.
 
         Returns:
             FieldGraph: The fields and widget occurrences in this document.
         """
         form = get_dictionary(pdf.root_object, AcroForm)
-        roots = _dictionaries(form, Fields) if form is not None else ()
-        positions = [
-            (number, index, annot)
-            for number, page in enumerate(pdf.pages, 1)
-            for index, ref in enumerate(get_array(page, Annots))
-            if is_widget_annotation(annot := ref.get_object())
-        ]
+        roots = (
+            _dictionaries(form, Fields)
+            if form is not None and selection is None
+            else ()
+        )
+        positions = []
+        for number, page in enumerate(pdf.pages, 1):
+            if selection is not None and number not in selection:
+                continue
+            annotations = get_array(page, Annots)
+            indices = (
+                range(len(annotations)) if selection is None else selection[number]
+            )
+            for index in indices:
+                annot = annotations[index].get_object()
+                if is_widget_annotation(annot):
+                    positions.append((number, index, annot))
         pending = list(roots)
         pending.extend(annot for _, _, annot in positions)
         nodes = {}
@@ -213,6 +272,16 @@ class FieldGraph:
             ),
             form,
         )
+
+    def lineage(self, node: FieldNode) -> Iterator[FieldNode]:
+        """Yield a node and its parents, stopping before the first repeated node."""
+        seen = set()
+        while node not in seen:
+            yield node
+            if node.parent is None:
+                return
+            seen.add(node)
+            node = self.nodes[node.parent]
 
     def inherited(self, node: FieldNode, key: str) -> InheritedEntry:
         """

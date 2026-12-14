@@ -269,8 +269,10 @@ def test_pages_check_targets_sharing_pruned_kids(targets):
 
 
 def test_pages_keep_actions_naming_copied_fields():
-    names = ["person", "person.name", "shared", "unknown"]
+    names = ["person", "person.name", "shared", "unknown", "inline"]
     with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
+        # A catalog-only inline field has no object number to remap.
+        pdf.Root.AcroForm.Fields.append(Dictionary(T="inline", FT=Name.Tx))
         pdf.pages[0].Annots[7].A = Dictionary(S=Name.ResetForm, Fields=names)
         stream = BytesIO()
         pdf.save(stream)

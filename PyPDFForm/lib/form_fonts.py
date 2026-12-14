@@ -77,12 +77,8 @@ from .constants import (
 )
 from .default_appearance import read_font_names, rename_fonts
 from .encryption import decrypt, get_encryption
-from .field_tree import (
-    get_fields,
-    get_page_widgets,
-    is_widget_annotation,
-    share_inline_fields,
-)
+from .field_graph import FieldGraph, is_widget_annotation
+from .field_tree import share_inline_fields
 from .patterns import check_field_flag, resolve_inherited_entry
 from .resource_names import (
     ContentNames,
@@ -150,7 +146,7 @@ class FontNames:
         super().__init__()
         self.fonts: Dict[str, _NamedFont] = {}
 
-    def keep(self, writer: PdfWriter) -> KeptFonts:
+    def keep(self, writer: PdfWriter, graph: FieldGraph) -> KeptFonts:
         """
         Changes a PDF so that its fields keep their fonts in the merged PDF.
 
@@ -171,13 +167,14 @@ class FontNames:
 
         Args:
             writer (PdfWriter): The PDF.
+            graph (FieldGraph): Its fields before renaming.
 
         Returns:
             KeptFonts: The fonts that were renamed, and whether the PDF
                 changed.
         """
-        changed = _write_document_default(_get_document_default(writer), writer)
-        used = _get_used_fonts(writer)
+        changed = _write_document_default(_get_document_default(writer), graph)
+        used = _get_used_fonts(writer, graph)
         fonts = {
             name: _NamedFont(get_content_digest(font), _is_helvetica(font.get_object()))
             for name, font in get_form_fonts(writer).items()
@@ -317,7 +314,7 @@ class PageFonts:
                 page's fields and annotations use.
         """
         default = _get_document_default(reader)
-        _write_document_default(default, writer, text_only=True)
+        _write_document_default(default, FieldGraph.discover(writer), text_only=True)
         names = set(self.registered)
         for page in writer.pages:
             for each in get_array(page, Annots):
@@ -390,7 +387,7 @@ def _get_document_default(pdf: PdfReader | PdfWriter) -> object:
 
 
 def _write_document_default(
-    default: object, writer: PdfWriter, text_only: bool = False
+    default: object, graph: FieldGraph, text_only: bool = False
 ) -> bool:
     """
     Writes the document's default appearance to the fields that use it.
@@ -399,7 +396,7 @@ def _write_document_default(
         default (object): The AcroForm's `/DA` value, as
             `_get_document_default` gets it. One that isn't a string is left
             out.
-        writer (PdfWriter): The PDF with the fields.
+        graph (FieldGraph): The fields of the output PDF.
         text_only (bool): Whether to leave out fields that don't show text, such
             as checkboxes. Defaults to False.
 
@@ -408,7 +405,8 @@ def _write_document_default(
     """
     result = False
     if isinstance(default, (TextStringObject, ByteStringObject)):
-        for widget in get_page_widgets(writer.pages):
+        for occurrence in graph.widgets:
+            widget = occurrence.widget.obj
             if text_only and not _shows_text(widget):
                 continue
             # a /Parent cycle, which has no /DA
@@ -421,7 +419,9 @@ def _write_document_default(
     return result
 
 
-def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, List[str]]]:
+def _get_used_fonts(
+    writer: PdfWriter, graph: FieldGraph
+) -> List[Tuple[DictionaryObject, List[str]]]:
     """
     Gets the names of the fonts that fields and annotations use.
 
@@ -430,13 +430,14 @@ def _get_used_fonts(writer: PdfWriter) -> List[Tuple[DictionaryObject, List[str]
 
     Args:
         writer (PdfWriter): The PDF.
+        graph (FieldGraph): The fields of this writer.
 
     Returns:
         List[Tuple[DictionaryObject, List[str]]]: Each field, widget, or other
             annotation whose own `/DA` names a font, such as a text
             annotation, and the names, as `get_form_fonts` gives them.
     """
-    objects = get_fields(writer)
+    objects = [node.obj for node in graph.nodes.values()]
     for page in writer.pages:
         objects.extend(each.get_object() for each in get_array(page, Annots))
 
@@ -486,7 +487,11 @@ def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
     Returns:
         Set[str]: The names, such as `/F1`, as `get_form_fonts` gives them.
     """
-    result = {name for _, names in _get_used_fonts(writer) for name in names}
+    result = {
+        name
+        for _, names in _get_used_fonts(writer, FieldGraph.discover(writer))
+        for name in names
+    }
     result.update(read_font_names(_get_document_default(writer)))
     return result
 

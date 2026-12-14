@@ -120,7 +120,11 @@ def test_remove_fields_in_parent_cycle(
 
 @pytest.mark.parametrize(
     ("first", "second"),
-    [("SignatureField", "SignatureField"), ("ImageField", "TextField")],
+    [
+        ("SignatureField", "SignatureField"),
+        ("SignatureField", "TextField"),
+        ("ImageField", "TextField"),
+    ],
 )
 @pytest.mark.parametrize("listing", [False, True], ids=["parents", "listing"])
 def test_fill_consumed_widget_in_parent_cycle(
@@ -152,6 +156,7 @@ def test_fill_consumed_widget_in_parent_cycle(
         }
     )
     widgets = PdfWrapper(obj.read(), use_full_widget_name=True).widgets
+    assert obj.data == {key: widget.value for key, widget in widgets.items()}
 
     # an image or signature widget is drawn and leaves the page, which doesn't
     # change the other field's key before it is filled
@@ -160,19 +165,30 @@ def test_fill_consumed_widget_in_parent_cycle(
         for key, widget in widgets.items()
         if key is not None and key.split(".")[-1] in ("first", "second")
     } == ({} if second == "SignatureField" else {"first.second": "foo"})
-    # and the form lists only the other field, which doesn't list it as a kid
     with Pdf.open(BytesIO(obj.read())) as pdf:
-        assert [
-            str(each.get("/T"))
-            for each in pdf.Root.AcroForm.Fields
-            if str(each.get("/T")) in ("first", "second")
-        ] == ([] if second == "SignatureField" else ["second"])
-        assert not [
-            kid
+        roots = [
+            field
+            for field in pdf.Root.AcroForm.Fields
+            if str(field.get("/T")) in ("first", "second")
+        ]
+        remaining = [
+            annot
             for page in pdf.pages
             for annot in page.get("/Annots", [])
-            for kid in annot.get("/Kids", [])
+            if str(annot.get("/T")) in ("first", "second")
         ]
+        if second == "SignatureField":
+            assert not roots
+            assert not remaining
+        else:
+            (child,) = remaining
+            (parent,) = roots
+            assert child.T == "second"
+            assert child.Parent.objgen == parent.objgen
+            assert set(parent.keys()) == {"/T", "/Kids"}
+            assert parent.T == "first"
+            assert [kid.objgen for kid in parent.Kids] == [child.objgen]
+            assert not child.get("/Kids")
 
 
 @pytest.mark.parametrize(
