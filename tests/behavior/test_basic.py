@@ -213,9 +213,20 @@ def test_write_failure_preserves_destination(
 
     if operation == "library":
         obj = PdfWrapper(template_stream, generate_appearance_streams=True)
-        obj.widgets["test"].font_size = 14
+        widget = obj.widgets["test"]
+        widget.font_size = 14
+        state = widget.save_state()
+        before = vars(obj)["_stream"]
         with pytest.raises(OSError, match="injected|incomplete"):
             obj.write(destination)
+        assert vars(obj)["_stream"] is before
+        assert obj.widgets["test"] is widget
+        if failure == "hook":
+            assert not widget.hooks_to_trigger
+        else:
+            assert widget.save_state() == state
+            monkeypatch.undo()
+            assert PdfWrapper(obj.read()).widgets["test"].font_size == 14
     else:
         args = [
             "--generate-appearance-streams",

@@ -8,7 +8,9 @@ Changes to a field's properties are written to the PDF the next time it is read,
 * Font sizes, coordinates, and dimensions take only numbers, not strings such as `"12"`. Only coordinates can be negative.
 * `None` is accepted only by properties that can be cleared, such as `alignment` and `tooltip`.
 
-If writing the changes fails, for example because a font size is set on a field whose default appearance has no font, all pending changes are discarded before the error is raised, so the fields still match the PDF.
+A rejected assignment leaves earlier changes queued. If PyPDFForm can't apply the queued properties, for example because a field's default appearance has no font for a font size change, it discards the whole batch and restores the previous properties.
+
+If the properties can be applied but `read()` or `write()` fails later, the stored PDF stays unchanged and the properties stay queued. You can retry the call without assigning them again. References to the widgets remain valid after either call.
 
 The examples in this section primarily use [this PDF](pdfs/sample_template.pdf).
 

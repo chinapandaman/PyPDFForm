@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 
 import os
-from io import BytesIO
+from io import BytesIO, StringIO
 from unittest.mock import patch
 
 import pytest
 from pikepdf import Pdf, String
 
-from PyPDFForm import InvalidInputError, PdfArray, PdfWrapper
+from PyPDFForm import InvalidInputError, OutputError, PdfArray, PdfWrapper
 from tests.support.builders import save, without_default_appearance
+from tests.support.checks import field_graph
 
 
 @pytest.mark.parametrize(
@@ -523,3 +524,88 @@ def test_failed_write_after_cancelled_option(
     assert widget.choices == ORIGINAL_CHOICES
     assert widget.value == expected
     assert PdfWrapper(obj.fill({}).read()).data["dropdown_1"] == expected
+
+
+@pytest.mark.parametrize("failure", ["_egress", "_choose_version"])
+def test_failed_read_keeps_queued_edits(
+    template_stream, sample_font_stream, failure, assert_widgets_match_output
+):
+    form = PdfWrapper(template_stream).register_font("custom", sample_font_stream)
+    widget = form.widgets["test"]
+    widget.font = "custom"
+    widget.font_size = 17
+    widget.value = "pending"
+    form.update_widget_key("test", "renamed")
+    before = vars(form)["_stream"]
+    graph = field_graph(form)
+    state = widget.save_state()
+
+    with (
+        patch.object(PdfWrapper, failure, side_effect=RuntimeError("injected")),
+        pytest.raises(RuntimeError, match="injected"),
+    ):
+        form.read()
+
+    assert vars(form)["_stream"] is before
+    assert field_graph(form) is graph
+    assert form.widgets["test"] is widget
+    assert widget.save_state() == state
+    output = form.read()
+    assert form.widgets["test"] is widget
+    assert not widget.hooks_to_trigger
+    reopened = PdfWrapper(output).widgets["test"]
+    assert reopened.font_size == 17
+    assert reopened.font == widget.font == vars(form)["_available_fonts"]["custom"]
+    assert widget.value == "pending"
+    form.commit_widget_key_updates().fill({})
+    assert form.data["renamed"] == "pending"
+    assert_widgets_match_output(form)
+
+
+@pytest.mark.parametrize("failure", ["short", "exception"])
+def test_failed_stream_write_keeps_selection(sample_template_with_dropdown, failure):
+    form = PdfWrapper(sample_template_with_dropdown).fill({"dropdown_1": 1})
+    widget = form.widgets["dropdown_1"]
+    widget.choices = ["bar", "foo"]
+    state = widget.save_state()
+    before = vars(form)["_stream"]
+    dest = BytesIO()
+    write = dest.write
+
+    def partial(content):
+        count = write(content[:10])
+        if failure == "exception":
+            message = "injected"
+            raise OSError(message)
+        return count
+
+    with (
+        patch.object(dest, "write", partial),
+        pytest.raises(OutputError, match="injected|incomplete"),
+    ):
+        form.write(dest)
+
+    assert len(dest.getvalue()) == 10
+    assert vars(form)["_stream"] is before
+    assert form.widgets["dropdown_1"] is widget
+    assert widget.save_state() == state
+    retry = BytesIO()
+    assert form.write(retry) is form
+    assert not widget.hooks_to_trigger
+    assert PdfWrapper(retry.getvalue()).data["dropdown_1"] == widget.value == 0
+
+
+def test_failed_read_keeps_script_for_retry(template_stream):
+    form = PdfWrapper(template_stream)
+    script = StringIO("app.alert('retry');")
+    form.widgets["test"].on_focused_javascript = script
+    with (
+        patch.object(PdfWrapper, "_egress", side_effect=RuntimeError),
+        pytest.raises(RuntimeError),
+    ):
+        form.read()
+
+    assert script.tell() == 0
+    with Pdf.open(BytesIO(form.read())) as pdf:
+        field = next(a for a in pdf.pages[0].Annots if str(a.T) == "test")
+        assert str(field.AA.Fo.JS) == script.getvalue()
