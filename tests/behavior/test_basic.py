@@ -848,3 +848,41 @@ def test_read_override_failure_ends_write_deferral(template_stream):
     assert widget.hooks_to_trigger
     assert PdfWrapper(PdfWrapper.read(form)).widgets["test"].font_size == 17
     assert not widget.hooks_to_trigger
+
+
+@pytest.mark.parametrize("change", ["title", "fill", "font_size", "value"])
+def test_write_keeps_edits_after_overridden_read(template_stream, change):
+    class Edited(PdfWrapper):
+        def read(self):
+            data = super().read()
+            if change == "title":
+                self.title = "revision 2"
+            elif change == "fill":
+                self.fill({"test": "after"})
+            elif change == "font_size":
+                self.widgets["test"].font_size = 20
+            else:
+                self.widgets["test"].value = "pending"
+            return data
+
+    form = Edited(template_stream)
+    form.widgets["test"].font_size = 17
+    dest = BytesIO()
+    form.write(dest)
+
+    written = PdfWrapper(dest.getvalue())
+    assert written.widgets["test"].font_size == 17
+    assert written.data["test"] is None
+    assert written.title != "revision 2"
+
+    if change == "value":
+        assert form.widgets["test"].value == "pending"
+        form.fill({})
+    current = PdfWrapper(PdfWrapper.read(form))
+    if change == "title":
+        assert current.title == form.title == "revision 2"
+    elif change == "font_size":
+        assert current.widgets["test"].font_size == form.widgets["test"].font_size == 20
+    else:
+        expected = "after" if change == "fill" else "pending"
+        assert current.data["test"] == form.data["test"] == expected

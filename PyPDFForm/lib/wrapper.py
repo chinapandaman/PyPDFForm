@@ -1207,7 +1207,17 @@ class PdfWrapper:
                 widget.revert_property_updates()
             raise
 
+        # A read override or the destination can edit the wrapper before
+        # write finishes. Never replace those edits with an older revision.
+        base = self._stream
+        states = {key: widget.save_state() for key, widget in pending.items()}
         yield staged._output()
+
+        if self._stream is not base or any(
+            self.widgets.get(key) is not widget or vars(widget) != states[key]
+            for key, widget in pending.items()
+        ):
+            return
 
         self._stream = staged._stream
         self._available_fonts = staged._available_fonts
