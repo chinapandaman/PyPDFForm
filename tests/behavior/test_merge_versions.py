@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 
 import os
+from io import BytesIO
 
 import pytest
+from pikepdf import Dictionary, Name, Pdf
 from pypdf.generic import NameObject
 
 from PyPDFForm import Annotations, Fields, PdfArray, PdfWrapper
@@ -10,6 +12,7 @@ from PyPDFForm.lib.utils import get_catalog_version
 from tests.support.builders import (
     blank_pdf,
     pdf_with_catalog_version,
+    save,
     text_fields,
     with_catalog_reference,
     with_extensions,
@@ -185,14 +188,10 @@ def test_merge_skips_open_action_it_drops():
     assert merged.startswith(b"%PDF-1.1")
 
 
-@pytest.mark.parametrize(
-    ("on_page", "expected"), [(False, "1.1"), (True, "1.3")], ids=["annotation", "page"]
-)
-def test_merge_counts_catalog_reference_as_merge_copies_it(on_page, expected):
-    # the first input's catalog has an open action (1.3). The merge points an
-    # annotation's reference to the catalog at the new catalog, so the action
-    # is gone; a page's reference keeps a copy of the old catalog, action
-    # included. Only what the merged PDF keeps counts, beside a lowered input
+@pytest.mark.parametrize("on_page", [False, True], ids=["annotation", "page"])
+def test_merge_remaps_catalog_reference(on_page):
+    # The old catalog's opening script (1.3) no longer contributes to the
+    # version, even beside an input with a deliberately lowered version.
     first = PdfWrapper(with_catalog_reference(blank_pdf("1.1"), on_page))
     first.on_open_javascript = "app.alert(1);"
     second = PdfWrapper(blank_pdf("1.1")).annotate(
@@ -201,8 +200,27 @@ def test_merge_counts_catalog_reference_as_merge_copies_it(on_page, expected):
     second.change_version("1.1")
 
     merged = PdfArray([first, second]).merge().pdf.read()
-    assert (b"/JavaScript" in merged) == on_page
-    assert merged.startswith(f"%PDF-{expected}".encode())
+    assert b"/JavaScript" not in merged
+    assert merged.startswith(b"%PDF-1.1")
+    with Pdf.open(BytesIO(merged)) as pdf:
+        page = pdf.pages[0].obj
+        owner = page if on_page else page.Annots[0]
+        assert owner.Custom.objgen == pdf.Root.objgen
+
+
+def test_merge_keeps_lowered_version_of_catalog_only_field():
+    with Pdf.open(BytesIO(blank_pdf("1.1"))) as pdf:
+        calculation = Dictionary(S=Name.JavaScript, JS="event.value = 1")
+        field = pdf.make_indirect(
+            Dictionary(FT=Name.Tx, T="total", AA=Dictionary(C=calculation))
+        )
+        pdf.Root.AcroForm = Dictionary(Fields=[field], CO=[field])
+        first = PdfWrapper(save(pdf)).change_version("1.1")
+
+    merged = PdfArray([first, PdfWrapper(blank_pdf("1.1"))]).merge().pdf
+    output = merged.read()
+    assert b"/JavaScript" in output
+    assert output.startswith(b"%PDF-1.1")
 
 
 def test_merge_skips_appearance_that_read_removes():

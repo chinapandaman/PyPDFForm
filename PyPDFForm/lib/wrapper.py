@@ -2861,9 +2861,10 @@ class PdfArray(list):
         Empty wrappers are skipped. The result uses the user parameters and
         the names of the registered fonts of the first wrapper that isn't
         empty, and is encrypted the way the first encrypted wrapper is, as
-        `read()` describes. Merging two or more wrappers that aren't empty can
-        drop fields without a widget on a page, such as a root field without
-        one. An empty list gives an empty wrapper, and a list with one wrapper
+        `read()` describes. Fields without widgets follow the same naming rules
+        and have no entries in the returned widget keys. Calculation orders
+        refer to the merged fields in input order.
+        An empty list gives an empty wrapper, and a list with one wrapper
         that isn't empty an independent copy of it.
 
         The result's PDF version is the newest of the wrappers' versions.
@@ -2891,8 +2892,9 @@ class PdfArray(list):
                 them and the other colliding full names, and is also a
                 `ValueError`.
             UnsupportedFeatureError: If fields are renamed and a colliding
-                key or name has only periods, such as `.`, so it has no part
-                to rename. It is also a `ValueError`.
+                key or name has only periods, such as `.`, or if a field list
+                or calculation order cannot be copied safely. It is also a
+                `ValueError`.
         """
 
         Boolean().check(

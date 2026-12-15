@@ -5,7 +5,7 @@ from io import BytesIO
 from unittest.mock import patch
 
 import pytest
-from pikepdf import Array, Dictionary, Pdf, Permissions
+from pikepdf import Array, Dictionary, Name, Pdf, Permissions
 
 from PyPDFForm import (
     InvalidInputError,
@@ -267,7 +267,7 @@ def test_merge_skips_names_inputs_have(template_stream):
 
 def test_merge_fields_without_widget_or_name(template_stream):
     # each input has "hidden_business_id", which has no widget and which
-    # merging doesn't keep, an unnamed root field that is its own kid, and
+    # merging keeps, an unnamed root field that is its own kid, and
     # "test", which has no name and so is keyed None without full names
     with Pdf.open(BytesIO(with_catalog_extras(template_stream))) as pdf:
         del get_field(pdf, "test")["/T"]
@@ -284,7 +284,117 @@ def test_merge_fields_without_widget_or_name(template_stream):
     with Pdf.open(BytesIO(pdf.read())) as merged:
         roots = [str(each.get("/T", "")) for each in merged.Root.AcroForm.Fields]
     assert {"group-1", "submit_button-1"} <= set(roots)
-    assert "hidden_business_id" not in roots
+    assert {"hidden_business_id", "hidden_business_id-1"} <= set(roots)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_merge_catalog_references(template_stream, nested, assert_catalog_fields):
+    source = PdfWrapper(with_catalog_extras(template_stream, hidden_in_group=nested))
+    before = source.read()
+    merged, names = PdfArray([source] * 3).merge()
+    output = merged.read()
+    assert source.read() == before
+    expected = []
+    for suffix in ("", "-1", "-2"):
+        expected.extend(
+            name + suffix
+            for name in ("test", "check", "check_2", "check_3", "submit_button")
+        )
+        prefix = "group" + suffix + "."
+        expected.extend(prefix + name + suffix for name in ("test_2", "test_3"))
+        expected.append(
+            prefix + "hidden_business_id" if nested else "hidden_business_id" + suffix
+        )
+    assert_catalog_fields(output, expected)
+    with Pdf.open(BytesIO(output)) as pdf:
+        form = pdf.Root.AcroForm
+        assert len(form.CO) == 9
+        for index, suffix in enumerate(("", "-1", "-2")):
+            assert "hidden_business_id" not in names[index]
+            group = get_field(pdf, "group" + suffix)
+            hidden = (
+                group.Kids[-1]
+                if nested
+                else get_field(pdf, "hidden_business_id" + suffix)
+            )
+            assert hidden.V == "12345"
+            for offset, field in enumerate(
+                (get_field(pdf, "test" + suffix), group.Kids[0], hidden)
+            ):
+                assert field.is_indirect
+                assert form.CO[3 * index + offset].objgen == field.objgen
+
+
+def test_merge_catalog_action_and_shared_resource(
+    template_stream, assert_page_ownership
+):
+    with Pdf.open(BytesIO(with_catalog_extras(template_stream))) as pdf:
+        field = get_field(pdf, "hidden_business_id")
+        field.AA = Dictionary(
+            C=Dictionary(S=Name.ResetForm, Fields=["hidden_business_id", field])
+        )
+        field.Custom = pdf.pages[1].obj
+        pdf.Root.AcroForm.DR.Font.Helv.Custom = pdf.pages[2].obj
+        field.Shared = pdf.pages[0].Resources.Font.Shared = (
+            pdf.Root.AcroForm.DR.Font.Helv
+        )
+        source = PdfWrapper(save(pdf))
+    merged = PdfArray([source, source]).merge().pdf.read()
+    assert_page_ownership(merged)
+    with Pdf.open(BytesIO(merged)) as pdf:
+        field = get_field(pdf, "hidden_business_id-1")
+        assert field.Custom.objgen == pdf.pages[4].obj.objgen
+        assert pdf.Root.AcroForm.DR.Font.Helv.Custom.objgen == pdf.pages[2].obj.objgen
+        assert field.AA.C.Fields[0] == field.T
+        assert field.AA.C.Fields[1].objgen == field.objgen
+        for index, suffix in ((0, ""), (3, "-1")):
+            field = get_field(pdf, "hidden_business_id" + suffix)
+            assert field.Shared.objgen == pdf.pages[index].Resources.Font.Shared.objgen
+
+
+def test_merge_only_catalog_collision(template_stream):
+    with Pdf.open(BytesIO(with_catalog_extras(template_stream))) as pdf:
+        form = pdf.Root.AcroForm
+        hidden = get_field(pdf, "hidden_business_id")
+        form.Fields = Array([hidden])
+        form.CO = Array([hidden])
+        del form["/DR"]
+        for page in pdf.pages:
+            del page.obj["/Annots"]
+        source = PdfWrapper(save(pdf))
+
+    inputs = PdfArray([source, source])
+    with pytest.raises(InvalidOperationError, match="hidden_business_id"):
+        inputs.merge(fail_on_duplicate_names=True)
+    merged, names = inputs.merge()
+    assert names == [{}, {}]
+    with Pdf.open(BytesIO(merged.read())) as pdf:
+        form = pdf.Root.AcroForm
+        assert [str(field.T) for field in form.Fields] == [
+            "hidden_business_id",
+            "hidden_business_id-1",
+        ]
+        assert [field.objgen for field in form.CO] == [
+            field.objgen for field in form.Fields
+        ]
+
+
+@pytest.mark.parametrize(
+    ("key", "invalid"),
+    [
+        ("/CO", lambda pdf: Dictionary()),
+        ("/CO", lambda pdf: Array([pdf.pages[0].obj])),
+        ("/Fields", lambda pdf: Array([*pdf.Root.AcroForm.Fields, "invalid"])),
+    ],
+)
+def test_merge_rejects_invalid_catalog(template_stream, key, invalid):
+    with Pdf.open(BytesIO(template_stream)) as pdf:
+        pdf.Root.AcroForm[key] = invalid(pdf)
+        source = PdfWrapper(save(pdf))
+    before = source.read()
+    with pytest.raises(UnsupportedFeatureError, match=f"/AcroForm{key}"):
+        PdfArray([source, PdfWrapper(template_stream)]).merge()
+    assert source.read() == before
 
 
 def test_merge_raises_for_collisions(template_stream):

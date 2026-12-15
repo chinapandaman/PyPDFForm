@@ -194,7 +194,27 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 * **Buttons and links that act on fields:** An action that resets, submits, or hides a renamed field by name uses its new name. JavaScript isn't changed.
 * **Fields that can't be renamed:** Fields without a name keep it. Merging raises an [`UnsupportedFeatureError`](basic.md#handle-errors) for a duplicate name made only of periods, such as `.`.
 * **Fields that aren't listed:** Fields that PyPDFForm doesn't give access to, such as push buttons, are renamed by `merge` the same way, but aren't in the returned or printed names.
-* **Fields that can be lost:** Merging two or more PDFs can drop fields that have no widget on a page, such as a top-level field without one.
+* **Fields without widgets:** Merge keeps fields listed only in the form catalog. The same renaming and duplicate checks apply to them. They have no widget keys, so they don't appear in the returned or printed names.
+
+### What a copy keeps
+
+A one-input merge makes an independent copy. A slice of several pages combines separately extracted pages. Even when the slice contains every page, it leaves out document-level information that extraction omitted.
+
+| PDF content | Whole document copy | Extract one page | Slice of several pages | Create fields | Merge several documents |
+| --- | --- | --- | --- | --- | --- |
+| Metadata | Kept | Title only | Title of first page | Kept | Title of first nonempty input |
+| Fields | Kept | Page widgets and their field trees, pruned of excluded widgets | Extracted fields with [slice naming](#how-fields-are-renamed) | Existing fields plus new widgets | All field trees with [merge naming](#how-fields-are-renamed) |
+| Form defaults | Kept | Copy the default appearance to fields that use it. Omit form alignment | As for extraction | Existing defaults kept | Copy the default appearance to fields that use it. Omit form alignment |
+| Calculation order (`/CO`) | Kept | Omitted | Omitted | Existing order kept | References remapped to merged fields in input order |
+| Annotations and links | Kept | Remap page references and omit links to excluded pages | As for extraction, even between selected pages | Keep existing annotations and attach new widgets to their pages | Remap references to destination pages |
+| Actions | Kept | Omit document actions and jumps to excluded pages. Reject other references to excluded pages or fields | As for extraction, with renamed field targets | Existing actions kept | Omit document actions and update named form targets. Leave JavaScript unchanged |
+| Fonts and shared resources | Kept | Keep page resources, used form fonts and registered fonts | Combine extracted resources | Keep existing resources and add those needed by new fields | Keep page resources and form fonts, renaming conflicting fonts |
+| Encryption | Kept | Source settings | First encrypted input | Kept | First encrypted input |
+| Version and extensions | Kept | Source version and extensions | As for merge | Keep extensions and raise version for new features as needed | Newest version and combined extensions, keeping the highest level for each pre-2.0 extension |
+
+Merge raises [`UnsupportedFeatureError`](basic.md#handle-errors) if a field list or calculation order is malformed, including a calculation reference outside the field tree. Private entries on copied fields travel with those fields. Extraction and multi-input merge build new catalogs and omit unrelated catalog entries. References to an original catalog on a page or annotation point to the new catalog.
+
+Extraction and field removal cannot be used for redaction. A page can still use text, images or other resources shared with a removed page or field.
 
 ## Change PDF version
 

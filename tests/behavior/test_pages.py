@@ -627,3 +627,16 @@ def test_pages_keep_extensions():
     obj = PdfWrapper(with_extensions(two_pages.merge().pdf.read(), extensions))
 
     assert [get_extensions(page.read()) for page in obj.pages] == [extensions] * 2
+
+
+def test_pages_reject_extension_reaching_excluded_page():
+    with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
+        pdf.Root.Extensions = Dictionary(
+            Custom=Dictionary(
+                BaseVersion=Name("/1.7"), ExtensionLevel=1, Page=pdf.pages[1].obj
+            )
+        )
+        stream = BytesIO()
+        pdf.save(stream)
+    with pytest.raises(ValueError, match="/Extensions/Custom/Page"):
+        PdfWrapper(stream.getvalue()).pages[0]  # noqa: B018 # pylint: disable=W0104

@@ -152,10 +152,8 @@ def test_cli_merge_names_of_field_without_name(
 @pytest.mark.cli_test
 @pytest.mark.parametrize("hidden_in_group", [False, True], ids=["root", "in_group"])
 def test_cli_merge_names_of_widget_keys(template_stream, tmp_path, hidden_in_group):
-    # the push button "submit_button" isn't a widget key, so it is renamed but
-    # not printed; "hidden_business_id", which has no widget, is dropped by
-    # merging two PDFs as a root field, and kept below "group", whose other
-    # fields have widgets
+    # The push button and catalog-only field survive both inputs. Neither
+    # has a widget key to print, even when the field is a root.
     path = tmp_path / "input.pdf"
     path.write_bytes(with_catalog_extras(template_stream, hidden_in_group))
     output_path = tmp_path / "output.pdf"
@@ -170,15 +168,20 @@ def test_cli_merge_names_of_widget_keys(template_stream, tmp_path, hidden_in_gro
     assert [sorted(each) for each in json.loads(result.output)] == [keys, keys]
     with Pdf.open(output_path) as pdf:
         roots = {str(field.get("/T")): field for field in pdf.Root.AcroForm.Fields}
-        hidden = [
-            str(kid.V)
-            for name in ("group", "group-1")
-            for kid in roots[name].Kids
-            if str(kid.get("/T")) == "hidden_business_id"
-        ]
-    assert {"submit_button", "submit_button-1"} <= set(roots)
-    assert "hidden_business_id" not in roots
-    assert hidden == (["12345", "12345"] if hidden_in_group else [])
+        assert {"submit_button", "submit_button-1"} <= set(roots)
+        if hidden_in_group:
+            hidden = [
+                str(kid.V)
+                for name in ("group", "group-1")
+                for kid in roots[name].Kids
+                if str(kid.get("/T")) == "hidden_business_id"
+            ]
+        else:
+            hidden = [
+                str(roots[name].V)
+                for name in ("hidden_business_id", "hidden_business_id-1")
+            ]
+        assert hidden == ["12345", "12345"]
 
 
 @pytest.mark.cli_test

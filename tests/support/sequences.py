@@ -167,8 +167,7 @@ class Model:
 
     def merge(self, other, renamed):
         # the other PDF's pages after these, with its fields renamed as the
-        # merge says; merging can drop fields without a widget, as the User
-        # Guide's "Merge PDFs" says
+        # merge says. The extracted page adds no catalog-only fields.
         offset = len(self.pages)
         for field in other.fields:
             if field["kind"] not in LISTED:
@@ -199,7 +198,6 @@ class Model:
                     for annot in page
                 ]
             )
-        self.without_widgets = []
 
 
 def _project(field):

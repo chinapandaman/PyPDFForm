@@ -27,6 +27,7 @@ from pypdf.generic import (
 from .constants import (
     AP,
     AS,
+    CO,
     DV,
     FT,
     NAMED_TARGETS,
@@ -36,6 +37,7 @@ from .constants import (
     Btn,
     D,
     Dest,
+    Fields,
     GoTo,
     Kids,
     Link,
@@ -981,3 +983,39 @@ class ClonePlan:
             [annot.clone(self._writer) for _, annot in selected]
             for selected in self.annotations
         ]
+
+    def append_fields(self) -> None:
+        """Append a whole input's field roots and calculation order to a merge.
+
+        Use the same working objects as the annotations, including for fields
+        reached only through the catalog. Validate calculation targets against
+        the original graph before copying them into the destination.
+        """
+        form = _get_entry(self._source.reader.root_object, AcroForm)
+        if not isinstance(form, DictionaryObject):
+            return
+        for key in (Fields, CO):
+            entries = _get_entry(form, key)
+            if entries is None:
+                continue
+            if not isinstance(entries, ArrayObject):
+                msg = f"Cannot merge: {AcroForm}{key} must be an array."
+                raise UnsupportedFeatureValueError(msg)
+            if not entries:
+                continue
+            nodes = self._source_graph().nodes if key == CO else None
+            root = self._writer.root_object
+            destination = root.setdefault(NameObject(AcroForm), DictionaryObject())
+            target = destination.setdefault(NameObject(key), ArrayObject())
+            for index, ref in enumerate(entries):
+                path = f"{AcroForm}{key}[{index}]"
+                field = ref.get_object()
+                if not isinstance(field, DictionaryObject) or (
+                    nodes is not None
+                    and (not isinstance(ref, IndirectObject) or id(field) not in nodes)
+                ):
+                    msg = f"Cannot merge: {path} must refer to a field."
+                    raise UnsupportedFeatureValueError(msg)
+                copy = self._source.copy(ref)
+                self.guard(copy.get_object(), path, 1)
+                target.append(copy.clone(self._writer))
