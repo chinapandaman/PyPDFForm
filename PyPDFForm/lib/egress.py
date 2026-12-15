@@ -400,6 +400,12 @@ def _resolve_entry(
         return None
 
 
+@cached
+def sync_plain_fields(pdf: bytes) -> bytes:
+    """Reuse field synchronization by input bytes only for unencrypted output."""
+    return sync_acroform_fields(pdf)
+
+
 def sync_acroform_fields(
     pdf: bytes, encryption: Optional[bytes] = None, keep_unchanged: bool = False
 ) -> bytes:

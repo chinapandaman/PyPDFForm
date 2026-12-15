@@ -74,6 +74,7 @@ from .deprecation import reject_unsupported_kwargs
 from .egress import (
     appearance_streams_handler,
     sync_acroform_fields,
+    sync_plain_fields,
     write_path,
 )
 from .errors import (
@@ -1275,13 +1276,16 @@ class PdfWrapper:
                     result, tuple(self._fonts_without_metrics.items())
                 )
             if self._generates_appearances:
-                result = sync_acroform_fields(result)
+                result = sync_plain_fields(result)
             result = appearance_streams_handler(
                 result, getattr(self, "generate_appearance_streams")
             )
 
         if not result:
             return result
+
+        if encryption is None:
+            return sync_plain_fields(result)
 
         # only while no step before it changed the stream
         keep = unchanged and result is stream

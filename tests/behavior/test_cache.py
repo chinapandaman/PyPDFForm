@@ -8,12 +8,13 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from pikepdf import Pdf
 
 from PyPDFForm import InvalidInputError, PdfWrapper, clear_caches, set_caching_enabled
 from PyPDFForm.lib.cache import cache, cached
 from PyPDFForm.lib.watermark import draw_image
 from tests.support.builders import with_encryption
-from tests.support.checks import describe_pdf
+from tests.support.checks import describe_pdf, record_reads_and_writes
 
 
 def test_shared_cache_budget(monkeypatch):
@@ -184,3 +185,70 @@ def test_clear_during_page_build():
     assert cache.get_page(key, 1, build) == b"second"
     assert not cache.entries
     assert cache.size == 0
+
+
+@pytest.mark.parametrize(
+    ("need", "generate"), [(False, False), (True, False), (True, True)]
+)
+def test_repeated_output_reuses_field_sync(
+    monkeypatch, template_stream, need, generate
+):
+    form = PdfWrapper(
+        template_stream, need_appearances=need, generate_appearance_streams=generate
+    )
+    counts = record_reads_and_writes(monkeypatch, vars(form)["_stream"])
+    first = form.read()
+    assert counts["writes"] > 0
+    counts.clear()
+
+    assert form.read() == first
+    destination = BytesIO()
+    form.write(destination)
+    assert destination.getvalue() == first
+    assert not counts
+
+    clear_caches()
+    assert form.read() == first
+    assert counts["writes"] > 0
+    try:
+        set_caching_enabled(False)
+        for _ in range(2):
+            counts.clear()
+            assert form.read() == first
+            assert counts["writes"] > 0
+    finally:
+        set_caching_enabled(True)
+
+
+def test_repeated_output_tracks_edits_and_settings(template_stream):
+    form = PdfWrapper(template_stream)
+    saved = form.pages
+    original = form.read()
+    form.widgets["test"].font_size = 17
+    styled = form.read()
+    assert PdfWrapper(styled).widgets["test"].font_size == 17
+    assert form.read() == styled
+    form.fill({"test": "changed"})
+    filled = form.read()
+    assert PdfWrapper(filled).data["test"] == "changed"
+    form.need_appearances = True
+    with Pdf.open(BytesIO(form.read())) as output:
+        assert output.Root.AcroForm.NeedAppearances
+    form.need_appearances = False
+    assert form.read() == filled
+    form.change_version("2.0")
+    assert form.read().startswith(b"%PDF-2.0")
+    assert PdfWrapper(saved[0].read()).data["test"] == PdfWrapper(original).data["test"]
+
+
+def test_repeated_output_encrypts_each_write(template_stream):
+    form = PdfWrapper(with_encryption(template_stream)).fill({"test": "changed"})
+    first = form.read()
+    second = form.read()
+    assert first != second
+    with Pdf.open(BytesIO(second), password="owner") as output:
+        assert output.is_encrypted
+        assert output.owner_password_matched
+        assert not output.allow.extract
+    assert describe_pdf(first) == describe_pdf(second)
+    assert PdfWrapper(second).data["test"] == "changed"
