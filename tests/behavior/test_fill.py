@@ -32,6 +32,7 @@ from tests.support.checks import (
     find_widget,
     get_normal_appearance,
     page_contents,
+    record_reads_and_writes,
 )
 
 # changes to a checkbox or radio button after which its appearance (/AP) has
@@ -775,3 +776,73 @@ def test_rename_keeps_preserve_aspect_ratio(
     # the image is drawn as without renaming, and the setting changes it
     assert page_contents(renamed) == page_contents(same)
     assert page_contents(renamed) != page_contents(different)
+
+
+def test_fill_batches_styles(
+    monkeypatch, template_stream, sample_font_stream, assert_widgets_match_output
+):
+    form = PdfWrapper(template_stream)
+    form.register_font("custom", sample_font_stream)
+    widget = form.widgets["test"]
+    widget.font = "custom"
+    widget.font_size = 17
+    widget.font_color = (1, 0, 0)
+    before = vars(form)["_stream"]
+    hooks = widget.hooks_to_trigger.copy()
+
+    with (
+        patch.object(PdfWriter, "write", side_effect=RuntimeError),
+        pytest.raises(RuntimeError),
+    ):
+        form.fill({"test": "filled"})
+
+    assert vars(form)["_stream"] == before
+    assert form.widgets["test"] is widget
+    assert widget.hooks_to_trigger == hooks
+    assert widget.value is None
+    assert widget.font == "custom"
+
+    counts = record_reads_and_writes(monkeypatch, before)
+    form.fill({"test": "filled"})
+    assert counts["writes"] == 1
+    assert form.widgets["test"] is widget
+    assert not widget.hooks_to_trigger
+    assert widget.value == "filled"
+    assert widget.font_size == 17
+    assert widget.font_color == (1, 0, 0)
+    assert_widgets_match_output(form)
+
+
+def test_fill_style_with_new_choice(
+    sample_template_with_dropdown, assert_widgets_match_output
+):
+    form = PdfWrapper(sample_template_with_dropdown)
+    form.widgets["test_1"].font_size = 17
+    form.fill({"dropdown_1": "new choice"})
+    choices = form.widgets["dropdown_1"].choices
+    assert choices
+    assert choices[-1] == "new choice"
+    assert_widgets_match_output(form)
+
+
+@pytest.mark.parametrize("failure", ["apply_widget_hooks", "build_widgets"])
+def test_fill_discards_invalid_styles(template_stream, failure):
+    form = PdfWrapper(template_stream)
+    widget = form.widgets["test"]
+    before = vars(form)["_stream"]
+    original = widget.font, widget.font_size
+    widget.font = "/Helv"
+    widget.font_size = 17
+
+    with (
+        patch(f"PyPDFForm.lib.wrapper.{failure}", side_effect=RuntimeError),
+        pytest.raises(RuntimeError),
+    ):
+        form.fill({"test": "filled"})
+
+    assert vars(form)["_stream"] == before
+    assert form.widgets["test"] is widget
+    assert not widget.hooks_to_trigger
+    assert (widget.font, widget.font_size) == original
+    assert widget.value is None
+    assert PdfWrapper(form.fill({"test": "retry"}).read()).data["test"] == "retry"
