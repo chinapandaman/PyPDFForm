@@ -768,7 +768,7 @@ class PdfWrapper:
         ]
         try:
             if staged is not None:
-                self._adopt_updates(staged)
+                self._adopt_updates(staged, staged.widgets)
             yield cleared, writer
             check_cleared_selections(self._stream, cleared)
         except Exception:
@@ -816,7 +816,8 @@ class PdfWrapper:
             str | None: The current document title, or None when no title exists.
         """
 
-        return get_title(self._read())
+        with self._staged_read() as source:
+            return get_title(source._stream)  # noqa: SLF001 # pylint: disable=W0212
 
     @title.setter
     def title(self, value: str | None) -> None:
@@ -994,7 +995,12 @@ class PdfWrapper:
                 It is also a `ValueError`.
         """
 
-        stream = self._read()
+        with self._staged_read() as source:
+            return source._build_pages()  # noqa: SLF001 # pylint: disable=W0212
+
+    def _build_pages(self) -> Sequence[PdfWrapper]:
+        """Build the page list from the current stream and settings."""
+        stream = self._stream
         registered = frozenset(self._font_resources.values())
         # the full name is found only for an error, so the pages are the same
         splitter = PageSplitter(
@@ -1090,7 +1096,8 @@ class PdfWrapper:
                 does not contain a JavaScript document-open action.
         """
 
-        return get_on_open_javascript(self._read())
+        with self._staged_read() as source:
+            return get_on_open_javascript(source._stream)  # noqa: SLF001 # pylint: disable=W0212
 
     @on_open_javascript.setter
     def on_open_javascript(self, value: str | TextIO) -> None:
@@ -1214,29 +1221,28 @@ class PdfWrapper:
             raise
         return staged, writer
 
-    def _adopt_updates(self, staged: PdfWrapper) -> None:
+    def _adopt_updates(self, staged: PdfWrapper, keys: Collection[str | None]) -> None:
         """Publish the applied hooks on the original widget objects."""
         # pylint: disable=W0212
         if staged._stream is not self._stream:
             self._stream = staged._stream
         self._available_fonts = staged._available_fonts
         self._available_fonts_loaded = staged._available_fonts_loaded
-        for key, widget in staged.widgets.items():
-            self.widgets[key].restore_state(vars(widget))
+        for key in keys:
+            self.widgets[key].restore_state(vars(staged.widgets[key]))
 
     @contextmanager
     def _staged_output(self) -> Iterator[bytes]:
-        """
-        Yields final output and commits queued edits only on successful exit.
+        """Keep the read open through output processing and destination writes."""
+        with self._staged_read() as source:
+            yield from source._reusable_output()  # noqa: SLF001 # pylint: disable=W0212
 
-        Only widgets with hooks participate. The working wrapper shares the
-        stored bytes and read-only settings. It owns the font lookup and the
-        widget copies that receive the fonts and selections read back by
-        `_stage_updates`. A rejected batch is discarded on the live widgets as well.
-        """
+    @contextmanager
+    def _staged_read(self) -> Iterator[PdfWrapper]:
+        """Adopt queued edits only after the caller finishes reading successfully."""
         staged, _ = self._stage_updates()
         if staged is None:
-            yield from self._reusable_output()
+            yield self
             return
 
         # pylint: disable=W0212
@@ -1245,7 +1251,9 @@ class PdfWrapper:
         # write finishes. Never replace those edits with an older revision.
         base = self._stream
         states = {key: widget.save_state() for key, widget in pending.items()}
-        yield from staged._reusable_output()  # noqa: SLF001
+        # A subclass can inspect other fields while reading page settings.
+        staged.widgets = {**self.widgets, **staged.widgets}
+        yield staged
 
         if self._stream is not base or any(
             self.widgets.get(key) is not widget or vars(widget) != states[key]
@@ -1253,7 +1261,7 @@ class PdfWrapper:
         ):
             return
 
-        self._adopt_updates(staged)
+        self._adopt_updates(staged, pending)
         self._last_output = staged._last_output  # noqa: SLF001
 
     def _output_settings(self) -> tuple:

@@ -578,3 +578,39 @@ def test_repeated_split_reuses_all_nine_pages(monkeypatch):
     builds.clear()
     assert [page.read() for page in PdfWrapper(source).pages] == first
     assert builds == []
+
+
+def test_failed_eager_pages_keeps_queued_edits():
+    class Form(PdfWrapper):
+        pass
+
+    form = Form(build_cross_page_reset_form())
+    widget = form.widgets["shared"]
+    widget.tooltip = "tip"
+    before = vars(form)["_stream"]
+    state = widget.save_state()
+
+    with pytest.raises(UnsupportedFeatureError, match="^Cannot copy page 1:"):
+        _ = form.pages
+
+    assert vars(form)["_stream"] is before
+    assert form.widgets["shared"] is widget
+    assert widget.save_state() == state
+    assert PdfWrapper(form.read()).widgets["shared"].tooltip == "tip"
+
+
+def test_lazy_pages_commit_before_page_is_taken():
+    form = PdfWrapper(build_cross_page_reset_form())
+    widget = form.widgets["shared"]
+    widget.tooltip = "tip"
+    pages = form.pages
+    assert not widget.hooks_to_trigger
+    before = vars(form)["_stream"]
+    assert PdfWrapper(before).widgets["shared"].tooltip == "tip"
+
+    with pytest.raises(UnsupportedFeatureError, match="^Cannot copy page 1:"):
+        _ = pages[0]
+
+    assert vars(form)["_stream"] is before
+    assert form.widgets["shared"] is widget
+    assert not widget.hooks_to_trigger

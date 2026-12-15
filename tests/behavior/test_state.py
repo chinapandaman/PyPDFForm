@@ -767,3 +767,25 @@ def test_retry_after_consuming_nonseekable_script(template_stream):
     with Pdf.open(BytesIO(form.read())) as pdf:
         field = next(a for a in pdf.pages[0].Annots if str(a.T) == "test")
         assert str(field.AA.Fo.JS) == "app.alert(1);"
+
+
+@pytest.mark.parametrize("name", ["title", "on_open_javascript"])
+def test_failed_getter_keeps_queued_edits(template_stream, name):
+    form = PdfWrapper(template_stream)
+    setattr(form, name, "example")
+    widget = form.widgets["test"]
+    widget.font_size = 17
+    before = vars(form)["_stream"]
+    state = widget.save_state()
+    with (
+        patch(f"PyPDFForm.lib.wrapper.get_{name}", side_effect=RuntimeError),
+        pytest.raises(RuntimeError),
+    ):
+        getattr(form, name)
+
+    assert vars(form)["_stream"] is before
+    assert form.widgets["test"] is widget
+    assert widget.save_state() == state
+    assert getattr(form, name) == "example"
+    assert not widget.hooks_to_trigger
+    assert PdfWrapper(vars(form)["_stream"]).widgets["test"].font_size == 17
