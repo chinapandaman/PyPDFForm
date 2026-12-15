@@ -76,7 +76,9 @@ PyPDFForm reuses PDF, font and image data across wrappers in the same Python pro
 
 The caches share a 32 MiB budget for [estimated data in keys and results](dev_benchmark.md#cache-retention). Each operation keeps up to eight entries. Extracted pages from the same PDF with the same registered fonts share one entry. PyPDFForm evicts the least recently used entries to make room.
 
-If a key and its result together exceed the budget, PyPDFForm skips caching that result, even while the wrapper is open. For example, generating appearances for a 20 MiB form can produce another 20 MiB PDF. Repeated calls to `read()` then generate the appearances again, which can increase both runtime and peak memory. If you need the same output several times, keep the bytes returned by `read()`.
+If a key and its result together exceed the budget, PyPDFForm skips that shared entry. For example, generating appearances for a 20 MiB form can produce another 20 MiB PDF.
+
+While caching is enabled, each live wrapper can also keep one unencrypted output PDF outside the 32 MiB budget. An unchanged `read()` or `write()` on that wrapper can reuse it immediately, even for large forms. Clearing or disabling caching releases this output. Encrypted writes still run encryption each time the PDF needs encrypting.
 
 Call `clear_caches()` between jobs to release cached data and keep the current setting. To prevent reuse across jobs, call `set_caching_enabled(False)` when the worker starts. It clears the caches and stops lookups and storage until you call `set_caching_enabled(True)`.
 

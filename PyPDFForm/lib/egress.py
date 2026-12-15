@@ -33,7 +33,7 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from .cache import cache, cached
+from .cache import cached
 from .constants import (
     AP,
     AS,
@@ -398,25 +398,6 @@ def _resolve_entry(
         return resolve_inherited_entry(widget, key, acroform).value
     except ValueError:
         return None
-
-
-def sync_plain_fields(pdf: bytes) -> bytes:
-    """
-    Runs `sync_acroform_fields` without encryption, keyed by the input bytes.
-
-    While caching is enabled, the second request for the same input can
-    store the result for reuse. Encrypted output must call
-    `sync_acroform_fields` directly to encrypt each write afresh.
-
-    Args:
-        pdf (bytes): The unencrypted PDF whose fields should be synchronized.
-
-    Returns:
-        bytes: The synchronized PDF, or the input if no page has a widget.
-    """
-    return cache.get(
-        (sync_plain_fields, pdf), lambda: sync_acroform_fields(pdf), on_repeat=True
-    )
 
 
 def sync_acroform_fields(

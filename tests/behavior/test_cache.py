@@ -66,23 +66,6 @@ def test_cache_keeps_eight_most_recent_results():
     clear_caches()
 
 
-def test_admission_forgets_old_and_disabled_requests():
-    clear_caches()
-    for index in range(9):
-        cache.get((bytes, index), bytes, on_repeat=True)
-    cache.get((bytes, 0), bytes, on_repeat=True)
-    assert not cache.entries
-    try:
-        set_caching_enabled(False)
-        cache.get((bytes, 10), bytes, on_repeat=True)
-    finally:
-        set_caching_enabled(True)
-    for index in (0, 10):
-        cache.get((bytes, index), bytes, on_repeat=True)
-    assert not cache.entries
-    clear_caches()
-
-
 def test_clear_during_cache_miss():
     @cached
     def build():
@@ -207,7 +190,7 @@ def test_clear_during_page_build():
 @pytest.mark.parametrize(
     ("need", "generate"), [(False, False), (True, False), (True, True)]
 )
-def test_repeated_output_reuses_field_sync(
+def test_repeated_output_reuses_wrapper_bytes(
     monkeypatch, template_stream, need, generate
 ):
     form = PdfWrapper(
@@ -218,10 +201,6 @@ def test_repeated_output_reuses_field_sync(
     assert counts["writes"] > 0
     counts.clear()
 
-    # The second synchronization admits the result. Later calls reuse it.
-    assert form.read() == first
-    assert counts["writes"] > 0
-    counts.clear()
     assert form.read() == first
     destination = BytesIO()
     form.write(destination)
@@ -230,11 +209,7 @@ def test_repeated_output_reuses_field_sync(
 
     clear_caches()
     assert form.read() == first
-    clear_caches()
-    for _ in range(2):
-        counts.clear()
-        assert form.read() == first
-        assert counts["writes"] > 0
+    assert counts["writes"] > 0
     try:
         set_caching_enabled(False)
         for _ in range(2):
@@ -245,7 +220,8 @@ def test_repeated_output_reuses_field_sync(
         set_caching_enabled(True)
 
 
-def test_one_off_outputs_keep_template_cached(monkeypatch, template_stream):
+@pytest.mark.parametrize("write", [False, True])
+def test_bulk_outputs_keep_template_cached(monkeypatch, template_stream, write):
     clear_caches()
     PdfWrapper(template_stream)
     entries = list(cache.entries)
@@ -255,9 +231,53 @@ def test_one_off_outputs_keep_template_cached(monkeypatch, template_stream):
         "PyPDFForm.lib.cache._BYTE_LIMIT", charge + len(template_stream)
     )
     for row in range(5):
-        PdfWrapper(template_stream).fill({"test": str(row)}).read()
+        form = PdfWrapper(template_stream).fill({"test": str(row)})
+        output = form.read()
+        if write:
+            destination = BytesIO()
+            form.write(destination)
+            assert destination.getvalue() == output
         assert list(cache.entries) == entries
         assert cache.size == charge
+
+
+def test_staged_output_belongs_to_one_wrapper(monkeypatch, template_stream):
+    form = PdfWrapper(template_stream)
+    form.widgets["test"].font_size = 17
+    counts = record_reads_and_writes(monkeypatch, template_stream)
+    first = form.read()
+    counts.clear()
+    assert form.read() == first
+    assert not counts
+    other = PdfWrapper(vars(form)["_stream"])
+    counts.clear()
+    other.read()
+    assert counts["writes"] > 0
+
+
+def test_clear_during_write_prevents_output_reuse(monkeypatch, template_stream):
+    form = PdfWrapper(template_stream)
+    counts = record_reads_and_writes(monkeypatch, template_stream)
+    destination = BytesIO()
+    monkeypatch.setattr(destination, "write", lambda _: clear_caches())
+    form.write(destination)
+    counts.clear()
+    form.read()
+    assert counts["writes"] > 0
+
+
+def test_wrapper_releases_output(template_stream):
+    form = PdfWrapper(template_stream)
+    form.read()
+    output = weakref.ref(vars(form)["_last_output"])
+    form.fill({"test": "changed"})
+    gc.collect()
+    assert output() is None
+    form.read()
+    output = weakref.ref(vars(form)["_last_output"])
+    del form
+    gc.collect()
+    assert output() is None
 
 
 def test_repeated_output_tracks_edits_and_settings(template_stream):
