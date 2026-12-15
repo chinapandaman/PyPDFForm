@@ -265,6 +265,7 @@ The byte columns count byte strings and open buffers once per row, assigning sha
 | `_build_widget_cache` | PDF and naming mode | Widget prototypes with field data, positions and types | 2,092,278 | 6 |
 | `get_required_version` | PDF | Required version or None | 627,331 | 0 |
 | `get_catalog_version` | PDF | Catalog version or None | 627,331 | 0 |
+| `sync_plain_fields` | PDF entering field synchronization | Synchronized PDF | Added after the inventory | Added after the inventory |
 | `appearance_streams_handler` | PDF and appearance setting | Output PDF | 862,447 | 862,580 |
 | `_read_encryption` | Encryption PDF | Reader with its buffer and encryption state | 1,190 | 1,430 |
 | `PdfWrapper.pages` | Source PDF and registered resource names | Map from page index to extracted PDF | 724,032 | 131,672 |
@@ -275,6 +276,8 @@ The byte columns count byte strings and open buffers once per row, assigning sha
 | `add_font_metrics` | PDF and pairs of font names and bytes | PDF with metrics | 1,002,028 | 862,447 |
 | `rotate_image` | Image and rotation | Encoded image | 1,474 | 1,436 |
 | `_get_image_reader` | Image | Reader, input buffer, pixels and any alpha channel | 1,436 | 11,362 |
+
+The totals above predate `sync_plain_fields`. To keep one-off outputs from evicting the template, the cache remembers only the hashes of up to eight first requests for field synchronization. A second request while its hash is present can store the input and output under the shared budget. A hash collision can cause earlier storage. Reuse always requires matching PDF bytes. Clearing or disabling the cache also discards the hashes.
 
 Use `cached` in `lib/cache.py` only for results whose data won't grow after insertion. The cache charges the estimated size of each key and result together. It counts Python objects reachable through the garbage collector once per entry, including nested containers, and allows for in-memory streams and four bytes per Pillow pixel. An object shared by entries is charged in each. Python object sizes vary by interpreter. The estimate excludes shared code, cache bookkeeping and other allocations by native libraries. It doesn't bound process memory.
 

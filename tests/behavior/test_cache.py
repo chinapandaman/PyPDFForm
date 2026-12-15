@@ -66,6 +66,23 @@ def test_cache_keeps_eight_most_recent_results():
     clear_caches()
 
 
+def test_admission_forgets_old_and_disabled_requests():
+    clear_caches()
+    for index in range(9):
+        cache.get((bytes, index), bytes, on_repeat=True)
+    cache.get((bytes, 0), bytes, on_repeat=True)
+    assert not cache.entries
+    try:
+        set_caching_enabled(False)
+        cache.get((bytes, 10), bytes, on_repeat=True)
+    finally:
+        set_caching_enabled(True)
+    for index in (0, 10):
+        cache.get((bytes, index), bytes, on_repeat=True)
+    assert not cache.entries
+    clear_caches()
+
+
 def test_clear_during_cache_miss():
     @cached
     def build():
@@ -201,6 +218,10 @@ def test_repeated_output_reuses_field_sync(
     assert counts["writes"] > 0
     counts.clear()
 
+    # The second synchronization admits the result. Later calls reuse it.
+    assert form.read() == first
+    assert counts["writes"] > 0
+    counts.clear()
     assert form.read() == first
     destination = BytesIO()
     form.write(destination)
@@ -209,7 +230,11 @@ def test_repeated_output_reuses_field_sync(
 
     clear_caches()
     assert form.read() == first
-    assert counts["writes"] > 0
+    clear_caches()
+    for _ in range(2):
+        counts.clear()
+        assert form.read() == first
+        assert counts["writes"] > 0
     try:
         set_caching_enabled(False)
         for _ in range(2):
@@ -218,6 +243,21 @@ def test_repeated_output_reuses_field_sync(
             assert counts["writes"] > 0
     finally:
         set_caching_enabled(True)
+
+
+def test_one_off_outputs_keep_template_cached(monkeypatch, template_stream):
+    clear_caches()
+    PdfWrapper(template_stream)
+    entries = list(cache.entries)
+    charge = cache.size
+    # The template fits, but a synchronized output would evict it.
+    monkeypatch.setattr(
+        "PyPDFForm.lib.cache._BYTE_LIMIT", charge + len(template_stream)
+    )
+    for row in range(5):
+        PdfWrapper(template_stream).fill({"test": str(row)}).read()
+        assert list(cache.entries) == entries
+        assert cache.size == charge
 
 
 def test_repeated_output_tracks_edits_and_settings(template_stream):

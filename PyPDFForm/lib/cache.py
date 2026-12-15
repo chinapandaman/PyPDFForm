@@ -8,7 +8,7 @@ Keys include the input bytes, so changing a file or a wrapper's stream
 leaves the old result eligible for eviction but can't return it for new data.
 """
 
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from functools import wraps
 from gc import get_referents
@@ -63,6 +63,7 @@ class _Cache:
         self.enabled = True
         self.generation = 0
         self.entries: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
+        self.first_requests: deque[int] = deque(maxlen=_ENTRY_LIMIT)
         self.size = 0
 
     def set_enabled(self, enabled: bool) -> None:
@@ -77,19 +78,36 @@ class _Cache:
         with self.lock:
             self.generation += 1
             self.entries.clear()
+            self.first_requests.clear()
             self.size = 0
 
-    def get(self, key: tuple, build: Callable[[], _T]) -> _T:
-        """Build outside the lock. A clear during the build wins."""
+    def get(
+        self, key: tuple, build: Callable[[], _T], *, on_repeat: bool = False
+    ) -> _T:
+        """
+        Build outside the lock. A clear during the build wins.
+
+        With on_repeat, remember only a hash on the first miss so one-off
+        outputs cannot evict a template. A collision can admit an entry
+        early, but hits always compare the full key.
+        """
         with self.lock:
             generation = self.generation
-            enabled = self.enabled
-            if enabled and key in self.entries:
+            store = self.enabled
+            if store and key in self.entries:
                 self.entries.move_to_end(key)
                 return self.entries[key][0]
 
+            if store and on_repeat:
+                fingerprint = hash(key)
+                if fingerprint in self.first_requests:
+                    self.first_requests.remove(fingerprint)
+                else:
+                    self.first_requests.append(fingerprint)
+                    store = False
+
         result = build()
-        if enabled:
+        if store:
             size = _entry_size(key, result)
             with self.lock:
                 if (
