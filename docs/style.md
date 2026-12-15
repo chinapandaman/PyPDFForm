@@ -10,7 +10,11 @@ Changes to a field's properties are written to the PDF the next time it is read,
 
 A rejected assignment leaves earlier changes queued. If PyPDFForm can't apply the queued properties, for example because a field's default appearance has no font for a font size change, it discards the whole batch and restores the previous properties.
 
-If the properties can be applied but `read()` or `write()` fails later, the stored PDF stays unchanged and the properties stay queued. You can retry the call without assigning them again. References to the widgets remain valid after either call.
+If the properties can be applied but the operation fails later, the PDF stays unchanged and the properties stay queued. This applies to reading and writing, filling, editing document properties, drawing, adding annotations or a grid, registering fonts, and creating, removing or renaming fields. You can retry with the same widget references. Rewind or replace any input streams you pass to the call again.
+
+Reading `title`, `on_open_javascript` or `pages` also applies queued properties on success. If `pages` returns a list and opening a page later fails, the properties stay applied.
+
+Each successful operation stands on its own. For example, if `fill()` succeeds and `write()` fails, retry only `write()`. After a successful rename or removal, look up affected fields again in `widgets`.
 
 The examples in this section primarily use [this PDF](pdfs/sample_template.pdf).
 

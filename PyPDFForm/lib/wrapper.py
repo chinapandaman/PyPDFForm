@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import copy, deepcopy
 from dataclasses import asdict
@@ -428,7 +428,7 @@ class PdfWrapper:
             PdfWrapper: The new wrapper.
         """
 
-        # user params are based on the first object
+        # Reading the title must apply edits only to the merge copy.
         result = self.__class__(
             # pypdf writes its default header, %PDF-1.3
             set_version(
@@ -438,7 +438,10 @@ class PdfWrapper:
                     [each._recorded_version() for each in inputs]  # noqa: SLF001 # pylint: disable=W0212
                 ),
             ),
-            **{each[0]: getattr(self, each[0], each[1]) for each in self.USER_PARAMS},
+            **{
+                name: getattr(inputs[0], name, default)
+                for name, default in self.USER_PARAMS
+            },
         )
         result._encryption = encryption  # noqa: SLF001 # pylint: disable=W0212
 
@@ -603,9 +606,7 @@ class PdfWrapper:
                 if readable(value)
             },
         )
-        for key, index, text in scripts:
-            hooks = result.widgets[key].hooks_to_trigger
-            hooks[index] = (cast(ScriptHook, hooks[index][0]), StringIO(text))
+        result._install_scripts(scripts)
         result._full_widget_keys = self._full_widget_keys
         result._encryption = self._encryption
         original = self._original
@@ -664,6 +665,17 @@ class PdfWrapper:
                     hooks[index] = (cast(ScriptHook, hook), StringIO(text))
 
         return result
+
+    def _install_scripts(self, scripts: List[Tuple[str | None, int, str]]) -> None:
+        """Give each queued script its own reader without changing shared lists."""
+        copied = set()
+        for key, index, text in scripts:
+            widget = self.widgets[key]
+            if key not in copied:
+                widget.hooks_to_trigger = list(widget.hooks_to_trigger)
+                copied.add(key)
+            hook, _ = widget.hooks_to_trigger[index]
+            widget.hooks_to_trigger[index] = (cast(ScriptHook, hook), StringIO(text))
 
     def _init_helper(self, repointed: Collection[str | None] = ()) -> None:
         """
@@ -727,18 +739,18 @@ class PdfWrapper:
         """
         Restores the wrapper's state if the enclosed operation raises.
 
-        The wrapper's attributes, including the PDF stream and widgets, and
-        each widget's attributes and queued hooks are recorded first. Queued
-        widget hooks are then applied, so a hook that fails is reverted and
-        raised by `_apply_queued_updates` before the operation starts, and later reads don't
-        retry it. With `defer`, a dropdown field whose cleared selection
-        still inherits a value doesn't raise there, since the operation can
-        give it a value of its own or remove it; it raises after the
-        operation if the field still inherits one, as `check_cleared_selections`
-        checks, so applying the hooks belongs to the operation. If the
-        operation raises, the recorded state is restored, with the hooks
-        queued again, before the exception propagates, so the wrapper and its
-        PDF output are both unchanged. Widget objects keep their identity.
+        Save the wrapper attributes and stage queued hooks on copies.
+        A rejected batch is discarded before the operation starts. Save
+        the live widgets after staging so their queues include replayable
+        scripts, then adopt the staged updates on those same widgets.
+        A later failure restores the saved wrapper and widgets, including
+        the pending hooks, before the exception propagates.
+
+        A successful operation keeps its changes for the next call.
+
+        With `defer`, a dropdown whose cleared selection still inherits a
+        value can receive a value of its own or be removed. Check after
+        the operation and roll it back if the field still inherits a value.
 
         Args:
             defer (bool): Whether the operation can give a field a value of
@@ -754,13 +766,15 @@ class PdfWrapper:
             name: value.copy() if isinstance(value, (dict, list)) else value
             for name, value in vars(self).items()
         }
+        cleared: list[ClearedSelection] = []
+        staged, writer = self._stage_updates(cleared if defer else None, for_fill)
+        # A nonseekable script now has a replayable replacement in its queue.
         widget_states = [
             (widget, widget.save_state()) for widget in self.widgets.values()
         ]
-        cleared: list[ClearedSelection] = []
-        writer = self._apply_queued_updates(cleared if defer else None, for_fill)
-
         try:
+            if staged is not None:
+                self._adopt_updates(staged, staged.widgets)
             yield cleared, writer
             check_cleared_selections(self._stream, cleared)
         except Exception:
@@ -808,7 +822,8 @@ class PdfWrapper:
             str | None: The current document title, or None when no title exists.
         """
 
-        return get_title(self._read())
+        with self._staged_read() as source:
+            return get_title(source._stream)  # noqa: SLF001 # pylint: disable=W0212
 
     @title.setter
     def title(self, value: str | None) -> None:
@@ -829,7 +844,8 @@ class PdfWrapper:
 
         if value is not None:
             self.USER_PARAM_RULES["title"].check(value, "PdfWrapper option 'title'")
-            self._stream = set_title(self._read(), value)
+            with self._restore_on_failure():
+                self._stream = set_title(self._stream, value)
 
     @property
     def schema(self) -> dict:
@@ -985,7 +1001,12 @@ class PdfWrapper:
                 It is also a `ValueError`.
         """
 
-        stream = self._read()
+        with self._staged_read() as source:
+            return source._build_pages()  # noqa: SLF001 # pylint: disable=W0212
+
+    def _build_pages(self) -> Sequence[PdfWrapper]:
+        """Build the page list from the current stream and settings."""
+        stream = self._stream
         registered = frozenset(self._font_resources.values())
         # the full name is found only for an error, so the pages are the same
         splitter = PageSplitter(
@@ -1081,7 +1102,8 @@ class PdfWrapper:
                 does not contain a JavaScript document-open action.
         """
 
-        return get_on_open_javascript(self._read())
+        with self._staged_read() as source:
+            return get_on_open_javascript(source._stream)  # noqa: SLF001 # pylint: disable=W0212
 
     @on_open_javascript.setter
     def on_open_javascript(self, value: str | TextIO) -> None:
@@ -1106,7 +1128,8 @@ class PdfWrapper:
         Script().check(value, subject)
         with translating(InvalidInputError, subject):
             script = fp_or_f_obj_or_f_content_to_content(value)
-        self._stream = set_on_open_javascript(self._read(), script)
+        with self._restore_on_failure():
+            self._stream = set_on_open_javascript(self._stream, script)
 
     def read(self) -> bytes:
         """
@@ -1180,49 +1203,63 @@ class PdfWrapper:
                 _PENDING_WRITE.reset(token)
             yield content
 
-    @contextmanager
-    def _staged_output(self) -> Iterator[bytes]:
-        """
-        Yields final output and commits queued edits only on successful exit.
-
-        Only widgets with hooks participate. The working wrapper shares the
-        stored bytes and read-only settings. It owns the font lookup and the
-        widget copies that receive the fonts and selections read back by
-        `_read`. A rejected batch is discarded on the live widgets as well.
-        """
+    def _stage_updates(
+        self, cleared: list[ClearedSelection] | None = None, for_fill: bool = False
+    ) -> tuple[PdfWrapper | None, PdfWriter | None]:
+        """Apply queued properties to copies, discarding a rejected batch."""
         pending = {
             key: widget
             for key, widget in self.widgets.items()
             if widget.hooks_to_trigger
         }
         if not pending:
-            yield from self._reusable_output()
-            return
+            return None, None
         # pylint: disable=W0212
         staged: PdfWrapper = copy(self)
         staged._available_fonts = self._available_fonts.copy()
         staged.widgets = {key: copy(widget) for key, widget in pending.items()}
         try:
-            scripts = self._read_queued_scripts()
-            for key, index, text in scripts:
-                widget = staged.widgets[key]
-                widget.hooks_to_trigger = list(widget.hooks_to_trigger)
-                hook, _ = widget.hooks_to_trigger[index]
-                widget.hooks_to_trigger[index] = (
-                    cast(ScriptHook, hook),
-                    StringIO(text),
-                )
-            staged._read()
+            staged._install_scripts(self._read_queued_scripts())
+            writer = staged._apply_queued_updates(cleared, for_fill)
         except Exception:
             for widget in pending.values():
                 widget.revert_property_updates()
             raise
+        return staged, writer
 
+    def _adopt_updates(self, staged: PdfWrapper, keys: Collection[str | None]) -> None:
+        """Publish the applied hooks on the original widget objects."""
+        # pylint: disable=W0212
+        if staged._stream is not self._stream:
+            self._stream = staged._stream
+        self._available_fonts = staged._available_fonts
+        self._available_fonts_loaded = staged._available_fonts_loaded
+        for key in keys:
+            self.widgets[key].restore_state(vars(staged.widgets[key]))
+
+    @contextmanager
+    def _staged_output(self) -> Iterator[bytes]:
+        """The staged read commits on success and needs no cleanup on failure."""
+        with self._staged_read() as source:  # pylint: disable=W0135
+            yield from source._reusable_output()  # noqa: SLF001 # pylint: disable=W0212
+
+    @contextmanager
+    def _staged_read(self) -> Iterator[PdfWrapper]:
+        """Adopt queued edits only after the caller finishes reading successfully."""
+        staged, _ = self._stage_updates()
+        if staged is None:
+            yield self
+            return
+
+        # pylint: disable=W0212
+        pending = {key: self.widgets[key] for key in staged.widgets}
         # A read override or the destination can edit the wrapper before
         # write finishes. Never replace those edits with an older revision.
         base = self._stream
         states = {key: widget.save_state() for key, widget in pending.items()}
-        yield from staged._reusable_output()
+        # A subclass can inspect other fields while reading page settings.
+        staged.widgets = {**self.widgets, **staged.widgets}
+        yield staged
 
         if self._stream is not base or any(
             self.widgets.get(key) is not widget or vars(widget) != states[key]
@@ -1230,12 +1267,8 @@ class PdfWrapper:
         ):
             return
 
-        self._stream = staged._stream
-        self._last_output = staged._last_output
-        self._available_fonts = staged._available_fonts
-        self._available_fonts_loaded = staged._available_fonts_loaded
-        for key, widget in pending.items():
-            widget.restore_state(vars(staged.widgets[key]))
+        self._adopt_updates(staged, pending)
+        self._last_output = staged._last_output  # noqa: SLF001
 
     def _output_settings(self) -> tuple:
         """Return the inputs to output processing other than the stored PDF."""
@@ -1757,18 +1790,22 @@ class PdfWrapper:
         """
 
         OneOf(*PDF_VERSIONS).check(version, "change_version argument 'version'")
-        current_stream = self._read()
-        updated_stream = set_version(
-            current_stream, get_version(current_stream), version
-        )
-        if updated_stream != current_stream or get_version(updated_stream) == version:
-            self._stream = updated_stream
-            self._version = version
-            self._baseline_version = (
-                get_required_version(self._egress(updated_stream))
-                if can_need_newer_version(version)
-                else None
+        with self._restore_on_failure():
+            current_stream = self._stream
+            updated_stream = set_version(
+                current_stream, get_version(current_stream), version
             )
+            if (
+                updated_stream != current_stream
+                or get_version(updated_stream) == version
+            ):
+                self._stream = updated_stream
+                self._version = version
+                self._baseline_version = (
+                    get_required_version(self._egress(updated_stream))
+                    if can_need_newer_version(version)
+                    else None
+                )
 
         return self
 
@@ -1803,7 +1840,8 @@ class PdfWrapper:
         subject = "generate_coordinate_grid argument 'margin'"
         Number(exclusive_minimum=0).check(margin, subject)
         check_coordinate_grid(self._stream, margin, subject)
-        self._stream = generate_coordinate_grid(self._read(), color, margin)
+        with self._restore_on_failure():
+            self._stream = generate_coordinate_grid(self._stream, color, margin)
 
         return self
 
@@ -1968,7 +2006,8 @@ class PdfWrapper:
             "an annotation, such as Annotations.TextAnnotation",
             self._page_count,
         )
-        self._stream = create_annotations(self._read(), annotations)
+        with self._restore_on_failure():
+            self._stream = create_annotations(self._stream, annotations)
 
         return self
 
@@ -2448,10 +2487,10 @@ class PdfWrapper:
                     if isinstance(each, RawText):
                         each.check_font(i, font_mapping)
                 watermarks = create_watermarks_and_draw(
-                    self._read(), [each.to_draw for each in elements], font_mapping
+                    self._stream, [each.to_draw for each in elements], font_mapping
                 )
 
-            self._stream = merge_watermarks_with_pdf(self._read(), watermarks)
+            self._stream = merge_watermarks_with_pdf(self._stream, watermarks)
 
         return self
 
@@ -2496,17 +2535,20 @@ class PdfWrapper:
             ttf_file = fp_or_f_obj_or_stream_to_stream(ttf_file)
 
         if validate_font(font_name, ttf_file) if ttf_file is not None else False:
-            self._ensure_available_fonts_loaded()
             new_font_name = self._embedded_fonts.get((font_name, ttf_file))
-            if new_font_name is None:
-                self._stream, new_font_name = register_font_acroform(
-                    self._read(), ttf_file, getattr(self, "need_appearances")
-                )
-                if not getattr(self, "need_appearances"):
-                    self._fonts_without_metrics[new_font_name] = ttf_file
-            self._available_fonts[font_name] = new_font_name
-            self._font_register_events.append((font_name, ttf_file))
-            self._font_resources[(font_name, ttf_file)] = new_font_name
+            # Page and merge copies already own the embedded resource.
+            # Recording its alias must not flush their queued edits.
+            with self._restore_on_failure() if new_font_name is None else nullcontext():
+                self._ensure_available_fonts_loaded()
+                if new_font_name is None:
+                    self._stream, new_font_name = register_font_acroform(
+                        self._stream, ttf_file, getattr(self, "need_appearances")
+                    )
+                    if not getattr(self, "need_appearances"):
+                        self._fonts_without_metrics[new_font_name] = ttf_file
+                self._available_fonts[font_name] = new_font_name
+                self._font_register_events.append((font_name, ttf_file))
+                self._font_resources[(font_name, ttf_file)] = new_font_name
 
         return self
 
