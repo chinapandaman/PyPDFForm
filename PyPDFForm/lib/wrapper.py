@@ -23,7 +23,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from copy import copy, deepcopy
 from dataclasses import asdict
 from functools import cached_property
@@ -82,6 +83,7 @@ from .errors import (
     InvalidOperationNotImplementedError,
     InvalidOperationValueError,
     OutputError,
+    OutputOSError,
     UnsupportedFeatureValueError,
     field_label,
     translating,
@@ -164,6 +166,11 @@ from .widgets import (
 
 if TYPE_CHECKING:
     from .assets.blank import BlankPage
+
+_PENDING_WRITE: ContextVar[tuple[PdfWrapper, ExitStack] | None] = ContextVar(
+    "_PENDING_WRITE", default=None
+)
+
 
 RENAME_ARGUMENT_RULES = {"new_key": FieldName(), "index": Integer(minimum=0)}
 """The rules of `update_widget_key`'s new key and index, which the CLI's rename schema uses."""
@@ -1095,9 +1102,9 @@ class PdfWrapper:
         Reads the PDF document and returns its content as bytes.
 
         This method retrieves the PDF stream and performs several processing steps:
-        1. Triggers widget hooks and updates font mappings (via `_read`). If a
+        1. Stages widget hooks and font changes. If a
            hook raises, all queued widget updates are reverted before the error
-           propagates.
+           propagates. If output fails later, the changes stay queued for retry.
         2. If `need_appearances` is enabled, it handles appearance streams and the
            `/NeedAppearances` flag, which may include removing XFA and explicitly
            generating appearance streams. Fonts registered while it was disabled
@@ -1139,7 +1146,88 @@ class PdfWrapper:
                 also a `ValueError`.
         """
 
-        stream = self._read()
+        pending = _PENDING_WRITE.get()
+        if pending is not None and pending[0] is self:
+            return pending[1].enter_context(self._staged_output())
+        with self._staged_output() as content:
+            return content
+
+    @contextmanager
+    def _read_for_write(self) -> Iterator[bytes]:
+        """
+        Calls the public read method, including any subclass override.
+
+        Keep this wrapper's staged output open until the destination accepts
+        the bytes. Restore the previous context before calling the destination
+        so reads it initiates are independent of this write.
+        """
+        with ExitStack() as stack:
+            token = _PENDING_WRITE.set((self, stack))
+            try:
+                content = self.read()
+            finally:
+                _PENDING_WRITE.reset(token)
+            yield content
+
+    @contextmanager
+    def _staged_output(self) -> Iterator[bytes]:
+        """
+        Yields final output and commits queued edits only on successful exit.
+
+        Only widgets with hooks participate. The working wrapper shares the
+        stored bytes and read-only settings. It owns the font lookup and the
+        widget copies that receive the fonts and selections read back by
+        `_read`. A rejected batch is discarded on the live widgets as well.
+        """
+        pending = {
+            key: widget
+            for key, widget in self.widgets.items()
+            if widget.hooks_to_trigger
+        }
+        if not pending:
+            yield self._output()
+            return
+        # pylint: disable=W0212
+        staged: PdfWrapper = copy(self)
+        staged._available_fonts = self._available_fonts.copy()
+        staged.widgets = {key: copy(widget) for key, widget in pending.items()}
+        try:
+            scripts = self._read_queued_scripts()
+            for key, index, text in scripts:
+                widget = staged.widgets[key]
+                widget.hooks_to_trigger = list(widget.hooks_to_trigger)
+                hook, _ = widget.hooks_to_trigger[index]
+                widget.hooks_to_trigger[index] = (
+                    cast(ScriptHook, hook),
+                    StringIO(text),
+                )
+            staged._read()
+        except Exception:
+            for widget in pending.values():
+                widget.revert_property_updates()
+            raise
+
+        # A read override or the destination can edit the wrapper before
+        # write finishes. Never replace those edits with an older revision.
+        base = self._stream
+        states = {key: widget.save_state() for key, widget in pending.items()}
+        yield staged._output()
+
+        if self._stream is not base or any(
+            self.widgets.get(key) is not widget or vars(widget) != states[key]
+            for key, widget in pending.items()
+        ):
+            return
+
+        self._stream = staged._stream
+        self._available_fonts = staged._available_fonts
+        self._available_fonts_loaded = staged._available_fonts_loaded
+        for key, widget in pending.items():
+            widget.restore_state(vars(staged.widgets[key]))
+
+    def _output(self) -> bytes:
+        """Applies final output processing to the current stored stream."""
+        stream = self._stream
         original = self._original
         unchanged = original is not None and stream is original[0]
         result = self._egress(stream, self._encryption, unchanged)
@@ -1523,11 +1611,13 @@ class PdfWrapper:
 
     def write(self, dest: str | bytes | PathLike | BinaryIO) -> PdfWrapper:
         """
-        Serialize the PDF, then write it to a path or an open binary stream.
+        Call `read()`, then write its result to a path or an open binary stream.
 
         Paths use atomic replacement after a sibling temporary file closes; failures preserve existing bytes.
         Symlinks are followed and permission bits preserved; new files are private (0600 on POSIX).
         Other metadata and hard links are not preserved. Stream write failures can leave partial output.
+        Streams may return None when they do not report a byte count.
+        If output fails after applying the hooks, the edits stay queued for retry.
 
         Args:
             dest (str | bytes | PathLike | BinaryIO): A regular file path or writable binary stream.
@@ -1539,7 +1629,7 @@ class PdfWrapper:
             InvalidInputError: If `dest` is neither a path nor an object with a `write` method. It
                 is also a `TypeError`.
             PyPDFFormError: If a queued change can't be applied, as `read()` describes.
-            OutputError: If the path isn't a regular file, the temporary file was written
+            OutputError: If the path isn't a regular file, the temporary file or stream was written
                 incompletely, or writing raised an `OSError`, such as `PermissionError`. It is also
                 an `OSError`, the one writing raised, which is its cause.
         """
@@ -1552,12 +1642,17 @@ class PdfWrapper:
             )
             raise InvalidInputTypeError(msg)
 
-        content = self.read()
-        with translating(OutputError, "Cannot write the PDF"):
+        with (
+            self._read_for_write() as content,
+            translating(OutputError, "Cannot write the PDF"),
+        ):
             if is_path:
                 write_path(dest, content)
             else:
-                dest.write(content)
+                written = dest.write(content)
+                if written is not None and written != len(content):
+                    message = "The PDF stream write was incomplete."
+                    raise OutputOSError(message)
 
         return self
 

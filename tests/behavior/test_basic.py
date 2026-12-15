@@ -213,9 +213,20 @@ def test_write_failure_preserves_destination(
 
     if operation == "library":
         obj = PdfWrapper(template_stream, generate_appearance_streams=True)
-        obj.widgets["test"].font_size = 14
+        widget = obj.widgets["test"]
+        widget.font_size = 14
+        state = widget.save_state()
+        before = vars(obj)["_stream"]
         with pytest.raises(OSError, match="injected|incomplete"):
             obj.write(destination)
+        assert vars(obj)["_stream"] is before
+        assert obj.widgets["test"] is widget
+        if failure == "hook":
+            assert not widget.hooks_to_trigger
+        else:
+            assert widget.save_state() == state
+            monkeypatch.undo()
+            assert PdfWrapper(obj.read()).widgets["test"].font_size == 14
     else:
         args = [
             "--generate-appearance-streams",
@@ -779,3 +790,99 @@ def test_read_encrypts_dictionary_of_unencrypted_metadata():
     assert b"(Kept)" not in output
     assert get_metadata_entry(output, "/Note") == "Kept"
     assert get_xmp(output, "dc:title") == "Title"
+
+
+def test_write_without_byte_count(template_stream, monkeypatch):
+    form = PdfWrapper(template_stream)
+    output = BytesIO()
+    chunks = []
+    monkeypatch.setattr(output, "write", chunks.append)
+
+    assert form.write(output) is form
+    assert chunks == [form.read()]
+
+
+def test_write_calls_overridden_read(template_stream, monkeypatch):
+    class Stamped(PdfWrapper):
+        def read(self):
+            return super().read() + b"%stamped\n"
+
+    form = Stamped(template_stream)
+    widget = form.widgets["test"]
+    widget.font_size = 17
+    before = vars(form)["_stream"]
+    output = BytesIO()
+    with monkeypatch.context() as patch:
+        patch.setattr(output, "write", lambda data: len(data) - 1)
+        with pytest.raises(OutputError, match="incomplete"):
+            form.write(output)
+
+    assert vars(form)["_stream"] is before
+    assert widget.hooks_to_trigger
+    form.write(output)
+    assert output.getvalue().endswith(b"%stamped\n")
+    assert PdfWrapper(output.getvalue()).widgets["test"].font_size == 17
+    assert not widget.hooks_to_trigger
+
+
+def test_read_override_failure_ends_write_deferral(template_stream):
+    other = PdfWrapper(template_stream)
+    other.widgets["test"].font_size = 12
+
+    class Failing(PdfWrapper):
+        def read(self):
+            super().read()
+            other.read()
+            message = "stamp failed"
+            raise RuntimeError(message)
+
+    form = Failing(template_stream)
+    widget = form.widgets["test"]
+    widget.font_size = 17
+    dest = BytesIO()
+    with pytest.raises(RuntimeError, match="stamp failed"):
+        form.write(dest)
+
+    assert not dest.getvalue()
+    assert not other.widgets["test"].hooks_to_trigger
+    assert widget.hooks_to_trigger
+    assert PdfWrapper(PdfWrapper.read(form)).widgets["test"].font_size == 17
+    assert not widget.hooks_to_trigger
+
+
+@pytest.mark.parametrize("change", ["title", "fill", "font_size", "value"])
+def test_write_keeps_edits_after_overridden_read(template_stream, change):
+    class Edited(PdfWrapper):
+        def read(self):
+            data = super().read()
+            if change == "title":
+                self.title = "revision 2"
+            elif change == "fill":
+                self.fill({"test": "after"})
+            elif change == "font_size":
+                self.widgets["test"].font_size = 20
+            else:
+                self.widgets["test"].value = "pending"
+            return data
+
+    form = Edited(template_stream)
+    form.widgets["test"].font_size = 17
+    dest = BytesIO()
+    form.write(dest)
+
+    written = PdfWrapper(dest.getvalue())
+    assert written.widgets["test"].font_size == 17
+    assert written.data["test"] is None
+    assert written.title != "revision 2"
+
+    if change == "value":
+        assert form.widgets["test"].value == "pending"
+        form.fill({})
+    current = PdfWrapper(PdfWrapper.read(form))
+    if change == "title":
+        assert current.title == form.title == "revision 2"
+    elif change == "font_size":
+        assert current.widgets["test"].font_size == form.widgets["test"].font_size == 20
+    else:
+        expected = "after" if change == "fill" else "pending"
+        assert current.data["test"] == form.data["test"] == expected

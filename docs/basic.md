@@ -260,6 +260,8 @@ This enables accessing fields by their full names. For instance, you can access 
 
         buff.seek(0)
         ```
+
+    When you pass a path, `write()` replaces the file only after the temporary PDF has been written and closed. An open binary stream can return the number of bytes written or `None`. A short count raises `OutputError`. With `None`, PyPDFForm has no count to check and relies on the stream to raise an exception on failure. The stream may already contain part of the PDF, so discard the partial output before [retrying queued changes](style.md).
 === "CLI"
     The CLI is stateless. When a command writes a file, it either updates the input file in place or writes to the location specified by the `--output/-o` option.
 

@@ -14,6 +14,14 @@ That said, your PR should follow these conventions:
 * If your change affects how PDFs are opened, filled, styled, merged, split, or written, or how caching works, [compare its benchmarks](dev_benchmark.md#when-to-compare) with `master` and put the result in the PR description.
 * Update the User Guide when a change affects how users use the Python API or CLI. Keep wording simple and avoid explaining intuitive behavior or internal implementation details. Update affected docstrings in the same style as the rest of the codebase.
 
+## Queued properties and output
+
+The wrapper owns the committed PDF bytes. Its widgets show assigned properties immediately and keep the hooks and previous values until the changes are applied. Separate assignments are independent. Rejecting one leaves earlier assignments queued.
+
+`read()` and `write()` use `_staged_output`. It runs `_read` on a working wrapper with copies of the widgets that have hooks and a separate font lookup. A hook or read-back failure discards the batch on the live widgets. A later failure leaves the batch available for retry. After output succeeds, the wrapper adopts the staged PDF and updates the same widget objects in place if the stored bytes and participating widgets are still unchanged. A subclass or destination can edit the wrapper after reading the bytes. Those edits take precedence over the staged copy. If the edits only added to the queue, the next read applies the whole queue in order. Appearance generation, output encryption and header changes belong only to the returned or written bytes.
+
+For another output destination, use `_read_for_write()` to call the public `read()` method so subclass overrides apply. It keeps the staged output open on an `ExitStack` until the destination accepts the bytes. Keep every fallible step, including checking the write result, inside that block. Let exceptions propagate so the block skips publication. If a step changes additional state, isolate it on the working wrapper and publish it on success. Test failures before and after the hooks, check retained widget references and the stored PDF, then retry and reopen the result.
+
 ## Field graph
 
 `PdfWrapper._field_graph` builds a read-only view of the wrapper's stored PDF on first access. It sees the decrypted PDF after inline fields have been matched to their copies. It leaves queued edits alone. Assigning a stream discards the cached graph. Each wrapper owns its own graph, even when two wrappers opened the same bytes. Inspection builds `PdfWrapper.widgets` from a temporary graph of the bytes being inspected, including when reading back staged edits. It closes the reader after building the widget prototypes. Wrappers copy the prototypes, which the cache can reuse for the same bytes and naming mode. Opening a wrapper leaves `_field_graph` lazy even with caching disabled.
