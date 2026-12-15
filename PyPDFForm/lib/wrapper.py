@@ -1233,8 +1233,8 @@ class PdfWrapper:
 
     @contextmanager
     def _staged_output(self) -> Iterator[bytes]:
-        """Keep the read open through output processing and destination writes."""
-        with self._staged_read() as source:
+        """The staged read commits on success and needs no cleanup on failure."""
+        with self._staged_read() as source:  # pylint: disable=W0135
             yield from source._reusable_output()  # noqa: SLF001 # pylint: disable=W0212
 
     @contextmanager
