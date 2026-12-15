@@ -7,7 +7,15 @@ from unittest.mock import patch
 import pytest
 from pikepdf import Pdf, String
 
-from PyPDFForm import InvalidInputError, OutputError, PdfArray, PdfWrapper
+from PyPDFForm import (
+    Annotations,
+    Fields,
+    InvalidInputError,
+    OutputError,
+    PdfArray,
+    PdfWrapper,
+    RawElements,
+)
 from tests.support.builders import save, without_default_appearance
 from tests.support.checks import field_graph
 
@@ -609,3 +617,153 @@ def test_failed_read_keeps_script_for_retry(template_stream):
     with Pdf.open(BytesIO(form.read())) as pdf:
         field = next(a for a in pdf.pages[0].Annots if str(a.T) == "test")
         assert str(field.AA.Fo.JS) == script.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("failure", "operation"),
+    [
+        ("set_title", lambda pdf: setattr(pdf, "title", "Updated")),
+        (
+            "set_on_open_javascript",
+            lambda pdf: setattr(pdf, "on_open_javascript", "app.alert(1);"),
+        ),
+        ("get_required_version", lambda pdf: pdf.change_version("1.2")),
+        ("generate_coordinate_grid", lambda pdf: pdf.generate_coordinate_grid()),
+        (
+            "create_annotations",
+            lambda pdf: pdf.annotate([Annotations.TextAnnotation(1, 10, 10)]),
+        ),
+        (
+            "merge_watermarks_with_pdf",
+            lambda pdf: pdf.draw([RawElements.RawText("text", 1, 10, 10)]),
+        ),
+        (
+            "build_widgets",
+            lambda pdf: pdf.bulk_create_fields([Fields.TextField("added", 1, 10, 10)]),
+        ),
+        ("build_widgets", lambda pdf: pdf.remove_fields(["test_2"])),
+        ("build_widgets", lambda pdf: pdf.commit_widget_key_updates()),
+        ("fill", lambda pdf: pdf.fill({})),
+    ],
+    ids=[
+        "title",
+        "script",
+        "version",
+        "grid",
+        "annotation",
+        "draw",
+        "create",
+        "remove",
+        "rename",
+        "fill",
+    ],
+)
+def test_mutation_retry(
+    template_stream, failure, operation, assert_widgets_match_output
+):
+    form = PdfWrapper(template_stream)
+    widget = form.widgets["test"]
+    widget.font_size = 17
+    widget.value = "pending"
+    script = StringIO("app.alert('retry');")
+    widget.on_focused_javascript = script
+    form.update_widget_key("test", "renamed")
+    state = widget.save_state()
+    before = vars(form)["_stream"]
+    version = vars(form)["_version"]
+    graph = field_graph(form)
+
+    with (
+        patch(f"PyPDFForm.lib.wrapper.{failure}", side_effect=RuntimeError("injected")),
+        pytest.raises(RuntimeError, match="injected"),
+    ):
+        operation(form)
+
+    assert vars(form)["_stream"] is before
+    assert vars(form)["_version"] == version
+    assert field_graph(form) is graph
+    assert form.widgets["test"] is widget
+    assert widget.save_state() == state
+    assert script.tell() == 0
+
+    operation(form)
+    if "test" in form.widgets:
+        assert form.widgets["test"] is widget
+        form.commit_widget_key_updates()
+    assert not form.widgets["renamed"].hooks_to_trigger
+    form.fill({})
+    assert form.data["renamed"] == "pending"
+    assert form.widgets["renamed"].font_size == 17
+    assert_widgets_match_output(form)
+    with Pdf.open(BytesIO(form.read())) as pdf:
+        field = next(a for a in pdf.pages[0].Annots if str(a.get("/T")) == "renamed")
+        assert str(field.AA.Fo.JS) == script.getvalue()
+
+
+def test_registration_retry(template_stream, sample_font_stream):
+    form = PdfWrapper(template_stream)
+    widget = form.widgets["test"]
+    widget.font_size = 17
+    before = vars(form)["_stream"]
+    state = widget.save_state()
+    with (
+        patch("PyPDFForm.lib.wrapper.register_font_acroform", side_effect=RuntimeError),
+        pytest.raises(RuntimeError),
+    ):
+        form.register_font("custom", sample_font_stream)
+
+    assert vars(form)["_stream"] is before
+    assert form.widgets["test"] is widget
+    assert widget.save_state() == state
+    assert not vars(form)["_available_fonts_loaded"]
+    assert not vars(form)["_available_fonts"]
+    assert not vars(form)["_font_register_events"]
+    assert not vars(form)["_font_resources"]
+    assert not vars(form)["_fonts_without_metrics"]
+    form.register_font("custom", sample_font_stream)
+    widget.font = "custom"
+    reopened = PdfWrapper(form.read()).widgets["test"]
+    assert reopened.font == widget.font
+    assert reopened.font_size == 17
+
+
+def test_failed_font_lookup_discards_batch(template_stream):
+    form = PdfWrapper(template_stream)
+    before = vars(form)["_stream"]
+    widget = form.widgets["test"]
+    original = widget.font, widget.font_size
+    widget.font = "Courier"
+    widget.font_size = 17
+    with (
+        patch(
+            "PyPDFForm.lib.wrapper.get_all_available_fonts", side_effect=RuntimeError
+        ),
+        pytest.raises(RuntimeError),
+    ):
+        form.title = "Updated"
+
+    assert vars(form)["_stream"] is before
+    assert form.widgets["test"] is widget
+    assert (widget.font, widget.font_size) == original
+    assert not widget.hooks_to_trigger
+    assert not vars(form)["_available_fonts_loaded"]
+    form.title = "Updated"
+    assert PdfWrapper(form.read()).title == "Updated"
+
+
+def test_retry_after_consuming_nonseekable_script(template_stream):
+    form = PdfWrapper(template_stream)
+    script = StringIO("app.alert(1);")
+    form.widgets["test"].on_focused_javascript = script
+    with (
+        patch.object(script, "seek", side_effect=OSError),
+        patch("PyPDFForm.lib.wrapper.set_title", side_effect=RuntimeError),
+        pytest.raises(RuntimeError),
+    ):
+        form.title = "Updated"
+
+    script.close()
+    form.title = "Updated"
+    with Pdf.open(BytesIO(form.read())) as pdf:
+        field = next(a for a in pdf.pages[0].Annots if str(a.T) == "test")
+        assert str(field.AA.Fo.JS) == "app.alert(1);"
