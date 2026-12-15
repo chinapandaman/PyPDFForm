@@ -428,7 +428,7 @@ class PdfWrapper:
             PdfWrapper: The new wrapper.
         """
 
-        # user params are based on the first object
+        # Reading the title must apply edits only to the merge copy.
         result = self.__class__(
             # pypdf writes its default header, %PDF-1.3
             set_version(
@@ -438,7 +438,10 @@ class PdfWrapper:
                     [each._recorded_version() for each in inputs]  # noqa: SLF001 # pylint: disable=W0212
                 ),
             ),
-            **{each[0]: getattr(self, each[0], each[1]) for each in self.USER_PARAMS},
+            **{
+                name: getattr(inputs[0], name, default)
+                for name, default in self.USER_PARAMS
+            },
         )
         result._encryption = encryption  # noqa: SLF001 # pylint: disable=W0212
 

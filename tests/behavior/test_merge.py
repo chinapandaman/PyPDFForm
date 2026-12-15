@@ -2,6 +2,7 @@
 
 import os
 from io import BytesIO
+from unittest.mock import patch
 
 import pytest
 from pikepdf import Array, Dictionary, Pdf, Permissions
@@ -400,6 +401,36 @@ def test_merge_keeps_queued_changes(template_stream, fails):
     assert PdfWrapper(pdf.read()).widgets["test"].tooltip == "queued"
     # and reading the input still writes it
     assert PdfWrapper(second.read()).widgets["test"].tooltip == "queued"
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "late_failure"])
+def test_merge_keeps_first_input_option_cancellable(
+    sample_template_with_dropdown, fails
+):
+    first = PdfWrapper(sample_template_with_dropdown, title="First")
+    widget = first.widgets["dropdown_1"]
+    choices = widget.choices
+    widget.value = "added option"
+    state = widget.save_state()
+    before = vars(first)["_stream"]
+    inputs = PdfArray([first, PdfWrapper(sample_template_with_dropdown)])
+
+    if fails:
+        with (
+            patch.object(PdfWrapper, "_set_merged_versions", side_effect=RuntimeError),
+            pytest.raises(RuntimeError),
+        ):
+            inputs.merge()
+    else:
+        merged = PdfWrapper(inputs.merge().pdf.read())
+        assert merged.title == "First"
+        assert "added option" in merged.widgets["dropdown_1"].choices
+
+    assert vars(first)["_stream"] is before
+    assert first.widgets["dropdown_1"] is widget
+    assert widget.save_state() == state
+    widget.value = None
+    assert PdfWrapper(first.read()).widgets["dropdown_1"].choices == choices
 
 
 @pytest.mark.parametrize("earlier", ["key", "root"])

@@ -96,16 +96,20 @@ def test_pages_read_title_of_subclass():
     class CopyTitle(PdfWrapper):
         @property
         def title(self):
-            return f"{super().title} (copy)"
+            return f"{super().title} ({self.widgets['field_2'].value})"
 
         @title.setter
         def title(self, value):
             PdfWrapper.title.__set__(self, value)
 
-    page = CopyTitle(build_numbered_form(2), title="Numbered").pages[0]
+    form = CopyTitle(build_numbered_form(2), title="Numbered")
+    # The title needs an unchanged field alongside the one with queued edits.
+    form.widgets["field_1"].tooltip = "tip"
+    page = form.pages[0]
+    assert page.widgets["field_1"].tooltip == "tip"
 
     # the page gets the title that the subclass reads
-    assert PdfWrapper.title.__get__(page, PdfWrapper) == "Numbered (copy)"
+    assert PdfWrapper.title.__get__(page, PdfWrapper) == "Numbered (value 2)"
 
 
 def test_pages_read_each_index_once():
