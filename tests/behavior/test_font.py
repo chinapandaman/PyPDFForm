@@ -114,6 +114,14 @@ def test_draw_preserves_existing_font_encoding(sample_font_stream):
         assert fonts["/F1-0"].Encoding == Name.WinAnsiEncoding
 
 
+def test_draw_skips_hashing_unrelated_fonts(template_stream, sample_font_stream):
+    # The template uses /F1 for Calibri. ReportLab uses /F1 for Helvetica.
+    form = PdfWrapper(template_stream).register_font("body", sample_font_stream)
+    with patch("PyPDFForm.lib.watermark.get_content_digest") as digest:
+        form.draw([RawElements.RawText("first", 1, 100, 100, font="body")])
+    digest.assert_not_called()
+
+
 def test_draw_reuses_only_matching_subsets(template_stream, sample_font_stream):
     form = PdfWrapper(template_stream).register_font("body", sample_font_stream)
     initial = count_font_files(form.read())

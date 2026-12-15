@@ -20,12 +20,13 @@ from reportlab.pdfgen.canvas import Canvas
 
 from .cache import cached
 from .clone import ClonePlan, SourceCopies
-from .constants import Font, FontDescriptor, Resources
+from .constants import BaseFont, Font, FontDescriptor, Resources
 from .patterns import get_widget_key
 from .utils import (
     append_annotations,
     get_content_digest,
     get_dictionary,
+    get_entry,
     map_page_references,
 )
 
@@ -338,15 +339,24 @@ def _reuse_page_fonts(page: DictionaryObject, watermark: DictionaryObject) -> No
     if not any(FontDescriptor in incoming[name] for name in incoming):
         return
     for name in incoming:
-        # ReportLab can give different glyph subsets the same name.
-        generated = get_content_digest(incoming.raw_get(name))
+        # Avoid hashing an unrelated font file for every page that shares it.
+        base_font = get_entry(incoming[name], BaseFont)
+        generated = None
         candidate = name
         suffix = 0
         while candidate in fonts:
             ref = fonts.raw_get(candidate)
-            if isinstance(ref, IndirectObject) and get_content_digest(ref) == generated:
-                incoming[name] = ref
-                break
+            existing = ref.get_object() if isinstance(ref, IndirectObject) else None
+            if (
+                isinstance(existing, DictionaryObject)
+                and get_entry(existing, BaseFont) == base_font
+            ):
+                # ReportLab can give different glyph subsets the same name.
+                if generated is None:
+                    generated = get_content_digest(incoming.raw_get(name))
+                if get_content_digest(ref) == generated:
+                    incoming[name] = ref
+                    break
             candidate = f"{name}-{suffix}"
             suffix += 1
 
