@@ -38,6 +38,8 @@ In this example, `LiberationSerif-BoldItalic.ttf` is registered as `new_font_nam
 
 Registering the same name and font bytes again reuses the embedded font. This also applies to registrations carried over to extracted pages and merged PDFs. If you register different font bytes under the same name, the latest registration determines which font the name selects.
 
+Repeated calls to `draw()` with a custom font on the same page reuse matching font resources. Drawing characters that require a different subset of the font can add another resource. Fields and their generated appearances share the registered font separately from these drawing subsets.
+
 ???+ info "Thread safety"
     If your application uses multiple threads, run PyPDFForm and ReportLab
     operations one at a time when working with custom fonts.

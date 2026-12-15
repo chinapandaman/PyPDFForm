@@ -34,6 +34,14 @@ After the hooks run, `_reusable_output` checks the wrapper's last unencrypted ou
 
 For another output destination, use `_read_for_write()` to call the public `read()` method so subclass overrides apply. It keeps the staged output open on an `ExitStack` until the destination accepts the bytes. Keep every fallible step, including checking the write result, inside that block. Let exceptions propagate so the block skips publication. If a step changes additional state, isolate it on the working wrapper and publish it on success. Test failures before and after the hooks, check retained widget references and the stored PDF, then retry and reopen the result.
 
+## Custom fonts
+
+The wrapper keeps the registered aliases and TrueType bytes for drawing and replay. The last registration of an alias selects the font. Fields use the PDF's AcroForm resource names. Add metrics to the existing resource so generated appearances can refer to the same font. Reopening the bytes preserves the resources but loses the wrapper's aliases.
+
+Use `temporary_font_registration` in `lib/reportlab_fonts.py` around drawing and the temporary drawings used for font metrics. Keep ReportLab registry access and name lookup in that module. A context owns each entry it inserts, including earlier entries for a repeated alias. On success or failure it removes only entries that still point to its own objects. Keep the temporary names inside the context. Test registry changes with nested contexts, collisions and failures in `tests/behavior/test_font.py`. Callers must [serialize operations with custom fonts](font.md#register-fonts) across threads.
+
+When merging a drawing that embeds a custom font, `_reuse_page_fonts` in `lib/watermark.py` checks the names pypdf will try on that page. Give the incoming font a matching destination reference before calling `merge_page` so pypdf can reuse the name and update the drawing's text operators. Compare the whole generated resource, including glyph widths, the character map and the embedded stream bytes. ReportLab can give different subsets the same name. Keep the full AcroForm font separate from these drawing subsets. When changing the matching rules, check resource counts and extract the text after reopening.
+
 ## Field graph
 
 `PdfWrapper._field_graph` builds a read-only view of the wrapper's stored PDF on first access. It sees the decrypted PDF after inline fields have been matched to their copies. It leaves queued edits alone. Assigning a stream discards the cached graph. Each wrapper owns its own graph, even when two wrappers opened the same bytes. Inspection builds `PdfWrapper.widgets` from a temporary graph of the bytes being inspected, including when reading back staged edits. It closes the reader after building the widget prototypes. Wrappers copy the prototypes, which the cache can reuse for the same bytes and naming mode. Opening a wrapper leaves `_field_graph` lazy even with caching disabled.

@@ -14,14 +14,15 @@ from io import BytesIO
 from typing import Dict, List, Optional
 
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import DictionaryObject
+from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, StreamObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 from .cache import cached
 from .clone import ClonePlan, SourceCopies
+from .constants import Font, FontDescriptor, Resources
 from .patterns import get_widget_key
-from .utils import append_annotations, map_page_references
+from .utils import append_annotations, get_dictionary, map_page_references
 
 
 @cached
@@ -316,6 +317,59 @@ def create_watermarks_and_draw(
     return result
 
 
+def _same_font_data(existing, generated) -> bool:
+    """Compare a page resource against the finite tree of a ReportLab font.
+
+    Object numbers belong to separate PDFs. Compare the full dictionaries,
+    including widths, mappings and encoded stream bytes. A subset name alone
+    can refer to different glyphs on each draw.
+    """
+    if type(existing) is not type(generated):
+        return False
+    if isinstance(generated, StreamObject):
+        # Stream dictionary equality ignores the payload. Avoid decoding input PDFs.
+        return existing == generated and existing._data == generated._data  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 # pylint: disable=W0212
+    if isinstance(generated, DictionaryObject):
+        return existing.keys() == generated.keys() and all(
+            _same_font_data(existing[key], generated[key]) for key in generated
+        )
+    if isinstance(generated, ArrayObject):
+        return len(existing) == len(generated) and all(
+            _same_font_data(left, right)
+            for left, right in zip(existing, generated, strict=True)
+        )
+    return existing == generated
+
+
+def _reuse_page_fonts(page: DictionaryObject, watermark: DictionaryObject) -> None:
+    """Give pypdf the destination reference when merging an identical font.
+
+    merge_page tries the original name, then its numbered alternatives until
+    the first free name. A matching reference makes it reuse that name and
+    rewrite the incoming content without cloning the font again.
+    """
+    resources = get_dictionary(page, Resources)
+    fonts = get_dictionary(resources, Font) if resources is not None else None
+    if not fonts:
+        return
+    incoming = watermark[Resources].get(Font, DictionaryObject()).get_object()
+    # Leave standard-font-only drawings and coordinate grids unchanged.
+    if not any(FontDescriptor in incoming[name] for name in incoming):
+        return
+    for name in incoming:
+        candidate = name
+        suffix = 0
+        while candidate in fonts:
+            ref = fonts.raw_get(candidate)
+            if isinstance(ref, IndirectObject) and _same_font_data(
+                ref.get_object(), incoming[name]
+            ):
+                incoming[name] = ref
+                break
+            candidate = f"{name}-{suffix}"
+            suffix += 1
+
+
 def merge_watermarks_with_pdf(
     pdf: bytes,
     watermarks: List[bytes],
@@ -341,7 +395,9 @@ def merge_watermarks_with_pdf(
         if watermarks[i]:
             watermark = PdfReader(BytesIO(watermarks[i]))
             if watermark.pages:
-                page.merge_page(watermark.pages[0])
+                overlay = watermark.pages[0]
+                _reuse_page_fonts(page, overlay)
+                page.merge_page(overlay)
 
     output.write(result)
     result.seek(0)

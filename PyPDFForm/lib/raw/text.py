@@ -4,12 +4,11 @@ Contains the RawText class, which represents a text element
 that can be drawn directly onto a PDF page without relying on existing form fields.
 """
 
-from reportlab.pdfbase.pdfmetrics import getFont
-
 from ..constants import DEFAULT_FONT, DEFAULT_FONT_COLOR, DEFAULT_FONT_SIZE
 from ..errors import InvalidInputValueError
 from ..middleware.rules import FONT_RULES, Arguments, Integer, Number, String
 from ..middleware.text import Text
+from ..reportlab_fonts import check_font_name
 
 
 class RawText(Arguments):
@@ -103,7 +102,7 @@ class RawText(Arguments):
                 `ValueError`.
         """
         try:
-            getFont(font_mapping.get(self.font, self.font))
+            check_font_name(font_mapping.get(self.font, self.font))
         except KeyError as error:
             msg = (
                 f"{self.describe(index)} argument 'font' must be a registered "
