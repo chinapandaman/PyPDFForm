@@ -55,7 +55,7 @@ Fill, removal and merge discover the graph of the writer they edit. Fill and out
 
 Use one `SourceCopies` and one `ClonePlan` per source and destination pair. Allocate destination pages before cloning references to them. Guard each object through the same plan before copying it so page links, shared resources, annotations and fields agree on their destinations. Keep the original reader unchanged. Use the plan's full source graph for named actions and calculation targets, since the selected annotations alone can omit their fields.
 
-Only a whole-input merge appends catalog roots and calculation order. Pass the original one-based input number to the plan, including empty inputs in the count. For catalog checks pass `None` as the page number. Follow the [preservation matrix](utils.md#what-a-copy-keeps) when adding a structure to any copy path.
+Only a whole-input merge appends catalog roots and calculation order. Pass the original one-based input number to the plan, including empty inputs in the count. Passing `page_number=None` to `ClonePlan.guard` disables pruning of field `/Kids`. Use it only for catalog checks when merging every page of an input. For a partial copy, pass the source page number so the plan prunes excluded children before checking references. Follow the [preservation matrix](utils.md#what-a-copy-keeps) when adding a structure to any copy path.
 
 ### Adding a field type
 

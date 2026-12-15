@@ -927,7 +927,9 @@ class ClonePlan:
         Args:
             root (DictionaryObject): The object to start from.
             path (str): The root's location, for error messages.
-            page_number (int | None): Source page, or None for a merge catalog.
+            page_number (int | None): One-based source page. Passing None
+                disables pruning of field `/Kids`. Use it only for catalog
+                checks when the merge keeps every page of the input.
             skip (Iterable[str]): Keys of the root that are not followed.
 
         Raises:

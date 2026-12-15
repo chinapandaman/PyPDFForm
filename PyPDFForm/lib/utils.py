@@ -559,7 +559,8 @@ def merge_pdfs(pdf_list: list[bytes]) -> bytes:
     translation and no intermediate PDF has to be read back.
 
     Args:
-        pdf_list (list[bytes]): The PDFs in merge order.
+        pdf_list (list[bytes]): The PDFs in merge order. Merge skips empty
+            entries but counts them when reporting input numbers in errors.
 
     Returns:
         bytes: The merged PDF, with the inputs' form fonts, extensions and
