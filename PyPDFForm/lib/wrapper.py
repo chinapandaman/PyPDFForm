@@ -62,6 +62,7 @@ from .cache import CachedOutput, cache
 from .clone import ParentCycleError
 from .constants import (
     CHOICES_HOOK,
+    DEFAULT_APPEARANCE_HOOKS,
     FEATURE_HOOKS,
     FONT_HOOK,
     FULL_NAME_RENAME_MESSAGE,
@@ -88,7 +89,7 @@ from .errors import (
     field_label,
     translating,
 )
-from .field_graph import FieldGraph
+from .field_graph import FieldGraph, field_writer
 from .field_tree import remove_widgets_by_keys
 from .filler import fill
 from .font import (
@@ -102,11 +103,13 @@ from .font import (
 from .form_fonts import PageFonts, load_form
 from .hooks import (
     ClearedSelection,
+    apply_widget_hooks,
     check_cleared_selections,
     trigger_widget_hooks,
 )
 from .merge import rename_collisions
 from .middleware.base import FontChange
+from .middleware.dropdown import Dropdown
 from .middleware.radio import Radio
 from .middleware.rules import (
     BinarySource,
@@ -165,6 +168,8 @@ from .widgets import (
 )
 
 if TYPE_CHECKING:
+    from pypdf import PdfWriter
+
     from .assets.blank import BlankPage
 
 _PENDING_WRITE: ContextVar[tuple[PdfWrapper, ExitStack] | None] = ContextVar(
@@ -717,15 +722,15 @@ class PdfWrapper:
 
     @contextmanager
     def _restore_on_failure(
-        self, defer: bool = False
-    ) -> Iterator[list[ClearedSelection]]:
+        self, defer: bool = False, *, for_fill: bool = False
+    ) -> Iterator[tuple[list[ClearedSelection], PdfWriter | None]]:
         """
         Restores the wrapper's state if the enclosed operation raises.
 
         The wrapper's attributes, including the PDF stream and widgets, and
         each widget's attributes and queued hooks are recorded first. Queued
         widget hooks are then applied, so a hook that fails is reverted and
-        raised by `_read` before the operation starts, and later reads don't
+        raised by `_apply_queued_updates` before the operation starts, and later reads don't
         retry it. With `defer`, a dropdown field whose cleared selection
         still inherits a value doesn't raise there, since the operation can
         give it a value of its own or remove it; it raises after the
@@ -738,9 +743,11 @@ class PdfWrapper:
         Args:
             defer (bool): Whether the operation can give a field a value of
                 its own or remove it. Defaults to False.
+            for_fill (bool): Allow fill to reuse a writer with styles applied.
 
         Yields:
-            list[ClearedSelection]: Each such field, empty without `defer`.
+            tuple[list[ClearedSelection], PdfWriter | None]: The cleared fields
+                and the styled writer when fill batches styles with values.
         """
 
         state = {
@@ -751,10 +758,10 @@ class PdfWrapper:
             (widget, widget.save_state()) for widget in self.widgets.values()
         ]
         cleared: list[ClearedSelection] = []
-        self._read(cleared if defer else None)
+        writer = self._apply_queued_updates(cleared if defer else None, for_fill)
 
         try:
-            yield cleared
+            yield cleared, writer
             check_cleared_selections(self._stream, cleared)
         except Exception:
             self.__dict__.clear()
@@ -1409,18 +1416,24 @@ class PdfWrapper:
         except Exception:  # noqa: BLE001 # pylint: disable=W0718
             return stream
 
-    def _read(self, cleared: list[ClearedSelection] | None = None) -> bytes:
-        """
-        Reads the PDF stream, triggering widget hooks and updating fonts if necessary.
+    def _read(self) -> bytes:
+        """Commit queued properties and return the stored PDF."""
+        self._apply_queued_updates(None, False)
+        return self._stream
 
-        This internal method executes queued widget hooks. A font being changed is
-        passed to its hook with the resource name of the registered font or font
-        of the PDF with its name, and each changed widget's font is then read back
-        from the changed PDF, as reopening it reads it. So is the selection of
-        each dropdown whose choices were replaced, as `_commit_read_back`
-        describes. The changed PDF and what is read back are committed
-        together, which updates the wrapper's stored stream and clears each
-        widget's hook queue. If a hook or reading back raises, every widget's
+    def _apply_queued_updates(
+        self, cleared: list[ClearedSelection] | None, for_fill: bool
+    ) -> PdfWriter | None:
+        """
+        Applies queued widget hooks and returns the styled writer for a batched fill.
+
+        Font hooks receive the resource name of the registered or existing
+        font. After the hooks run, `_read_back` reads each changed font and
+        the selection of each dropdown whose choices were replaced.
+        After read-back the hook queues are cleared. A fill can
+        take ownership of the styled writer and store the bytes after it
+        applies the values. Otherwise the wrapper stores the changed bytes
+        here. If a hook or reading back raises, every widget's
         queued hooks are discarded and their properties are restored to their
         committed values, so the stream and widgets are unchanged and later
         reads do not retry the failed updates.
@@ -1429,10 +1442,11 @@ class PdfWrapper:
             cleared (list[ClearedSelection] | None): Where to collect the
                 dropdown fields whose cleared selection still inherits a value,
                 instead of raising, as `trigger_widget_hooks` describes.
-                Defaults to None.
+            for_fill (bool): Keep default appearance edits on the fill writer.
+                The enclosing operation restores the widgets if filling fails.
 
         Returns:
-            bytes: The raw PDF stream.
+            PdfWriter | None: The styled writer when serialization is deferred.
 
         Raises:
             Exception: Any error raised while applying a hook or reading
@@ -1443,6 +1457,7 @@ class PdfWrapper:
             widget for widget in self.widgets.values() if widget.hooks_to_trigger
         ]
 
+        writer = None
         if widgets_with_hooks:
             font_widgets = self._queue_font_changes(widgets_with_hooks)
             chosen = {
@@ -1460,13 +1475,29 @@ class PdfWrapper:
             # the changed PDF and what is read back from it are committed
             # only when both succeed
             try:
-                stream = trigger_widget_hooks(
-                    self._stream,
-                    self.widgets,
-                    getattr(self, "use_full_widget_name"),
-                    self._generates_appearances,
-                    cleared,
-                )
+                full_names = getattr(self, "use_full_widget_name")
+                if for_fill and all(
+                    hook in DEFAULT_APPEARANCE_HOOKS
+                    for widget in widgets_with_hooks
+                    for hook, _ in widget.hooks_to_trigger
+                ):
+                    writer = field_writer(self._stream)
+                    apply_widget_hooks(
+                        writer,
+                        self.widgets,
+                        full_names,
+                        self._generates_appearances,
+                        cleared,
+                    )
+                    stream = writer
+                else:
+                    stream = trigger_widget_hooks(
+                        self._stream,
+                        self.widgets,
+                        full_names,
+                        self._generates_appearances,
+                        cleared,
+                    )
                 # after the hooks, which reject a font that isn't a PDF name
                 self._check_font_changes(font_widgets)
                 read_back = self._read_back(stream, font_widgets, chosen)
@@ -1475,14 +1506,15 @@ class PdfWrapper:
                     widget.revert_property_updates()
                 raise
 
-            self._stream = stream
+            if isinstance(stream, bytes):
+                self._stream = stream
             for widget in self.widgets.values():
                 self._commit_read_back(
                     widget, read_back.get(id(widget), {}), id(widget) in unselected
                 )
                 widget.clear_property_updates()
 
-        return self._stream
+        return writer
 
     def _queue_font_changes(self, widgets: list) -> dict:
         """
@@ -1590,9 +1622,11 @@ class PdfWrapper:
             return available_fonts[name]
         return None
 
-    def _read_back(self, stream: bytes, font_widgets: dict, chosen: dict) -> dict:
+    def _read_back(
+        self, stream: bytes | PdfWriter, font_widgets: dict, chosen: dict
+    ) -> dict:
         """
-        Reads fonts and selections of widgets back from a changed PDF, as reopening it does.
+        Reads fonts and selections from the working writer or the changed PDF bytes.
 
         Each annotation's font hook decides by its own `/DA`, so the widgets of
         a field can get different fonts, and the key gives access to the last.
@@ -1600,7 +1634,7 @@ class PdfWrapper:
         same way.
 
         Args:
-            stream (bytes): The PDF with the changes applied.
+            stream (bytes | PdfWriter): The PDF with the changes applied.
             font_widgets (dict): The widgets whose font was changed, by `id`.
             chosen (dict): The dropdowns whose choices were replaced, by `id`.
 
@@ -1856,7 +1890,16 @@ class PdfWrapper:
             if key not in data:
                 widget.validate_current_value()
 
-        with self._restore_on_failure(defer=True) as cleared:
+        # A dropdown string can queue new choices when the prepared value
+        # is applied. Those hooks need their own read before filling.
+        batch_styles = not any(
+            isinstance(value, str) and isinstance(self.widgets.get(key), Dropdown)
+            for key, value in data.items()
+        )
+        with self._restore_on_failure(defer=True, for_fill=batch_styles) as (
+            cleared,
+            writer,
+        ):
             for apply in pending:
                 apply()
 
@@ -1864,7 +1907,7 @@ class PdfWrapper:
             # widget has was assigned since and is written
             replaced = {each.key for each in cleared if each.read}
             filled_stream, image_drawn_stream = fill(
-                self._read(),
+                self._read() if writer is None else writer,
                 self.widgets,
                 generate_appearance_streams=self._generates_appearances,
                 use_full_widget_name=getattr(self, "use_full_widget_name"),

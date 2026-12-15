@@ -239,6 +239,23 @@ def trigger_widget_hooks(
         bytes: The modified PDF data as bytes, with the widget hooks applied.
     """
     output = PdfWriter(BytesIO(pdf))
+    apply_widget_hooks(
+        output, widgets, use_full_widget_name, generate_appearance_streams, cleared
+    )
+    with BytesIO() as f:
+        output.write(f)
+        f.seek(0)
+        return f.read()
+
+
+def apply_widget_hooks(
+    output: PdfWriter,
+    widgets: Mapping[str | None, WIDGET_TYPES],
+    use_full_widget_name: bool,
+    generate_appearance_streams: bool,
+    cleared: Optional[list[ClearedSelection]],
+) -> None:
+    """Apply the queued hooks to a working writer without serializing it."""
     acroform = get_dictionary(output.root_object, AcroForm) or DictionaryObject()
 
     targets: list[_HookTarget] = []
@@ -293,11 +310,6 @@ def trigger_widget_hooks(
             )
         if changed:
             remove_appearance(annot)
-
-    with BytesIO() as f:
-        output.write(f)
-        f.seek(0)
-        return f.read()
 
 
 def _read_selections(targets: list[_HookTarget]) -> dict[int, _Selection]:

@@ -202,18 +202,18 @@ def set_on_open_javascript(pdf: bytes, script: str) -> bytes:
 
 
 def build_widgets(
-    pdf_stream: bytes,
+    pdf_stream: bytes | PdfWriter,
     use_full_widget_name: bool,
 ) -> Dict[str | None, WIDGET_TYPES]:
     """
     Builds an independent dictionary of widgets from a PDF stream.
 
-    Widget prototypes can be reused while caching is enabled. Each call
+    Widget prototypes can be reused while caching is enabled. Each call on bytes
     returns a deep copy so callers can change widget attributes without
     changing the prototypes or widgets returned by other calls.
 
     Args:
-        pdf_stream (bytes): The PDF stream to parse.
+        pdf_stream (bytes | PdfWriter): Stored bytes or an uncached working writer.
         use_full_widget_name (bool): Whether to use the full widget name
             (including parent names) as the widget key.
 
@@ -221,6 +221,12 @@ def build_widgets(
         Dict[str | None, WIDGET_TYPES]: A dictionary of widgets, where keys are widget
             keys and values are widget objects.
     """
+    if isinstance(pdf_stream, PdfWriter):
+        widgets, _ = _inspect_widgets(
+            FieldGraph.discover(pdf_stream), use_full_widget_name
+        )
+        return widgets
+
     widgets, _ = _build_widget_cache(pdf_stream, use_full_widget_name)
     return deepcopy(widgets)
 

@@ -222,7 +222,7 @@ def handle_image_drawing(
 
 
 def fill(
-    template: bytes,
+    template: bytes | PdfWriter,
     widgets: Dict[str | None, WIDGET_TYPES],
     generate_appearance_streams: bool,
     use_full_widget_name: bool,
@@ -256,7 +256,7 @@ def fill(
     their existing references.
 
     Args:
-        template (bytes): The PDF template as bytes.
+        template (bytes | PdfWriter): The template or a writer with styles applied.
         widgets (Dict[str | None, WIDGET_TYPES]): A dictionary of widgets to fill, where the keys are the
                                             widget names and the values are the widget objects.
         generate_appearance_streams (bool): If True, keeps the appearances of
@@ -276,7 +276,7 @@ def fill(
         UnsupportedFeatureError: If the radio option to select has no on
             state. The error names the field and is also a `ValueError`.
     """
-    out = field_writer(template)
+    out = field_writer(template) if isinstance(template, bytes) else template
     write_values = {
         key: key in supplied or not is_unchanged(widget)
         for key, widget in widgets.items()
