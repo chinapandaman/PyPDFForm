@@ -10,6 +10,7 @@ leaves the old result eligible for eviction but can't return it for new data.
 
 from collections import OrderedDict
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import wraps
 from gc import get_referents
 from io import BytesIO
@@ -17,6 +18,7 @@ from sys import getsizeof
 from threading import RLock
 from types import FunctionType, ModuleType
 from typing import Any, ParamSpec, TypeVar
+from weakref import WeakSet
 
 from PIL import Image
 
@@ -54,6 +56,14 @@ def _entry_size(*objects: Any) -> int:
     return size
 
 
+@dataclass(eq=False)
+class CachedOutput:
+    """One wrapper owns these bytes. Clearing caches releases them."""
+
+    settings: tuple
+    content: bytes | None
+
+
 class _Cache:
     """Keep recent results in order of use, with a shared byte limit."""
 
@@ -63,6 +73,7 @@ class _Cache:
         self.enabled = True
         self.generation = 0
         self.entries: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
+        self.outputs: WeakSet[CachedOutput] = WeakSet()
         self.size = 0
 
     def set_enabled(self, enabled: bool) -> None:
@@ -77,7 +88,26 @@ class _Cache:
         with self.lock:
             self.generation += 1
             self.entries.clear()
+            for output in self.outputs:
+                output.content = None
+            self.outputs.clear()
             self.size = 0
+
+    def output_generation(self) -> int | None:
+        """Identify reads that start with caching enabled."""
+        with self.lock:
+            return self.generation if self.enabled else None
+
+    def remember_output(
+        self, generation: int | None, settings: tuple, content: bytes
+    ) -> CachedOutput | None:
+        """Track a wrapper's output weakly unless a clear interrupted the read."""
+        with self.lock:
+            if generation != self.generation:
+                return None
+            output = CachedOutput(settings, content)
+            self.outputs.add(output)
+            return output
 
     def get(self, key: tuple, build: Callable[[], _T]) -> _T:
         """Build outside the lock. A clear during the build wins."""

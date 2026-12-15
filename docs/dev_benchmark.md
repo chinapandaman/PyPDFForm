@@ -276,6 +276,8 @@ The byte columns count byte strings and open buffers once per row, assigning sha
 | `rotate_image` | Image and rotation | Encoded image | 1,474 | 1,436 |
 | `_get_image_reader` | Image | Reader, input buffer, pixels and any alpha channel | 1,436 | 11,362 |
 
+Each live wrapper can hold one additional unencrypted output outside the shared budget. The process tracks these results by weak reference so that clearing or disabling caches can release them without keeping any wrapper or output alive. The inventory above measures shared data after dropping the wrappers.
+
 Use `cached` in `lib/cache.py` only for results whose data won't grow after insertion. The cache charges the estimated size of each key and result together. It counts Python objects reachable through the garbage collector once per entry, including nested containers, and allows for in-memory streams and four bytes per Pillow pixel. An object shared by entries is charged in each. Python object sizes vary by interpreter. The estimate excludes shared code, cache bookkeeping and other allocations by native libraries. It doesn't bound process memory.
 
 Each function can keep eight results. For page extraction the limit applies to groups keyed by source PDF and registered resource names. The cache charges the source once per group and adds each page's index and bytes when built. If another page would put the group over budget, it keeps the pages it has and skips caching that page. The page list owns its splitter and built wrappers. A wrapper owns its widget copies, font registrations and current PDF. The default field flags and error class caches only hold code and configuration. None of those are part of the shared data budget.
@@ -310,7 +312,7 @@ For a 12-page form with a 4 MiB `/Payload` added as above with seed 0, fill `pag
 
 ### Repeated reads of a large form
 
-A fixed budget limits data kept between operations. It can increase both time and peak memory during repeated reads of a live wrapper. An appearance entry needs room for the input and the generated PDF together. Two distinct PDFs of about 16 MiB each can already exceed the budget. A result that shares the input bytes can fit at larger input sizes.
+These measurements predate reuse of the last unencrypted output on each wrapper. A fixed budget limits data kept between operations. It can increase both time and peak memory during repeated reads of a live wrapper. An appearance entry needs room for the input and the generated PDF together. Two distinct PDFs of about 16 MiB each can already exceed the budget. A result that shares the input bytes can fit at larger input sizes.
 
 For each row, start a fresh process, add a `/Payload` to `sample_template.pdf` as above with seed 0, and open the saved bytes with `need_appearances=True` and `generate_appearance_streams=True`. Fill `test` with `filled` once. Time four calls to `read()` on that wrapper, dropping each output before the next call. Peak memory includes setup. Each row is one run, so the timings are approximate.
 

@@ -58,7 +58,7 @@ from .adapter import (
     set_position,
 )
 from .annotations import AnnotationTypes
-from .cache import cache
+from .cache import CachedOutput, cache
 from .clone import ParentCycleError
 from .constants import (
     CHOICES_HOOK,
@@ -220,6 +220,8 @@ class PdfWrapper:
 
     """
 
+    _last_output: CachedOutput | None = None
+
     USER_PARAMS = [
         ("use_full_widget_name", False),
         ("need_appearances", False),
@@ -331,7 +333,7 @@ class PdfWrapper:
         A user parameter other than `title`, such as `need_appearances`, is
         checked by its rule in `USER_PARAM_RULES`, and `title` by its setter.
 
-        Assigning `_stream` discards the cached field graph.
+        Assigning `_stream` discards the cached field graph and output.
         When a new PDF stream replaces the one the template loaded, the
         template's original bytes are let go. `read()` only returns them
         while the stream is the loaded one, so they would never be used
@@ -355,6 +357,7 @@ class PdfWrapper:
 
         if name == "_stream":
             self.__dict__.pop("_field_graph", None)
+            self.__dict__.pop("_last_output", None)
 
         original = self.__dict__.get("_original")
         if name == "_stream" and original is not None and value is not original[0]:
@@ -369,12 +372,13 @@ class PdfWrapper:
 
         Returns:
             dict | tuple[dict, dict]: The instance attributes without the
-                cached graph, paired with any subclass slot values.
+                cached graph or output, paired with any subclass slot values.
         """
         state = super().__getstate__()
         # Python stores a subclass's slots separately from its instance dictionary.
         attributes = dict(vars(self))
         attributes.pop("_field_graph", None)
+        attributes.pop("_last_output", None)
         return (attributes, state[1]) if isinstance(state, tuple) else attributes
 
     @cached_property
@@ -1185,7 +1189,7 @@ class PdfWrapper:
             if widget.hooks_to_trigger
         }
         if not pending:
-            yield self._output()
+            yield from self._reusable_output()
             return
         # pylint: disable=W0212
         staged: PdfWrapper = copy(self)
@@ -1211,7 +1215,7 @@ class PdfWrapper:
         # write finishes. Never replace those edits with an older revision.
         base = self._stream
         states = {key: widget.save_state() for key, widget in pending.items()}
-        yield staged._output()
+        yield from staged._reusable_output()
 
         if self._stream is not base or any(
             self.widgets.get(key) is not widget or vars(widget) != states[key]
@@ -1220,10 +1224,48 @@ class PdfWrapper:
             return
 
         self._stream = staged._stream
+        self._last_output = staged._last_output
         self._available_fonts = staged._available_fonts
         self._available_fonts_loaded = staged._available_fonts_loaded
         for key, widget in pending.items():
             widget.restore_state(vars(staged.widgets[key]))
+
+    def _output_settings(self) -> tuple:
+        """Return the inputs to output processing other than the stored PDF."""
+        return (
+            self._version,
+            self._baseline_version,
+            getattr(self, "need_appearances"),
+            getattr(self, "generate_appearance_streams"),
+            tuple(self._fonts_without_metrics.items()),
+        )
+
+    def _reusable_output(self) -> Iterator[bytes]:
+        """
+        Reuse this wrapper's last unencrypted output for the current stream.
+
+        Assigning the stream drops the result. Check the settings separately
+        since they can change without replacing the stream. A destination
+        can edit the wrapper or clear caches before accepting the bytes.
+        """
+        if self._encryption is not None:
+            yield self._output()
+            return
+
+        stream = self._stream
+        settings = self._output_settings()
+        generation = cache.output_generation()
+        previous = self._last_output
+        if previous is not None and previous.settings == settings:
+            content = previous.content
+            if content is not None:
+                yield content
+                return
+
+        content = self._output()
+        yield content
+        if self._stream is stream and self._output_settings() == settings:
+            self._last_output = cache.remember_output(generation, settings, content)
 
     def _output(self) -> bytes:
         """Applies final output processing to the current stored stream."""
