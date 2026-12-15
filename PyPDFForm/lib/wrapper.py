@@ -2503,7 +2503,8 @@ class PdfWrapper:
         Registers a custom font for use in the PDF.
 
         Valid TrueType font data is embedded into the PDF's AcroForm resources and
-        recorded under the user-provided `font_name`. The original registration input
+        recorded under the user-provided `font_name`. Registering the same name
+        and font bytes again reuses the embedded resource. The registration input
         is kept so the font can be used for drawing and registered again on wrappers
         created from this one, such as pages and merged PDFs, which use the font they
         already have rather than embedding it again. A font registered while
@@ -2535,11 +2536,13 @@ class PdfWrapper:
             ttf_file = fp_or_f_obj_or_stream_to_stream(ttf_file)
 
         if validate_font(font_name, ttf_file) if ttf_file is not None else False:
-            new_font_name = self._embedded_fonts.get((font_name, ttf_file))
+            registration = (font_name, ttf_file)
+            replay_name = self._embedded_fonts.get(registration)
             # Page and merge copies already own the embedded resource.
             # Recording its alias must not flush their queued edits.
-            with self._restore_on_failure() if new_font_name is None else nullcontext():
+            with self._restore_on_failure() if replay_name is None else nullcontext():
                 self._ensure_available_fonts_loaded()
+                new_font_name = replay_name or self._font_resources.get(registration)
                 if new_font_name is None:
                     self._stream, new_font_name = register_font_acroform(
                         self._stream, ttf_file, getattr(self, "need_appearances")
@@ -2547,8 +2550,8 @@ class PdfWrapper:
                     if not getattr(self, "need_appearances"):
                         self._fonts_without_metrics[new_font_name] = ttf_file
                 self._available_fonts[font_name] = new_font_name
-                self._font_register_events.append((font_name, ttf_file))
-                self._font_resources[(font_name, ttf_file)] = new_font_name
+                self._font_register_events.append(registration)
+                self._font_resources[registration] = new_font_name
 
         return self
 

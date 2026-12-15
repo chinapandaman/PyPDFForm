@@ -144,10 +144,10 @@ def test_merge_keep_registered_fonts(font_form, font_samples):
     merged.widgets[key].font = "other"
     assert get_used_fonts(merged.read())[2] == "Regular"
 
-    # a font registered later is added
+    before = merged.read()
     merged.register_font("same", get_path("Bold"))
-    before = len(get_font_resources(PdfArray([first, source]).merge().pdf.read()))
-    assert len(get_font_resources(merged.read())) == before + 1
+    assert get_font_resources(merged.read()) == get_font_resources(before)
+    assert count_font_files(merged.read()) == count_font_files(before)
 
 
 def test_merge_add_font_metrics(font_form):
