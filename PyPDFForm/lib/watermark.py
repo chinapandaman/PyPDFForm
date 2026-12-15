@@ -14,7 +14,7 @@ from io import BytesIO
 from typing import Dict, List, Optional
 
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, StreamObject
+from pypdf.generic import DictionaryObject, IndirectObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
@@ -22,7 +22,12 @@ from .cache import cached
 from .clone import ClonePlan, SourceCopies
 from .constants import Font, FontDescriptor, Resources
 from .patterns import get_widget_key
-from .utils import append_annotations, get_dictionary, map_page_references
+from .utils import (
+    append_annotations,
+    get_content_digest,
+    get_dictionary,
+    map_page_references,
+)
 
 
 @cached
@@ -317,30 +322,6 @@ def create_watermarks_and_draw(
     return result
 
 
-def _same_font_data(existing, generated) -> bool:
-    """Compare a page resource against the finite tree of a ReportLab font.
-
-    Object numbers belong to separate PDFs. Compare the full dictionaries,
-    including widths, mappings and encoded stream bytes. A subset name alone
-    can refer to different glyphs on each draw.
-    """
-    if type(existing) is not type(generated):
-        return False
-    if isinstance(generated, StreamObject):
-        # Stream dictionary equality ignores the payload. Avoid decoding input PDFs.
-        return existing == generated and existing._data == generated._data  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 # pylint: disable=W0212
-    if isinstance(generated, DictionaryObject):
-        return existing.keys() == generated.keys() and all(
-            _same_font_data(existing[key], generated[key]) for key in generated
-        )
-    if isinstance(generated, ArrayObject):
-        return len(existing) == len(generated) and all(
-            _same_font_data(left, right)
-            for left, right in zip(existing, generated, strict=True)
-        )
-    return existing == generated
-
-
 def _reuse_page_fonts(page: DictionaryObject, watermark: DictionaryObject) -> None:
     """Give pypdf the destination reference when merging an identical font.
 
@@ -357,13 +338,13 @@ def _reuse_page_fonts(page: DictionaryObject, watermark: DictionaryObject) -> No
     if not any(FontDescriptor in incoming[name] for name in incoming):
         return
     for name in incoming:
+        # ReportLab can give different glyph subsets the same name.
+        generated = get_content_digest(incoming.raw_get(name))
         candidate = name
         suffix = 0
         while candidate in fonts:
             ref = fonts.raw_get(candidate)
-            if isinstance(ref, IndirectObject) and _same_font_data(
-                ref.get_object(), incoming[name]
-            ):
+            if isinstance(ref, IndirectObject) and get_content_digest(ref) == generated:
                 incoming[name] = ref
                 break
             candidate = f"{name}-{suffix}"
