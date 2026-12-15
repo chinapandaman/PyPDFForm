@@ -4,7 +4,6 @@ This module provides a collection of utility functions used throughout the PyPDF
 
 It includes functions for:
 - Reading array and dictionary entries, treating null entries as absent.
-- Removing all widgets (form fields) from a PDF.
 - Splitting PDFs into single-page streams without content from other pages, from one read of them.
 - Merging PDF byte streams while preserving page annotations and form fonts.
 - Cloning page annotations with `ClonePlan`, so page references point at the destination pages.
@@ -166,32 +165,6 @@ def has_name(obj: DictionaryObject) -> bool:
     return get_entry(obj, T) is not None
 
 
-def remove_all_widgets(pdf: bytes) -> bytes:
-    """
-    Removes all widgets (form fields) from a PDF.
-
-    This function takes a PDF as a bytes stream, removes all of its interactive
-    form field annotations from each page, and returns the modified PDF as a
-    bytes stream. This is useful for creating a non-interactive version of a PDF
-    form or for temporarily stripping widgets before copying them back.
-
-    Args:
-        pdf (bytes): The PDF as a bytes stream.
-
-    Returns:
-        bytes: The PDF with all widgets removed, as a bytes stream.
-    """
-    result_stream = BytesIO()
-    writer = PdfWriter(BytesIO(pdf))
-    for page in writer.pages:
-        if page.annotations:
-            page.annotations.clear()
-
-    writer.write(result_stream)
-    result_stream.seek(0)
-    return result_stream.read()
-
-
 def map_page_references(
     source_pages: Sequence[PageObject],
     writer_pages: Sequence[PageObject],
@@ -219,41 +192,10 @@ def map_page_references(
     }
 
 
-def clone_page_annotations(
-    source: SourceCopies,
-    writer: PdfWriter,
-    page_references: Dict[int, IndirectObject],
-    select: Optional[Callable[[DictionaryObject], bool]] = None,
-) -> List[List[Any]]:
-    """
-    Clones the annotations of selected source pages into a writer.
-
-    Only content of the selected pages is cloned. References to a selected page,
-    including each annotation's `/P`, are pointed at its writer page. Fields
-    shared with excluded pages keep only their cloned widgets. Links whose
-    explicit destination is an excluded page are not cloned, and GoTo actions
-    with such a destination are removed. Other references to excluded content
-    raise `ValueError`. Only the working copies of `source` change, not its
-    reader.
-
-    Args:
-        source (SourceCopies): The working copies of the source PDF, for this
-            writer.
-        writer (PdfWriter): The writer to clone the annotations into.
-        page_references (Dict[int, IndirectObject]): Writer page references
-            keyed by the object numbers of their source pages. Annotations of
-            other pages are not cloned.
-        select (Optional[Callable[[DictionaryObject], bool]]): Decides which
-            annotations of selected pages are cloned. Defaults to all.
-
-    Returns:
-        List[List[Any]]: The cloned annotations, one list per source page.
-
-    Raises:
-        ValueError: If a cloned annotation refers to excluded content, or a
-            field to prune has a `/Parent` cycle before an entry it inherits.
-    """
-    return ClonePlan(source, writer, page_references, select).clone_annotations()
+def append_annotations(plan: ClonePlan, pages: Sequence[PageObject]) -> None:
+    """Append each source page's selected annotations to its destination."""
+    for page, annotations in zip(pages, plan.clone_annotations(), strict=True):
+        page[NameObject(Annots)] = ArrayObject([*get_array(page, Annots), *annotations])
 
 
 def get_page_count(pdf: bytes) -> int:
@@ -350,52 +292,19 @@ class PageSplitter:
                 del page[key]
 
         output_page = writer.add_page(page)
+        _guard_extensions(source, plan, index + 1)
         _copy_extensions([source], writer)
         annotations = plan.clone_annotations()[index]
         if annotations:
             output_page[NameObject(Annots)] = ArrayObject(annotations)
         if self._page_fonts is not None:
             names = self._page_fonts.keep(self.reader, writer)
-            for name, font in get_form_fonts(source).items():
-                if name in names:
-                    path = f"{AcroForm}{DR}{Font}{name}"
-                    plan.guard(
-                        cast(DictionaryObject, font.get_object()), path, index + 1
-                    )
+            _guard_fonts(source, plan, index + 1, names)
             _copy_form_fonts([source], writer, names)
 
         with BytesIO() as f:
             writer.write(f)
             return f.getvalue()
-
-
-def generic_merge(items: list, merger: Callable[[Any, Any], Any]) -> Any:
-    """
-    Merges a list of items using a pairwise merging strategy.
-
-    This function takes a list of items and a merger function. It merges the items
-    in pairs until only a single merged item remains. This is efficient for
-    combining multiple items. Callers must provide at least two items because the
-    final step always merges the remaining two entries.
-
-    Args:
-        items (list): The list of items to merge.
-        merger (Callable[[Any, Any], Any]): A function that takes two items and returns their merged result.
-
-    Returns:
-        Any: The final merged item.
-    """
-    curr_list = items[:]
-    while len(curr_list) > 2:
-        groups = [curr_list[i : i + 2] for i in range(0, len(curr_list), 2)]
-        curr_list = []
-        for each in groups:
-            if len(each) == 2:
-                curr_list.append(merger(each[0], each[1]))
-            else:
-                curr_list += each
-
-    return merger(curr_list[0], curr_list[1])
 
 
 def get_form_font_dictionary(
@@ -492,6 +401,28 @@ def get_content_digest(obj: PdfObject) -> bytes:
         pending.extend(reversed(children))
 
     return digest.digest()
+
+
+def _guard_fonts(
+    source: SourceCopies,
+    plan: ClonePlan,
+    page_number: int | None,
+    names: Optional[Container[str]] = None,
+) -> None:
+    """Check references in the form fonts selected for extraction or merge."""
+    for name, font in get_form_fonts(source).items():
+        if names is None or name in names:
+            path = f"{AcroForm}{DR}{Font}{name}"
+            plan.guard(cast(DictionaryObject, font.get_object()), path, page_number)
+
+
+def _guard_extensions(
+    source: SourceCopies, plan: ClonePlan, page_number: int | None
+) -> None:
+    """Apply the page mapping to references in developer extensions."""
+    extensions = get_dictionary(source.root_object, Extensions)
+    if extensions is not None:
+        plan.guard(extensions, Extensions, page_number)
 
 
 def _copy_form_fonts(
@@ -622,86 +553,71 @@ def merge_pdfs(pdf_list: list[bytes]) -> bytes:
     """
     Merges a list of PDF byte streams into a single PDF byte stream.
 
-    This function uses a pairwise merging strategy (similar to a merge sort's merge phase)
-    to combine multiple PDF files efficiently. Instead of iteratively merging the result
-    with the next PDF (O(n^2) complexity where n is the number of pages), this approach
-    merges all available PDFs in pairs in a single pass. This process repeats until
-    only a single merged PDF remains, offering better performance for large lists of
-    PDFs.
-
-    The list must contain at least two PDF byte streams.
+    Each input has one plan for its pages, annotations, fields and calculation
+    order. Allocate that input's pages first so forward links have destinations.
+    Copy all inputs into the same writer so shared objects need only one
+    translation and no intermediate PDF has to be read back.
 
     Args:
-        pdf_list (list[bytes]): A list of PDF files as byte streams to be merged.
+        pdf_list (list[bytes]): The PDFs in merge order. Merge skips empty
+            entries but counts them when reporting input numbers in errors.
 
     Returns:
-        bytes: The merged PDF file as a single byte stream.
-    """
-    return generic_merge(pdf_list, merge_two_pdfs)
+        bytes: The merged PDF, with the inputs' form fonts, extensions and
+            newest catalog version.
 
-
-def merge_two_pdfs(pdf: bytes, other: bytes) -> bytes:
-    """
-    Merges two PDF files into a single PDF file.
-
-    This function takes two PDF files as byte streams, merges them, and returns the result as a single PDF byte stream.
-    It handles the merging of pages from both PDFs and also attempts to preserve form field widgets from both input PDFs
-    in the final merged PDF. The annotations are cloned with `clone_page_annotations`, so their page
-    references point at the merged pages, and added to the output pages. The font resources of both
-    AcroForms are kept, as `_copy_form_fonts` describes, and so are the developer extensions of both
-    catalogs, as `_copy_extensions` describes. The newer catalog `/Version` of the two is kept too.
-
-    Args:
-        pdf (bytes): The first PDF file as a byte stream.
-        other (bytes): The second PDF file as a byte stream.
-
-    Returns:
-        bytes: The merged PDF file as a byte stream.
+    Raises:
+        UnsupportedFeatureError: If a field list or calculation order has
+            invalid types, or copied content refers to the source page tree
+            or indirect AcroForm.
     """
     output = PdfWriter()
-    pdf_file = PdfReader(BytesIO(pdf))
-    other_file = PdfReader(BytesIO(other))
-    result = BytesIO()
+    sources = []
+    plans = []
+    for number, pdf in enumerate(pdf_list, 1):
+        if not pdf:
+            continue
+        source = SourceCopies(PdfReader(BytesIO(pdf)))
+        sources.append(source)
+        pages = [output.add_blank_page(1, 1) for _ in source.reader.pages]
+        plan = ClonePlan(
+            source,
+            output,
+            map_page_references(source.reader.pages, pages),
+            input_number=number,
+        )
+        plans.append((plan, pages))
+        _guard_fonts(source, plan, None)
+        _guard_extensions(source, plan, None)
+        for index, page in enumerate(pages):
+            original = source.copy_page(index)
+            contents = DictionaryObject(
+                {
+                    key: value
+                    for key, value in original.items()
+                    if key not in (Parent, Annots, B, "/StructParents")
+                }
+            )
+            plan.guard(contents, "", index + 1)
+            parent = page.raw_get(Parent)
+            page.clear()
+            page.update(contents.clone(output))
+            page[NameObject(Parent)] = parent
 
-    for page in pdf_file.pages:
-        output.add_page(page)
-    for page in other_file.pages:
-        output.add_page(page)
-
-    output.write(result)
-    result.seek(0)
-
-    merged_no_widgets = PdfReader(BytesIO(remove_all_widgets(result.read())))
-    output = PdfWriter()
-    output.append(merged_no_widgets)
-    # fonts and annotations are copied through the same copies, so a font that
-    # both use is copied once
-    sources = (SourceCopies(pdf_file), SourceCopies(other_file))
+    # Preserve the empty outline root previously created by PdfWriter.append.
+    output.get_outline_root()
     _copy_form_fonts(sources, output)
     _copy_extensions(sources, output)
     # an override of an older header; the output keeps the newest one
     version = get_newest_version(
-        [_read_catalog_version(each) for each in (pdf_file, other_file)]
+        [_read_catalog_version(source.reader) for source in sources]
     )
     if version is not None:
         output.root_object[NameObject(Version)] = NameObject(f"/{version}")
 
-    widgets_to_copy = {}
-    for offset, source in ((0, sources[0]), (len(pdf_file.pages), sources[1])):
-        page_references = map_page_references(
-            source.reader.pages, output.pages[offset:]
-        )
-        for i, annotations in enumerate(
-            clone_page_annotations(source, output, page_references)
-        ):
-            widgets_to_copy[i + offset] = annotations
-
-    for i, page in enumerate(output.pages):
-        page[NameObject(Annots)] = (
-            (page[NameObject(Annots)] + ArrayObject(widgets_to_copy[i]))
-            if Annots in page
-            else ArrayObject(widgets_to_copy[i])
-        )
+    for plan, pages in plans:
+        append_annotations(plan, pages)
+        plan.append_fields()
 
     result = BytesIO()
     output.write(result)
@@ -978,15 +894,14 @@ def get_kept_versions(
     source is what that source's pages lead to in the merged PDF. So the scan
     starts at those pages and never follows a page's `/Parent`, other pages,
     or the parts that belong to the whole merged PDF: its catalog, its form,
-    and its document info. This counts what the merge kept however it was
-    copied, such as a copy of an old catalog that a page refers to. It also
-    skips what the merge dropped, such as a reference that the merge points to
-    the new catalog.
+    and its document info. References to the new catalog therefore do not
+    count features belonging to other inputs.
 
     The rest is counted from the sources themselves:
 
-    - A source's form fonts, which the merged form keeps, and the form itself
-      (1.2).
+    - Form fonts and fields, including roots without page widgets. Skip the
+      source catalog, pages and annotations already counted in their final
+      form above. The form itself requires 1.2.
     - The first source's title, which the merged PDF keeps.
     - The form, for the first source, with `with_form`.
 
@@ -1028,11 +943,21 @@ def get_kept_versions(
         offset += count
 
         fonts = get_form_fonts(source_reader)
+        form = get_dictionary(source_reader.root_object, AcroForm)
+        fields = get_array(form, Fields) if form is not None else []
+        source_stop = [source_reader.trailer.raw_get(Root)]
+        for page in source_reader.pages:
+            source_stop.append(page.indirect_reference)
+            source_stop.extend(
+                ref
+                for ref in get_array(page, Annots)
+                if isinstance(ref, IndirectObject)
+            )
         versions = [
             _get_features_version(pages, skip=stop),
-            _get_features_version(list(fonts.values())),
+            _get_features_version([*fonts.values(), *fields], skip=source_stop),
         ]
-        if fonts or (i == 0 and with_form):
+        if fonts or fields or (i == 0 and with_form):
             versions.append(FEATURE_VERSIONS_BY_KEY[AcroForm])
         info = get_dictionary(source_reader.trailer, Info)
         if i == 0 and info is not None and Title in info:

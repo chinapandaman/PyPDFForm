@@ -51,6 +51,12 @@ Fill, removal and merge discover the graph of the writer they edit. Fill and out
 * Fill visits every occurrence and groups radio options by key. When preserving an existing selection, it updates only options of the same field. Drawn images and signatures are detached after all values have been applied. A replacement field keeps the consumed widget’s name, surviving children and position among siblings. It retains `/Parent` unless that link would recreate a cycle. Register inline children with the writer so they remain reachable even without a page annotation.
 * Removal matches terminal catalog fields and page widgets before it follows ancestry. A parent cycle in a match rejects the operation before detachment. Merge uses graph identities to rename fields and keeps action targets in sync. Extraction resolves named targets against the original catalog, even after pruning the destination's children.
 
+### Copying between documents
+
+Use one `SourceCopies` and one `ClonePlan` per source and destination pair. Allocate destination pages before cloning references to them. Guard each object through the same plan before copying it so page links, shared resources, annotations and fields agree on their destinations. Keep the original reader unchanged. Use the plan's full source graph for named actions and calculation targets, since the selected annotations alone can omit their fields.
+
+Only a whole-input merge appends catalog roots and calculation order. Pass the original one-based input number to the plan, including empty inputs in the count. Passing `page_number=None` to `ClonePlan.guard` disables pruning of field `/Kids`. Use it only for catalog checks when merging every page of an input. For a partial copy, pass the source page number so the plan prunes excluded children before checking references. Follow the [preservation matrix](utils.md#what-a-copy-keeps) when adding a structure to any copy path.
+
 ### Adding a field type
 
 Leave discovery independent of the supported types. Teach `patterns.get_widget_type` how to recognize the type, add its middleware and populate its properties in `template.py`. Define which entries it inherits and which belong to individual widgets. Test repeated widgets of one field and separate fields with equal keys. Check the catalog and page annotations independently after edits, including unrelated fields that lack middleware. Run the [corpus and operation sequence checks](dev_test.md#corpus).

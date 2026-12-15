@@ -267,7 +267,7 @@ def test_merge_skips_names_inputs_have(template_stream):
 
 def test_merge_fields_without_widget_or_name(template_stream):
     # each input has "hidden_business_id", which has no widget and which
-    # merging doesn't keep, an unnamed root field that is its own kid, and
+    # merging keeps, an unnamed root field that is its own kid, and
     # "test", which has no name and so is keyed None without full names
     with Pdf.open(BytesIO(with_catalog_extras(template_stream))) as pdf:
         del get_field(pdf, "test")["/T"]
@@ -284,7 +284,7 @@ def test_merge_fields_without_widget_or_name(template_stream):
     with Pdf.open(BytesIO(pdf.read())) as merged:
         roots = [str(each.get("/T", "")) for each in merged.Root.AcroForm.Fields]
     assert {"group-1", "submit_button-1"} <= set(roots)
-    assert "hidden_business_id" not in roots
+    assert {"hidden_business_id", "hidden_business_id-1"} <= set(roots)
 
 
 def test_merge_raises_for_collisions(template_stream):

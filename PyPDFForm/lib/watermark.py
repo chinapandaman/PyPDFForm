@@ -11,18 +11,17 @@ and to copy specific widgets from the watermarks to the original PDF.
 from collections import defaultdict
 from collections.abc import Callable
 from io import BytesIO
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ArrayObject, DictionaryObject, NameObject
+from pypdf.generic import DictionaryObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 from .cache import cached
-from .clone import SourceCopies
-from .constants import Annots
+from .clone import ClonePlan, SourceCopies
 from .patterns import get_widget_key
-from .utils import clone_page_annotations, map_page_references
+from .utils import append_annotations, map_page_references
 
 
 @cached
@@ -363,67 +362,6 @@ def _select_widgets(keys: set[str]) -> Callable[[DictionaryObject], bool]:
     return lambda annot: get_widget_key(annot, False) in keys
 
 
-def _collect_widgets_to_copy(
-    writer: PdfWriter,
-    watermarks: List[bytes],
-    keys: set[str],
-) -> Dict[int, List[Any]]:
-    """
-    Collects widgets from a list of watermark PDFs.
-
-    Each watermark stream corresponds to one output page by list index, and
-    every page of that watermark contributes widgets to it.
-
-    Args:
-        writer (PdfWriter): The PdfWriter for cloning.
-        watermarks (List[bytes]): A list of watermark PDF byte streams.
-        keys (set[str]): Keys of widgets to clone.
-
-    Returns:
-        Dict[int, List[Any]]: A dictionary mapping output page indices to cloned widgets.
-    """
-    widgets_to_copy = defaultdict(list)
-    for i, watermark_stream in enumerate(watermarks):
-        if not watermark_stream:
-            continue
-        watermark_reader = PdfReader(BytesIO(watermark_stream))
-        targets = list(writer.pages[i : i + 1]) * len(watermark_reader.pages)
-        for annotations in clone_page_annotations(
-            SourceCopies(watermark_reader),
-            writer,
-            map_page_references(watermark_reader.pages, targets),
-            _select_widgets(keys),
-        ):
-            widgets_to_copy[i].extend(annotations)
-    return widgets_to_copy
-
-
-def _apply_widgets_to_pages(
-    out: PdfWriter,
-    widgets_to_copy: Dict[int, List[Any]],
-) -> None:
-    """
-    Applies the collected widgets to the corresponding pages in the output PDF.
-
-    Cloned widgets are appended to existing page annotations when present, or a
-    new `/Annots` array is created for pages that do not yet have annotations.
-
-    Args:
-        out (PdfWriter): The PdfWriter object for the output PDF.
-        widgets_to_copy (Dict[int, List[Any]]): A dictionary mapping page indices to lists of widgets.
-
-    Returns:
-        None
-    """
-    for i, page in enumerate(out.pages):
-        if i in widgets_to_copy:
-            page[NameObject(Annots)] = (
-                (page[NameObject(Annots)] + ArrayObject(widgets_to_copy[i]))
-                if Annots in page
-                else ArrayObject(widgets_to_copy[i])
-            )
-
-
 def copy_watermark_widgets(
     pdf: bytes,
     watermarks: List[bytes],
@@ -434,7 +372,7 @@ def copy_watermark_widgets(
 
     This function selectively copies widgets (e.g., form fields) from a list of
     watermark PDFs, where each element corresponds to a page in the original
-    PDF. Widgets are cloned with `clone_page_annotations`, so their page
+    PDF. Widgets are cloned with `append_annotations`, so their page
     references, including `/P`, point at the original PDF's pages rather than
     copying the watermark pages.
 
@@ -452,8 +390,19 @@ def copy_watermark_widgets(
     """
     pdf_writer = PdfWriter(BytesIO(pdf))
 
-    widgets_to_copy = _collect_widgets_to_copy(pdf_writer, watermarks, set(keys))
-    _apply_widgets_to_pages(pdf_writer, widgets_to_copy)
+    select = _select_widgets(set(keys))
+    for index, stream in enumerate(watermarks):
+        if not stream:
+            continue
+        reader = PdfReader(BytesIO(stream))
+        targets = list(pdf_writer.pages[index : index + 1]) * len(reader.pages)
+        plan = ClonePlan(
+            SourceCopies(reader),
+            pdf_writer,
+            map_page_references(reader.pages, targets),
+            select,
+        )
+        append_annotations(plan, targets)
 
     with BytesIO() as f:
         pdf_writer.write(f)
