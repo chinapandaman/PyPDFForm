@@ -622,40 +622,44 @@ def test_failed_read_keeps_script_for_retry(template_stream):
 @pytest.mark.parametrize(
     ("failure", "operation"),
     [
-        ("set_title", lambda pdf: setattr(pdf, "title", "Updated")),
-        (
+        pytest.param(
+            "set_title", lambda pdf: setattr(pdf, "title", "Updated"), id="title"
+        ),
+        pytest.param(
             "set_on_open_javascript",
             lambda pdf: setattr(pdf, "on_open_javascript", "app.alert(1);"),
+            id="script",
         ),
-        ("get_required_version", lambda pdf: pdf.change_version("1.2")),
-        ("generate_coordinate_grid", lambda pdf: pdf.generate_coordinate_grid()),
-        (
+        pytest.param(
+            "get_required_version", lambda pdf: pdf.change_version("1.2"), id="version"
+        ),
+        pytest.param(
+            "generate_coordinate_grid",
+            lambda pdf: pdf.generate_coordinate_grid(),
+            id="grid",
+        ),
+        pytest.param(
             "create_annotations",
             lambda pdf: pdf.annotate([Annotations.TextAnnotation(1, 10, 10)]),
+            id="annotation",
         ),
-        (
+        pytest.param(
             "merge_watermarks_with_pdf",
             lambda pdf: pdf.draw([RawElements.RawText("text", 1, 10, 10)]),
+            id="draw",
         ),
-        (
+        pytest.param(
             "build_widgets",
             lambda pdf: pdf.bulk_create_fields([Fields.TextField("added", 1, 10, 10)]),
+            id="create",
         ),
-        ("build_widgets", lambda pdf: pdf.remove_fields(["test_2"])),
-        ("build_widgets", lambda pdf: pdf.commit_widget_key_updates()),
-        ("fill", lambda pdf: pdf.fill({})),
-    ],
-    ids=[
-        "title",
-        "script",
-        "version",
-        "grid",
-        "annotation",
-        "draw",
-        "create",
-        "remove",
-        "rename",
-        "fill",
+        pytest.param(
+            "build_widgets", lambda pdf: pdf.remove_fields(["test_2"]), id="remove"
+        ),
+        pytest.param(
+            "build_widgets", lambda pdf: pdf.commit_widget_key_updates(), id="rename"
+        ),
+        pytest.param("fill", lambda pdf: pdf.fill({}), id="fill"),
     ],
 )
 def test_mutation_retry(

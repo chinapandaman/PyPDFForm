@@ -668,9 +668,12 @@ class PdfWrapper:
 
     def _install_scripts(self, scripts: List[Tuple[str | None, int, str]]) -> None:
         """Give each queued script its own reader without changing shared lists."""
+        copied = set()
         for key, index, text in scripts:
             widget = self.widgets[key]
-            widget.hooks_to_trigger = list(widget.hooks_to_trigger)
+            if key not in copied:
+                widget.hooks_to_trigger = list(widget.hooks_to_trigger)
+                copied.add(key)
             hook, _ = widget.hooks_to_trigger[index]
             widget.hooks_to_trigger[index] = (cast(ScriptHook, hook), StringIO(text))
 
@@ -2484,10 +2487,10 @@ class PdfWrapper:
                     if isinstance(each, RawText):
                         each.check_font(i, font_mapping)
                 watermarks = create_watermarks_and_draw(
-                    self._read(), [each.to_draw for each in elements], font_mapping
+                    self._stream, [each.to_draw for each in elements], font_mapping
                 )
 
-            self._stream = merge_watermarks_with_pdf(self._read(), watermarks)
+            self._stream = merge_watermarks_with_pdf(self._stream, watermarks)
 
         return self
 
