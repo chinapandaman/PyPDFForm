@@ -206,13 +206,15 @@ A one-input merge makes an independent copy. A slice of several pages combines s
 | Fields | Kept | Page widgets and their field trees, pruned of excluded widgets | Extracted fields with [slice naming](#how-fields-are-renamed) | Existing fields plus new widgets | All field trees with [merge naming](#how-fields-are-renamed) |
 | Form defaults | Kept | Copy the default appearance to fields that use it. Omit form alignment | As for extraction | Existing defaults kept | Copy the default appearance to fields that use it. Omit form alignment |
 | Calculation order (`/CO`) | Kept | Omitted | Omitted | Existing order kept | References remapped to merged fields in input order |
-| Annotations and links | Kept | Remap page references and omit links to excluded pages | As for extraction, even between selected pages | Keep existing annotations and attach new widgets to their pages | Remap references to destination pages |
+| Annotations and links | Kept | Remap page references and omit links to excluded pages | As for extraction, even between selected pages | Keep existing annotations and attach new widgets to their pages | Remap references to destination pages. Reject extra references to the source page tree or indirect AcroForm |
 | Actions | Kept | Omit document actions and jumps to excluded pages. Reject other references to excluded pages or fields | As for extraction, with renamed field targets | Existing actions kept | Omit document actions and update named form targets. Leave JavaScript unchanged |
 | Fonts and shared resources | Kept | Keep page resources, used form fonts and registered fonts | Combine extracted resources | Keep existing resources and add those needed by new fields | Keep page resources and form fonts, renaming conflicting fonts |
 | Encryption | Kept | Source settings | First encrypted input | Kept | First encrypted input |
 | Version and extensions | Kept | Source version and extensions | As for merge | Keep extensions and raise version for new features as needed | Newest version and combined extensions, keeping the highest level for each pre-2.0 extension |
 
-Merge raises [`UnsupportedFeatureError`](basic.md#handle-errors) if a field list or calculation order is malformed, including a calculation reference outside the field tree. Private entries on copied fields travel with those fields. Extraction and multi-input merge build new catalogs and omit unrelated catalog entries. References to an original catalog on a page or annotation point to the new catalog.
+When combining documents, merge skips null and missing objects in the field list and calculation order. It also skips calculation references to fields that have left the form. A list of the wrong type or a live entry of the wrong type, such as a page in the calculation order, raises [`UnsupportedFeatureError`](basic.md#handle-errors).
+
+Private entries on copied fields travel with those fields. Extraction and multi-input merge build new catalogs and omit unrelated catalog entries. References to an original catalog on a page or annotation point to the new catalog. If a page or another copied object links directly to the old page tree or indirect AcroForm, merge raises `UnsupportedFeatureError`. Copying either could bring back the source pages or a second field tree. The error gives the input number, counting from one, and the path to the reference.
 
 Extraction and field removal cannot be used for redaction. A page can still use text, images or other resources shared with a removed page or field.
 

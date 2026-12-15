@@ -406,7 +406,7 @@ def get_content_digest(obj: PdfObject) -> bytes:
 def _guard_fonts(
     source: SourceCopies,
     plan: ClonePlan,
-    page_number: int,
+    page_number: int | None,
     names: Optional[Container[str]] = None,
 ) -> None:
     """Check references in the form fonts selected for extraction or merge."""
@@ -416,7 +416,9 @@ def _guard_fonts(
             plan.guard(cast(DictionaryObject, font.get_object()), path, page_number)
 
 
-def _guard_extensions(source: SourceCopies, plan: ClonePlan, page_number: int) -> None:
+def _guard_extensions(
+    source: SourceCopies, plan: ClonePlan, page_number: int | None
+) -> None:
     """Apply the page mapping to references in developer extensions."""
     extensions = get_dictionary(source.root_object, Extensions)
     if extensions is not None:
@@ -562,18 +564,30 @@ def merge_pdfs(pdf_list: list[bytes]) -> bytes:
     Returns:
         bytes: The merged PDF, with the inputs' form fonts, extensions and
             newest catalog version.
+
+    Raises:
+        UnsupportedFeatureError: If a field list or calculation order has
+            invalid types, or copied content refers to the source page tree
+            or indirect AcroForm.
     """
     output = PdfWriter()
-    sources = [SourceCopies(PdfReader(BytesIO(pdf))) for pdf in pdf_list]
+    sources = []
     plans = []
-    for source in sources:
+    for number, pdf in enumerate(pdf_list, 1):
+        if not pdf:
+            continue
+        source = SourceCopies(PdfReader(BytesIO(pdf)))
+        sources.append(source)
         pages = [output.add_blank_page(1, 1) for _ in source.reader.pages]
         plan = ClonePlan(
-            source, output, map_page_references(source.reader.pages, pages)
+            source,
+            output,
+            map_page_references(source.reader.pages, pages),
+            input_number=number,
         )
         plans.append((plan, pages))
-        _guard_fonts(source, plan, 1)
-        _guard_extensions(source, plan, 1)
+        _guard_fonts(source, plan, None)
+        _guard_extensions(source, plan, None)
         for index, page in enumerate(pages):
             original = source.copy_page(index)
             contents = DictionaryObject(

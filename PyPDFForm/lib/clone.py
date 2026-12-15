@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-Module for cloning page annotations without content from excluded pages.
+Copy pages, annotations and form catalogs into a destination PDF.
 
-It provides `ClonePlan`, which decides which objects reachable from the
-annotations of selected source pages are cloned into a writer. References are
-remapped to the destination pages, shared fields keep only their cloned
-widgets, and references to excluded content are removed or rejected. The plan
-changes working copies that `SourceCopies` keeps, never the source reader, so
-one read of a PDF can be used to copy each of its pages.
+A `ClonePlan` maps source page and catalog references to the writer. A merge
+also transfers field roots and calculation references through the same
+`SourceCopies` as pages and resources. Extraction and field creation select
+only the annotations needed in the destination. All edits happen on working
+copies so one reader can supply independent outputs.
 """
 
 from collections.abc import Callable
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, NoReturn, Optional, cast
 
 from pypdf import PageObject, PdfReader, PdfWriter
@@ -33,6 +33,7 @@ from .constants import (
     NAMED_TARGETS,
     A,
     AcroForm,
+    Annot,
     Annots,
     Btn,
     D,
@@ -51,6 +52,7 @@ from .constants import (
     S,
     Subtype,
     T,
+    Type,
     V,
     Widget,
 )
@@ -289,7 +291,11 @@ class SourceCopies:
 
 class ClonePlan:
     """
-    Keeps the objects cloned with the annotations of selected pages within those pages.
+    Maps references for one input and guards objects before the writer copies them.
+
+    A whole-document merge uses the plan for page content, annotations, form
+    fonts, extensions, field roots and calculation order. A partial copy uses
+    the same checks for each structure it keeps.
 
     The plan is built from the working copies of one source PDF, and it
     changes those copies before they are cloned, never the source reader.
@@ -325,9 +331,11 @@ class ClonePlan:
         page_references: Dict[int, IndirectObject],
         select: Optional[Callable[[DictionaryObject], bool]] = None,
         get_full_name: Optional[Callable[[DictionaryObject], str]] = None,
+        *,
+        input_number: int | None = None,
     ) -> None:
         """
-        Plans which annotations of a source PDF are cloned into a writer.
+        Plan the transfer of one source PDF into a writer.
 
         Args:
             source (SourceCopies): The working copies of the source PDF, for
@@ -342,9 +350,12 @@ class ClonePlan:
                 the full name of a source field with a name, for a
                 `ParentCycleError`'s `full_name_message`. It is called only
                 when that error is raised. Defaults to None.
+            input_number (int | None): One-based position in a merge, including
+                empty inputs. Defaults to None for other operations.
         """
         super().__init__()
         reader = source.reader
+        self._input_number = input_number
         self._source = source
         self._writer = writer
         self._get_full_name = get_full_name
@@ -407,6 +418,11 @@ class ClonePlan:
         from .field_graph import FieldGraph  # pylint: disable=import-outside-toplevel
 
         return FieldGraph.discover(self._source.reader, selection=selection)
+
+    @cached_property
+    def _full_graph(self) -> "FieldGraph":
+        """Share the original field graph between named actions and calculation order."""
+        return self._source_graph()
 
     def _selected_ancestors(self) -> set[int]:
         """Find source fields needed by selected widgets before pruning any copies."""
@@ -569,23 +585,19 @@ class ClonePlan:
             and (value.idnum in self._forbidden or self._is_excluded_field(value))
         )
 
-    @staticmethod
-    def _reject(path: str, page_number: int) -> NoReturn:
-        """
-        Raises the error for a reference to content that is not cloned.
-
-        Args:
-            path (str): The location of the reference.
-            page_number (int): The 1-based source page being guarded.
-
-        Raises:
-            ValueError: Always.
-        """
-        msg = (
-            f"Cannot copy page {page_number}: {path} refers to content that is "
-            "not being copied, such as another page or a field or annotation on "
-            "one."
-        )
+    def _reject(self, path: str, page_number: int | None) -> NoReturn:
+        """Identify the input and, for page content, the source page."""
+        if self._input_number is not None:
+            location = f"Cannot merge input {self._input_number}"
+            if page_number is not None:
+                location += f", page {page_number}"
+            msg = f"{location}: {path} refers to content outside the copy, such as the source page tree or AcroForm."
+        else:
+            msg = (
+                f"Cannot copy page {page_number}: {path} refers to content that is "
+                "not being copied, such as another page or a field or annotation on "
+                "one."
+            )
         raise UnsupportedFeatureValueError(msg)
 
     def _find_field(self, name: str) -> IndirectObject | None:
@@ -604,7 +616,7 @@ class ClonePlan:
         """
         if self._field_names is None:
             self._field_names = {}
-            graph = self._source_graph()
+            graph = self._full_graph
             stack = [(node, "") for node in graph.roots]
             seen = {node for node, _ in stack}
             while stack:
@@ -626,7 +638,7 @@ class ClonePlan:
         return self._field_names.get(name)
 
     def _check_named_targets(
-        self, action: DictionaryObject, path: str, page_number: int
+        self, action: DictionaryObject, path: str, page_number: int | None
     ) -> None:
         """
         Rejects an action that names a field that is not cloned.
@@ -640,7 +652,7 @@ class ClonePlan:
         Args:
             action (DictionaryObject): A source dictionary, possibly an action.
             path (str): The dictionary's location, for error messages.
-            page_number (int): The 1-based source page being guarded.
+            page_number (int | None): Source page, or None for a merge catalog.
 
         Raises:
             ValueError: If the action names a field that is not cloned.
@@ -868,14 +880,14 @@ class ClonePlan:
             result[NameObject(key)] = copies[id(state)][1]
         return result
 
-    def _check(self, value: Any, path: str, page_number: int) -> Any:
+    def _check(self, value: Any, path: str, page_number: int | None) -> Any:
         """
         Decides what happens to one entry of an object being guarded.
 
         Args:
             value (Any): The raw entry value.
             path (str): The entry's location, for error messages.
-            page_number (int): The 1-based source page being guarded.
+            page_number (int | None): Source page, or None for a merge catalog.
 
         Returns:
             Any: `_REMOVE` to remove the entry, a replacement reference, or None
@@ -906,16 +918,16 @@ class ClonePlan:
         self,
         root: DictionaryObject,
         path: str,
-        page_number: int,
+        page_number: int | None,
         skip: Iterable[str] = (),
     ) -> None:
         """
         Applies the plan to every source object reachable from a root object.
 
         Args:
-            root (DictionaryObject): The page or annotation to start from.
+            root (DictionaryObject): The object to start from.
             path (str): The root's location, for error messages.
-            page_number (int): The 1-based source page of the root.
+            page_number (int | None): Source page, or None for a merge catalog.
             skip (Iterable[str]): Keys of the root that are not followed.
 
         Raises:
@@ -932,7 +944,7 @@ class ClonePlan:
 
             is_dict = isinstance(obj, DictionaryObject)
             if is_dict:
-                if Kids in obj:
+                if page_number is not None and Kids in obj:
                     self._prune_kids(obj, page_number)
                 self._check_named_targets(obj, path, page_number)
             entries = (
@@ -987,9 +999,13 @@ class ClonePlan:
     def append_fields(self) -> None:
         """Append a whole input's field roots and calculation order to a merge.
 
-        Use the same working objects as the annotations, including for fields
-        reached only through the catalog. Validate calculation targets against
-        the original graph before copying them into the destination.
+        Ignore null and missing objects and calculation references to fields
+        outside the original graph. Reuse the working copies of page widgets
+        so the catalog and calculations refer to the same destination fields.
+
+        Raises:
+            UnsupportedFeatureError: If a list or live entry has the wrong
+                type, or a field refers to an excluded object.
         """
         form = _get_entry(self._source.reader.root_object, AcroForm)
         if not isinstance(form, DictionaryObject):
@@ -998,24 +1014,32 @@ class ClonePlan:
             entries = _get_entry(form, key)
             if entries is None:
                 continue
+            path = f"{AcroForm}{key}"
             if not isinstance(entries, ArrayObject):
-                msg = f"Cannot merge: {AcroForm}{key} must be an array."
+                msg = (
+                    f"Cannot merge input {self._input_number}: {path} must be an array."
+                )
                 raise UnsupportedFeatureValueError(msg)
-            if not entries:
-                continue
-            nodes = self._source_graph().nodes if key == CO else None
-            root = self._writer.root_object
-            destination = root.setdefault(NameObject(AcroForm), DictionaryObject())
-            target = destination.setdefault(NameObject(key), ArrayObject())
+            copied = ArrayObject()
             for index, ref in enumerate(entries):
-                path = f"{AcroForm}{key}[{index}]"
                 field = ref.get_object()
-                if not isinstance(field, DictionaryObject) or (
-                    nodes is not None
-                    and (not isinstance(ref, IndirectObject) or id(field) not in nodes)
+                if field is None or isinstance(field, NullObject):
+                    continue
+                entry = f"{path}[{index}]"
+                if (
+                    not isinstance(field, DictionaryObject)
+                    or isinstance(field, StreamObject)
+                    or _get_entry(field, Type) not in (None, Annot)
+                    or (key == CO and not isinstance(ref, IndirectObject))
                 ):
-                    msg = f"Cannot merge: {path} must refer to a field."
+                    msg = f"Cannot merge input {self._input_number}: {entry} must refer to a field."
                     raise UnsupportedFeatureValueError(msg)
+                if key == CO and id(field) not in self._full_graph.nodes:
+                    continue
                 copy = self._source.copy(ref)
-                self.guard(copy.get_object(), path, 1)
-                target.append(copy.clone(self._writer))
+                self.guard(copy.get_object(), entry, None)
+                copied.append(copy.clone(self._writer))
+            if copied:
+                root = self._writer.root_object
+                destination = root.setdefault(NameObject(AcroForm), DictionaryObject())
+                destination.setdefault(NameObject(key), ArrayObject()).extend(copied)

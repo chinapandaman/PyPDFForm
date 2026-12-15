@@ -2893,8 +2893,9 @@ class PdfArray(list):
                 `ValueError`.
             UnsupportedFeatureError: If fields are renamed and a colliding
                 key or name has only periods, such as `.`, or if a field list
-                or calculation order cannot be copied safely. It is also a
-                `ValueError`.
+                or calculation order has invalid types. Also raised if page
+                content or another copied object refers to the source page
+                tree or indirect AcroForm. It is also a `ValueError`.
         """
 
         Boolean().check(
@@ -2966,8 +2967,7 @@ class PdfArray(list):
             )
             raise UnsupportedFeatureValueError(msg)
 
-        merged = [stream for stream in renamed.streams if stream]
-        if len(merged) > 1:
+        if len(filled) > 1:
             fonts_without_metrics = {
                 fonts.get(name, name): ttf_stream
                 for each, fonts in zip(read, renamed.fonts, strict=True)
@@ -2984,7 +2984,7 @@ class PdfArray(list):
                 None,
             )
             pdf = first._from_merged(  # noqa: SLF001
-                merge_pdfs(merged),
+                merge_pdfs(renamed.streams),
                 fonts_without_metrics,
                 encryption,
                 [read[i] for i in filled],
