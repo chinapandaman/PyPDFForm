@@ -95,6 +95,12 @@ def test_pages_keep_registered_fonts(pdf_samples, font_samples):
     assert count_font_files(page.read()) == 3
     assert page.widgets[key].font == form.widgets[key].font == "/F4"
 
+    # Switching back to the first registration reuses its resource.
+    page.register_font("same", os.path.join(font_samples, "LiberationSerif-Bold.ttf"))
+    page.widgets[key].font = "same"
+    assert PdfWrapper(page.read()).widgets[key].font == "/F3"
+    assert count_font_files(page.read()) == 3
+
     # also a font that no field uses
     page.widgets[key].font = "other"
     assert PdfWrapper(page.read()).widgets[key].font == "/F5"

@@ -60,6 +60,7 @@ from tests.support.builders import (
     with_raw_names,
 )
 from tests.support.checks import (
+    count_font_files,
     describe_annotations,
     describe_encryption,
     find_widget,
@@ -2832,3 +2833,21 @@ def test_ppf_2259_malformed_text_values(template_stream, raw, assert_round_trip)
     with pikepdf.open(BytesIO(form.read())) as pdf:
         assert get_field(pdf, "test").V.read_bytes() == raw
         assert bytes(get_field(pdf, "test_2").V) == raw
+
+
+@pytest.mark.parametrize("need_appearances", [False, True])
+def test_ppf_2253_repeated_font_registration(
+    template_stream, font_samples, need_appearances
+):
+    form = PdfWrapper(template_stream, need_appearances=need_appearances)
+    font = os.path.join(font_samples, "LiberationSerif-Regular.ttf")
+    initial = count_font_files(form.read())
+    form.register_font("body", font)
+    first = form.read()
+    assert count_font_files(first) == initial + 1
+
+    with open(font, "rb") as source:
+        form.register_font("body", source.read())
+    output = form.read()
+    assert count_font_files(output) == initial + 1
+    assert get_font_resources(output) == get_font_resources(first)

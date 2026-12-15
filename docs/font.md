@@ -36,6 +36,8 @@ For example, to use a font from the [Liberation Serif](https://fonts.adobe.com/f
 
 In this example, `LiberationSerif-BoldItalic.ttf` is registered as `new_font_name`. You can now reference this font in other PyPDFForm APIs using the name `new_font_name`.
 
+Registering the same name and font bytes again reuses the embedded font. This also applies to registrations carried over to extracted pages and merged PDFs. If you register different font bytes under the same name, the latest registration determines which font the name selects.
+
 ???+ info "Thread safety"
     If your application uses multiple threads, run PyPDFForm and ReportLab
     operations one at a time when working with custom fonts.
