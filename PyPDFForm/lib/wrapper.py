@@ -746,7 +746,8 @@ class PdfWrapper:
             for_fill (bool): Allow fill to reuse a writer with styles applied.
 
         Yields:
-            The cleared fields and an optional working writer for fill.
+            tuple[list[ClearedSelection], PdfWriter | None]: The cleared fields
+                and the styled writer when fill batches styles with values.
         """
 
         state = {
@@ -1424,14 +1425,12 @@ class PdfWrapper:
         self, cleared: list[ClearedSelection] | None, for_fill: bool
     ) -> PdfWriter | None:
         """
-        Reads the PDF stream, triggering widget hooks and updating fonts if necessary.
+        Applies queued widget hooks and returns the styled writer for a batched fill.
 
-        This internal method executes queued widget hooks. A font being changed is
-        passed to its hook with the resource name of the registered font or font
-        of the PDF with its name, and each changed widget's font is then read back
-        from the changed PDF, as reopening it reads it. So is the selection of
-        each dropdown whose choices were replaced, as `_commit_read_back`
-        describes. After read-back the hook queues are cleared. A fill can
+        Font hooks receive the resource name of the registered or existing
+        font. After the hooks run, `_read_back` reads each changed font and
+        the selection of each dropdown whose choices were replaced.
+        After read-back the hook queues are cleared. A fill can
         take ownership of the styled writer and store the bytes after it
         applies the values. Otherwise the wrapper stores the changed bytes
         here. If a hook or reading back raises, every widget's
@@ -1627,7 +1626,7 @@ class PdfWrapper:
         self, stream: bytes | PdfWriter, font_widgets: dict, chosen: dict
     ) -> dict:
         """
-        Reads fonts and selections of widgets back from a changed PDF, as reopening it does.
+        Reads fonts and selections from the working writer or the changed PDF bytes.
 
         Each annotation's font hook decides by its own `/DA`, so the widgets of
         a field can get different fonts, and the key gives access to the last.

@@ -819,9 +819,14 @@ def test_fill_style_with_new_choice(
     form = PdfWrapper(sample_template_with_dropdown)
     form.widgets["test_1"].font_size = 17
     form.fill({"dropdown_1": "new choice"})
-    choices = form.widgets["dropdown_1"].choices
-    assert choices
-    assert choices[-1] == "new choice"
+    # Check what fill committed before read() can run any leftover hooks.
+    dropdown = form.widgets["dropdown_1"]
+    assert not dropdown.hooks_to_trigger
+    stored = PdfWrapper(vars(form)["_stream"]).widgets["dropdown_1"]
+    assert stored.choices
+    assert stored.choices == dropdown.choices
+    assert stored.choices[-1] == "new choice"
+    assert stored.value == len(stored.choices) - 1
     assert_widgets_match_output(form)
 
 
