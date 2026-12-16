@@ -165,9 +165,10 @@ def _reader_warnings() -> Iterator[None]:
         logger.addHandler(handler)
         try:
             yield
-        except (UnsupportedFeatureError, OutputError):
-            # library_errors supplies the diagnostic for these failures.
-            log.truncate(0)
+        except typer.Exit as exit_error:
+            # A nested library_errors may already have reported the failure.
+            if isinstance(exit_error.__cause__, (UnsupportedFeatureError, OutputError)):
+                log.truncate(0)
             raise
         finally:
             logger.removeHandler(handler)
@@ -207,18 +208,18 @@ def library_errors(
         typer.Exit: Raised with exit code 1 for an `UnsupportedFeatureError`
             or `OutputError`.
     """
-    try:
-        with _reader_warnings():
+    with _reader_warnings():
+        try:
             yield
-    except InvalidInputError as exc:
-        cli_bad_parameter(_one_line(exc), param_hint=input_hint, cause=exc)
-    except InvalidOperationError as exc:
-        cli_bad_parameter(
-            _one_line(exc), param_hint=operation_hint or input_hint, cause=exc
-        )
-    except (UnsupportedFeatureError, OutputError) as exc:
-        typer.echo(f"Error: {_one_line(exc)}", err=True)
-        raise typer.Exit(code=1) from exc
+        except InvalidInputError as exc:
+            cli_bad_parameter(_one_line(exc), param_hint=input_hint, cause=exc)
+        except InvalidOperationError as exc:
+            cli_bad_parameter(
+                _one_line(exc), param_hint=operation_hint or input_hint, cause=exc
+            )
+        except (UnsupportedFeatureError, OutputError) as exc:
+            typer.echo(f"Error: {_one_line(exc)}", err=True)
+            raise typer.Exit(code=1) from exc
 
 
 def _is_integer(checker: Any, instance: Any) -> bool:  # pylint: disable=W0613

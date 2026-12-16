@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
 
 import logging
-import re
 import sys
 from types import SimpleNamespace
 
 import pytest
 
 from PyPDFForm.cli.entry import main
-from tests.support.builders import damaged_lazy_object
+from tests.support.builders import damaged_lazy_object, shifted_startxref
 
 
 @pytest.mark.cli_test
@@ -102,22 +101,21 @@ def test_truncated_pdf(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.cli_test
-def test_extract_damaged_metadata(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("command", ["extract", "merge", "grid"])
+def test_create_damaged_metadata(command, tmp_path, monkeypatch, capsys):
     source = tmp_path / "damaged.pdf"
-    source.write_bytes(damaged_lazy_object("info"))
+    source.write_bytes(shifted_startxref(damaged_lazy_object("info")))
     destination = tmp_path / "out.pdf"
+    args = {"extract": ["-s", "1", "-e", "1"], "merge": [str(source)], "grid": []}
     monkeypatch.setattr(
         sys,
         "argv",
         [
             "pypdfform",
             "create",
-            "extract",
+            command,
             str(source),
-            "-s",
-            "1",
-            "-e",
-            "1",
+            *args[command],
             "-o",
             str(destination),
         ],
@@ -136,13 +134,8 @@ def test_extract_damaged_metadata(tmp_path, monkeypatch, capsys):
 def test_successful_inspection_reports_repairs(
     template_stream, tmp_path, monkeypatch, capsys
 ):
-    offset = list(re.finditer(rb"startxref\s+(\d+)", template_stream))[-1]
     source = tmp_path / "repair.pdf"
-    source.write_bytes(
-        template_stream[: offset.start(1)]
-        + str(int(offset[1]) + 3).encode()
-        + template_stream[offset.end(1) :]
-    )
+    source.write_bytes(shifted_startxref(template_stream))
     monkeypatch.setattr(sys, "argv", ["pypdfform", "inspect", "schema", str(source)])
     monkeypatch.setattr(logging.getLogger("pypdf"), "propagate", False)
     with pytest.raises(SystemExit) as caught:

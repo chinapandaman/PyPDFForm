@@ -56,7 +56,7 @@ from .constants import (
     WinAnsiEncoding,
 )
 from .form_fonts import get_font_names_in_use, get_new_font_name
-from .pypdf_adapter import add_object, edit_pdf, read_pdf, write_pdf
+from .pypdf_adapter import add_object, edit_pdf, read_pdf, reading_pdf, write_pdf
 from .raw.text import RawText
 from .reportlab_fonts import get_base_font_name, temporary_font_registration
 from .watermark import create_watermarks_and_draw
@@ -344,6 +344,7 @@ def register_font_acroform(
     return write_pdf(writer), new_font_name
 
 
+@reading_pdf()
 def get_font_resource_names(pdf: bytes) -> set:
     """
     Gets the names of the font resources in a PDF document's AcroForm.
@@ -367,6 +368,7 @@ def get_font_resource_names(pdf: bytes) -> set:
     return {NameObject(key).renumber().decode() for key in fonts}
 
 
+@reading_pdf()
 def get_all_available_fonts(pdf: bytes) -> dict:
     """
     Retrieves all available fonts from a PDF document's AcroForm.

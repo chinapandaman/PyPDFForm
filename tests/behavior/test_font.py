@@ -13,10 +13,17 @@ from fontTools.ttLib import TTFont as FontToolsTTFont
 from fontTools.ttLib import TTLibError
 from pikepdf import Dictionary, Name, Pdf
 from pypdf import PdfReader, PdfWriter
+from pypdf.errors import PdfReadError
 from pypdf.generic import NameObject
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 
-from PyPDFForm import Fields, InvalidInputError, PdfWrapper, RawElements
+from PyPDFForm import (
+    Fields,
+    InvalidInputError,
+    PdfWrapper,
+    RawElements,
+    UnsupportedFeatureError,
+)
 from PyPDFForm.lib.constants import (
     DEFAULT_ASSUMED_GLYPH_WIDTH,
     DR,
@@ -31,7 +38,12 @@ from PyPDFForm.lib.font import (
     get_font_resource_names,
 )
 from PyPDFForm.lib.reportlab_fonts import temporary_font_registration
-from tests.support.builders import blank_pdf, save, set_default_appearance
+from tests.support.builders import (
+    blank_pdf,
+    damaged_lazy_object,
+    save,
+    set_default_appearance,
+)
 from tests.support.checks import assert_error_category, count_font_files, font_of_widget
 
 draw_grid_or_none = pytest.mark.parametrize(
@@ -611,3 +623,27 @@ def test_drawing_failure_releases_fonts_and_allows_retry(
     assert "Retry" in PdfReader(BytesIO(result)).pages[0].extract_text()
     assert count_font_files(result) == count_font_files(before) + 1
     assert font_registry == registry
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda form, font: form.fonts,
+        lambda form, font: form.register_font("body", font),
+    ],
+    ids=["fonts", "register_font"],
+)
+def test_damaged_font_preserves_read_error(operation, sample_font_stream):
+    form = PdfWrapper(damaged_lazy_object("font"))
+    with pytest.raises(UnsupportedFeatureError) as caught:
+        operation(form, sample_font_stream)
+    assert isinstance(caught.value, PdfReadError)
+    assert type(caught.value.__cause__) is PdfReadError
+
+
+def test_damaged_font_resources_preserve_read_error():
+    stream = damaged_lazy_object("font-resources")
+    with pytest.raises(UnsupportedFeatureError) as caught:
+        get_font_resource_names(stream)
+    assert isinstance(caught.value, PdfReadError)
+    assert type(caught.value.__cause__) is PdfReadError

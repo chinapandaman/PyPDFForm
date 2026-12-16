@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import re
 from io import BytesIO
 
 from pikepdf import (
@@ -2001,7 +2002,21 @@ def damaged_lazy_object(location):
             pdf.trailer.Info = entry
         elif location == "open":
             pdf.Root.OpenAction = entry
+        elif location == "font":
+            pdf.Root.AcroForm.DR = Dictionary(Font=Dictionary(Broken=entry))
+        elif location == "font-resources":
+            pdf.Root.AcroForm.DR = Dictionary(Font=entry)
         else:
             pdf.pages[0].obj.Test = entry
         pdf.save(out, object_stream_mode=ObjectStreamMode.disable)
         return out.getvalue().replace(b"<< /JS ", b"[[ /JS ")
+
+
+def shifted_startxref(stream):
+    """Make pypdf repair the final cross-reference offset and log warnings."""
+    offset = list(re.finditer(rb"startxref\s+(\d+)", stream))[-1]
+    return (
+        stream[: offset.start(1)]
+        + str(int(offset[1]) + 3).encode()
+        + stream[offset.end(1) :]
+    )
