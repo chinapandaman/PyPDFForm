@@ -14,12 +14,12 @@ from pypdf.errors import FileNotDecryptedError, PdfReadError, PdfStreamError, Py
 from typer.testing import CliRunner
 
 from PyPDFForm import (
+    CacheControl,
     InvalidInputError,
     InvalidOperationError,
     OutputError,
     PdfWrapper,
     UnsupportedFeatureError,
-    clear_caches,
 )
 from PyPDFForm.cli.root import cli_app
 from PyPDFForm.lib import egress
@@ -183,7 +183,7 @@ def test_write_failure_preserves_destination(
     if failure == "hook":
         monkeypatch.setattr("PyPDFForm.lib.hooks.update_text_field_font_size", fail)
     elif failure == "appearance":
-        clear_caches()
+        CacheControl.clear()
         monkeypatch.setattr(Pdf, "generate_appearance_streams", fail)
     elif failure in ("write", "close"):
         temporary_file = egress.NamedTemporaryFile
@@ -918,7 +918,7 @@ def test_backend_failure_and_retry(
     form = PdfWrapper(template_stream, generate_appearance_streams=True)
     widget = form.widgets["test"]
     widget.font_size = 17
-    clear_caches()
+    CacheControl.clear()
 
     def fail(*args, **kwargs):
         raise error
@@ -960,7 +960,7 @@ def test_lazy_read_error(location, read):
 
 def test_page_write_error_keeps_output_category(template_stream, monkeypatch):
     pages = PdfWrapper(template_stream).pages
-    clear_caches()
+    CacheControl.clear()
     failure = PdfReadError("failed while saving")
 
     def fail(*args):

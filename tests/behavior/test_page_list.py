@@ -11,11 +11,10 @@ import pytest
 from pikepdf import Pdf
 
 from PyPDFForm import (
+    CacheControl,
     PdfArray,
     PdfWrapper,
     UnsupportedFeatureError,
-    clear_caches,
-    set_caching_enabled,
 )
 from PyPDFForm.lib.utils import PageSplitter
 from tests.support.builders import (
@@ -215,7 +214,7 @@ def test_pages_page_doesnt_depend_on_pages_built_before():
 
     alone = []
     for index in range(len(together)):
-        clear_caches()
+        CacheControl.clear()
         alone.append(PdfWrapper(stream).pages[index].read())
 
     assert together == alone
@@ -558,16 +557,16 @@ def test_pending_pages_respect_cache_controls(monkeypatch):
     source = build_numbered_form(2)
     lists = [PdfWrapper(source).pages for _ in range(4)]
     page = lists[0][0]
-    clear_caches()
+    CacheControl.clear()
     assert lists[1][0].data == page.data
     try:
-        set_caching_enabled(False)
+        CacheControl.disable()
         for pages in lists[2:]:
             assert pages[0].data == page.data
             assert pages[0] is pages[0]
         assert builds == [0] * 4
     finally:
-        set_caching_enabled(True)
+        CacheControl.enable()
     assert PdfWrapper(source).pages[0].data == page.data
     assert PdfWrapper(source).pages[0].data == page.data
     assert builds == [0] * 5

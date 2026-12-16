@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 from pikepdf import Pdf
 
-from PyPDFForm import InvalidInputError, PdfWrapper, clear_caches, set_caching_enabled
+from PyPDFForm import CacheControl, PdfWrapper
 from PyPDFForm.lib.cache import cache, cached
 from PyPDFForm.lib.reportlab_drawing import draw_image
 from tests.support.builders import with_encryption
@@ -19,7 +19,7 @@ from tests.support.checks import describe_pdf, record_reads_and_writes
 
 def test_shared_cache_budget(monkeypatch):
     # One key and its result fit, but not two, even across functions.
-    clear_caches()
+    CacheControl.clear()
     monkeypatch.setattr("PyPDFForm.lib.cache._BYTE_LIMIT", 15000)
     calls = []
 
@@ -45,11 +45,11 @@ def test_shared_cache_budget(monkeypatch):
     first(key)
     assert calls == ["first", "second", "first", "second", "second"]
     assert 10000 <= cache.size <= 15000
-    clear_caches()
+    CacheControl.clear()
 
 
 def test_cache_keeps_eight_most_recent_results():
-    clear_caches()
+    CacheControl.clear()
     calls = []
 
     @cached
@@ -63,13 +63,13 @@ def test_cache_keeps_eight_most_recent_results():
     record(0)
     record(1)
     assert calls == [*range(9), 1]
-    clear_caches()
+    CacheControl.clear()
 
 
 def test_clear_during_cache_miss():
     @cached
     def build():
-        clear_caches()
+        CacheControl.clear()
         return b"outstanding"
 
     assert build() == b"outstanding"
@@ -91,20 +91,28 @@ def test_cache_releases_keys_and_results(disable):
     assert all(ref() is not None for ref in refs)
     try:
         if disable:
-            set_caching_enabled(False)
+            CacheControl.disable()
         else:
-            clear_caches()
+            CacheControl.clear()
         gc.collect()
         assert all(ref() is None for ref in refs)
         assert cache.size == 0
     finally:
-        set_caching_enabled(True)
+        CacheControl.enable()
 
 
-def test_caching_requires_boolean():
-    with pytest.raises(InvalidInputError, match="enabled must be True or False") as exc:
-        set_caching_enabled(1)  # type: ignore
-    assert isinstance(exc.value, TypeError)
+def test_cache_control_preserves_setting_on_clear():
+    assert CacheControl.is_enabled() is True
+    CacheControl.clear()
+    assert CacheControl.is_enabled() is True
+    try:
+        CacheControl.disable()
+        assert CacheControl.is_enabled() is False
+        CacheControl.clear()
+        assert CacheControl.is_enabled() is False
+    finally:
+        CacheControl.enable()
+    assert CacheControl.is_enabled() is True
 
 
 def test_cache_preserves_output(
@@ -125,20 +133,20 @@ def test_cache_preserves_output(
         assert "image_1" not in reopened.widgets
         return describe_pdf(output)
 
-    clear_caches()
+    CacheControl.clear()
     expected = fill()
     assert fill() == expected
     assert cache.size > 0
     try:
-        set_caching_enabled(False)
+        CacheControl.disable()
         assert fill() == expected
         assert not cache.entries
     finally:
-        set_caching_enabled(True)
+        CacheControl.enable()
 
 
 def test_cache_counts_decoded_image(monkeypatch, image_samples):
-    clear_caches()
+    CacheControl.clear()
     stream = (Path(image_samples) / "small_icon.png").read_bytes()
     canvas = Mock()
 
@@ -150,14 +158,14 @@ def test_cache_counts_decoded_image(monkeypatch, image_samples):
     assert draw() is reader
     # The encoded icon fits, but its decoded pixels alone exceed the limit.
     assert len(stream) < 6000 < len(reader.getRGBData()) <= cache.size
-    clear_caches()
+    CacheControl.clear()
     monkeypatch.setattr("PyPDFForm.lib.cache._BYTE_LIMIT", 6000)
     assert draw() is not draw()
     assert cache.size == 0
 
 
 def test_page_group_charges_source_once_and_skips_page_that_wont_fit(monkeypatch):
-    clear_caches()
+    CacheControl.clear()
     monkeypatch.setattr("PyPDFForm.lib.cache._BYTE_LIMIT", 12000)
     key = (object(), bytes(6000), frozenset())
     builds = []
@@ -171,14 +179,14 @@ def test_page_group_charges_source_once_and_skips_page_that_wont_fit(monkeypatch
     # One source and two pages fit. Only the third page is built twice.
     assert builds == [0, 1, 2, 2]
     assert 11000 <= cache.size <= 12000
-    clear_caches()
+    CacheControl.clear()
 
 
 def test_clear_during_page_build():
     key = (object(), b"source", frozenset())
 
     def build():
-        clear_caches()
+        CacheControl.clear()
         return b"second"
 
     cache.get_page(key, 0, lambda: b"first")
@@ -207,22 +215,22 @@ def test_repeated_output_reuses_wrapper_bytes(
     assert destination.getvalue() == first
     assert not counts
 
-    clear_caches()
+    CacheControl.clear()
     assert form.read() == first
     assert counts["writes"] > 0
     try:
-        set_caching_enabled(False)
+        CacheControl.disable()
         for _ in range(2):
             counts.clear()
             assert form.read() == first
             assert counts["writes"] > 0
     finally:
-        set_caching_enabled(True)
+        CacheControl.enable()
 
 
 @pytest.mark.parametrize("write", [False, True])
 def test_bulk_outputs_keep_template_cached(monkeypatch, template_stream, write):
-    clear_caches()
+    CacheControl.clear()
     PdfWrapper(template_stream)
     entries = list(cache.entries)
     charge = cache.size
@@ -259,7 +267,7 @@ def test_clear_during_write_prevents_output_reuse(monkeypatch, template_stream):
     form = PdfWrapper(template_stream)
     counts = record_reads_and_writes(monkeypatch, template_stream)
     destination = BytesIO()
-    monkeypatch.setattr(destination, "write", lambda _: clear_caches())
+    monkeypatch.setattr(destination, "write", lambda _: CacheControl.clear())
     form.write(destination)
     counts.clear()
     form.read()

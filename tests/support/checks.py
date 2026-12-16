@@ -838,7 +838,7 @@ def record_page_builds(monkeypatch, delay=0):
         return build(self, index)
 
     monkeypatch.setattr(PageSplitter, "get_page_stream", record)
-    PyPDFForm.clear_caches()
+    PyPDFForm.CacheControl.clear()
     return builds
 
 
@@ -876,7 +876,7 @@ def record_reads_and_writes(monkeypatch, source):
         "write",
         lambda self, stream: counts.update(writes=1) or write(self, stream),
     )
-    PyPDFForm.clear_caches()
+    PyPDFForm.CacheControl.clear()
     return counts
 
 

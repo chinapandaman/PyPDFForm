@@ -10,7 +10,7 @@ from pikepdf import Pdf
 from pypdf import PdfReader
 from pypdf.generic import NameObject, StreamObject
 
-from PyPDFForm import PdfWrapper, clear_caches, set_caching_enabled
+from PyPDFForm import CacheControl, PdfWrapper
 from PyPDFForm.lib.field_graph import FieldGraph
 from PyPDFForm.lib.template import count_widget_occurrences, get_widget_positions
 from tests.support.builders import (
@@ -71,7 +71,7 @@ def test_inspection_defers_document_graph(full_names, unnamed):
             [add(text_widget("catalog"))],
         )
     )
-    clear_caches()
+    CacheControl.clear()
     form = PdfWrapper(stream, use_full_widget_name=full_names)
     assert "_field_graph" not in vars(form)
     graph = field_graph(form)
@@ -88,14 +88,14 @@ def test_inspection_defers_document_graph(full_names, unnamed):
 
 
 def test_inspection_without_caching_defers_document_graph(template_stream):
-    set_caching_enabled(False)
+    CacheControl.disable()
     try:
         form = PdfWrapper(template_stream)
         assert "test" in form.data
         assert "_field_graph" not in vars(form)
         assert field_graph(form).widgets
     finally:
-        set_caching_enabled(True)
+        CacheControl.enable()
 
 
 def test_copied_wrappers_rebuild_graph(template_stream):
