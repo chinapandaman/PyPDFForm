@@ -101,25 +101,24 @@ def test_truncated_pdf(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.cli_test
-@pytest.mark.parametrize("command", ["extract", "merge", "grid"])
-def test_create_damaged_metadata(command, tmp_path, monkeypatch, capsys):
-    source = tmp_path / "damaged.pdf"
-    source.write_bytes(shifted_startxref(damaged_lazy_object("info")))
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["create", "extract", "input.pdf", "-s", "1", "-e", "1"],
+        ["create", "merge", "input.pdf", "input.pdf"],
+        ["create", "grid", "input.pdf"],
+        ["fill", "input.pdf", "-f", "data.yaml"],
+        ["remove", "field", "input.pdf", "--field", "a"],
+        ["update", "rename", "input.pdf", "--field", "a", "--new_key", "b"],
+    ],
+    ids=["extract", "merge", "grid", "fill", "remove", "rename"],
+)
+def test_command_damaged_metadata(args, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "input.pdf").write_bytes(shifted_startxref(damaged_lazy_object("info")))
+    (tmp_path / "data.yaml").write_text("a: x\n", encoding="utf-8")
     destination = tmp_path / "out.pdf"
-    args = {"extract": ["-s", "1", "-e", "1"], "merge": [str(source)], "grid": []}
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "pypdfform",
-            "create",
-            command,
-            str(source),
-            *args[command],
-            "-o",
-            str(destination),
-        ],
-    )
+    monkeypatch.setattr(sys, "argv", ["pypdfform", *args, "-o", str(destination)])
     monkeypatch.setattr(logging.getLogger("pypdf"), "propagate", False)
     with pytest.raises(SystemExit) as caught:
         main()

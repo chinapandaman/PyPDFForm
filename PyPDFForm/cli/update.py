@@ -253,7 +253,7 @@ def rename(
 
     with library_errors(field_param_hint, "--use-full-widget-name"):
         obj = PdfWrapper(str(pdf), **ctx.obj)
-    schema = rename_schema(obj)
+        schema = rename_schema(obj)
     if data is not None:
         input_data = load_data_file(data, schema, "--file")
     else:

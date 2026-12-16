@@ -150,11 +150,11 @@ def _one_line(exc: Exception) -> str:
 
 
 @contextmanager
-def _reader_warnings() -> Iterator[None]:
-    """Defer pypdf's default stderr output until we know whether to report an error."""
+def reader_warnings() -> Iterator[None]:
+    """Defer pypdf's default stderr output until the command finishes."""
     logger = logging.getLogger("pypdf")
     if logger.hasHandlers():
-        # Leave application logging alone, including an enclosing CLI operation.
+        # Leave configured application logging alone.
         yield
         return
 
@@ -166,7 +166,7 @@ def _reader_warnings() -> Iterator[None]:
         try:
             yield
         except typer.Exit as exit_error:
-            # A nested library_errors may already have reported the failure.
+            # library_errors reports these failures with a single diagnostic.
             if isinstance(exit_error.__cause__, (UnsupportedFeatureError, OutputError)):
                 log.truncate(0)
             raise
@@ -208,18 +208,17 @@ def library_errors(
         typer.Exit: Raised with exit code 1 for an `UnsupportedFeatureError`
             or `OutputError`.
     """
-    with _reader_warnings():
-        try:
-            yield
-        except InvalidInputError as exc:
-            cli_bad_parameter(_one_line(exc), param_hint=input_hint, cause=exc)
-        except InvalidOperationError as exc:
-            cli_bad_parameter(
-                _one_line(exc), param_hint=operation_hint or input_hint, cause=exc
-            )
-        except (UnsupportedFeatureError, OutputError) as exc:
-            typer.echo(f"Error: {_one_line(exc)}", err=True)
-            raise typer.Exit(code=1) from exc
+    try:
+        yield
+    except InvalidInputError as exc:
+        cli_bad_parameter(_one_line(exc), param_hint=input_hint, cause=exc)
+    except InvalidOperationError as exc:
+        cli_bad_parameter(
+            _one_line(exc), param_hint=operation_hint or input_hint, cause=exc
+        )
+    except (UnsupportedFeatureError, OutputError) as exc:
+        typer.echo(f"Error: {_one_line(exc)}", err=True)
+        raise typer.Exit(code=1) from exc
 
 
 def _is_integer(checker: Any, instance: Any) -> bool:  # pylint: disable=W0613
