@@ -28,6 +28,7 @@ from .common import (
     library_errors,
     load_data_file,
     load_data_options,
+    reader_warnings,
     without_unnamed,
 )
 from .create import create_cli
@@ -135,6 +136,8 @@ def main(
         use_full_widget_name (bool): Whether widget lookups should use full
             form field names.
     """
+    # A command can open and edit a PDF in separate library_errors blocks.
+    ctx.with_resource(reader_warnings())
     ctx.obj = {
         "need_appearances": need_appearances,
         "generate_appearance_streams": generate_appearance_streams,

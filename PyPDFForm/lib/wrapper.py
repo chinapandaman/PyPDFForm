@@ -89,7 +89,7 @@ from .errors import (
     field_label,
     translating,
 )
-from .field_graph import FieldGraph, field_writer
+from .field_graph import FieldGraph
 from .field_tree import remove_widgets_by_keys
 from .filler import fill
 from .font import (
@@ -97,7 +97,6 @@ from .font import (
     get_all_available_fonts,
     get_font_resource_names,
     register_font_acroform,
-    validate_font,
 )
 from .form_fonts import PageFonts, load_form
 from .hooks import (
@@ -123,8 +122,9 @@ from .middleware.rules import (
     check_placements,
 )
 from .patterns import get_widget_key, is_unchanged, record_pdf_value
+from .pypdf_adapter import field_writer
 from .raw import RawText, RawTypes
-from .reportlab_fonts import temporary_font_registration
+from .reportlab_fonts import temporary_font_registration, validate_font
 from .template import (
     KeyUpdate,
     build_widgets,
@@ -285,8 +285,11 @@ class PdfWrapper:
                 type, such as `need_appearances="no"`, or the template type is unsupported, which is
                 also a `TypeError`. If the template path cannot be opened, it is also the `OSError`
                 that opening it raised, such as `FileNotFoundError`, which is its cause.
-            UnsupportedFeatureError: If a field can't be read, such as one whose flags (`/Ff`) aren't a
-                number. The error names the field and is also a `ValueError`.
+            UnsupportedFeatureError: If the PDF reader reports damage or requires a password to open
+                the template. You can catch the original exception type, such as pypdf's
+                `PdfStreamError` for a truncated PDF. The original exception is the cause.
+                If a field has invalid flags (`/Ff`), the error names the field and is also
+                a `ValueError`.
         """
 
         super().__init__()

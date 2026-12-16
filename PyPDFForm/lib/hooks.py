@@ -14,10 +14,9 @@ and behavior.
 
 import sys
 from collections.abc import Callable, Mapping
-from io import BytesIO
 from typing import Any, NamedTuple, Optional, TextIO, cast
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
     ByteStringObject,
@@ -103,7 +102,7 @@ from .patterns import (
     remove_appearance,
     resolve_inherited_entry,
 )
-from .utils import get_dictionary, get_entry
+from .pypdf_adapter import edit_pdf, get_dictionary, get_entry, read_pdf, write_pdf
 
 
 class _HookTarget(NamedTuple):
@@ -169,7 +168,7 @@ def check_cleared_selections(pdf: bytes, cleared: list[ClearedSelection]) -> Non
         return
 
     inheriting = set()
-    for page in PdfReader(BytesIO(pdf)).pages:
+    for page in read_pdf(pdf).pages:
         for annot in page.get(Annots, []):
             annot = cast(DictionaryObject, annot.get_object())
             if (
@@ -238,14 +237,11 @@ def trigger_widget_hooks(
     Returns:
         bytes: The modified PDF data as bytes, with the widget hooks applied.
     """
-    output = PdfWriter(BytesIO(pdf))
+    output = edit_pdf(pdf)
     apply_widget_hooks(
         output, widgets, use_full_widget_name, generate_appearance_streams, cleared
     )
-    with BytesIO() as f:
-        output.write(f)
-        f.seek(0)
-        return f.read()
+    return write_pdf(output)
 
 
 def apply_widget_hooks(

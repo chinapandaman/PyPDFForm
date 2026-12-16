@@ -12,7 +12,7 @@ from pikepdf import Pdf
 
 from PyPDFForm import InvalidInputError, PdfWrapper, clear_caches, set_caching_enabled
 from PyPDFForm.lib.cache import cache, cached
-from PyPDFForm.lib.watermark import draw_image
+from PyPDFForm.lib.reportlab_drawing import draw_image
 from tests.support.builders import with_encryption
 from tests.support.checks import describe_pdf, record_reads_and_writes
 

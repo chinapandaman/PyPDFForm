@@ -10,7 +10,6 @@ checkboxes, radio buttons, dropdowns, images, and signatures. The module also
 supports making the filled form read-only to prevent further modifications.
 """
 
-from io import BytesIO
 from itertools import pairwise
 from typing import Dict, List, Set, TypedDict, cast
 
@@ -24,7 +23,7 @@ from .errors import (
     field_label,
     translating,
 )
-from .field_graph import FieldGraph, WidgetOccurrence, field_writer
+from .field_graph import FieldGraph, WidgetOccurrence
 from .field_tree import detach_field
 from .hooks import update_field_readonly
 from .image import get_draw_image_resolutions, get_image_dimensions
@@ -45,7 +44,7 @@ from .patterns import (
     update_radio_value,
     update_text_value,
 )
-from .utils import get_array
+from .pypdf_adapter import add_object, field_writer, get_array, write_pdf
 from .watermark import create_watermarks_and_draw, merge_watermarks_with_pdf
 
 
@@ -328,10 +327,7 @@ def fill(
     if consumed:
         _detach_consumed(out, graph, consumed)
 
-    with BytesIO() as f:
-        out.write(f)
-        f.seek(0)
-        result = f.read()
+    result = write_pdf(out)
 
     if not consumed:
         return result, None
@@ -371,7 +367,7 @@ def _detach_consumed(
         for child_key in dict.fromkeys((*graph.nodes[key].children, *kids)):
             if child_key in kids:
                 obj = replacements.get(child_key, kids[child_key])
-                ref = writer._add_object(obj)  # type: ignore[attr-defined] # noqa: SLF001 # pylint: disable=W0212
+                ref = add_object(writer, obj)
                 get_array(replacement, Kids).append(ref)
                 obj[NameObject(Parent)] = replacement.indirect_reference
 
@@ -384,7 +380,7 @@ def _replacement_parent(
     parent = DictionaryObject({NameObject(Kids): ArrayObject()})
     if T in node.obj:
         parent[NameObject(T)] = node.obj.raw_get(T)
-    reference = writer._add_object(parent)  # type: ignore[attr-defined] # noqa: SLF001 # pylint: disable=W0212
+    reference = add_object(writer, parent)
 
     # Replace the original before detaching it, so an only child doesn't
     # leave an empty ancestor. A cycle must end at the replacement instead.

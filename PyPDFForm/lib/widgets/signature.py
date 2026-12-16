@@ -16,10 +16,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from io import BytesIO
-from typing import Callable, List, Optional, Type
+from typing import TYPE_CHECKING, Callable, List, Optional, Type
 
-from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
@@ -58,8 +56,13 @@ from ..constants import (
 )
 from ..constants import Type as PdfType
 from ..middleware.signature import Signature
+from ..pypdf_adapter import add_object, edit_pdf, read_pdf, write_pdf
+from ..pypdf_drawing import drawing_size
+from ..reportlab_drawing import field_page
 from .base import REQUIRED_FIELD_ARGUMENTS, Field
-from .base import Widget as BaseWidget
+
+if TYPE_CHECKING:
+    from pypdf import PdfWriter
 
 
 class SignatureWidget:
@@ -150,7 +153,7 @@ class SignatureWidget:
         for widget in widgets:
             page_to_widgets[widget.page_number].append(widget)
 
-        input_pdf = PdfReader(BytesIO(stream))
+        input_pdf = read_pdf(stream)
         page_count = len(input_pdf.pages)
         result = [b""] * page_count
 
@@ -160,21 +163,14 @@ class SignatureWidget:
                 continue
 
             page = input_pdf.pages[page_num - 1]
-            watermark, canvas = BaseWidget.create_watermark_canvas(page)
-            canvas.showPage()
-            canvas.save()
-            watermark.seek(0)
-
-            out = PdfWriter(watermark)
+            size = drawing_size(page)
+            out = edit_pdf(field_page(size))
             annotations = [annotation_builder(out, widget) for widget in page_widgets]
             out.pages[0][NameObject(Annots)] = ArrayObject(  # pylint: disable=E1137
                 annotations
             )
 
-            with BytesIO() as result_stream:
-                out.write(result_stream)
-                result_stream.seek(0)
-                result[page_num - 1] = result_stream.read()
+            result[page_num - 1] = write_pdf(out)
 
         return result
 
@@ -274,9 +270,7 @@ class SignatureWidget:
         appearance = SignatureWidget._build_border_appearance(
             width, height, border_color
         )
-        appearance_ref = out._add_object(  # type: ignore # noqa: SLF001 # pylint: disable=W0212
-            appearance.flate_encode()
-        )
+        appearance_ref = add_object(out, appearance.flate_encode())
 
         annotation = DictionaryObject(
             {
@@ -307,9 +301,7 @@ class SignatureWidget:
                 NameObject(Q): NumberObject(0),
             }
         )
-        return out._add_object(  # type: ignore # noqa: SLF001 # pylint: disable=W0212
-            annotation
-        )
+        return add_object(out, annotation)
 
     @classmethod
     def bulk_watermarks(

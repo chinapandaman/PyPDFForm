@@ -8,9 +8,13 @@ into the objects expected by `PdfWrapper` methods.
 """
 
 import json
+import logging
 import re
+import sys
 from contextlib import contextmanager
 from pathlib import Path
+from shutil import copyfileobj
+from tempfile import SpooledTemporaryFile
 from typing import Annotated, Any, Iterator, NoReturn
 
 import typer
@@ -143,6 +147,33 @@ def _one_line(exc: Exception) -> str:
         str: The message, as `LINE_BREAK_ESCAPES` writes it.
     """
     return str(exc).translate(LINE_BREAK_ESCAPES)
+
+
+@contextmanager
+def reader_warnings() -> Iterator[None]:
+    """Defer pypdf's default stderr output until the command finishes."""
+    logger = logging.getLogger("pypdf")
+    if logger.hasHandlers():
+        # Leave configured application logging alone.
+        yield
+        return
+
+    # Spill large repair logs to disk instead of retaining every record.
+    with SpooledTemporaryFile(max_size=65536, mode="w+", encoding="utf-8") as log:
+        handler = logging.StreamHandler(log)
+        handler.setLevel(logging.WARNING)
+        logger.addHandler(handler)
+        try:
+            yield
+        except typer.Exit as exit_error:
+            # library_errors reports these failures with a single diagnostic.
+            if isinstance(exit_error.__cause__, (UnsupportedFeatureError, OutputError)):
+                log.truncate(0)
+            raise
+        finally:
+            logger.removeHandler(handler)
+            log.seek(0)
+            copyfileobj(log, sys.stderr)
 
 
 @contextmanager
