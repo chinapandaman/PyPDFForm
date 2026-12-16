@@ -33,7 +33,7 @@ See [testing PyPDFForm with pytest](dev_test.md).
 
 When creating a GitHub issue, follow these guidelines:
 
-* Create the issue with a descriptive title, then update it to `PPF-<issue number>: <title of the issue>` using the number assigned by GitHub. The issue number is only available after creation.
+* Give the issue a descriptive title without a prefix, such as `Merging PDFs changes their PDF version to 1.3`.
 * The issue description should be as descriptive as possible, preferably with the following:
     * A code snippet related to the issue.
     * A PDF form template used by the code snippet.
@@ -61,8 +61,37 @@ python scripts/close_staled_issues.py
 
 Before opening a pull request, create an issue. When opening the pull request, follow these guidelines:
 
-* The PR title should start with `PPF-<issue number>: `. The prefix uses the linked issue's number, so it can be set when opening the PR. After the prefix:
-    * If a single PR resolves the issue, use the issue's title: `PPF-<issue number>: <title of the issue>`.
-    * If the issue is split across several PRs, describe what that PR does, so each PR has its own title: `PPF-<issue number>: <purpose of the PR>`.
+* Name the branch `<type>/<issue number>-<short description>`, such as `fix/2225-keep-pdf-version`, using one of the [commit types](#writing-commit-messages).
+* Write the PR title in the [commit message format](#writing-commit-messages). Describe what that PR does, so each PR has its own title even when several PRs resolve one issue.
 * The PR description should contain a brief explanation of the changes.
-* Once opened, the PR should be linked to its respective issue.
+* Link the issue in the PR description. Write `Closes #<issue number>` in the only or last PR for the issue, or `Refs #<issue number>` in a PR that resolves only part of it.
+
+## Writing commit messages
+
+PyPDFForm follows [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Every commit message and PR title starts with a line in this format:
+
+```text
+<type>(<scope>)!: <description>
+```
+
+The scope and `!` are optional. Use one of these types:
+
+| Type | Change |
+| --- | --- |
+| `feat` | Adds a feature to the Python API or CLI |
+| `fix` | Fixes a bug |
+| `docs` | Changes only documentation |
+| `test` | Changes only tests, test PDFs or benchmarks |
+| `refactor` | Changes code without fixing a bug or adding a feature |
+| `perf` | Improves performance |
+| `build` | Changes packaging or the development container |
+| `ci` | Changes GitHub workflows or the scripts they run |
+| `chore` | Other maintenance, such as dependency updates and version bumps |
+| `style` | Changes formatting only |
+| `revert` | Reverts an earlier commit |
+
+* The scope names the affected area, such as `chore(deps): bump astral-sh/uv`.
+* The description says what the change does. Write it in the imperative, start it with a lowercase letter and leave out the final period, as in `fix: keep the PDF version when merging PDFs`.
+* Add `!` before the colon when the change breaks documented Python API or CLI behavior and needs a major [version](dev_release.md#versioning), as in `feat!: replace PdfArray.merge with merge_forms`.
+
+Merge commits keep the message GitHub gives them. Issues, PRs and commits before #2272 start with `PPF-<issue number>: ` instead.

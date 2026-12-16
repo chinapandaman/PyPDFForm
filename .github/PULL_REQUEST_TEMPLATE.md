@@ -1,3 +1,6 @@
+<!-- Title the PR in the commit message format of the developer guide, such as "fix: keep the PDF version when merging PDFs". -->
+<!-- Link the issue: write "Closes #<issue number>", or "Refs #<issue number>" if this PR resolves only part of it. -->
+
 ### All Submissions:
 
 * [ ] Have you followed the guidelines in the [developer guide](https://chinapandaman.github.io/PyPDFForm/latest/dev_intro/)?
