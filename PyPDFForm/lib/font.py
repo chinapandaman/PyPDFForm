@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-This module provides functionalities for handling custom fonts within PDF documents.
+Validate TrueType fonts and embed them in PDF AcroForm resources.
 
-It includes functions for registering fonts with ReportLab and within the PDF's AcroForm,
-allowing these fonts to be used when filling form fields. The module also provides utilities
-for extracting font information from TTF streams and managing font names within a PDF.
+This module reads font names and glyph widths, adds metrics for field
+appearances and delegates temporary ReportLab registration to reportlab_fonts.
 """
 
 from io import BytesIO

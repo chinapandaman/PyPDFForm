@@ -341,7 +341,7 @@ def _reuse_page_fonts(page: DictionaryObject, watermark: DictionaryObject) -> No
     for name in incoming:
         # Avoid hashing an unrelated font file for every page that shares it.
         base_font = get_entry(incoming[name], BaseFont)
-        generated = None
+        incoming_digest = None
         candidate = name
         suffix = 0
         while candidate in fonts:
@@ -352,9 +352,9 @@ def _reuse_page_fonts(page: DictionaryObject, watermark: DictionaryObject) -> No
                 and get_entry(existing, BaseFont) == base_font
             ):
                 # ReportLab can give different glyph subsets the same name.
-                if generated is None:
-                    generated = get_content_digest(incoming.raw_get(name))
-                if get_content_digest(ref) == generated:
+                if incoming_digest is None:
+                    incoming_digest = get_content_digest(incoming.raw_get(name))
+                if get_content_digest(ref) == incoming_digest:
                     incoming[name] = ref
                     break
             candidate = f"{name}-{suffix}"
