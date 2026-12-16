@@ -94,4 +94,4 @@ The scope and `!` are optional. Use one of these types:
 * The description says what the change does. Write it in the imperative, start it with a lowercase letter and leave out the final period, as in `fix: keep the PDF version when merging PDFs`.
 * Add `!` before the colon when the change breaks documented Python API or CLI behavior and needs a major [version](dev_release.md#versioning), as in `feat!: replace PdfArray.merge with merge_forms`.
 
-Merge commits keep the message GitHub gives them. Issues, PRs and commits before #2272 start with `PPF-<issue number>: ` instead.
+Merge commits keep the message GitHub gives them.
