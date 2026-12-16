@@ -1989,3 +1989,19 @@ def with_repeated_copy(shape, length):
         ]
 
     return write_inline_form(make)
+
+
+def damaged_lazy_object(location):
+    """Corrupt an indirect dictionary without shifting any cross-reference offsets."""
+    with Pdf.open(BytesIO(text_fields(["a"]))) as pdf, BytesIO() as out:
+        entry = pdf.make_indirect(
+            Dictionary(S=Name.JavaScript, JS="test", Title="test")
+        )
+        if location == "info":
+            pdf.trailer.Info = entry
+        elif location == "open":
+            pdf.Root.OpenAction = entry
+        else:
+            pdf.pages[0].obj.Test = entry
+        pdf.save(out, object_stream_mode=ObjectStreamMode.disable)
+        return out.getvalue().replace(b"<< /JS ", b"[[ /JS ")

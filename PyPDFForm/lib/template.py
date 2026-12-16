@@ -94,6 +94,7 @@ def get_title(pdf: bytes) -> str | None:
     return read_title(read_pdf(pdf)) if pdf else None
 
 
+@reading_pdf()
 def read_title(reader: PdfReader) -> str | None:
     """
     Reads the title from the document metadata of a PDF that is already read.
@@ -109,6 +110,7 @@ def read_title(reader: PdfReader) -> str | None:
     return str(title) if title is not None else None
 
 
+@reading_pdf()
 def get_on_open_javascript(pdf: bytes) -> str | None:
     """
     Retrieves the JavaScript configured to run when a PDF is opened.

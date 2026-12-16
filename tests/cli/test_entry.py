@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 
 import logging
+import re
 import sys
 from types import SimpleNamespace
 
 import pytest
 
 from PyPDFForm.cli.entry import main
+from tests.support.builders import damaged_lazy_object
 
 
 @pytest.mark.cli_test
@@ -97,3 +99,55 @@ def test_truncated_pdf(tmp_path, monkeypatch, capsys):
     assert output.err.startswith("Error: Cannot read PDF:")
     assert len(output.err.splitlines()) == 1
     assert logger.handlers == handlers
+
+
+@pytest.mark.cli_test
+def test_extract_damaged_metadata(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "damaged.pdf"
+    source.write_bytes(damaged_lazy_object("info"))
+    destination = tmp_path / "out.pdf"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "pypdfform",
+            "create",
+            "extract",
+            str(source),
+            "-s",
+            "1",
+            "-e",
+            "1",
+            "-o",
+            str(destination),
+        ],
+    )
+    monkeypatch.setattr(logging.getLogger("pypdf"), "propagate", False)
+    with pytest.raises(SystemExit) as caught:
+        main()
+    assert caught.value.code == 1
+    output = capsys.readouterr()
+    assert output.err.startswith("Error: Cannot read PDF:")
+    assert len(output.err.splitlines()) == 1
+    assert not destination.exists()
+
+
+@pytest.mark.cli_test
+def test_successful_inspection_reports_repairs(
+    template_stream, tmp_path, monkeypatch, capsys
+):
+    offset = list(re.finditer(rb"startxref\s+(\d+)", template_stream))[-1]
+    source = tmp_path / "repair.pdf"
+    source.write_bytes(
+        template_stream[: offset.start(1)]
+        + str(int(offset[1]) + 3).encode()
+        + template_stream[offset.end(1) :]
+    )
+    monkeypatch.setattr(sys, "argv", ["pypdfform", "inspect", "schema", str(source)])
+    monkeypatch.setattr(logging.getLogger("pypdf"), "propagate", False)
+    with pytest.raises(SystemExit) as caught:
+        main()
+    assert caught.value.code == 0
+    output = capsys.readouterr()
+    assert "properties" in output.out
+    assert "incorrect startxref pointer" in output.err

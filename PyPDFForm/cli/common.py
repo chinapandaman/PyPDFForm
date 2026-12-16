@@ -8,9 +8,13 @@ into the objects expected by `PdfWrapper` methods.
 """
 
 import json
+import logging
 import re
+import sys
 from contextlib import contextmanager
 from pathlib import Path
+from shutil import copyfileobj
+from tempfile import SpooledTemporaryFile
 from typing import Annotated, Any, Iterator, NoReturn
 
 import typer
@@ -146,6 +150,32 @@ def _one_line(exc: Exception) -> str:
 
 
 @contextmanager
+def _reader_warnings() -> Iterator[None]:
+    """Defer pypdf's default stderr output until we know whether to report an error."""
+    logger = logging.getLogger("pypdf")
+    if logger.hasHandlers():
+        # Leave application logging alone, including an enclosing CLI operation.
+        yield
+        return
+
+    # Spill large repair logs to disk instead of retaining every record.
+    with SpooledTemporaryFile(max_size=65536, mode="w+", encoding="utf-8") as log:
+        handler = logging.StreamHandler(log)
+        handler.setLevel(logging.WARNING)
+        logger.addHandler(handler)
+        try:
+            yield
+        except (UnsupportedFeatureError, OutputError):
+            # library_errors supplies the diagnostic for these failures.
+            log.truncate(0)
+            raise
+        finally:
+            logger.removeHandler(handler)
+            log.seek(0)
+            copyfileobj(log, sys.stderr)
+
+
+@contextmanager
 def library_errors(
     input_hint: str | None = None, operation_hint: str | None = None
 ) -> Iterator[None]:
@@ -178,7 +208,8 @@ def library_errors(
             or `OutputError`.
     """
     try:
-        yield
+        with _reader_warnings():
+            yield
     except InvalidInputError as exc:
         cli_bad_parameter(_one_line(exc), param_hint=input_hint, cause=exc)
     except InvalidOperationError as exc:

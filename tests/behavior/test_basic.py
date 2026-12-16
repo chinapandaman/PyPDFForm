@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from pikepdf import Pdf, PdfError, String
 from pypdf import PdfReader, PdfWriter
-from pypdf.errors import FileNotDecryptedError, PdfStreamError, PyPdfError
+from pypdf.errors import FileNotDecryptedError, PdfReadError, PdfStreamError, PyPdfError
 from typer.testing import CliRunner
 
 from PyPDFForm import (
@@ -30,6 +30,7 @@ from PyPDFForm.lib.encryption import get_encryption
 from PyPDFForm.lib.errors import name_field, translate
 from tests.support.builders import (
     blank_pdf,
+    damaged_lazy_object,
     edit_metadata,
     edit_pdf,
     group_fields,
@@ -937,3 +938,37 @@ def test_backend_failure_and_retry(
         assert widget.font_size != 17
         widget.font_size = 17
     assert PdfWrapper(form.read()).widgets["test"].font_size == 17
+
+
+@pytest.mark.parametrize(
+    ("location", "read"),
+    [
+        ("info", lambda form: form.title),
+        ("info", lambda form: form.pages[0]),
+        ("open", lambda form: form.on_open_javascript),
+        ("page", lambda form: form.pages[0]),
+    ],
+    ids=["title", "page-title", "opening-script", "page-copy"],
+)
+def test_lazy_read_error(location, read):
+    form = PdfWrapper(damaged_lazy_object(location))
+    with pytest.raises(UnsupportedFeatureError) as caught:
+        read(form)
+    assert isinstance(caught.value, PdfReadError)
+    assert type(caught.value.__cause__) is PdfReadError
+
+
+def test_page_write_error_keeps_output_category(template_stream, monkeypatch):
+    pages = PdfWrapper(template_stream).pages
+    clear_caches()
+    failure = PdfReadError("failed while saving")
+
+    def fail(*args):
+        raise failure
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PdfWriter, "write", fail)
+        with pytest.raises(OutputError) as caught:
+            pages[0].read()
+    assert caught.value.__cause__ is failure
+    assert pages[0].read()

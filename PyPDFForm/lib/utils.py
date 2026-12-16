@@ -73,6 +73,7 @@ from .pypdf_adapter import (
     get_dictionary,
     get_entry,
     read_pdf,
+    reading_pdf,
     write_pdf,
 )
 
@@ -186,6 +187,7 @@ class PageSplitter:
             `get_catalog_version` reads it.
     """
 
+    @reading_pdf()
     def __init__(
         self,
         pdf: bytes,
@@ -210,6 +212,7 @@ class PageSplitter:
         self.page_count = len(self.reader.pages)
         self.catalog_version = read_catalog_version(self.reader)
 
+    @reading_pdf()
     def get_page_stream(self, index: int) -> bytes:
         """
         Builds the single-page PDF of one page.
