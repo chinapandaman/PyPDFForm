@@ -57,29 +57,10 @@ from .constants import (
     Widget,
 )
 from .errors import UnsupportedFeatureValueError, field_label, name_field
+from .pypdf_adapter import get_entry
 
 if TYPE_CHECKING:
     from .field_graph import FieldGraph
-
-
-def _get_entry(obj: DictionaryObject, key: str) -> object:
-    """
-    Gets an entry of a dictionary, resolving an indirect reference.
-
-    It is `utils.get_entry`, which this module can't import, since `utils`
-    imports it.
-
-    Args:
-        obj (DictionaryObject): The dictionary to read.
-        key (str): The entry's key.
-
-    Returns:
-        object: The resolved value, or None when the entry is missing or null,
-            which ISO 32000-1 treats as absent.
-    """
-    value = obj.get(key)
-    value = value.get_object() if value is not None else None
-    return None if isinstance(value, NullObject) else value
 
 
 class ParentCycleError(UnsupportedFeatureValueError):
@@ -624,7 +605,7 @@ class ClonePlan:
                 reference = getattr(node.obj, "indirect_reference", None)
                 if reference is None:
                     continue
-                part = _get_entry(node.obj, T)
+                part = get_entry(node.obj, T)
                 if part is not None:
                     prefix = f"{prefix}.{part}" if prefix else str(part)
                     self._field_names.setdefault(
@@ -712,7 +693,7 @@ class ClonePlan:
                 )
                 raise ParentCycleError(msg)
             seen.add(id(node))
-            if _get_entry(node, key) is not None:
+            if get_entry(node, key) is not None:
                 return node[key]
             parent = node.get(Parent)
             node = parent.get_object() if parent is not None else None
@@ -760,7 +741,7 @@ class ClonePlan:
                 )
                 field[NameObject(Opt)] = ArrayObject(options[index] for index in keep)
         except ParentCycleError as error:
-            name = _get_entry(field, T)
+            name = get_entry(field, T)
             if name is not None:
                 if self._get_full_name is not None:
                     # before the message names the field by its name
@@ -1009,11 +990,11 @@ class ClonePlan:
             UnsupportedFeatureError: If a list or live entry has the wrong
                 type, or a field refers to an excluded object.
         """
-        form = _get_entry(self._source.reader.root_object, AcroForm)
+        form = get_entry(self._source.reader.root_object, AcroForm)
         if not isinstance(form, DictionaryObject):
             return
         for key in (Fields, CO):
-            entries = _get_entry(form, key)
+            entries = get_entry(form, key)
             if entries is None:
                 continue
             path = f"{AcroForm}{key}"
@@ -1031,7 +1012,7 @@ class ClonePlan:
                 if (
                     not isinstance(field, DictionaryObject)
                     or isinstance(field, StreamObject)
-                    or _get_entry(field, Type) not in (None, Annot)
+                    or get_entry(field, Type) not in (None, Annot)
                     or (key == CO and not isinstance(ref, IndirectObject))
                 ):
                     msg = f"Cannot merge input {self._input_number}: {entry} must refer to a field."
