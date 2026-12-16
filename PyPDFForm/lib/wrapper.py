@@ -285,8 +285,11 @@ class PdfWrapper:
                 type, such as `need_appearances="no"`, or the template type is unsupported, which is
                 also a `TypeError`. If the template path cannot be opened, it is also the `OSError`
                 that opening it raised, such as `FileNotFoundError`, which is its cause.
-            UnsupportedFeatureError: If a field can't be read, such as one whose flags (`/Ff`) aren't a
-                number. The error names the field and is also a `ValueError`.
+            UnsupportedFeatureError: If the PDF reader reports damage or requires a password to open
+                the template. You can catch the original exception type, such as pypdf's
+                `PdfStreamError` for a truncated PDF. The original exception is the cause.
+                If a field has invalid flags (`/Ff`), the error names the field and is also
+                a `ValueError`.
         """
 
         super().__init__()

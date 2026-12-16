@@ -655,9 +655,9 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
     gives, so a missing font stays missing, nor the name of a font of the
     AcroForm.
 
-    The default appearances of the form that name a font of the AcroForm are
-    renamed, as `_get_form_dictionaries` finds them, including the ones in
-    fields and widgets that aren't objects of their own. An annotation that
+    `pikepdf_fonts.rename_resources` updates default appearances that name
+    an AcroForm font, including those in inline fields and widgets. It finds
+    them through `pikepdf_fonts._get_form_dictionaries`. An annotation that
     isn't a widget, such as a free text annotation, can have fonts of its own
     in its `/DR`, which PDFNet looks its default appearance up in first. Those
     fonts are renamed too, in its `/DR` and in its default appearance, which
