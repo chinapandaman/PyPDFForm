@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fontTools.ttLib import TTFont as FontToolsTTFont
 from fontTools.ttLib import TTLibError
-from pikepdf import Pdf
+from pikepdf import Dictionary, Name, Pdf
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
@@ -29,10 +29,10 @@ from PyPDFForm.lib.constants import (
 from PyPDFForm.lib.font import (
     compute_font_glyph_widths,
     get_font_resource_names,
-    temporary_font_registration,
 )
-from tests.support.builders import set_default_appearance
-from tests.support.checks import assert_error_category, font_of_widget
+from PyPDFForm.lib.reportlab_fonts import temporary_font_registration
+from tests.support.builders import blank_pdf, save, set_default_appearance
+from tests.support.checks import assert_error_category, count_font_files, font_of_widget
 
 draw_grid_or_none = pytest.mark.parametrize(
     "operation",
@@ -71,6 +71,103 @@ def test_draw_and_coordinate_grid_keep_registered_fonts(
             str(font.BaseFont).endswith("LiberationSerif-BoldItalic")
             for font in pdf.pages[1].Resources.Font.values()
         )
+
+
+def test_nested_registrations_restore_outer_alias(
+    sample_font_stream, font_samples, font_registry
+):
+    original = dict(font_registry)
+    with open(
+        os.path.join(font_samples, "LiberationSerif-Regular.ttf"), "rb"
+    ) as source:
+        regular = source.read()
+    with temporary_font_registration([("body", regular)]) as outer:
+        outer_state = dict(font_registry)
+        with temporary_font_registration(
+            [("body", regular), ("body", sample_font_stream)]
+        ) as inner:
+            assert len(font_registry) == len(outer_state) + 2
+            assert inner["body"] not in outer_state
+            assert (
+                font_registry[inner["body"]].face.name == b"LiberationSerif-BoldItalic"
+            )
+            assert font_registry[outer["body"]].face.name == b"LiberationSerif-Regular"
+        assert font_registry == outer_state
+    assert font_registry == original
+
+
+def test_draw_preserves_existing_font_encoding(sample_font_stream):
+    form = PdfWrapper(blank_pdf("1.7"))
+    form.draw([RawElements.RawText("original", 1, 100, 100, font="Helvetica")])
+    with Pdf.open(BytesIO(form.read())) as pdf:
+        pdf.pages[0].Resources.Font.F1.Encoding = Dictionary(
+            BaseEncoding=Name.MacRomanEncoding
+        )
+        form = PdfWrapper(save(pdf)).register_font("body", sample_font_stream)
+
+    for y in (120, 140):
+        form.draw([RawElements.RawText("new", 1, 100, y, font="body")])
+    with Pdf.open(BytesIO(form.read())) as pdf:
+        fonts = pdf.pages[0].Resources.Font
+        assert len(fonts) == 3
+        assert fonts.F1.Encoding.BaseEncoding == Name.MacRomanEncoding
+        assert fonts["/F1-0"].Encoding == Name.WinAnsiEncoding
+
+
+def test_draw_skips_hashing_unrelated_fonts(template_stream, sample_font_stream):
+    # The template uses /F1 for Calibri. ReportLab uses /F1 for Helvetica.
+    form = PdfWrapper(template_stream).register_font("body", sample_font_stream)
+    with patch("PyPDFForm.lib.watermark.get_content_digest") as digest:
+        form.draw([RawElements.RawText("first", 1, 100, 100, font="body")])
+    digest.assert_not_called()
+
+
+def test_draw_reuses_only_matching_subsets(template_stream, sample_font_stream):
+    form = PdfWrapper(template_stream).register_font("body", sample_font_stream)
+    initial = count_font_files(form.read())
+    for index, (text, subsets) in enumerate(
+        [("first", 1), ("second", 1), ("é", 2), ("è", 3), ("é", 3), ("last", 3)]
+    ):
+        form.draw([RawElements.RawText(text, 1, 100, 100 + index * 20, font="body")])
+        output = form.read()
+        assert count_font_files(output) == initial + subsets
+    page = PdfReader(BytesIO(form.read())).pages[0]
+    assert page.extract_text().splitlines()[-6:] == [
+        "first",
+        "second",
+        "é",
+        "è",
+        "é",
+        "last",
+    ]
+
+
+def test_generated_appearances_share_registered_font(
+    template_stream, sample_font_stream, assert_valid_appearances
+):
+    form = PdfWrapper(template_stream).register_font("body", sample_font_stream)
+    initial = count_font_files(form.read())
+    form.need_appearances = True
+    form.generate_appearance_streams = True
+    for text in ("first", "second"):
+        for key in ("test", "test_2"):
+            form.widgets[key].font = "body"
+        form.fill({"test": text, "test_2": text})
+        output = form.read()
+        assert count_font_files(output) == initial
+        assert_valid_appearances(output)
+        reopened = PdfWrapper(output)
+        with Pdf.open(BytesIO(output)) as pdf:
+            for key in ("test", "test_2"):
+                assert reopened.widgets[key].value == text
+                name = reopened.widgets[key].font
+                assert isinstance(name, str)
+                font = pdf.Root.AcroForm.DR.Font[name]
+                assert font.BaseFont == "/LiberationSerif-BoldItalic"
+                widget = next(
+                    w for page in pdf.pages for w in page.Annots if w.get("/T") == key
+                )
+                assert widget.AP.N.Resources.Font[name].objgen == font.objgen
 
 
 def test_temporary_font_registration_cleans_up_setup_failure(
@@ -115,7 +212,7 @@ def test_temporary_font_registration_only_removes_owned_entries(
     existing = TTFont("existing", BytesIO(sample_font_stream))
     font_registry["existing"] = existing
     original = dict(font_registry)
-    with patch("PyPDFForm.lib.font.uuid4") as uuid:
+    with patch("PyPDFForm.lib.reportlab_fonts.uuid4") as uuid:
         uuid.side_effect = [MagicMock(hex="existing"), MagicMock(hex="temporary")]
         with temporary_font_registration([("same", sample_font_stream)]) as mapping:
             assert mapping == {"same": "temporary"}

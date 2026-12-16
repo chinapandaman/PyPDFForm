@@ -14,14 +14,21 @@ from io import BytesIO
 from typing import Dict, List, Optional
 
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import DictionaryObject
+from pypdf.generic import DictionaryObject, IndirectObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 from .cache import cached
 from .clone import ClonePlan, SourceCopies
+from .constants import BaseFont, Font, FontDescriptor, Resources
 from .patterns import get_widget_key
-from .utils import append_annotations, map_page_references
+from .utils import (
+    append_annotations,
+    get_content_digest,
+    get_dictionary,
+    get_entry,
+    map_page_references,
+)
 
 
 @cached
@@ -316,6 +323,44 @@ def create_watermarks_and_draw(
     return result
 
 
+def _reuse_page_fonts(page: DictionaryObject, watermark: DictionaryObject) -> None:
+    """Give pypdf the destination reference when merging an identical font.
+
+    merge_page tries the original name, then its numbered alternatives until
+    the first free name. A matching reference makes it reuse that name and
+    rewrite the incoming content without cloning the font again.
+    """
+    resources = get_dictionary(page, Resources)
+    fonts = get_dictionary(resources, Font) if resources is not None else None
+    if not fonts:
+        return
+    incoming = watermark[Resources].get(Font, DictionaryObject()).get_object()
+    # Leave standard-font-only drawings and coordinate grids unchanged.
+    if not any(FontDescriptor in incoming[name] for name in incoming):
+        return
+    for name in incoming:
+        # Avoid hashing an unrelated font file for every page that shares it.
+        base_font = get_entry(incoming[name], BaseFont)
+        incoming_digest = None
+        candidate = name
+        suffix = 0
+        while candidate in fonts:
+            ref = fonts.raw_get(candidate)
+            existing = ref.get_object() if isinstance(ref, IndirectObject) else None
+            if (
+                isinstance(existing, DictionaryObject)
+                and get_entry(existing, BaseFont) == base_font
+            ):
+                # ReportLab can give different glyph subsets the same name.
+                if incoming_digest is None:
+                    incoming_digest = get_content_digest(incoming.raw_get(name))
+                if get_content_digest(ref) == incoming_digest:
+                    incoming[name] = ref
+                    break
+            candidate = f"{name}-{suffix}"
+            suffix += 1
+
+
 def merge_watermarks_with_pdf(
     pdf: bytes,
     watermarks: List[bytes],
@@ -341,7 +386,9 @@ def merge_watermarks_with_pdf(
         if watermarks[i]:
             watermark = PdfReader(BytesIO(watermarks[i]))
             if watermark.pages:
-                page.merge_page(watermark.pages[0])
+                overlay = watermark.pages[0]
+                _reuse_page_fonts(page, overlay)
+                page.merge_page(overlay)
 
     output.write(result)
     result.seek(0)

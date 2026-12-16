@@ -97,7 +97,6 @@ from .font import (
     get_all_available_fonts,
     get_font_resource_names,
     register_font_acroform,
-    temporary_font_registration,
     validate_font,
 )
 from .form_fonts import PageFonts, load_form
@@ -125,6 +124,7 @@ from .middleware.rules import (
 )
 from .patterns import get_widget_key, is_unchanged, record_pdf_value
 from .raw import RawText, RawTypes
+from .reportlab_fonts import temporary_font_registration
 from .template import (
     KeyUpdate,
     build_widgets,
