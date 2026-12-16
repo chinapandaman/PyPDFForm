@@ -6,8 +6,10 @@ from io import BytesIO
 from typing import Generator
 from uuid import uuid4
 
-from reportlab.pdfbase.pdfmetrics import _fonts, getFont
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.pdfmetrics import _fonts, getFont, stringWidth
+from reportlab.pdfbase.ttfonts import TTFError, TTFont
+
+from .cache import cached
 
 
 def check_font_name(name: str) -> None:
@@ -56,3 +58,50 @@ def temporary_font_registration(
         for rl_name, font in registered_fonts.items():
             if _fonts.get(rl_name) is font:
                 del _fonts[rl_name]
+
+
+def text_width(value: str, font: str, size: float) -> float:
+    """Measure grid labels in the same units as the drawing canvas."""
+    return stringWidth(value, font, size)
+
+
+@cached
+def validate_font(font_name: str, ttf_stream: bytes) -> bool:
+    """
+    Validates a TrueType font stream.
+
+    This checks if the provided stream is a valid TrueType font by parsing it
+    with ReportLab's TTFont.
+
+    Args:
+        font_name (str): The name of the font.
+        ttf_stream (bytes): The font file data in TTF format. This should be the raw
+            bytes of the TTF file.
+
+    Returns:
+        bool: True if the font stream is valid, False otherwise.
+            Returns False if a TTFError occurs during parsing, which usually
+            indicates an invalid TTF stream.
+    """
+    try:
+        TTFont(name=font_name, filename=BytesIO(ttf_stream))
+    except TTFError:
+        return False
+    return True
+
+
+@cached
+def get_base_font_name(ttf_stream: bytes) -> str:
+    """
+    Extracts the base font name from a TrueType font stream.
+
+    This function parses the TTF stream with ReportLab to extract the font's face
+    name, prefixes it with ``/`` for use as a PDF name, and caches the result.
+
+    Args:
+        ttf_stream (bytes): The font file data in TTF format.
+
+    Returns:
+        str: The base font name, prefixed with a forward slash.
+    """
+    return f"/{TTFont(name='new_font', filename=BytesIO(ttf_stream)).face.name.ustr}"

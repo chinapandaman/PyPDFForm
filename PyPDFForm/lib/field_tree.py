@@ -15,7 +15,6 @@ import struct
 import sys
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from io import BytesIO
 from itertools import repeat
 from typing import Dict, List, NamedTuple, Optional, cast
 
@@ -58,14 +57,16 @@ from .constants import (
 from .errors import UnsupportedFeatureValueError, field_label, naming_field
 from .field_graph import FieldGraph, is_widget_annotation
 from .patterns import get_widget_key
-from .utils import (
+from .pypdf_adapter import (
+    add_object,
+    edit_pdf,
     get_array,
     get_dictionary,
     get_entry,
-    get_version,
-    has_name,
-    set_version,
+    read_pdf,
+    write_pdf,
 )
+from .utils import get_version, has_name, set_version
 
 
 def remove_widgets_by_keys(
@@ -112,7 +113,7 @@ def remove_widgets_by_keys(
         return pdf
 
     key_set = set(keys)
-    writer = PdfWriter(BytesIO(pdf))
+    writer = edit_pdf(pdf)
     acroform = get_dictionary(writer.root_object, AcroForm) or DictionaryObject()
     graph = FieldGraph.discover(writer)
     names = _get_field_names(graph)
@@ -173,14 +174,9 @@ def remove_widgets_by_keys(
     if detached:
         # detached objects are still in the writer, and cloning the written
         # PDF copies only the objects reachable from its trailer
-        with BytesIO() as f:
-            writer.write(f)
-            writer = PdfWriter(BytesIO(f.getvalue()))
+        writer = edit_pdf(write_pdf(writer))
 
-    with BytesIO() as f:
-        writer.write(f)
-        f.seek(0)
-        return f.read()
+    return write_pdf(writer)
 
 
 def get_field_keys(pdf: bytes, use_full_widget_name: bool) -> set:
@@ -200,7 +196,7 @@ def get_field_keys(pdf: bytes, use_full_widget_name: bool) -> set:
     Returns:
         set: The keys of the terminal fields and page widgets.
     """
-    reader = PdfReader(BytesIO(pdf))
+    reader = read_pdf(pdf)
     return {
         get_widget_key(each, use_full_widget_name)
         for each in _removal_candidates(FieldGraph.discover(reader))
@@ -863,11 +859,9 @@ def share_inline_fields(pdf: bytes, reader: PdfReader) -> bytes:
     if not _has_inline_fields(reader):
         return pdf
 
-    writer = PdfWriter(BytesIO(pdf))
+    writer = edit_pdf(pdf)
     share_inline_objects(writer)
-    with BytesIO() as f:
-        writer.write(f)
-        result = f.getvalue()
+    result = write_pdf(writer)
 
     return set_version(result, get_version(result), get_version(pdf))
 
@@ -988,9 +982,7 @@ def _share_inline_widget(
         IndirectObject: The reused copy, or a new indirect object.
     """
     container, copy = finder.find_widget_copy(widget, page)
-    reference = (
-        copy if copy is not None else writer._add_object(widget)  # type: ignore[attr-defined] # noqa: SLF001 # pylint: disable=W0212
-    )
+    reference = copy if copy is not None else add_object(writer, widget)
     finder.claim(reference)
     if copy is None:
         finder.append(container, reference)
@@ -1048,7 +1040,7 @@ def _share_inline_parent(
     """
     container, copy = finder.find_parent_copy(parent, child)
     if copy is None:
-        reference = writer._add_object(parent)  # type: ignore[attr-defined] # noqa: SLF001 # pylint: disable=W0212
+        reference = add_object(writer, parent)
         finder.append(container, reference)
         return reference
 

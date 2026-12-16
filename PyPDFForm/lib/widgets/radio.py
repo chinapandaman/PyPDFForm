@@ -13,8 +13,6 @@ specific functionality for interacting with radio button form fields in PDFs.
 from dataclasses import dataclass
 from typing import List, Optional, Type
 
-from reportlab.pdfgen.canvas import Canvas
-
 from ..errors import InvalidInputValueError
 from ..middleware.radio import Radio
 from ..middleware.rules import Numbers, OneOf
@@ -62,24 +60,17 @@ class RadioWidget(CheckBoxWidget):
         self.USER_PARAMS.append(("shape", "shape"))
         super().__init__(name, page_number, x, y, **kwargs)
 
-    def canvas_operations(self, canvas: Canvas) -> None:
-        """
-        Performs canvas operations for the radio button widget.
-
-        This method iterates through the X and Y coordinates of each radio button
-        and draws one AcroForm radio annotation for each coordinate pair. Each
-        annotation receives a string value matching its zero-based option index.
-
-        Args:
-            canvas (Canvas): Canvas object to operate on.
-        """
-        for i, x in enumerate(self.acro_form_params["x"]):
-            y = self.acro_form_params["y"][i]
-            new_acro_form_params = self.acro_form_params.copy()
-            new_acro_form_params["x"] = x
-            new_acro_form_params["y"] = y
-            new_acro_form_params["value"] = str(i)
-            getattr(canvas.acroForm, self.ACRO_FORM_FUNC)(**new_acro_form_params)
+    def field_parameters(self) -> list[dict]:
+        """Give each option its position and zero-based export value."""
+        return [
+            {
+                **self.acro_form_params,
+                "x": x,
+                "y": self.acro_form_params["y"][i],
+                "value": str(i),
+            }
+            for i, x in enumerate(self.acro_form_params["x"])
+        ]
 
 
 @dataclass

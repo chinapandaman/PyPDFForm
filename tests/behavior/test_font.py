@@ -117,7 +117,7 @@ def test_draw_preserves_existing_font_encoding(sample_font_stream):
 def test_draw_skips_hashing_unrelated_fonts(template_stream, sample_font_stream):
     # The template uses /F1 for Calibri. ReportLab uses /F1 for Helvetica.
     form = PdfWrapper(template_stream).register_font("body", sample_font_stream)
-    with patch("PyPDFForm.lib.watermark.get_content_digest") as digest:
+    with patch("PyPDFForm.lib.pypdf_drawing.get_content_digest") as digest:
         form.draw([RawElements.RawText("first", 1, 100, 100, font="body")])
     digest.assert_not_called()
 
@@ -586,3 +586,28 @@ def test_reject_register_font_arguments(tmp_path, sample_font_stream):
     assert isinstance(error.value.__cause__, FileNotFoundError)
     assert str(error.value).startswith("register_font argument 'ttf_file': [Errno 2]")
     assert obj.fonts == []
+
+
+def test_drawing_failure_releases_fonts_and_allows_retry(
+    template_stream, sample_font_stream, font_registry
+):
+    form = PdfWrapper(template_stream).register_font("body", sample_font_stream)
+    before = form.read()
+    # ReportLab loads built-in fonts lazily on the first drawing.
+    PdfWrapper(template_stream).draw([RawElements.RawText("Warm up", 1, 100, 100)])
+    registry = dict(font_registry)
+    elements = [RawElements.RawText("Retry", 1, 100, 100, font="body")]
+    failure = RuntimeError("drawing failed")
+    with (
+        patch("PyPDFForm.lib.reportlab_drawing.Canvas.save", side_effect=failure),
+        pytest.raises(RuntimeError) as caught,
+    ):
+        form.draw(elements)
+    assert caught.value is failure
+    assert font_registry == registry
+    assert form.read() == before
+    form.draw(elements)
+    result = form.read()
+    assert "Retry" in PdfReader(BytesIO(result)).pages[0].extract_text()
+    assert count_font_files(result) == count_font_files(before) + 1
+    assert font_registry == registry

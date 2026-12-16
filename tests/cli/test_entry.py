@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 
+import logging
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -76,3 +78,22 @@ def test_entrypoint_runs_cli_app(monkeypatch):
     main()
 
     assert state["called"]
+
+
+@pytest.mark.cli_test
+def test_truncated_pdf(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "broken.pdf"
+    source.write_bytes(b"%PDF-1.7\n")
+    monkeypatch.setattr(sys, "argv", ["pypdfform", "inspect", "schema", str(source)])
+    # Exercise logging's stderr fallback even when pytest captures root logs.
+    logger = logging.getLogger("pypdf")
+    monkeypatch.setattr(logger, "propagate", False)
+    handlers = logger.handlers.copy()
+    with pytest.raises(SystemExit) as caught:
+        main()
+    assert caught.value.code == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err.startswith("Error: Cannot read PDF:")
+    assert len(output.err.splitlines()) == 1
+    assert logger.handlers == handlers

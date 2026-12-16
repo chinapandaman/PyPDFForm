@@ -5,12 +5,12 @@ from unittest.mock import patch
 
 import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, String
-from pypdf import PdfReader
 
 from PyPDFForm import BlankPage, Fields, PdfWrapper
 from PyPDFForm.lib.constants import RADIO, READ_ONLY
 from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.middleware.radio import Radio
+from PyPDFForm.lib.pypdf_adapter import read_pdf
 from tests.support.builders import (
     get_field,
     nest_fields,
@@ -497,7 +497,7 @@ def test_cleared_selections_are_checked_in_one_read(sample_template_with_dropdow
         obj.widgets[key].choices = ["foo", "x"]
 
     # the output is read once to check both fields
-    with patch("PyPDFForm.lib.hooks.PdfReader", wraps=PdfReader) as reader:
+    with patch("PyPDFForm.lib.hooks.read_pdf", wraps=read_pdf) as reader:
         output = obj.fill({"dropdown_1": 1, "dropdown_2": 1}).read()
     assert reader.call_count == 1
     assert PdfWrapper(output).data == {**obj.data, "dropdown_1": 1, "dropdown_2": 1}

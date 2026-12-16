@@ -3,7 +3,6 @@
 This module provides a collection of utility functions used throughout the PyPDFForm library.
 
 It includes functions for:
-- Reading array and dictionary entries, treating null entries as absent.
 - Splitting PDFs into single-page streams without content from other pages, from one read of them.
 - Merging PDF byte streams while preserving page annotations and form fonts.
 - Cloning page annotations with `ClonePlan`, so page references point at the destination pages.
@@ -13,8 +12,6 @@ It includes functions for:
 """
 
 from collections.abc import Callable, Container, Sequence
-from hashlib import sha256
-from io import BytesIO
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypeGuard, cast
 
 from pypdf import PageObject, PdfReader, PdfWriter
@@ -25,7 +22,6 @@ from pypdf.generic import (
     FloatObject,
     IndirectObject,
     NameObject,
-    NullObject,
     NumberObject,
     PdfObject,
     StreamObject,
@@ -61,7 +57,6 @@ from .constants import (
     Filter,
     Font,
     Info,
-    Length,
     Parent,
     Root,
     S,
@@ -71,63 +66,18 @@ from .constants import (
     Version,
     ca,
 )
+from .pypdf_adapter import (
+    add_object,
+    get_array,
+    get_content_digest,
+    get_dictionary,
+    get_entry,
+    read_pdf,
+    write_pdf,
+)
 
 if TYPE_CHECKING:
     from .form_fonts import PageFonts
-
-
-def get_array(obj: DictionaryObject, key: str) -> ArrayObject:
-    """
-    Gets an array entry of a dictionary, resolving indirect references.
-
-    A missing entry reads as an empty array, and so does a null, which ISO
-    32000-1 treats as an absent entry, or any other value that is not an array.
-    Such an empty array is not stored in `obj`, so changing it has no effect.
-
-    Args:
-        obj (DictionaryObject): The dictionary to read.
-        key (str): The entry's key.
-
-    Returns:
-        ArrayObject: The resolved array, or a new empty array.
-    """
-    value = obj.get(key)
-    value = value.get_object() if value is not None else None
-    return value if isinstance(value, ArrayObject) else ArrayObject()
-
-
-def get_dictionary(obj: DictionaryObject, key: str) -> Optional[DictionaryObject]:
-    """
-    Gets a dictionary entry of a dictionary, resolving indirect references.
-
-    Args:
-        obj (DictionaryObject): The dictionary to read.
-        key (str): The entry's key.
-
-    Returns:
-        Optional[DictionaryObject]: The resolved dictionary, or None when the
-            entry is missing, null, or not a dictionary.
-    """
-    value = obj.get(key)
-    value = value.get_object() if value is not None else None
-    return value if isinstance(value, DictionaryObject) else None
-
-
-def get_entry(obj: DictionaryObject, key: str) -> object:
-    """
-    Gets an entry of a dictionary, resolving an indirect reference.
-
-    Args:
-        obj (DictionaryObject): The dictionary to read.
-        key (str): The entry's key.
-
-    Returns:
-        object: The resolved value, or None when the entry is missing or null,
-            which ISO 32000-1 treats as absent.
-    """
-    value = obj.get(key)
-    value = value.get_object() if value is not None else None
-    return None if isinstance(value, NullObject) else value
 
 
 def is_appearance_dictionary(obj: object) -> TypeGuard[DictionaryObject]:
@@ -208,7 +158,7 @@ def get_page_count(pdf: bytes) -> int:
     Returns:
         int: The number of pages, 0 for empty bytes.
     """
-    return len(PdfReader(BytesIO(pdf)).pages) if pdf else 0
+    return len(read_pdf(pdf).pages) if pdf else 0
 
 
 class PageSplitter:
@@ -254,7 +204,7 @@ class PageSplitter:
                 keeps. Defaults to no fonts.
         """
         super().__init__()
-        self.reader = PdfReader(BytesIO(pdf))
+        self.reader = read_pdf(pdf)
         self._get_full_name = get_full_name
         self._page_fonts = page_fonts
         self.page_count = len(self.reader.pages)
@@ -302,9 +252,7 @@ class PageSplitter:
             _guard_fonts(source, plan, index + 1, names)
             _copy_form_fonts([source], writer, names)
 
-        with BytesIO() as f:
-            writer.write(f)
-            return f.getvalue()
+        return write_pdf(writer)
 
 
 def get_form_font_dictionary(
@@ -351,56 +299,6 @@ def get_form_fonts(pdf: PdfReader | PdfWriter | SourceCopies) -> Dict[str, PdfOb
         for name in fonts
         if get_dictionary(fonts, name) is not None
     }
-
-
-def get_content_digest(obj: PdfObject) -> bytes:
-    """
-    Gets a digest of an object's content, to compare objects of different PDFs.
-
-    References are followed, so the digest doesn't depend on object numbers,
-    and a reference to an object already reached stands for that object, so a
-    cycle ends. Streams are compared by their stored bytes, so the same data
-    compressed in two ways has two digests.
-
-    Args:
-        obj (PdfObject): The object, or a reference to it.
-
-    Returns:
-        bytes: The digest.
-    """
-    digest = sha256()
-    seen: Dict[int, int] = {}
-    pending: List[Any] = [obj]
-    while pending:
-        value = pending.pop()
-        if isinstance(value, IndirectObject):
-            if value.idnum in seen:
-                digest.update(f"reference {seen[value.idnum]};".encode())
-                continue
-            seen[value.idnum] = len(seen)
-            value = value.get_object()
-
-        description: Any
-        children: List[Any] = []
-        if isinstance(value, StreamObject):
-            # its length is the length of its stored bytes
-            keys = sorted(key for key in value if key != Length)
-            data = value._data  # type: ignore # noqa: SLF001 # pylint: disable=W0212
-            description = ("stream", keys, sha256(data).digest())
-            children = [value.raw_get(key) for key in keys]
-        elif isinstance(value, DictionaryObject):
-            keys = sorted(value)
-            description = ("dictionary", keys)
-            children = [value.raw_get(key) for key in keys]
-        elif isinstance(value, ArrayObject):
-            description = ("array", len(value))
-            children = list(value)
-        else:
-            description = (type(value).__name__, value)
-        digest.update(f"{description!r};".encode("utf-8", "backslashreplace"))
-        pending.extend(reversed(children))
-
-    return digest.digest()
 
 
 def _guard_fonts(
@@ -456,7 +354,7 @@ def _copy_form_fonts(
                 copies[digest] = (
                     copy
                     if isinstance(copy, IndirectObject)
-                    else output._add_object(copy)  # type: ignore # noqa: SLF001 # pylint: disable=W0212
+                    else add_object(output, copy)
                 )
             fonts[NameObject(name)] = copies[digest]
 
@@ -577,7 +475,7 @@ def merge_pdfs(pdf_list: list[bytes]) -> bytes:
     for number, pdf in enumerate(pdf_list, 1):
         if not pdf:
             continue
-        source = SourceCopies(PdfReader(BytesIO(pdf)))
+        source = SourceCopies(read_pdf(pdf))
         sources.append(source)
         pages = [output.add_blank_page(1, 1) for _ in source.reader.pages]
         plan = ClonePlan(
@@ -619,10 +517,7 @@ def merge_pdfs(pdf_list: list[bytes]) -> bytes:
         append_annotations(plan, pages)
         plan.append_fields()
 
-    result = BytesIO()
-    output.write(result)
-    result.seek(0)
-    return result.read()
+    return write_pdf(output)
 
 
 def _is_value_match(pattern_value: Any, widget_value: Any) -> bool:
@@ -876,7 +771,7 @@ def get_required_version(pdf: bytes) -> str | None:
         return None
 
     try:
-        reader = PdfReader(BytesIO(pdf))
+        reader = read_pdf(pdf)
         info = get_dictionary(reader.trailer, Info)
         title = TITLE_VERSION if info is not None and Title in info else None
         return get_newest_version([title, _get_features_version([reader.trailer])])
@@ -916,7 +811,7 @@ def get_kept_versions(
         List[Optional[str]]: For each source, the highest minimum version
             among the features found, or None when there are none.
     """
-    reader = PdfReader(BytesIO(merged))
+    reader = read_pdf(merged)
     stop = [cast(IndirectObject, reader.trailer.raw_get(Root))]
     for owner, key in ((reader.root_object, AcroForm), (reader.trailer, Info)):
         value = owner.get(key)
@@ -932,7 +827,7 @@ def get_kept_versions(
     result = []
     offset = 0
     for i, source in enumerate(sources):
-        source_reader = PdfReader(BytesIO(source))
+        source_reader = read_pdf(source)
         count = len(source_reader.pages)
         pages = [
             DictionaryObject(
@@ -1063,7 +958,7 @@ def get_catalog_version(pdf: bytes) -> str | None:
         return None
 
     try:
-        reader = PdfReader(BytesIO(pdf))
+        reader = read_pdf(pdf)
     except PyPdfError:
         return None
     return read_catalog_version(reader)

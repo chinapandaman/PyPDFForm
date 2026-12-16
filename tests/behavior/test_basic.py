@@ -8,9 +8,9 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from pikepdf import Pdf, String
-from pypdf import PdfReader
-from pypdf.errors import FileNotDecryptedError
+from pikepdf import Pdf, PdfError, String
+from pypdf import PdfReader, PdfWriter
+from pypdf.errors import FileNotDecryptedError, PdfStreamError, PyPdfError
 from typer.testing import CliRunner
 
 from PyPDFForm import (
@@ -886,3 +886,54 @@ def test_write_keeps_edits_after_overridden_read(template_stream, change):
     else:
         expected = "after" if change == "fill" else "pending"
         assert current.data["test"] == form.data["test"] == expected
+
+
+def test_truncated_pdf_preserves_backend_error():
+    with pytest.raises(PdfStreamError) as caught:
+        PdfWrapper(b"%PDF-1.7\n")
+    assert isinstance(caught.value, UnsupportedFeatureError)
+    assert type(caught.value.__cause__) is PdfStreamError
+    assert str(caught.value).startswith("Cannot read PDF:")
+    assert isinstance(pickle.loads(pickle.dumps(caught.value)), PdfStreamError)
+
+
+@pytest.mark.parametrize(
+    ("backend", "method", "error", "category"),
+    [
+        (
+            Pdf,
+            "generate_appearance_streams",
+            PdfError("invalid form"),
+            UnsupportedFeatureError,
+        ),
+        (Pdf, "save", PdfError("save failed"), OutputError),
+        (PdfWriter, "write", PyPdfError("write failed"), OutputError),
+        (Pdf, "generate_appearance_streams", KeyError("unexpected"), None),
+    ],
+)
+def test_backend_failure_and_retry(
+    template_stream, monkeypatch, backend, method, error, category
+):
+    form = PdfWrapper(template_stream, generate_appearance_streams=True)
+    widget = form.widgets["test"]
+    widget.font_size = 17
+    clear_caches()
+
+    def fail(*args, **kwargs):
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backend, method, fail)
+        with pytest.raises(type(error)) as caught:
+            form.read()
+    if category is None:
+        assert caught.value is error
+    else:
+        assert isinstance(caught.value, category)
+        assert caught.value.__cause__ is error
+    assert form.widgets["test"] is widget
+    if backend is PdfWriter:
+        # The first write applies a hook. A failed hook discards the batch.
+        assert widget.font_size != 17
+        widget.font_size = 17
+    assert PdfWrapper(form.read()).widgets["test"].font_size == 17

@@ -3,7 +3,6 @@
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from io import BytesIO
 from types import MappingProxyType
 from typing import TypeGuard
 
@@ -30,17 +29,7 @@ from .patterns import (
     get_widget_key,
     resolve_inherited_entry,
 )
-from .utils import get_array, get_dictionary, get_entry
-
-
-def field_writer(stream: bytes) -> PdfWriter:
-    """Clone a form and release the source reader before building the writer graph."""
-    if not stream:
-        return PdfWriter()
-    with BytesIO(stream) as source, PdfReader(source) as reader:
-        writer = PdfWriter(clone_from=reader)
-        writer.reset_translation()
-        return writer
+from .pypdf_adapter import get_array, get_dictionary, get_entry, read_pdf
 
 
 def is_widget_annotation(obj: object) -> TypeGuard[DictionaryObject]:
@@ -201,7 +190,7 @@ class FieldGraph:
         Returns:
             FieldGraph: The graph of the stored revision.
         """
-        return cls.discover(PdfReader(BytesIO(stream)) if stream else PdfWriter())
+        return cls.discover(read_pdf(stream) if stream else PdfWriter())
 
     @classmethod
     def discover(

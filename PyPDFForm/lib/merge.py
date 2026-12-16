@@ -20,7 +20,6 @@ The fonts of the PDFs are renamed too when their names collide, as `FontNames`
 describes, so each field keeps its font.
 """
 
-from io import BytesIO
 from typing import (
     Container,
     Dict,
@@ -32,7 +31,6 @@ from typing import (
     Set,
 )
 
-from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
 from .constants import T
@@ -42,8 +40,9 @@ from .field_tree import (
     keep_action_targets,
 )
 from .form_fonts import FontNames, KeptFonts
+from .pypdf_adapter import edit_pdf, get_entry, write_pdf
 from .template import get_keyed_widgets, get_widget_positions
-from .utils import get_entry, has_name
+from .utils import has_name
 
 
 class RenamedFields(NamedTuple):
@@ -211,7 +210,7 @@ def rename_collisions(
         renamed = stream
         new_keys = {}
         if stream:
-            writer = PdfWriter(BytesIO(stream))
+            writer = edit_pdf(stream)
             graph = FieldGraph.discover(writer)
             if several:
                 fonts = font_names.keep(writer, graph)
@@ -229,9 +228,7 @@ def rename_collisions(
                             {part: names.give(part) for part in collisions.parts},
                         )
             if renames or fonts.changed:
-                with BytesIO() as f:
-                    writer.write(f)
-                    renamed = f.getvalue()
+                renamed = write_pdf(writer)
 
             new_keys = dict(get_keyed_widgets(graph, use_full_widget_name))
             earlier.keys.update(key for key in new_keys.values() if key)

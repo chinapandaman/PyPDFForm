@@ -31,11 +31,8 @@ Encrypting in a write that happens anyway is much faster than reading the
 finished output back in to encrypt it.
 """
 
-from io import BytesIO
 from typing import Any, Optional, cast
-from warnings import catch_warnings, filterwarnings
 
-from pikepdf import Pdf
 from pypdf import PasswordType, PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, BooleanObject, DictionaryObject, StreamObject
 
@@ -51,7 +48,7 @@ from .constants import (
     Subtype,
     Type,
 )
-from .utils import get_entry
+from .pypdf_adapter import add_object, get_entry, read_pdf, stored_bytes, write_pdf
 
 
 def get_encryption(reader: PdfReader) -> Optional[bytes]:
@@ -74,30 +71,7 @@ def get_encryption(reader: PdfReader) -> Optional[bytes]:
 
     writer = PdfWriter()
     _use_encryption(writer, reader)
-    with BytesIO() as f:
-        writer.write(f)
-        return f.getvalue()
-
-
-def decrypt(pdf: bytes) -> bytes:
-    """
-    Decrypts a PDF with pikepdf, which opens it with the empty password.
-
-    pikepdf leaves the parts that the spec says aren't encrypted as they are,
-    so pypdf can read the result without scrambling them. The XMP metadata
-    keeps the PDF version it states.
-
-    Args:
-        pdf (bytes): The encrypted PDF.
-
-    Returns:
-        bytes: The same PDF, without encryption.
-    """
-    with Pdf.open(BytesIO(pdf)) as file, BytesIO() as f, catch_warnings():
-        # handled by share_inline_fields and sync_acroform_fields
-        filterwarnings("ignore", message=".*/AcroForm.*")
-        file.save(f, deterministic_id=True, fix_metadata_version=False)
-        return f.getvalue()
+    return write_pdf(writer)
 
 
 def use_encryption(writer: PdfWriter, encryption: bytes) -> None:
@@ -132,7 +106,7 @@ def _read_encryption(encryption: bytes) -> PdfReader:
     Returns:
         PdfReader: The PDF, as pypdf reads it.
     """
-    return PdfReader(BytesIO(encryption))
+    return read_pdf(encryption)
 
 
 def _use_encryption(writer: PdfWriter, reader: PdfReader) -> None:
@@ -157,7 +131,7 @@ def _use_encryption(writer: PdfWriter, reader: PdfReader) -> None:
     # the spec's default is true
     encrypts_metadata = source.get(EncryptMetadata) != BooleanObject(False)
 
-    writer._add_object(entry)  # type: ignore # noqa: SLF001
+    add_object(writer, entry)
     writer._encryption = _KeepUnencryptedParts(  # type: ignore # noqa: SLF001
         reader._encryption,  # type: ignore # noqa: SLF001
         encrypts_metadata,
@@ -257,7 +231,7 @@ def _encrypt_dictionary_only(crypt_filter: Any, stream: StreamObject) -> StreamO
     """
     result = StreamObject()
     result.update(stream)
-    result.set_data(stream._data)  # type: ignore # noqa: SLF001 # pylint: disable=W0212
+    result.set_data(stored_bytes(stream))
     for key, value in stream.items():
         result[key] = _encrypt_object(crypt_filter, value)
     return result

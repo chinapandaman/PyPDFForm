@@ -54,6 +54,7 @@ from ..constants import (
 )
 from ..constants import Type as PdfType
 from ..middleware.image import Image
+from ..pypdf_adapter import add_object
 from .signature import SignatureField, SignatureWidget
 
 
@@ -104,9 +105,7 @@ class ImageWidget(SignatureWidget):
                 FloatObject(0),
             ]
         )
-        appearance = out._add_object(  # type: ignore # noqa: SLF001 # pylint: disable=W0212
-            appearance_stream.flate_encode()
-        )
+        appearance = add_object(out, appearance_stream.flate_encode())
 
         annotation = DictionaryObject(
             {
@@ -151,9 +150,7 @@ class ImageWidget(SignatureWidget):
                 NameObject(T): TextStringObject(widget.name),
             }
         )
-        return out._add_object(  # type: ignore # noqa: SLF001 # pylint: disable=W0212
-            annotation
-        )
+        return add_object(out, annotation)
 
 
 @dataclass

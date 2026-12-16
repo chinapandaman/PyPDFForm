@@ -8,6 +8,7 @@ of an import traceback when those optional dependencies are absent.
 """
 
 import importlib
+import logging
 import sys
 
 CLI_DEPENDENCIES = {"jsonschema", "typer", "yaml"}
@@ -36,4 +37,12 @@ def main() -> None:
             raise SystemExit(1) from None
         raise
 
-    getattr(cli_module, "cli_app")()
+    # Keep the fallback stderr logger from duplicating the CLI diagnostic.
+    # Configured application handlers still receive pypdf's records.
+    logger = logging.getLogger("pypdf")
+    handler = logging.NullHandler()
+    logger.addHandler(handler)
+    try:
+        getattr(cli_module, "cli_app")()
+    finally:
+        logger.removeHandler(handler)

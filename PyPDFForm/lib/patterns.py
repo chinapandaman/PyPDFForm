@@ -77,14 +77,8 @@ from .middleware.radio import Radio
 from .middleware.rules import Choice
 from .middleware.signature import Signature
 from .middleware.text import Text
-from .utils import (
-    find_pattern_match,
-    get_array,
-    get_dictionary,
-    get_entry,
-    has_name,
-    is_appearance_dictionary,
-)
+from .pypdf_adapter import get_array, get_dictionary, get_entry
+from .utils import find_pattern_match, has_name, is_appearance_dictionary
 
 # an image field is a pushbutton, so it is found by the action that imports
 # its image before its field type is read

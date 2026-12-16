@@ -10,7 +10,6 @@ specific patterns for identifying and constructing different types of widgets.
 
 from collections import defaultdict
 from copy import deepcopy
-from io import BytesIO
 from typing import (
     Dict,
     List,
@@ -79,6 +78,7 @@ from .patterns import (
     record_pdf_value,
     update_annotation_name,
 )
+from .pypdf_adapter import edit_pdf, read_pdf, reading_pdf, write_pdf
 
 
 def get_title(pdf: bytes) -> str | None:
@@ -91,7 +91,7 @@ def get_title(pdf: bytes) -> str | None:
     Returns:
         str | None: The document title, or None when no title is present.
     """
-    return read_title(PdfReader(BytesIO(pdf))) if pdf else None
+    return read_title(read_pdf(pdf)) if pdf else None
 
 
 def read_title(reader: PdfReader) -> str | None:
@@ -125,7 +125,7 @@ def get_on_open_javascript(pdf: bytes) -> str | None:
     """
     result = None
     if pdf:
-        reader = PdfReader(BytesIO(pdf))
+        reader = read_pdf(pdf)
         root_object = reader.root_object
         if OpenAction in root_object and root_object[OpenAction].get(S) == JavaScript:
             result = root_object[OpenAction].get(JS)
@@ -147,15 +147,12 @@ def set_metadata(pdf: bytes, metadata: dict) -> bytes:
     Returns:
         bytes: The PDF stream containing the merged metadata.
     """
-    writer = PdfWriter(BytesIO(pdf))
+    writer = edit_pdf(pdf)
     _metadata = writer.metadata or {}
     _metadata.update(metadata)
     writer.add_metadata(_metadata)
 
-    with BytesIO() as f:
-        writer.write(f)
-        f.seek(0)
-        return f.read()
+    return write_pdf(writer)
 
 
 def set_title(pdf: bytes, title: str) -> bytes:
@@ -187,18 +184,15 @@ def set_on_open_javascript(pdf: bytes, script: str) -> bytes:
     Returns:
         bytes: The PDF stream containing the JavaScript `/OpenAction`.
     """
-    writer = PdfWriter(BytesIO(pdf))
+    writer = edit_pdf(pdf)
 
     open_action = DictionaryObject()
     open_action[NameObject(S)] = NameObject(JavaScript)
     open_action[NameObject(JS)] = TextStringObject(script)
 
-    writer._root_object.update({NameObject(OpenAction): open_action})  # type: ignore # noqa: SLF001 # # pylint: disable=W0212
+    writer.root_object.update({NameObject(OpenAction): open_action})
 
-    with BytesIO() as f:
-        writer.write(f)
-        f.seek(0)
-        return f.read()
+    return write_pdf(writer)
 
 
 def build_widgets(
@@ -235,6 +229,7 @@ _WidgetCache = Tuple[Dict[str | None, WIDGET_TYPES], Dict[str | None, Dict[type,
 
 
 @cached
+@reading_pdf()
 def _build_widget_cache(
     pdf_stream: bytes,
     use_full_widget_name: bool,
@@ -253,7 +248,7 @@ def _build_widget_cache(
     Returns:
         _WidgetCache: The widget prototypes and all supported types for each key.
     """
-    with BytesIO(pdf_stream) as stream, PdfReader(stream) as reader:
+    with read_pdf(pdf_stream) as reader:
         return _inspect_widgets(FieldGraph.discover(reader), use_full_widget_name)
 
 
@@ -567,7 +562,7 @@ def get_widgets_by_page(pdf: bytes) -> Dict[int, List[dict]]:
         Dict[int, List[dict]]: A dictionary where keys are page numbers (1-indexed)
             and values are lists of widget dictionaries.
     """
-    pdf_file = PdfReader(BytesIO(pdf))
+    pdf_file = read_pdf(pdf)
 
     result: Dict[int, List[dict]] = {i: [] for i in range(1, len(pdf_file.pages) + 1)}
     for occurrence in FieldGraph.discover(pdf_file).widgets:
@@ -668,7 +663,7 @@ def create_annotations(
     Returns:
         bytes: The updated PDF stream with the added annotations.
     """
-    writer = PdfWriter(BytesIO(template))
+    writer = edit_pdf(template)
     page_references = [page.indirect_reference for page in writer.pages]
     annotations_by_page = {
         page_num: [
@@ -691,10 +686,7 @@ def create_annotations(
         else:
             page[NameObject(Annots)] = page_annotations
 
-    with BytesIO() as f:
-        writer.write(f)
-        f.seek(0)
-        return f.read()
+    return write_pdf(writer)
 
 
 def count_widget_occurrences(template: bytes) -> Dict[str | None, int]:
@@ -813,15 +805,12 @@ def update_widget_keys(
             new keys, as `_apply_widget_key_updates` describes. It is also a
             `ValueError`.
     """
-    out = PdfWriter(BytesIO(template))
+    out = edit_pdf(template)
 
     with keep_action_targets(out, FieldGraph.discover(out)):
         renamed = _apply_widget_key_updates(out, widgets, updates)
 
-    with BytesIO() as f:
-        out.write(f)
-        f.seek(0)
-        return f.read(), renamed
+    return write_pdf(out), renamed
 
 
 def _apply_widget_key_updates(

@@ -279,7 +279,7 @@ This enables accessing fields by their full names. For instance, you can access 
     | `InvalidOperationError` | The arguments and the PDF are valid, but the operation isn't allowed. | Renaming fields when using full names |
     | `OutputError` | Writing the PDF failed. | Writing to a directory you don't have permission to write to |
 
-    They are all subclasses of `PyPDFFormError`. Each one is also a built-in exception, such as `ValueError` or `TypeError`, so code that catches those keeps working. An error about a field starts with the field's type and name:
+    They are all subclasses of `PyPDFFormError`. You can still catch the more specific exception, such as `ValueError` or `TypeError`. An error about a field starts with the field's type and name:
 
     ```python
     from PyPDFForm import InvalidInputError, PdfWrapper
@@ -307,7 +307,9 @@ This enables accessing fields by their full names. For instance, you can access 
         print(isinstance(error, FileNotFoundError))  # True
     ```
 
-    Other errors, such as those raised by the libraries PyPDFForm uses while processing a PDF, are raised unchanged.
+    If the PDF reader reports a damaged file or a file that requires a password, PyPDFForm raises an `UnsupportedFeatureError`. For example, opening a truncated PDF can raise an error you can catch as either `UnsupportedFeatureError` or pypdf's `PdfStreamError`. A PDF processing error during appearance generation also raises an `UnsupportedFeatureError`. An error from the PDF writer while saving raises an `OutputError`.
+
+    These errors keep the original exception type and the original exception as `__cause__`. Unexpected errors from the underlying libraries still propagate unchanged.
 === "CLI"
     When the input or the requested operation is the problem, a command exits with status 2 and names the option or file to change:
 

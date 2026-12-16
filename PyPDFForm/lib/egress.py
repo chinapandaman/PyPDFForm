@@ -17,12 +17,9 @@ existing permission bits, and cleans up failed temporary writes.
 import os
 import stat
 from contextlib import suppress
-from io import BytesIO
 from tempfile import NamedTemporaryFile
 from typing import Dict, Optional, cast
-from warnings import catch_warnings, filterwarnings
 
-from pikepdf import Pdf, PikepdfError, Stream, String
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -63,7 +60,7 @@ from .constants import (
 )
 from .encryption import use_encryption
 from .errors import OutputOSError
-from .field_graph import FieldGraph, field_writer
+from .field_graph import FieldGraph
 from .field_tree import share_inline_objects
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
@@ -81,7 +78,17 @@ from .patterns import (
     parse_alignment,
     resolve_inherited_entry,
 )
-from .utils import get_array, get_dictionary, get_entry, is_appearance_dictionary
+from .pikepdf_adapter import generate_appearances
+from .pypdf_adapter import (
+    add_object,
+    edit_pdf,
+    field_writer,
+    get_array,
+    get_dictionary,
+    get_entry,
+    write_pdf,
+)
+from .utils import is_appearance_dictionary
 
 # the Python codecs of the font encodings qpdf draws generated appearances in;
 # it draws in ASCII with a font of any other encoding
@@ -145,7 +152,7 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
     2. Setting the /NeedAppearances flag in the AcroForm dictionary, which asks
        PDF viewers to generate appearance streams for form fields.
     3. Generating appearance streams with pikepdf if `generate_appearance_streams`
-       is True. `_generate_appearance_streams` restores the original values of
+       is True. `generate_appearances` restores the original values of
        text streams and checkboxes without `/AP` after generation. Then
        `_remove_unsupported_appearances` removes appearances that the generator
        cannot draw correctly so PDF viewers draw those fields instead.
@@ -159,9 +166,9 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
     Returns:
         bytes: The modified PDF content as a bytes stream.
     """
-    writer = PdfWriter(BytesIO(pdf))
+    writer = edit_pdf(pdf)
 
-    root_object = writer._root_object  # type: ignore # noqa: SLF001 # # pylint: disable=W0212
+    root_object = writer.root_object
     if AcroForm in root_object and get_entry(root_object, AcroForm) is None:
         del root_object[AcroForm]
     acroform = get_dictionary(root_object, AcroForm)
@@ -170,66 +177,12 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
 
     writer.set_need_appearances_writer()
 
-    with BytesIO() as f:
-        writer.write(f)
-        f.seek(0)
-        result = f.read()
+    result = write_pdf(writer)
 
     if generate_appearance_streams:
-        with Pdf.open(BytesIO(result)) as f, catch_warnings():
-            filterwarnings(
-                "ignore", message=".*/AcroForm.*"
-            )  # handled by sync_acroform_fields
-
-            _generate_appearance_streams(f)
-            with BytesIO() as r:
-                f.save(r, deterministic_id=True)
-                r.seek(0)
-                result = r.read()
-
-        result = _remove_unsupported_appearances(result)
+        result = _remove_unsupported_appearances(generate_appearances(result))
 
     return result
-
-
-def _generate_appearance_streams(pdf: Pdf) -> None:
-    """
-    Generates appearances while preserving text streams and checkbox values.
-
-    qpdf draws a stream value as empty text. Give it a temporary text string
-    on the field, then restore the stream or remove the override if inherited.
-    Leave streams qpdf cannot decode in place so it draws empty text.
-
-    qpdf can replace a widget's custom value with `/Yes` or add a value to
-    a widget that only had one on its parent. Restore the widget's own entry
-    so that writing the PDF again selects the same appearance state.
-
-    Args:
-        pdf (Pdf): The PDF whose appearances to generate.
-    """
-    form = pdf.acroform
-    values = []
-    for field in form.fields:
-        if field.is_text and isinstance(value := field.value, Stream):
-            try:
-                data = value.read_bytes()
-            except (PikepdfError, ValueError):
-                continue
-            values.append((field.obj, field.obj.get(V)))
-            field.obj[V] = String(data)
-        elif field.is_checkbox:
-            for annotation in form.get_annotations_for_field(field):
-                widget = annotation.obj
-                if AP not in widget and AS in widget:
-                    values.append((widget, widget.get(V)))
-
-    pdf.generate_appearance_streams()
-
-    for widget, value in values:
-        if value is not None:
-            widget[V] = value
-        elif V in widget:
-            del widget[V]
 
 
 def _remove_unsupported_appearances(pdf: bytes) -> bytes:
@@ -255,7 +208,7 @@ def _remove_unsupported_appearances(pdf: bytes) -> bytes:
         bytes: The PDF without those appearances, or `pdf` when no widget
             loses one.
     """
-    writer = PdfWriter(BytesIO(pdf))
+    writer = edit_pdf(pdf)
     acroform = get_dictionary(writer.root_object, AcroForm)
     removed = False
     for page in writer.pages:
@@ -272,10 +225,7 @@ def _remove_unsupported_appearances(pdf: bytes) -> bytes:
     if not removed:
         return pdf
 
-    with BytesIO() as f:
-        writer.write(f)
-        f.seek(0)
-        return f.read()
+    return write_pdf(writer)
 
 
 def _can_generator_draw(
@@ -449,7 +399,7 @@ def sync_acroform_fields(
     """
     writer = field_writer(pdf)
     share_inline_objects(writer)
-    root = writer._root_object  # type: ignore # noqa: SLF001 # # pylint: disable=W0212
+    root = writer.root_object
 
     fields = ArrayObject([])
     seen_fields: set[_FieldKey] = set()
@@ -485,10 +435,7 @@ def sync_acroform_fields(
 
     if encryption is not None:
         use_encryption(writer, encryption)
-    with BytesIO() as f:
-        writer.write(f)
-        f.seek(0)
-        return f.read()
+    return write_pdf(writer)
 
 
 def _repair_appearance(writer: PdfWriter, widget: DictionaryObject) -> None:
@@ -847,7 +794,7 @@ def _create_empty_appearance(
         }
     )
 
-    return writer._add_object(stream)  # type: ignore # noqa: SLF001 # # pylint: disable=W0212
+    return add_object(writer, stream)
 
 
 def _get_stream_states(entry: object) -> Optional[DictionaryObject]:
