@@ -22,8 +22,6 @@ from weakref import WeakSet
 
 from PIL import Image
 
-from .middleware.rules import Boolean
-
 _BYTE_LIMIT = 32 * 1024 * 1024
 _ENTRY_LIMIT = 8
 _P = ParamSpec("_P")
@@ -75,6 +73,11 @@ class _Cache:
         self.entries: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
         self.outputs: WeakSet[CachedOutput] = WeakSet()
         self.size = 0
+
+    def is_enabled(self) -> bool:
+        """Read the process-wide setting under the cache lock."""
+        with self.lock:
+            return self.enabled
 
     def set_enabled(self, enabled: bool) -> None:
         """Change the setting and clear entries atomically when disabling."""
@@ -185,28 +188,34 @@ def cached(function: Callable[_P, _T]) -> Callable[_P, _T]:
     return call
 
 
-def clear_caches() -> None:
+class CacheControl:
     """
-    Release the process's cached PDF, font and image data.
+    Control PDF, font and image caching for the current process.
 
-    This leaves caching enabled if it was enabled. Live wrappers, page lists
-    and operations can still hold data. Clearing doesn't securely erase it.
+    Caching starts enabled. All wrappers and threads share the setting.
     """
-    cache.clear()
 
+    @staticmethod
+    def clear() -> None:
+        """
+        Release cached data without changing whether caching is enabled.
 
-def set_caching_enabled(enabled: bool) -> None:
-    """
-    Enable or disable caching of PDF, font and image data for this process.
+        Live wrappers, page lists and operations can still hold data.
+        Clearing doesn't securely erase it.
+        """
+        cache.clear()
 
-    Caching starts enabled. Disabling also clears existing entries. All
-    threads share the setting. Re-enabling starts with empty caches.
+    @staticmethod
+    def disable() -> None:
+        """Clear cached data and stop cache lookups and storage."""
+        cache.set_enabled(False)
 
-    Args:
-        enabled (bool): Whether to reuse and store results.
+    @staticmethod
+    def enable() -> None:
+        """Resume cache lookups and storage."""
+        cache.set_enabled(True)
 
-    Raises:
-        InvalidInputError: If enabled isn't a boolean. It is also a TypeError.
-    """
-    Boolean().check(enabled, "enabled")
-    cache.set_enabled(enabled)
+    @staticmethod
+    def is_enabled() -> bool:
+        """Return whether caching is enabled for this process."""
+        return cache.is_enabled()

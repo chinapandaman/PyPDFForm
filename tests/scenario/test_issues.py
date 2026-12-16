@@ -21,12 +21,12 @@ from pypdf.generic import (
 
 from PyPDFForm import (
     BlankPage,
+    CacheControl,
     Fields,
     InvalidInputError,
     PdfArray,
     PdfWrapper,
     RawElements,
-    clear_caches,
 )
 from PyPDFForm.lib.constants import TU, Parent, V
 from PyPDFForm.lib.middleware.radio import Radio
@@ -2282,7 +2282,7 @@ def test_ppf_2218_renaming_only_own_fonts_skips_content(monkeypatch):
     def fail(*_args):
         raise error
 
-    clear_caches()
+    CacheControl.clear()
     monkeypatch.setattr(ContentNames, "read", fail)
     stream = with_raw_names(
         text_fields(["a"]),

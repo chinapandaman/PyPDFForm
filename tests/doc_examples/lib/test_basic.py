@@ -5,7 +5,7 @@ from io import BytesIO
 
 import pytest
 
-from PyPDFForm import InvalidInputError, PdfWrapper, clear_caches, set_caching_enabled
+from PyPDFForm import CacheControl, InvalidInputError, PdfWrapper
 
 
 def test_create_pdf_wrapper(static_pdfs):
@@ -99,11 +99,12 @@ def test_worker_caches(static_pdfs):
     template = os.path.join(static_pdfs, "sample_template.pdf")
     try:
         pdf = PdfWrapper(template).fill({"test": "first"})
-        clear_caches()
+        CacheControl.clear()
         assert PdfWrapper(pdf.read()).data["test"] == "first"
 
-        set_caching_enabled(False)
+        CacheControl.disable()
+        assert not CacheControl.is_enabled()
         pdf = PdfWrapper(template).fill({"test": "second"})
         assert PdfWrapper(pdf.read()).data["test"] == "second"
     finally:
-        set_caching_enabled(True)
+        CacheControl.enable()
