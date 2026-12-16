@@ -80,7 +80,7 @@ If a key and its result together exceed the budget, PyPDFForm skips that shared 
 
 While caching is enabled, each live wrapper can keep its last unencrypted output PDF outside the 32 MiB budget. This includes each page wrapper you read or write from `pdf.pages`. If the PDF and output settings are unchanged, the next `read()` or `write()` can reuse those bytes, even for large forms. Wrappers don't cache encrypted output.
 
-Caching starts enabled. Use `CacheControl.is_enabled()` to check the setting shared by all threads in this process.
+Caching starts enabled. Use `CacheControl.is_enabled()` to check the current setting. These controls affect every thread in the process. Clearing the caches in one thread also removes entries cached by other threads.
 
 Call `CacheControl.clear()` between jobs to release cached data and keep the current setting. To prevent reuse across jobs, call `CacheControl.disable()` when the worker starts. It clears the caches and stops lookups and storage until you call `CacheControl.enable()`.
 

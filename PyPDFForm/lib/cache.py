@@ -192,7 +192,8 @@ class CacheControl:
     """
     Control PDF, font and image caching for the current process.
 
-    Caching starts enabled. All wrappers and threads share the setting.
+    Caching starts enabled. Clearing caches or changing the setting affects
+    all wrappers and threads in the process.
     """
 
     @staticmethod
