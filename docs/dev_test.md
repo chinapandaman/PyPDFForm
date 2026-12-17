@@ -107,7 +107,7 @@ The corpus is a set of samples from different producers. Together they cover hid
 * `source`: where it came from. `sources` says why each source's samples may be redistributed.
 * `owner_password`: the owner password of an encrypted sample, when it is known. `make corpus` writes it for synthetic samples, and it is written by hand for others.
 * `features`: what it covers.
-* `read`: what `tests/support/corpus.py` reads from it with pikepdf, following ISO 32000-1 and the rules PyPDFForm documents for telling buttons apart. This is its encryption, each field's name, kind, value, pages, and hidden flags, a text field's maximum length, font, font size, and color, which widgets of a checkbox or radio button are on, whether a checkbox's value is its parent field's, each page's other annotations, the form's fields without a widget, and the pages that act on another page's fields.
+* `read`: what `tests/support/corpus.py` reads from it with pikepdf, without PyPDFForm, such as its fields, annotations and encryption.
 
 Five samples are synthetic: they cover what the other samples don't. They are in `pdf_samples/input/corpus/`, and `scripts/corpus.py` builds them with pikepdf.
 
@@ -118,7 +118,13 @@ To add a sample:
 3. Run `make corpus`. It builds the synthetic samples, writing one only when its content or encryption changed or its owner password no longer opens it, and rewrites `features` and `read` for every sample.
 4. Check the new entry against the PDF before committing it. A value that PyPDFForm reads differently is a finding, not a reason to change the entry.
 
-`tests/scenario/test_corpus.py` checks that `corpus.json` lists every synthetic sample, that each entry is what `tests/support/corpus.py` reads now, that each `owner_password` opens its sample as its owner, that PyPDFForm reads every recorded field, with and without full names, and that extracting a page raises exactly for the recorded pages.
+`tests/scenario/test_corpus.py` checks that:
+
+* `corpus.json` lists every synthetic sample.
+* Each entry is what `tests/support/corpus.py` reads now.
+* Each `owner_password` opens its sample as its owner.
+* PyPDFForm reads every recorded field, with and without full names.
+* Extracting a page raises exactly for the recorded pages.
 
 ### Checking viewers
 
