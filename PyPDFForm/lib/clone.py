@@ -599,9 +599,10 @@ class ClonePlan:
         """
         Gets the key of the destination of a link or GoTo action.
 
-        Selecting links, replacing destination names and removing GoTo actions
-        all use it, so they agree on which objects have destinations. A
-        `/Subtype` or `/S` is read through a reference.
+        Replacing destination names uses it for links and actions. Selecting
+        links and removing GoTo actions use it to recognize a GoTo action, so
+        all three agree on which actions have destinations. A `/Subtype` or
+        `/S` is read through a reference.
 
         Args:
             obj (DictionaryObject): A source dictionary, possibly a link or an
