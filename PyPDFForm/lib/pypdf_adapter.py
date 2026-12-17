@@ -13,6 +13,7 @@ from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
     IndirectObject,
+    NameObject,
     NullObject,
     PdfObject,
     StreamObject,
@@ -131,6 +132,26 @@ def get_entry(obj: DictionaryObject, key: str) -> object:
     value = obj.get(key)
     value = value.get_object() if value is not None else None
     return None if isinstance(value, NullObject) else value
+
+
+def get_name(obj: DictionaryObject, key: str) -> Optional[NameObject]:
+    """
+    Gets a name entry of a dictionary, resolving an indirect reference.
+
+    Use it for an entry that is compared with names or looked up by them,
+    such as an action's `/S`. An entry that is another type, as some
+    structure attributes have under `/S`, reads as no name.
+
+    Args:
+        obj (DictionaryObject): The dictionary to read.
+        key (str): The entry's key.
+
+    Returns:
+        Optional[NameObject]: The resolved name, or None when the entry is
+            missing, null, or not a name.
+    """
+    value = get_entry(obj, key)
+    return value if isinstance(value, NameObject) else None
 
 
 def get_content_digest(obj: PdfObject) -> bytes:

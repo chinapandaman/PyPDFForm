@@ -219,6 +219,19 @@ def test_pages_keep_only_own_part_of_cross_page_fields(assert_page_ownership):
             ),
             "/A/T[0]",
         ),
+        # an action type that is a reference
+        (
+            "/A",
+            lambda pdf: Dictionary(
+                S=pdf.make_indirect(Name.ResetForm), Fields=["contact.solo"]
+            ),
+            "/A/Fields[0]",
+        ),
+        (
+            "/A",
+            lambda pdf: Dictionary(S=pdf.make_indirect(Name.Hide), T="contact.solo"),
+            "/A/T",
+        ),
     ],
 )
 def test_pages_reject_other_cross_page_references(
@@ -321,7 +334,8 @@ def test_pages_split_radio_field_with_null_options():
         assert [str(each) for each in radio.Opt] == ["FIRST"]
 
 
-def test_pages_renumber_positional_radio_states():
+@pytest.mark.parametrize("indirect", [False, True], ids=["direct", "indirect"])
+def test_pages_renumber_positional_radio_states(indirect):
     with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
         radio = pdf.Root.AcroForm.Fields[3]
         radio.Opt = ["FIRST_EXPORT", "THIRD_EXPORT"]
@@ -333,6 +347,9 @@ def test_pages_renumber_positional_radio_states():
                 N=Dictionary({state: on}), D=Dictionary({state: on}), R=on
             )
             kid.AS = Name(state) if index else Name.Off
+        if indirect:
+            # the widget on page 3 has a /Subtype that is a reference
+            radio.Kids[1].Subtype = pdf.make_indirect(Name.Widget)
         # A choice field whose options happen to match its two widgets.
         choice = pdf.make_indirect(
             Dictionary(FT=Name.Ch, Ff=131072, T="choice", Opt=["x", "y"], V="y")

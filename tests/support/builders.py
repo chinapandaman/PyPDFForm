@@ -593,6 +593,112 @@ def build_cross_page_form(page_action=True):
     return result.getvalue()
 
 
+def links_to(pdf, destinations):
+    # an /Annots array of indirect links, one above another, whose /Dest are
+    # the destinations
+    return Array(
+        [
+            pdf.make_indirect(
+                Dictionary(
+                    Type=Name.Annot,
+                    Subtype=Name.Link,
+                    Rect=[30, 30 + 70 * index, 90, 90 + 70 * index],
+                    Dest=destination,
+                )
+            )
+            for index, destination in enumerate(destinations)
+        ]
+    )
+
+
+def build_named_destination_link(kind, indirect=False):
+    # a link on page 1 to page 2 that names its destination "target", as the
+    # string of a /Dest or a GoTo /D looked up in the name tree, or as the name
+    # of a /Dest looked up in the catalog's /Dests. With indirect, the link's
+    # /Subtype, or its action's /S, is a reference.
+    pdf = Pdf.new()
+    first, second = pdf.add_blank_page(), pdf.add_blank_page()
+    destination = Array([second.obj, Name.Fit])
+    link = Dictionary(Type=Name.Annot, Subtype=Name.Link, Rect=[30, 30, 90, 90])
+    if kind == "name":
+        pdf.Root.Dests = pdf.make_indirect(Dictionary(target=destination))
+        link.Dest = Name.target
+    else:
+        names = Array([String("target"), destination])
+        pdf.Root.Names = Dictionary(Dests=pdf.make_indirect(Dictionary(Names=names)))
+        if kind == "string":
+            link.Dest = String("target")
+        else:
+            link.A = Dictionary(S=Name.GoTo, D=String("target"))
+    if indirect and kind == "action":
+        link.A.S = pdf.make_indirect(Name.GoTo)
+    elif indirect:
+        link.Subtype = pdf.make_indirect(Name.Link)
+    first.Annots = Array([pdf.make_indirect(link)])
+    return save(pdf)
+
+
+def build_named_destination_bytes():
+    # links on page 1 that name "target" by the string (target), whose
+    # destination is page 1, and by its UTF-16 form, whose destination is
+    # page 2; pypdf decodes both strings to the same text
+    pdf = Pdf.new()
+    first, second = pdf.add_blank_page(), pdf.add_blank_page()
+    narrow = String(b"target")
+    wide = String("\ufefftarget".encode("utf-16-be"))
+    names = Array(
+        [narrow, Array([first.obj, Name.Fit]), wide, Array([second.obj, Name.Fit])]
+    )
+    pdf.Root.Names = Dictionary(Dests=pdf.make_indirect(Dictionary(Names=names)))
+    first.Annots = links_to(pdf, [narrow, wide])
+    return save(pdf)
+
+
+def build_named_destination_tables(indirect=False):
+    # links on page 1 that name destinations: "there" (page 2 at an /XYZ view)
+    # in the name tree, whose later "there" isn't used; "/here" (page 1) only
+    # in the name tree; "elsewhere" (page 2) only in the catalog's /Dests; and
+    # "bad", whose only entry isn't a destination. The name tree has a cycle,
+    # a kid that isn't a node and a key /here (page 2) that isn't a string,
+    # and page 1 opens with a GoTo to "there".
+    pdf = Pdf.new()
+    first, second = pdf.add_blank_page(), pdf.add_blank_page()
+    view = pdf.make_indirect(Array([second.obj, Name.XYZ, 0, 500, 0]))
+    leaf = pdf.make_indirect(
+        Dictionary(
+            Limits=[String("bad"), String("there")],
+            Names=[
+                String("bad"),
+                5,
+                Name.here,
+                Array([second.obj, Name.Fit]),
+                String("here"),
+                Array([first.obj, Name.Fit]),
+                String("there"),
+                Dictionary(D=view),
+            ],
+        )
+    )
+    root = pdf.make_indirect(Dictionary())
+    later = pdf.make_indirect(
+        Dictionary(
+            Limits=[String("there"), String("there")],
+            Names=[String("there"), Array([first.obj, Name.Fit])],
+            Kids=[root],
+        )
+    )
+    root.Kids = [leaf, later, 0]
+    pdf.Root.Names = Dictionary(Dests=root)
+    pdf.Root.Dests = Dictionary(elsewhere=Array([second.obj, Name.Fit]))
+    # with indirect, the opening action's /S is a reference
+    kind = pdf.make_indirect(Name.GoTo) if indirect else Name.GoTo
+    first.AA = Dictionary(O=Dictionary(S=kind, D=String("there")))
+    first.Annots = links_to(
+        pdf, [String("there"), Name.here, String("elsewhere"), String("bad")]
+    )
+    return save(pdf)
+
+
 # Appearances
 def change_widgets(stream, changes):
     # calls the change for a field's name with each page widget of the field

@@ -28,7 +28,7 @@ from pypdf.generic import (
 )
 
 from .cache import cached
-from .clone import ClonePlan, SourceCopies
+from .clone import ClonePlan, NamedDestinations, SourceCopies
 from .constants import (
     ALPHA_VERSION,
     CA,
@@ -177,7 +177,10 @@ class PageSplitter:
     catalog, so document-level structures such as the AcroForm dictionary are
     not copied, except for the AcroForm font resources that `page_fonts`
     chooses, which are checked too, and the developer extensions, as
-    `_copy_extensions` describes.
+    `_copy_extensions` describes. Nor are the names of destinations, so a link
+    or GoTo action that names its destination gets the destination itself.
+    The pages share one lookup of those names, which is read only when a page
+    has such a link.
 
     Attributes:
         reader (PdfReader): The read PDF, which building pages never changes,
@@ -209,6 +212,7 @@ class PageSplitter:
         self.reader = read_pdf(pdf)
         self._get_full_name = get_full_name
         self._page_fonts = page_fonts
+        self._destinations = NamedDestinations(self.reader)
         self.page_count = len(self.reader.pages)
         self.catalog_version = read_catalog_version(self.reader)
 
@@ -238,6 +242,7 @@ class PageSplitter:
             writer,
             {reference.idnum: reference},
             get_full_name=self._get_full_name,
+            destinations=self._destinations,
         )
         plan.guard(page, "", index + 1, (Parent, Annots, B))
         for key in (Annots, B):
@@ -457,7 +462,9 @@ def merge_pdfs(pdf_list: list[bytes]) -> bytes:
     Each input has one plan for its pages, annotations, fields and calculation
     order. Allocate that input's pages first so forward links have destinations.
     Copy all inputs into the same writer so shared objects need only one
-    translation and no intermediate PDF has to be read back.
+    translation and no intermediate PDF has to be read back. The merged
+    catalog has no names of destinations, so a link or GoTo action that names
+    its destination gets the destination itself, at its page in the merged PDF.
 
     Args:
         pdf_list (list[bytes]): The PDFs in merge order. Merge skips empty

@@ -972,7 +972,9 @@ class PdfWrapper:
         operations added to the page. A catalog `/Version` override, which the page
         doesn't keep, counts toward that version. Content of other pages is not
         copied: links and GoTo actions to other pages are removed, and a field
-        shared with other pages keeps only its widgets on the page. A page keeps
+        shared with other pages keeps only its widgets on the page. A link or
+        GoTo action that goes to a named destination on the page goes straight
+        to the place, since the page doesn't keep the names. A page keeps
         the fonts that its fields use and the registered fonts, which are
         registered again on its wrapper, and is encrypted the way this wrapper
         is. It also keeps the catalog's `/Extensions`, which lists what the PDF
@@ -2836,7 +2838,10 @@ class PdfArray(list):
         applied to copies, so the result has them and the wrappers keep them
         queued, and queued key updates aren't committed. The wrappers that
         aren't empty must all use full widget names or all not. Links to
-        internal pages keep pointing to the same pages in the merged PDF.
+        internal pages keep pointing to the same pages in the merged PDF. When
+        more than one wrapper isn't empty, the merged PDF doesn't keep the
+        names of named destinations, so a link that goes to one goes straight
+        to the place.
 
         A field of a wrapper collides when an earlier wrapper has its key, a
         root field with its name, or a field with its full name. Below a root

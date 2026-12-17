@@ -63,6 +63,7 @@ from .pypdf_adapter import (
     get_array,
     get_dictionary,
     get_entry,
+    get_name,
     read_pdf,
     write_pdf,
 )
@@ -370,21 +371,6 @@ def get_full_name(obj: DictionaryObject) -> str:
     return ".".join(reversed(parts))
 
 
-def _get_action_type(action: DictionaryObject) -> Optional[NameObject]:
-    """
-    Gets the type of an action.
-
-    Args:
-        action (DictionaryObject): A dictionary in an action entry.
-
-    Returns:
-        Optional[NameObject]: Its resolved `/S` entry, or None when that is
-            missing or not a name, as in some structure attributes.
-    """
-    kind = get_entry(action, S)
-    return kind if isinstance(kind, NameObject) else None
-
-
 class _FormActions(NamedTuple):
     """
     The actions reachable from a catalog, found before any field is removed.
@@ -494,7 +480,7 @@ def _list_actions(entries: list, chains: list) -> tuple[dict, list]:
     targets = []
     for action in actions.values():
         following[id(action)] = (action, _get_next(action))
-        key = NAMED_TARGETS.get(_get_action_type(action))
+        key = NAMED_TARGETS.get(get_name(action, S))
         if key is not None and key in action:
             value = action[key]
             targets.append(
@@ -672,7 +658,7 @@ def _remove_targets(
 
     flags = get_entry(action, Flags)
     if not remaining and (
-        _get_action_type(action) == Hide
+        get_name(action, S) == Hide
         or not (isinstance(flags, int) and flags & INCLUDE_EXCLUDE)
     ):
         return True
@@ -788,9 +774,7 @@ def _is_no_op(action: DictionaryObject) -> bool:
     """
     targets = get_entry(action, T)
     return (
-        _get_action_type(action) == Hide
-        and isinstance(targets, ArrayObject)
-        and not targets
+        get_name(action, S) == Hide and isinstance(targets, ArrayObject) and not targets
     )
 
 

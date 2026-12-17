@@ -210,6 +210,8 @@ Merging a single PDF, such as `PdfArray([pdf]).merge()`, makes a full copy. A sl
 | Encryption | Kept | Kept | Same as the first encrypted PDF |
 | Version | Kept | Kept | Newest [version](#change-pdf-version) of the PDFs |
 
+A link can go to a place by a name that the PDF defines, called a named destination. Extracted pages and PDFs merged from several PDFs don't keep these names. Such a link goes straight to the place instead, or is removed like other links to pages that aren't copied.
+
 Merging a damaged PDF can raise an [`UnsupportedFeatureError`](basic.md#handle-errors). The error names the input, counting from one, and where the problem is.
 
 ## Change PDF version
