@@ -196,27 +196,21 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 * **Fields that aren't listed:** Fields that PyPDFForm doesn't give access to, such as push buttons, are renamed by `merge` the same way, but aren't in the returned or printed names.
 * **Fields without widgets:** Merge keeps fields listed only in the form catalog. The same renaming and duplicate checks apply to them. They have no widget keys, so they don't appear in the returned or printed names.
 
-### What a copy keeps
+## What a copy keeps
 
-A one-input merge makes an independent copy. A slice of several pages combines separately extracted pages. Even when the slice contains every page, it leaves out document-level information that extraction omitted.
+Merging a single PDF, such as `PdfArray([pdf]).merge()`, makes a full copy. A slice of several pages, such as `pdf.pages[1:]`, combines separately extracted pages, so it leaves out what extraction leaves out, even when it contains every page.
 
-| PDF content | Whole document copy | Extract one page | Slice of several pages | Create fields | Merge several documents |
-| --- | --- | --- | --- | --- | --- |
-| Metadata | Kept | Title only | Title of first page | Kept | Title of first nonempty input |
-| Fields | Kept | Page widgets and their field trees, pruned of excluded widgets | Extracted fields with [slice naming](#how-fields-are-renamed) | Existing fields plus new widgets | All field trees with [merge naming](#how-fields-are-renamed) |
-| Form defaults | Kept | Copy the default appearance to fields that use it. Omit form alignment | As for extraction | Existing defaults kept | Copy the default appearance to fields that use it. Omit form alignment |
-| Calculation order (`/CO`) | Kept | Omitted | Omitted | Existing order kept | References remapped to merged fields in input order |
-| Annotations and links | Kept | Remap page references and omit links to excluded pages | As for extraction, even between selected pages | Keep existing annotations and attach new widgets to their pages | Remap references to destination pages. Reject extra references to the source page tree or indirect AcroForm |
-| Actions | Kept | Omit document actions and jumps to excluded pages. Reject other references to excluded pages or fields | As for extraction, with renamed field targets | Existing actions kept | Omit document actions and update named form targets. Leave JavaScript unchanged |
-| Fonts and shared resources | Kept | Keep page resources, used form fonts and registered fonts | Combine extracted resources | Keep existing resources and add those needed by new fields | Keep page resources and form fonts, renaming conflicting fonts |
-| Encryption | Kept | Source settings | First encrypted input | Kept | First encrypted input |
-| Version and extensions | Kept | Source version and extensions | As for merge | Keep extensions and raise version for new features as needed | Newest version and combined extensions, keeping the highest level for each pre-2.0 extension |
+| PDF content | Extract one page | Slice of several pages | Merge several PDFs |
+| --- | --- | --- | --- |
+| Metadata | Title only | Title of the first page | Title of the first PDF that isn't empty |
+| Fields | Fields on the page. A field shared with other pages keeps only its widgets on this page | Fields on the selected pages, [renamed](#how-fields-are-renamed) when an earlier page has the same name | All fields, [renamed](#how-fields-are-renamed) when names repeat |
+| Calculation order | Removed | Removed | Kept, in input order |
+| Links and actions | Removes links to other pages and document actions, such as JavaScript that runs when the PDF opens | As for extraction, even for links between the selected pages. Actions on renamed fields use the new names | Links keep their targets. Removes document actions. Actions on renamed fields use the new names, but JavaScript isn't changed |
+| Fonts | Fonts the page's fields use and [registered fonts](font.md) | Fonts of the extracted pages | Fonts of every PDF, renamed when names conflict |
+| Encryption | Kept | Kept | Same as the first encrypted PDF |
+| Version | Kept | Kept | Newest [version](#change-pdf-version) of the PDFs |
 
-When combining documents, merge skips null and missing objects in the field list and calculation order. It also skips calculation references to fields that have left the form. A list of the wrong type or a live entry of the wrong type, such as a page in the calculation order, raises [`UnsupportedFeatureError`](basic.md#handle-errors).
-
-Private entries on copied fields travel with those fields. Extraction and multi-input merge build new catalogs and omit unrelated catalog entries. References to an original catalog on a page or annotation point to the new catalog. If a page or another copied object links directly to the old page tree or indirect AcroForm, merge raises `UnsupportedFeatureError`. Copying either could bring back the source pages or a second field tree. The error gives the input number, counting from one, and the path to the reference.
-
-Extraction and field removal cannot be used for redaction. A page can still use text, images or other resources shared with a removed page or field.
+Merging a damaged PDF can raise an [`UnsupportedFeatureError`](basic.md#handle-errors). The error names the input, counting from one, and where the problem is.
 
 ## Change PDF version
 
