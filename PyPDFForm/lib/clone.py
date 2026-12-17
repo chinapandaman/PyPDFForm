@@ -61,7 +61,7 @@ from .constants import (
     Widget,
 )
 from .errors import UnsupportedFeatureValueError, field_label, name_field
-from .pypdf_adapter import get_array, get_dictionary, get_entry
+from .pypdf_adapter import get_array, get_dictionary, get_entry, get_name
 
 if TYPE_CHECKING:
     from .field_graph import FieldGraph
@@ -595,7 +595,30 @@ class ClonePlan:
         return None
 
     @staticmethod
-    def _get_link_destination(annot: DictionaryObject) -> Any:
+    def _get_destination_key(obj: DictionaryObject) -> str | None:
+        """
+        Gets the key of the destination of a link or GoTo action.
+
+        Selecting links, replacing destination names and removing GoTo actions
+        all use it, so they agree on which objects have destinations. A
+        `/Subtype` or `/S` is read through a reference.
+
+        Args:
+            obj (DictionaryObject): A source dictionary, possibly a link or an
+                action.
+
+        Returns:
+            str | None: `/Dest` for a link with one, `/D` for a GoTo action with
+                one, or None for other dictionaries.
+        """
+        if get_entry(obj, Subtype) == Link and Dest in obj:
+            return Dest
+        if get_name(obj, S) == GoTo and D in obj:
+            return D
+        return None
+
+    @classmethod
+    def _get_link_destination(cls, annot: DictionaryObject) -> Any:
         """
         Gets the destination of a link annotation.
 
@@ -604,8 +627,7 @@ class ClonePlan:
 
         Returns:
             Any: The link's `/Dest`, or the `/D` of its GoTo action, or None for
-                other annotations and actions. A `/Subtype` or `/S` is read
-                through a reference.
+                other annotations and actions.
         """
         if get_entry(annot, Subtype) != Link:
             return None
@@ -613,8 +635,11 @@ class ClonePlan:
             return annot.raw_get(Dest)
 
         action = get_entry(annot, A)
-        if isinstance(action, DictionaryObject) and get_entry(action, S) == GoTo:
-            return action.get(D)
+        if (
+            isinstance(action, DictionaryObject)
+            and cls._get_destination_key(action) == D
+        ):
+            return action.raw_get(D)
         return None
 
     def _is_selected(
@@ -785,8 +810,7 @@ class ClonePlan:
         Raises:
             ValueError: If the action names a field that is not cloned.
         """
-        kind = get_entry(action, S)
-        key = NAMED_TARGETS.get(kind) if isinstance(kind, NameObject) else None
+        key = NAMED_TARGETS.get(get_name(action, S))
         if key is None or key not in action:
             return
 
@@ -814,11 +838,8 @@ class ClonePlan:
             obj (DictionaryObject): A source dictionary, possibly a link or an
                 action.
         """
-        if get_entry(obj, Subtype) == Link and Dest in obj:
-            key = Dest
-        elif get_entry(obj, S) == GoTo and D in obj:
-            key = D
-        else:
+        key = self._get_destination_key(obj)
+        if key is None:
             return
         named = self._destinations.get(self._source.peek(obj.raw_get(key)))
         if named is not None:
@@ -1060,8 +1081,8 @@ class ClonePlan:
         action = value.get_object()
         if (
             isinstance(action, DictionaryObject)
-            and get_entry(action, S) == GoTo
-            and self._get_destination_page(action.get(D)) in self._excluded_pages
+            and self._get_destination_key(action) == D
+            and self._get_destination_page(action.raw_get(D)) in self._excluded_pages
         ):
             return self._REMOVE
         return None
