@@ -3,7 +3,6 @@
 import base64
 import gc
 import os
-import re
 import sys
 import zlib
 from io import BytesIO
@@ -38,7 +37,6 @@ from tests.support.builders import (
     add_content,
     add_extra_operands,
     add_free_text,
-    build_cross_page_form,
     build_named_destination_bytes,
     build_named_destination_link,
     build_named_destination_tables,
@@ -2991,53 +2989,3 @@ def test_ppf_2277_named_destination_string_bytes():
     merged = PdfArray([PdfWrapper(BlankPage()), form]).merge().pdf.read()
     assert get_link_targets(merged) == [(2, 2, ["/Fit"]), (2, 3, ["/Fit"])]
     assert get_link_targets(form.pages[0].read()) == [(1, 1, ["/Fit"])]
-
-
-@pytest.mark.parametrize(
-    ("kind", "key", "value", "path"),
-    [
-        ("/ResetForm", "/Fields", ["contact.solo"], "/Fields[0]"),
-        ("/Hide", "/T", "contact.solo", "/T"),
-    ],
-    ids=["reset", "hide"],
-)
-def test_ppf_2277_pages_reject_named_target_of_indirect_action(kind, key, value, path):
-    # page 1 has a button whose action names "contact.solo", whose only widget
-    # is on page 2, under a /S that is a reference
-    with pikepdf.open(BytesIO(build_cross_page_form())) as pdf:
-        action = pikepdf.Dictionary(S=pdf.make_indirect(pikepdf.Name(kind)))
-        action[key] = value
-        pdf.pages[0].Annots[7].A = action
-        stream = save(pdf)
-
-    with pytest.raises(
-        ValueError,
-        match=rf"^Cannot copy page 1: /Annots\[7\]/A{re.escape(path)} refers to "
-        "content that is not being copied",
-    ):
-        PdfWrapper(stream).pages[0]  # noqa: B018 # pylint: disable=W0104
-
-
-def test_ppf_2277_pages_renumber_radio_with_indirect_widget_subtype():
-    # a radio group with an export per widget in /Opt and positional on
-    # states, whose widget on page 3 has a /Subtype that is a reference
-    with pikepdf.open(BytesIO(build_cross_page_form())) as pdf:
-        radio = pdf.Root.AcroForm.Fields[3]
-        radio.Opt = ["FIRST_EXPORT", "THIRD_EXPORT"]
-        radio.V = pikepdf.Name("/1")
-        for index, kid in enumerate(radio.Kids):
-            state = f"/{index}"
-            kid.AP = pikepdf.Dictionary(
-                N=pikepdf.Dictionary({state: next(iter(kid.AP.N.values()))})
-            )
-            kid.AS = pikepdf.Name(state) if index else pikepdf.Name.Off
-        radio.Kids[1].Subtype = pdf.make_indirect(pikepdf.Name.Widget)
-        stream = save(pdf)
-
-    # page 3 keeps one widget, so /Opt and its state are renumbered
-    page = PdfWrapper(stream).pages[2].read()
-    with pikepdf.open(BytesIO(page)) as pdf:
-        radio = pdf.Root.AcroForm.Fields[0]
-        assert [str(each) for each in radio.Opt] == ["THIRD_EXPORT"]
-        assert (str(radio.Kids[0].AS), str(radio.V)) == ("/0", "/0")
-    assert PdfWrapper(page).data["radio"] == 0

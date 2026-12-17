@@ -593,6 +593,24 @@ def build_cross_page_form(page_action=True):
     return result.getvalue()
 
 
+def links_to(pdf, destinations):
+    # an /Annots array of indirect links, one above another, whose /Dest are
+    # the destinations
+    return Array(
+        [
+            pdf.make_indirect(
+                Dictionary(
+                    Type=Name.Annot,
+                    Subtype=Name.Link,
+                    Rect=[30, 30 + 70 * index, 90, 90 + 70 * index],
+                    Dest=destination,
+                )
+            )
+            for index, destination in enumerate(destinations)
+        ]
+    )
+
+
 def build_named_destination_link(kind, indirect=False):
     # a link on page 1 to page 2 that names its destination "target", as the
     # string of a /Dest or a GoTo /D looked up in the name tree, or as the name
@@ -632,19 +650,7 @@ def build_named_destination_bytes():
         [narrow, Array([first.obj, Name.Fit]), wide, Array([second.obj, Name.Fit])]
     )
     pdf.Root.Names = Dictionary(Dests=pdf.make_indirect(Dictionary(Names=names)))
-    first.Annots = Array(
-        [
-            pdf.make_indirect(
-                Dictionary(
-                    Type=Name.Annot,
-                    Subtype=Name.Link,
-                    Rect=[30, 30 + 70 * index, 90, 90 + 70 * index],
-                    Dest=dest,
-                )
-            )
-            for index, dest in enumerate([narrow, wide])
-        ]
-    )
+    first.Annots = links_to(pdf, [narrow, wide])
     return save(pdf)
 
 
@@ -687,20 +693,8 @@ def build_named_destination_tables(indirect=False):
     # with indirect, the opening action's /S is a reference
     kind = pdf.make_indirect(Name.GoTo) if indirect else Name.GoTo
     first.AA = Dictionary(O=Dictionary(S=kind, D=String("there")))
-    first.Annots = Array(
-        [
-            pdf.make_indirect(
-                Dictionary(
-                    Type=Name.Annot,
-                    Subtype=Name.Link,
-                    Rect=[30, 30 + 70 * index, 90, 90 + 70 * index],
-                    Dest=dest,
-                )
-            )
-            for index, dest in enumerate(
-                [String("there"), Name.here, String("elsewhere"), String("bad")]
-            )
-        ]
+    first.Annots = links_to(
+        pdf, [String("there"), Name.here, String("elsewhere"), String("bad")]
     )
     return save(pdf)
 
