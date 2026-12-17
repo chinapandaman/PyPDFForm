@@ -107,7 +107,7 @@ The corpus is a set of samples from different producers. Together they cover hid
 * `source`: where it came from. `sources` says why each source's samples may be redistributed.
 * `owner_password`: the owner password of an encrypted sample, when it is known. `make corpus` writes it for synthetic samples, and it is written by hand for others.
 * `features`: what it covers.
-* `read`: what `tests/support/corpus.py` reads from it with pikepdf, following ISO 32000-1 and the rules PyPDFForm documents for telling buttons apart. This is its encryption, each field's name, kind, value, pages, and hidden flags, a text field's maximum length, font, font size, and color, which widgets of a checkbox or radio button are on, whether a checkbox's value is its parent field's, each page's other annotations, the form's fields without a widget, and the pages that act on another page's fields.
+* `read`: what `tests/support/corpus.py` reads from it with pikepdf, without PyPDFForm, such as its fields, annotations and encryption.
 
 Five samples are synthetic: they cover what the other samples don't. They are in `pdf_samples/input/corpus/`, and `scripts/corpus.py` builds them with pikepdf.
 
@@ -118,7 +118,13 @@ To add a sample:
 3. Run `make corpus`. It builds the synthetic samples, writing one only when its content or encryption changed or its owner password no longer opens it, and rewrites `features` and `read` for every sample.
 4. Check the new entry against the PDF before committing it. A value that PyPDFForm reads differently is a finding, not a reason to change the entry.
 
-`tests/scenario/test_corpus.py` checks that `corpus.json` lists every synthetic sample, that each entry is what `tests/support/corpus.py` reads now, that each `owner_password` opens its sample as its owner, that PyPDFForm reads every recorded field, with and without full names, and that extracting a page raises exactly for the recorded pages.
+`tests/scenario/test_corpus.py` checks that:
+
+* `corpus.json` lists every synthetic sample.
+* Each entry is what `tests/support/corpus.py` reads now.
+* Each `owner_password` opens its sample as its owner.
+* PyPDFForm reads every recorded field, with and without full names.
+* Extracting a page raises exactly for the recorded pages.
 
 ### Checking viewers
 
@@ -137,9 +143,9 @@ To repeat the checks in the [viewer and renderer matrix](viewers.md), run `make 
 
 Keep Python's assertions on. The script prints the engine versions and writes to a new `temp/viewers-*` directory. It leaves the sample PDFs alone. `make clean-temp` removes all viewer runs along with the other temporary output. CI doesn't run these checks.
 
-1. **Check the filled fields.** Each PNG in the top directory shows the same area of the accompanying PDF in five rows at 144 dpi. Compare them with the [filled field results](viewers.md#filled-fields). The suffixes `default`, `need` and `generated` correspond to the three [appearance settings](basic.md#handling-appearance-streams). Look for the displayed dropdown label, the weight and slant of the font, the second line, alignment and comb spacing. Compare `existing` on page 1 with `untouched` on page 2. The script checks that the supplied values survive reopening and that the output passes `assert_valid_appearances`.
+1. **Check the filled fields.** Each PNG in the top directory shows the same area of the accompanying PDF in five rows at 144 dpi. Compare them with the [filled field results](#filled-fields). The suffixes `default`, `need` and `generated` correspond to the three [appearance settings](basic.md#handling-appearance-streams). Look for the displayed dropdown label, the weight and slant of the font, the second line, alignment and comb spacing. Compare `existing` on page 1 with `untouched` on page 2. The script checks that the supplied values survive reopening and that the output passes `assert_valid_appearances`.
 2. **Check printing.** In `visibility`, the labels are part of the page. Look below each label for the field value. Expect `not on screen` only in the two print rows. PDFium flattens the page with `FLAT_PRINT` and reloads it before rendering. The bitmap print flag alone skips the print-only field. To filter out small antialiasing differences, the script reports a PDFium screen and print difference when the page sizes differ or any pixel in the grayscale difference image reaches 64 out of 255. Check every print row because the threshold can miss changes in light colors, such as a yellow fill disappearing in print. To check how `pdftocairo -pdf` handles fractional page sizes, compare `korean-default.pdf` with a copy whose page size is 595 × 842 points. Render each before and after printing with `pdftoppm -r 144`.
-3. **Check [malformed appearances](viewers.md#missing-or-invalid-appearances).** Compare each `input` with the three outputs on page 2. For example, `states-Missing-input.pdf` has no normal appearance for the text field and selects a nonexistent checkbox state. In the default output, expect `test2` and a checked box in every row. Some renderers report errors for the malformed inputs or the invalid font reference in `ko.pdf`.
+3. **Check [malformed appearances](#missing-or-invalid-appearances).** Compare each `input` with the three outputs on page 2. For example, `states-Missing-input.pdf` has no normal appearance for the text field and selects a nonexistent checkbox state. In the default output, expect `test2` and a checked box in every row. Some renderers report errors for the malformed inputs or the invalid font reference in `ko.pdf`.
 4. **Review the corpus.** For each sample, `corpus.txt` lists the one-based pages whose screen pixels changed after `PdfWrapper(source).read()` at 72 dpi in each engine. This comparison has no threshold. Review the paired images under `changes/`. An empty list means the pixels matched. Both images can still have the same defect.
 
 The table lists every difference across the 77 pages of the 43 samples on Linux at `a730e652`.
@@ -151,6 +157,68 @@ The table lists every difference across the 77 pages of the 43 samples on Linux 
 | MuPDF | Values appeared on page 1 of `dropdown/test_dropdown_one.pdf` and `dropdown/test_dropdown_two.pdf` and on all three pages of `test_fill.pdf`. These inputs have strings where appearance dictionaries belong. |
 
 Record the operating system, engine versions, fonts and any differences when updating the matrix. This run used Liberation, URW Base 35 and Noto CJK with Fontconfig. PDFium used its own default font search. The separate Korean font check supplied the Noto CJK directory through PDFium's `m_pUserFontPaths`. The script leaves that setting alone.
+
+#### Tested renderers
+
+These checks ran on Linux with PyPDFForm 7.1.0 on December 12, 2026. The results cover all three [appearance settings](basic.md#handling-appearance-streams) unless stated otherwise.
+
+| Renderer | Screen | Print |
+| --- | --- | --- |
+| Poppler 26.12.0 | Tested with `pdftoppm` | Tested by printing to PDF with `pdftocairo -pdf` and rendering that PDF with `pdftoppm` |
+| PDFium 159.0.8149.0 | Tested with form drawing enabled | Tested by flattening with `FLAT_PRINT`, reloading the page and rendering with `FPDF_PRINTING` |
+| MuPDF 1.28.2 | Tested with PyMuPDF | Unverified |
+| Apple CoreGraphics | Unverified on this version. An earlier check with `sips` showed only one line of a multiline field. | Unverified |
+| Adobe Acrobat and Reader | Unverified | Unverified |
+
+* **Tested** means the output was rendered and inspected. A tested renderer can still display a field incorrectly.
+* **Unverified** means the path was not checked on this version. This includes browser viewers, interactive editing and physical printers.
+
+#### Filled fields
+
+| Sample | Poppler | PDFium | MuPDF |
+| --- | --- | --- | --- |
+| `café naïve` | Both accents | Both accents | Both accents |
+| Liberation Serif Bold Italic | Bold italic | Bold italic | Substituted a plain font unless PyPDFForm generated the appearance |
+| Two lines at automatic font size | Both lines | Both lines | Clipped the second line |
+| Centered and right-aligned text | Correct alignment | Correct alignment | Correct alignment |
+| Six comb cells | One letter per cell | One letter per cell | One letter per cell |
+| Dropdown labeled `Grape` with export value `G` | `Grape` | `Grape` | `G` |
+| New centered field with a blue border and yellow background | Kept both colors and centered the text | Same | Same |
+| Replaced `test` with `new` on page 1, left `test2` on page 2 | Both values correct | Both values correct | Both values correct |
+| Checked boxes on pages 1 and 2 | Lost the border with `need_appearances=True` | Kept the border | Kept the border |
+| `한국` and `홍길동` in `ko.pdf` | Both blank | Both blank until PDFium could find a Korean font | Both visible |
+
+With `generate_appearance_streams=True`, MuPDF showed the registered bold italic font in the left-aligned field. Centering the same field left it without an appearance, so MuPDF used a plain font again.
+
+The Korean sample has an invalid font reference in its default appearance (`Courier 12 Tf`). Poppler reported a font error. In a separate check, giving PDFium a path to Noto CJK made both values visible on screen and after flattening for print. Results depend on the form and available fonts.
+
+#### Screen and print differences
+
+* Poppler and PDFium both showed the field marked **NoView** and **Print** only in print.
+* On pages with fractional dimensions in points, `pdftocairo -pdf` can shift the content slightly. The shift in `ko.pdf` disappeared when the page size changed from 595.2 × 841.92 to 595 × 842 points.
+* The hidden text and checked box in the visibility sample stayed hidden in every tested path.
+
+#### Missing or invalid appearances
+
+These cases use page 2 of `sample_template_filled.pdf`. The text field contains `test2`. The checkbox has a value of `/Yes` in every row of the table. Its appearance dictionary (`/AP`) normally contains drawings for its on and off states under `/N`. The appearance state (`/AS`) selects one. An empty box has an outline. A blank result has neither a check nor an outline.
+
+| Input before PyPDFForm reads it | Poppler | PDFium | MuPDF |
+| --- | --- | --- | --- |
+| Text field with no `/N` in `/AP` | Blank | Blank | `test2` |
+| Checkbox with states and an unknown `/AS` | Check without border | Empty box on screen, blank in print | Checked box |
+| Checkbox with states and no `/AS` | Empty box | Empty box | Empty box |
+| Checkbox with no `/N` and `/AS /Yes` | Blank | Empty box on screen, blank in print | Checked box |
+| Checkbox with no `/AP` and `/AS /Yes` | Check without border | Checked box | Checked box |
+| Checkbox with no `/AP` and an unknown `/AS` | Check without border | Empty box on screen, blank in print | Checked box |
+| Checkbox with neither `/AP` nor `/AS` | Blank | Empty box | Empty box |
+
+After `PdfWrapper(...).read()`, all three renderers showed `test2`. When the checkbox had both states and an unknown `/AS`, all three showed a check. Poppler omitted the border with `need_appearances=True`.
+
+With no `/AP`, `/V /Yes` and `/AS /Missing`, PyPDFForm 7.1.0 kept `/AS /Missing`. With the [fix for #2239](https://github.com/chinapandaman/PyPDFForm/issues/2239), all three modes wrote `/AS /Yes`. The result matched the row with no `/AP` and `/AS /Yes`, including a checked box in PDFium on screen and in print.
+
+In a separate check with the custom value `/On` and no `/AP`, all three modes wrote `/V /On` and `/AS /On`. PDFium still showed an empty box on screen and nothing in print. Poppler and MuPDF showed a check.
+
+With no `/AS`, the output had no `/AP` and no renderer drew a check. With no `/N` and `/AS /Yes`, the output looked like the row with no `/AP` and `/AS /Yes`.
 
 ### Operation sequences
 

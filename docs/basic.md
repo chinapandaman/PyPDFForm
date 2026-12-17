@@ -72,17 +72,9 @@ This page introduces PyPDFForm's Python API, CLI, and global options. It also ex
 
 ## Manage caches in a worker
 
-PyPDFForm reuses PDF, font and image data across wrappers in the same Python process. The caches can keep input bytes, decrypted content and filled values after you drop a wrapper. A changed file or form has different bytes, so it won't reuse the old result. Earlier versions can stay cached until eviction.
+PyPDFForm caches PDF, font and image data in each Python process and reuses it across wrappers. The caches can keep input bytes, decrypted content and filled values after you drop a wrapper. The shared caches have a budget of 32 MiB of estimated data. Each live wrapper can also keep its last unencrypted output outside that budget.
 
-The caches share a 32 MiB budget for [estimated data in keys and results](dev_benchmark.md#cache-retention). Each operation keeps up to eight entries. Extracted pages from the same PDF with the same registered fonts share one entry. PyPDFForm evicts the least recently used entries to make room.
-
-If a key and its result together exceed the budget, PyPDFForm skips that shared entry. For example, generating appearances for a 20 MiB form can produce another 20 MiB PDF.
-
-While caching is enabled, each live wrapper can keep its last unencrypted output PDF outside the 32 MiB budget. This includes each page wrapper you read or write from `pdf.pages`. If the PDF and output settings are unchanged, the next `read()` or `write()` can reuse those bytes, even for large forms. Wrappers don't cache encrypted output.
-
-Caching starts enabled. Use `CacheControl.is_enabled()` to check the current setting. These controls affect every thread in the process. Clearing the caches in one thread also removes entries cached by other threads.
-
-Call `CacheControl.clear()` between jobs to release cached data and keep the current setting. To prevent reuse across jobs, call `CacheControl.disable()` when the worker starts. It clears the caches and stops lookups and storage until you call `CacheControl.enable()`.
+Caching starts enabled, and the controls affect every thread in the process. Call `CacheControl.clear()` between jobs to release cached data. To stop caching, call `CacheControl.disable()` in each worker before it accepts jobs. `CacheControl.enable()` turns it back on, and `CacheControl.is_enabled()` reports the setting.
 
 ```python
 from PyPDFForm import CacheControl, PdfWrapper
@@ -99,9 +91,7 @@ assert PdfWrapper(pdf.read()).data["test"] == "second"
 CacheControl.enable()
 ```
 
-A lookup already computing a result when you clear the caches won't put that result back. Later lookups can fill the caches again if enabled, including during a job that already started. Set the policy in each worker before it accepts jobs.
-
-Clearing or disabling caching releases each wrapper's cached output. Live wrappers keep their current PDF and pending edits, and page lists keep the pages they've already built. Clearing caches doesn't securely erase data or guarantee that the process returns memory to the operating system.
+Clearing caches doesn't securely erase data or guarantee that the process returns memory to the operating system.
 
 ## Process untrusted files
 
@@ -266,7 +256,7 @@ This enables accessing fields by their full names. For instance, you can access 
         buff.seek(0)
         ```
 
-    When you pass a path, `write()` replaces the file only after the temporary PDF has been written and closed. An open binary stream can return the number of bytes written or `None`. A short count raises `OutputError`. With `None`, PyPDFForm has no count to check and relies on the stream to raise an exception on failure. The stream may already contain part of the PDF, so discard the partial output before [retrying queued changes](style.md).
+    When you pass a path, `write()` replaces the file only after the whole PDF has been written, so a failed write leaves the existing file unchanged. If writing to a stream fails, the stream may already contain part of the PDF, so discard it before you retry.
 === "CLI"
     The CLI is stateless. When a command writes a file, it either updates the input file in place or writes to the location specified by the `--output/-o` option.
 
@@ -282,7 +272,7 @@ This enables accessing fields by their full names. For instance, you can access 
     | `InvalidOperationError` | The arguments and the PDF are valid, but the operation isn't allowed. | Renaming fields when using full names |
     | `OutputError` | Writing the PDF failed. | Writing to a directory you don't have permission to write to |
 
-    They are all subclasses of `PyPDFFormError`. You can still catch the more specific exception, such as `ValueError` or `TypeError`. An error about a field starts with the field's type and name:
+    They are all subclasses of `PyPDFFormError`. Each one is also a built-in exception, such as `ValueError` or `TypeError`, so code that catches those keeps working. An error about a field starts with the field's type and name:
 
     ```python
     from PyPDFForm import InvalidInputError, PdfWrapper
