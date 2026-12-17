@@ -2851,3 +2851,77 @@ def test_ppf_2253_repeated_font_registration(
     output = form.read()
     assert count_font_files(output) == initial + 1
     assert get_font_resources(output) == get_font_resources(first)
+
+
+@pytest.mark.parametrize("use_full_widget_name", [False, True])
+def test_ppf_2276_fill_keeps_unsupported_field_with_short_name(use_full_widget_name):
+    # "private.item" has a field type PyPDFForm doesn't support, and the text
+    # fields "standard.item" and "copy.item" have its short name
+    names = ["private", "standard", "copy"]
+    stream = under_parents(
+        text_fields(names, {"private": "keep", "standard": "edit", "copy": "edit"}),
+        names,
+        "item",
+    )
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        get_field(pdf, "private").Kids[0].FT = pikepdf.Name("/Unknown")
+        stream = save(pdf)
+
+    form = PdfWrapper(stream, use_full_widget_name=use_full_widget_name)
+    if use_full_widget_name:
+        assert form.data == {"standard.item": "edit", "copy.item": "edit"}
+        output = form.fill({"standard.item": "changed"}).read()
+    else:
+        assert form.data == {"item": "edit"}
+        output = form.fill({"item": "changed"}).read()
+
+    # text fields that share the short name are still filled together
+    with pikepdf.open(BytesIO(output)) as pdf:
+        assert {
+            str(field.T): str(field.Kids[0].V) for field in pdf.Root.AcroForm.Fields
+        } == {
+            "private": "keep",
+            "standard": "changed",
+            "copy": "edit" if use_full_widget_name else "changed",
+        }
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected"),
+    [
+        (Fields.CheckBoxField, True, {"standard.item": True}),
+        (Fields.DropdownField, 1, {"standard.item": 1}),
+        (Fields.ImageField, "sample_image.jpg", {}),
+        (Fields.SignatureField, "sample_signature.png", {}),
+    ],
+    ids=["checkbox", "dropdown", "image", "signature"],
+)
+def test_ppf_2276_fill_keeps_unsupported_field_of_other_types(
+    image_samples, assert_annotations_preserved, field, value, expected
+):
+    # "private.item" has a field type PyPDFForm doesn't support, and
+    # "standard.item" has its short name
+    options = {"options": ["foo", "bar"]} if field is Fields.DropdownField else {}
+    created = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields(
+            [
+                Fields.TextField(name="private", page_number=1, x=100, y=100),
+                field(name="standard", page_number=1, x=100, y=300, **options),
+            ]
+        )
+        .fill({"private": "keep"})
+        .read()
+    )
+    stream = under_parents(created, ["private", "standard"], "item")
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        get_field(pdf, "private").Kids[0].FT = pikepdf.Name("/Unknown")
+        stream = save(pdf)
+
+    if isinstance(value, str):
+        value = os.path.join(image_samples, value)
+    output = PdfWrapper(stream).fill({"item": value}).read()
+
+    # a drawn image or signature removes only its own widget
+    assert PdfWrapper(output, use_full_widget_name=True).data == expected
+    assert_annotations_preserved(stream, output, ["standard.item"])
