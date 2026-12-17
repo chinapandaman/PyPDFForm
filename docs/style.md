@@ -8,7 +8,7 @@ Changes to a field's properties are written to the PDF the next time it is read,
 * Font sizes, coordinates, and dimensions take only numbers, not strings such as `"12"`. Only coordinates can be negative.
 * `None` is accepted only by properties that can be cleared, such as `alignment` and `tooltip`.
 
-If PyPDFForm can't apply the queued changes, for example because a font size is set on a field whose default appearance has no font, it discards all of them and restores the previous properties. If an operation fails for another reason, such as an output path you can't write to, the PDF stays unchanged and the changes stay queued, so you can retry the call that failed. After renaming or removing fields, look up the affected fields again in `widgets`.
+If PyPDFForm can't apply the queued changes, for example because a font size is set on a field whose default appearance has no font, it discards all of them and restores the previous properties. If an operation fails for another reason, such as an output path you can't write to, the PDF stays unchanged and the changes stay queued, so you can retry the call that failed. Reading `pdf.pages` applies queued changes even if opening an individual page later fails. After renaming or removing fields, look up the affected fields again in `widgets`.
 
 The examples in this section primarily use [this PDF](pdfs/sample_template.pdf).
 
