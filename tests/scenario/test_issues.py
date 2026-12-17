@@ -6,6 +6,7 @@ import os
 import sys
 import zlib
 from io import BytesIO
+from unittest.mock import patch
 
 import pikepdf
 import pytest
@@ -28,6 +29,7 @@ from PyPDFForm import (
     PdfWrapper,
     RawElements,
 )
+from PyPDFForm.lib import reportlab_fonts
 from PyPDFForm.lib.constants import TU, Parent, V
 from PyPDFForm.lib.middleware.radio import Radio
 from PyPDFForm.lib.patterns import get_widget_key, is_unchanged
@@ -67,6 +69,7 @@ from tests.support.checks import (
     describe_annotations,
     describe_encryption,
     find_widget,
+    font_of_widget,
     get_extensions,
     get_font_resources,
     get_link_targets,
@@ -2989,3 +2992,49 @@ def test_ppf_2277_named_destination_string_bytes():
     merged = PdfArray([PdfWrapper(BlankPage()), form]).merge().pdf.read()
     assert get_link_targets(merged) == [(2, 2, ["/Fit"]), (2, 3, ["/Fit"])]
     assert get_link_targets(form.pages[0].read()) == [(1, 1, ["/Fit"])]
+
+
+def test_ppf_2278_repeated_font_registration_keeps_one_copy(
+    template_stream, font_samples
+):
+    form = PdfWrapper(template_stream)
+    path = os.path.join(font_samples, "LiberationSerif-Regular.ttf")
+    form.register_font("body", path)
+    [(_, font)] = vars(form)["_font_register_events"]
+    # each registration reads the file into new bytes
+    for _ in range(3):
+        form.register_font("body", path)
+
+    events = vars(form)["_font_register_events"]
+    assert events == [("body", font)]
+    assert events[0][1] is font
+    with patch.object(reportlab_fonts, "TTFont", wraps=reportlab_fonts.TTFont) as make:
+        form.draw([RawElements.RawText("Example", 1, 100, 100, font="body")])
+    assert make.call_count == 1
+
+
+def test_ppf_2278_registering_earlier_font_again_selects_it(
+    template_stream, font_samples
+):
+    fonts = {}
+    for style in ("Regular", "Bold"):
+        path = os.path.join(font_samples, f"LiberationSerif-{style}.ttf")
+        with open(path, "rb") as source:
+            fonts[style] = source.read()
+    form = PdfWrapper(template_stream)
+    for style in ("Regular", "Bold", "Regular"):
+        form.register_font("body", fonts[style])
+    page = form.pages[0]
+    merged = PdfArray([form, PdfWrapper(template_stream)]).merge().pdf
+
+    for each in (form, page, merged):
+        with patch.object(
+            reportlab_fonts, "TTFont", wraps=reportlab_fonts.TTFont
+        ) as make:
+            each.draw([RawElements.RawText("Example", 1, 100, 100, font="body")])
+        # only the latest font of the name is parsed to draw
+        [call] = make.call_args_list
+        assert call.args[1].getvalue() == fonts["Regular"]
+        each.widgets["test"].font = "body"
+        reader = PdfReader(BytesIO(each.read()))
+        assert font_of_widget(reader, "test")["/BaseFont"] == "/LiberationSerif-Regular"

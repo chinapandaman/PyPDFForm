@@ -318,7 +318,9 @@ class PdfWrapper:
         )
         self._available_fonts = {}  # for setting /F1
         self._available_fonts_loaded = None  # for lazy loading fonts
-        self._font_register_events = []  # for drawing, font lookups, and new wrappers
+        # each registered name and TTF once, the latest last; for drawing,
+        # font lookups, and new wrappers
+        self._font_register_events = []
         self._fonts_without_metrics = {}  # resource name to TTF, for read()
         self._font_resources = {}  # registered name and TTF to resource name
         self._embedded_fonts = {}  # fonts the PDF already has, for register_font
@@ -545,7 +547,8 @@ class PdfWrapper:
             font_resources (Dict[Tuple[str, bytes], str]): The resource name
                 of each registered font, by its name and TTF stream.
             font_register_events (List[Tuple[str, bytes]]): The name and TTF
-                stream of each registration, in order.
+                stream of each distinct registration, ordered by when each was
+                last registered.
             fonts_without_metrics (Dict[str, bytes]): The TTF stream of each
                 font of its PDF that still needs metrics in `read()`, by its
                 resource name.
@@ -2449,12 +2452,12 @@ class PdfWrapper:
         Draws raw elements (text, images, etc.) directly onto the PDF pages.
 
         This method is the primary mechanism for drawing non-form field content.
-        It takes a list of raw element objects, temporarily registers custom fonts
-        for ReportLab drawing, renders the elements onto page watermarks, and merges
-        those watermarks into the page content. Annotations, including widgets, keep
-        their objects, so references to them, such as the AcroForm field tree, are
-        unchanged. Registered fonts stay in the AcroForm resources and are not
-        embedded again.
+        It takes a list of raw element objects, temporarily registers the latest
+        custom font of each name for ReportLab drawing, renders the elements onto
+        page watermarks, and merges those watermarks into the page content.
+        Annotations, including widgets, keep their objects, so references to
+        them, such as the AcroForm field tree, are unchanged. Registered fonts
+        stay in the AcroForm resources and are not embedded again.
 
         Every argument of every element, including its page, the font of text,
         and the data of an image, is checked before anything is drawn, so an
@@ -2487,8 +2490,9 @@ class PdfWrapper:
             self._page_count,
         )
         with self._restore_on_failure():
+            # Only the latest registration of a name can be drawn.
             with temporary_font_registration(
-                self._font_register_events
+                list(dict(self._font_register_events).items())
             ) as font_mapping:
                 for i, each in enumerate(elements):
                     if isinstance(each, RawText):
@@ -2511,9 +2515,10 @@ class PdfWrapper:
 
         Valid TrueType font data is embedded into the PDF's AcroForm resources and
         recorded under the user-provided `font_name`. Registering the same name
-        and font bytes again reuses the embedded resource. The registration input
-        is kept so the font can be used for drawing and registered again on wrappers
-        created from this one, such as pages and merged PDFs, which use the font they
+        and font bytes again reuses the embedded resource and the bytes kept from
+        the first registration. The registration input is kept so the font can be
+        used for drawing and registered again on wrappers created from this one,
+        such as pages and merged PDFs, which use the font they
         already have rather than embedding it again. A font registered while
         `need_appearances` is disabled gets the font metrics that appearance generation
         uses in `read()` output once it is enabled. Invalid font streams are ignored,
@@ -2557,7 +2562,12 @@ class PdfWrapper:
                     if not getattr(self, "need_appearances"):
                         self._fonts_without_metrics[new_font_name] = ttf_file
                 self._available_fonts[font_name] = new_font_name
-                self._font_register_events.append(registration)
+                events = self._font_register_events
+                if registration in self._font_resources:
+                    # A repeat keeps the bytes stored first and moves to the
+                    # end, where the latest registration selects the font.
+                    registration = events.pop(events.index(registration))
+                events.append(registration)
                 self._font_resources[registration] = new_font_name
 
         return self

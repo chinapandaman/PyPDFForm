@@ -34,7 +34,7 @@ Catch only known backend errors at the operation that can classify them. Include
 
 ## Custom fonts
 
-The wrapper keeps the registered aliases and TrueType bytes for drawing and replay. The last registration of an alias selects the font. Fields use the PDF's AcroForm resource names. Add metrics to the existing resource so generated appearances can refer to the same font. Reopening the bytes preserves the resources but loses the wrapper's aliases.
+The wrapper keeps each pair of alias and TrueType bytes once for drawing and replay, ordered by when it was last registered. Registering a pair again moves it to the end and keeps the bytes stored first. The last registration of an alias selects the font, and drawing parses only that font. Replay registers every pair, so a page or merged PDF can switch back to an earlier font without embedding it again. Fields use the PDF's AcroForm resource names. Add metrics to the existing resource so generated appearances can refer to the same font. Reopening the bytes preserves the resources but loses the wrapper's aliases.
 
 Use `temporary_font_registration` in `lib/reportlab_fonts.py` around drawing and the temporary drawings used for font metrics. Keep direct access to ReportLab's `_fonts` registry and validation of drawing font names in that module. A context owns each entry it inserts, including earlier entries for a repeated alias. On success or failure it removes only entries that still point to its own objects. Keep the temporary names inside the context. Test registry changes with nested contexts, collisions and failures in `tests/behavior/test_font.py`. Callers must [serialize operations with custom fonts](font.md#register-fonts) across threads.
 
