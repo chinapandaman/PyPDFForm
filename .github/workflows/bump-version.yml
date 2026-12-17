@@ -38,4 +38,4 @@ jobs:
           ruff format .
           ruff check --fix --select I .
           NEW_VERSION=$(python scripts/bump_version.py ${{ inputs.version-segment }})
-          python scripts/create_signed_commit.py "[skip ci]: $(git describe --tags $(git rev-list --tags --max-count=1)) => v$NEW_VERSION"
+          python scripts/create_signed_commit.py "chore(release): bump $(git describe --tags $(git rev-list --tags --max-count=1)) to v$NEW_VERSION [skip ci]"

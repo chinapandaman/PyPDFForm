@@ -1,7 +1,7 @@
 ---
 name: General Issue Template
 about: Please report any generic issues using this template.
-title: 'PPF-<issue number>: <issue title>'
+title: ''
 labels: ''
 assignees: ''
 
