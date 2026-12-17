@@ -616,7 +616,12 @@ These items change a complete operation or helper. They fit within the current a
 
 ## Group 5 — Architectural refactoring
 
-These changes alter internal ownership and execution. Keep `PdfWrapper` and documented workflows as compatibility boundaries, and migrate one operation family at a time behind the earlier regression contracts. Merely moving methods into different files does not complete these items.
+**Completed with documented exceptions on December 16, 2026.** All four items (E5-01 through E5-04) had landed on `master` by `b6bdc05b`, including the fixes for [unsupported fields](https://github.com/chinapandaman/PyPDFForm/issues/2276), [named destinations](https://github.com/chinapandaman/PyPDFForm/issues/2277) and [repeated font registrations](https://github.com/chinapandaman/PyPDFForm/issues/2278). At that commit on macOS, `make test-all` passed 3,067 tests with 100% package statement coverage and skipped six Linux-only tests. `make linting` passed.
+
+- **E5-01 — Field lookup.** The [field graph](../docs/dev_internals.md#field-graph) keeps every widget occurrence. For a key shared by several non-radio widgets, `PdfWrapper.widgets` still exposes only the last supported one.
+- **E5-02 — Transactions.** A failure while applying [queued properties](../docs/dev_internals.md#queued-properties-and-output) discards the batch. A later failure leaves the batch queued for retry. A failed `write()` leaves an earlier successful `fill()` committed.
+- **E5-03 — Copying.** [Extraction and multi-input merges](../docs/utils.md#what-a-copy-keeps) resolve internal links to page references but omit destination names. Extraction also omits the form's calculation order.
+- **E5-04 — Custom fonts.** ReportLab's font registry is process-wide. Callers must [serialize custom-font operations](../docs/font.md#register-fonts) across threads. A draw parses the same font once per alias.
 
 ### E5-01 — Introduce a document-owned field graph
 
