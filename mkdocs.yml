@@ -22,6 +22,7 @@ nav:
   - 'Developer Guide':
     - dev_intro.md
     - dev_changes.md
+    - dev_internals.md
     - dev_doc.md
     - dev_test.md
     - dev_benchmark.md

@@ -1,0 +1,88 @@
+# Internals
+
+This page describes PyPDFForm's internal design. Follow it when your change affects one of these areas.
+
+## Queued properties and output
+
+The wrapper owns the committed PDF bytes. Its widgets show assigned properties immediately and keep the hooks and previous values until the changes are applied. Separate assignments are independent. Rejecting one leaves earlier assignments queued.
+
+Both output and mutations call `_stage_updates`. A working wrapper shares the stored bytes and has its own font lookup and copies of the widgets with hooks. A failure while preparing scripts, resolving fonts, applying hooks or reading back properties discards the batch on the live widgets. Seekable script streams keep their positions. For a nonseekable script, the queue keeps a reader over the text already read.
+
+For a new operation that changes the wrapper, validate the arguments first. Enter `_restore_on_failure()` before changing state. Read the starting PDF from `self._stream`, where `_adopt_updates` has already applied the staged edits. Call `self._read()` to apply hooks the operation itself queues, as `bulk_create_fields` does for the fonts of new fields. Keep serialization, widget rebuilding and final checks inside the block. Use `defer=True` only if the operation can remove a dropdown or replace a cleared selection that still inherits a value. The context saves the wrapper's attributes, shallow copies of its dictionaries and lists, and each widget's state. Copy any additional nested state before modifying it.
+
+Title, opening script, version, grid, annotation, drawing, font embedding, field creation, removal and rename commits all use this boundary. A failure after staging restores the previous PDF, version, font registrations, pending renames and widget states. Test that the original references and queues survive the failure, then retry and reopen the PDF. After success, a key that still identifies the same field keeps its widget. For a removed, renamed or reassigned key, look up the surviving field again.
+
+The `title`, `on_open_javascript` and `pages` getters use `_staged_read` to apply queued changes only if the getter succeeds. A subclass builds all pages inside that boundary. The base class returns a lazy list, so an error building a page later leaves the successful read intact.
+
+`read()` and `write()` use `_staged_output` to keep `_staged_read` open until output succeeds. A failure after staging leaves the batch available for retry. After output succeeds, the wrapper adopts the staged PDF and updates the same widget objects in place if the stored bytes and participating widgets are still unchanged. A subclass or destination can edit the wrapper after reading the bytes. Those edits take precedence over the staged copy. If the edits only added to the queue, the next read applies the whole queue in order. Appearance generation, output encryption and header changes belong only to the returned or written bytes.
+
+When the queue contains only font, font size or font color changes, `fill()` can apply the hooks and field values to one working writer. It reads changed fonts directly from that writer before applying values. A hook or font read-back failure discards the queue. A later fill or serialization failure restores the pre-fill values and queued styles on the same widgets. A successful fill commits both changes, so a later destination failure only requires retrying the write. Other hooks and string values for dropdowns keep the separate steps because applying a dropdown string can queue new choices.
+
+After the hooks run, `_reusable_output` checks the wrapper's last unencrypted output. Assigning `_stream` drops it. The settings include the recorded and baseline versions, appearance options and fonts awaiting metrics. Include any new input to `_output` in this check. Copies and pickles omit the result. A staged wrapper passes its result to the live wrapper only when the edits commit. Encrypted output always goes through `_output` to preserve fresh encryption and the original-template shortcut.
+
+For another output destination, use `_read_for_write()` to call the public `read()` method so subclass overrides apply. It keeps the staged output open on an `ExitStack` until the destination accepts the bytes. Keep every fallible step, including checking the write result, inside that block. Let exceptions propagate so the block skips publication. If a step changes additional state, isolate it on the working wrapper and publish it on success. Test failures before and after the hooks, check retained widget references and the stored PDF, then retry and reopen the result.
+
+## Backend adapters
+
+Keep decisions about fields, page selection and rollback in the operation that owns them. Put changes for a particular engine in its adapter and exercise them through the affected operation.
+
+* `lib/reportlab_drawing.py` takes page dimensions and drawing instructions or field parameters. It owns the canvas, image decoding, colors and AcroForm defaults. It returns one page as bytes. Group instructions by page before calling it. Use `field_page` with no fields for an empty page. Keep font lookup, measurement and registration in `lib/reportlab_fonts.py`.
+* `lib/pypdf_adapter.py` opens readers, clones inputs, resolves entries, compares stored content and writes bytes. Use `field_writer` when the source can close as soon as cloning finishes. Use the public `root_object` for the catalog and `add_object` for a new object owned by the destination writer. For cross-document references follow the [copying rules](#copying-between-documents). Keep overlay merging and grid parsing limits in `lib/pypdf_drawing.py`. Keep pypdf's encryption internals in `lib/encryption.py`.
+* `lib/pikepdf_adapter.py` opens and saves qpdf documents, decrypts input and generates appearances. Keep every object inside its document's context. Save before leaving it and return bytes. The resource adapters in `lib/pikepdf_fonts.py` and `lib/resource_names.py` handle names that pypdf would rewrite.
+
+Catch only known backend errors at the operation that can classify them. Include lazy parsing inside `reading_pdf` when loading a form or inspecting its widgets. Preserve the original type with `errors.translate` and raise from the original exception. Keep a save failure classified as `OutputError` when it crosses a read boundary. Test both catch paths, the cause, retry behavior and the CLI diagnostic. Run the same contracts with the [lowest dependency versions](dev_test.md#lowest-dependency-versions) and current versions. Reopen output to check references, appearance states and encryption.
+
+## Custom fonts
+
+The wrapper keeps the registered aliases and TrueType bytes for drawing and replay. The last registration of an alias selects the font. Fields use the PDF's AcroForm resource names. Add metrics to the existing resource so generated appearances can refer to the same font. Reopening the bytes preserves the resources but loses the wrapper's aliases.
+
+Use `temporary_font_registration` in `lib/reportlab_fonts.py` around drawing and the temporary drawings used for font metrics. Keep direct access to ReportLab's `_fonts` registry and validation of drawing font names in that module. A context owns each entry it inserts, including earlier entries for a repeated alias. On success or failure it removes only entries that still point to its own objects. Keep the temporary names inside the context. Test registry changes with nested contexts, collisions and failures in `tests/behavior/test_font.py`. Callers must [serialize operations with custom fonts](font.md#register-fonts) across threads.
+
+When merging a drawing that embeds a custom font, `_reuse_page_fonts` in `lib/pypdf_drawing.py` checks the names pypdf will try on that page. Give the incoming font a matching destination reference before calling `merge_page` so pypdf can reuse the name and update the drawing's text operators. Check `/BaseFont` first to skip hashing unrelated font files on every page that shares them. ReportLab can give different subsets the same name. When the names match, use `pypdf_adapter.get_content_digest` to compare fonts, as `_copy_form_fonts` does when merging forms. It follows references inside arrays and compares streams by their stored bytes. Keep the full AcroForm font separate from these drawing subsets. When changing the matching rules, check resource counts and extract the text after reopening.
+
+## Field graph
+
+`PdfWrapper._field_graph` builds a read-only view of the wrapper's stored PDF on first access. It sees the decrypted PDF after inline fields have been matched to their copies. It leaves queued edits alone. Assigning a stream discards the cached graph. Each wrapper owns its own graph, even when two wrappers opened the same bytes. Inspection builds `PdfWrapper.widgets` from a temporary graph of the bytes being inspected, including when reading back staged edits. It closes the reader after building the widget prototypes. Wrappers copy the prototypes, which the cache can reuse for the same bytes and naming mode. Opening a wrapper leaves `_field_graph` lazy even with caching disabled.
+
+Fill, removal and merge discover the graph of the writer they edit. Fill and output close the source reader once the writer owns the cloned objects. Extraction reads links from the unchanged source reader. Each output has its own working copies.
+
+### Invariants
+
+* `FieldGraph.discover` normally starts with both the catalog's `/Fields` and every page's widget annotations. When copying pages, start at the selected annotations so unrelated pages can stay unread. Resolve named actions against the complete source graph. Follow `/Kids` and `/Parent` independently. A link may have no reverse link. A cycle ends discovery along a path when it reaches a known object.
+* Each resolved dictionary has one node, including inline dictionaries, catalog-only fields and unsupported types. The graph keeps the dictionaries alive and indexes them by Python identity. Use these identities only within that graph. Reopening or copying a PDF creates new identities. Treat a reader's objects as read-only. A writer can change values and names in place. Keys are read from the current dictionaries, while parent, child and page links describe the revision at discovery. Resolve matches before changing links and discover a fresh graph to inspect the result.
+* `roots` preserves catalog order. `widgets` has one occurrence per page entry, with a one-based page number and a zero-based index in the entire `/Annots` array. The widget holds the rectangle, appearance and state. The field is its parent when the widget is unnamed and has a parent, otherwise the widget itself. Two occurrences can share a field. Equal names alone never establish that relationship.
+* Read keys from the original node before copying an annotation so that a parent cycle stops at the original object. A short key can be `None`. The middleware view counts only supported widgets in each page's positions. The last supported widget for a key determines its type and properties. Radio options with that key form one group, even across intervening widgets of another type. The group keeps its first option's position.
+* Resolve inherited entries on demand with `graph.inherited(node, key)`. The source supplies the value and can be an ancestor or, for `/DA` and `/Q`, the AcroForm. The target identifies where an edit would go without changing a shared default. A cycle can prevent resolution while still allowing inspection of the links.
+* Inspection and edits ignore `/Q` when its source is the AcroForm. In that case `widget.alignment` reads as `None`, meaning the form default applies. Appearance generation uses that default. An explicit `/Q` on the widget or an ancestor field supplies the public alignment.
+* Fill visits every occurrence and groups radio options by key. When preserving an existing selection, it updates only options of the same field. Drawn images and signatures are detached after all values have been applied. A replacement field keeps the consumed widget's name, surviving children and position among siblings. It retains `/Parent` unless that link would recreate a cycle. Register inline children with the writer so they remain reachable even without a page annotation.
+* Removal matches terminal catalog fields and page widgets before it follows ancestry. A parent cycle in a match rejects the operation before detachment. Merge uses graph identities to rename fields and keeps action targets in sync. Extraction resolves named targets against the original catalog, even after pruning the destination's children.
+
+### Copying between documents
+
+Use one `SourceCopies` and one `ClonePlan` per source and destination pair. Allocate destination pages before cloning references to them. Guard each object through the same plan before copying it so page links, shared resources, annotations and fields agree on their destinations. Keep the original reader unchanged. Use the plan's full source graph for named actions and calculation targets, since the selected annotations alone can omit their fields.
+
+Only a whole-input merge appends catalog roots and calculation order. Pass the original one-based input number to the plan, including empty inputs in the count. Passing `page_number=None` to `ClonePlan.guard` disables pruning of field `/Kids`. Use it only for catalog checks when merging every page of an input. For a partial copy, pass the source page number so the plan prunes excluded children before checking references. Follow the [preservation matrix](utils.md#what-a-copy-keeps) when adding a structure to any copy path.
+
+### Adding a field type
+
+Leave discovery independent of the supported types. Teach `patterns.get_widget_type` how to recognize the type, add its middleware and populate its properties in `template.py`. Define which entries it inherits and which belong to individual widgets. Test repeated widgets of one field and separate fields with equal keys. Check the catalog and page annotations independently after edits, including unrelated fields that lack middleware. Run the [corpus and operation sequence checks](dev_test.md#corpus).
+
+## Checking types
+
+PyPDFForm uses annotations for internal checks. The installed package has no `py.typed` marker and makes no typing guarantee to callers.
+
+`make linting` runs `pyright .`, which includes [these examples](https://github.com/chinapandaman/PyPDFForm/blob/master/scripts/check_types.py). Use `pyright scripts/check_types.py` for a focused check. Each invalid example names the diagnostic Pyright must report. With `reportUnnecessaryTypeIgnoreComment` enabled, the check fails if Pyright starts accepting one. Keep a valid example alongside it.
+
+For example, a dropdown accepts `("Two", "2")` as a display and export pair. A third item is an error. A field update needs the resolved annotation dictionary. A name or an indirect reference won't do.
+
+For a radio group, `prepare_property` returns one position per option for the widget and a `PropertyUpdate` with one number for the hook. Pyright checks the returned pair and calls to `property_update` with known argument types. The widget rules still validate dynamically assigned values at runtime, and the writer looks up hooks by name.
+
+The files below enable these diagnostics as errors with file-level directives, in addition to the project settings in `pyproject.toml`.
+
+| Files under `PyPDFForm/lib/` | Diagnostics |
+| --- | --- |
+| `middleware/base.py`, `middleware/checkbox.py`, `middleware/dropdown.py`, `middleware/radio.py`, `middleware/rules.py`, `middleware/signature.py`, `middleware/text.py`, `widgets/dropdown.py`, `hooks.py`, `filler.py`, `egress.py` | `reportArgumentType`, `reportAttributeAccessIssue`, `reportGeneralTypeIssues`, `reportIndexIssue`, `reportOperatorIssue` |
+| `patterns.py` | All five except `reportArgumentType` |
+| `wrapper.py` | All five except `reportAttributeAccessIssue` |
+
+Some readers in `patterns.py` also work on plain dictionary copies of PDF annotations. The wrapper accesses properties such as `font` only for certain widget types and builds pages dynamically. These paths still need more precise types. The widget rules check values that depend on the PDF at runtime, such as whether a dropdown index exists or two options match the same string.
