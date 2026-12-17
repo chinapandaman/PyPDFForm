@@ -268,8 +268,11 @@ for number, page in enumerate(reader.pages, 1):
         field = ref.get_object()["/Parent"]
         if field["/T"] == "signed_on":
             print(
-                number, ref.idnum, field.indirect_reference.idnum,
-                field["/Parent"]["/T"], field["/V"],
+                number,
+                ref.idnum,
+                field.indirect_reference.idnum,
+                field["/Parent"]["/T"],
+                field["/V"],
             )
 ```
 
