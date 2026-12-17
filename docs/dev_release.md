@@ -4,12 +4,12 @@ Before a minor or major release, [compare the benchmarks](dev_benchmark.md#when-
 
 The PyPDFForm release process involves these initial steps:
 
-1. A [version bump commit](https://github.com/chinapandaman/PyPDFForm/commit/6cc7852420d3160a18197b020ae0a6f61359ba65) that bumps the version and formats the codebase with [ruff](https://docs.astral.sh/ruff/).
+1. A [version bump commit](https://github.com/chinapandaman/PyPDFForm/commit/1dbb46f02c62875fe837827e4578b043365c62be) that bumps the version and formats the codebase with [ruff](https://docs.astral.sh/ruff/).
 2. A new [GitHub release](https://github.com/chinapandaman/PyPDFForm/releases) with auto-generated changelogs.
 
 These steps trigger the deployment CI.
 
-The [Bump Version](https://github.com/chinapandaman/PyPDFForm/actions/workflows/bump-version.yml) workflow creates the version bump commit through GitHub's API, so it's signed and shows as verified. Its message follows the [commit message format](dev_intro.md#writing-commit-messages), as in `chore(release): bump v7.0.0 to v7.1.0 [skip ci]`.
+The [Bump Version](https://github.com/chinapandaman/PyPDFForm/actions/workflows/bump-version.yml) workflow creates the version bump commit through GitHub's API, so it's signed and shows as verified. Its message follows the [commit message format](dev_intro.md#writing-commit-messages), as in `chore(release): bump v7.1.0 to v7.2.0 [skip ci]`.
 
 The [Create Release](https://github.com/chinapandaman/PyPDFForm/actions/workflows/create-release.yml) workflow releases the exact commit it runs on, which must be on `master`. It first runs the [Tests](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-package.yml) and [Linting](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-linting.yml) workflows on that commit, and creates nothing if any of their jobs fail. The version bump commit skips CI when it is pushed, and Deploy doesn't run them again, so this is the only time they run on it. The version at that commit must be the next patch, minor, or major version after the latest tag. The workflow creates the version's tag at that commit before the release, and stops if the tag already points at another commit. Rerunning it after the release exists creates nothing and succeeds.
 
