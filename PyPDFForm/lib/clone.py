@@ -38,11 +38,13 @@ from .constants import (
     Btn,
     D,
     Dest,
+    Dests,
     Fields,
     GoTo,
     Kids,
     Link,
     N,
+    Names,
     Off,
     Opt,
     P,
@@ -57,7 +59,7 @@ from .constants import (
     Widget,
 )
 from .errors import UnsupportedFeatureValueError, field_label, name_field
-from .pypdf_adapter import get_entry
+from .pypdf_adapter import get_array, get_dictionary, get_entry
 
 if TYPE_CHECKING:
     from .field_graph import FieldGraph
@@ -270,6 +272,118 @@ class SourceCopies:
         return result
 
 
+class NamedDestinations:
+    """
+    Finds the destinations that a PDF's catalog gives names to.
+
+    A link or GoTo action can name its destination instead of giving it.
+    ISO 32000-1 looks a name object up in the catalog's `/Dests` dictionary,
+    and a string in the `/Dests` name tree of the catalog's `/Names`. A name
+    or string that its own table has no entry for is looked up in the other,
+    as Poppler and pypdf find it. Of entries with the same name, a table
+    keeps the first, in the order of the name tree, that is a destination: an
+    array, or a dictionary whose `/D` is one. Kids of the name tree that a
+    cycle reaches again are skipped.
+
+    The tables are read on the first lookup, so a PDF without names in its
+    links isn't read for them. The reader is never changed.
+    """
+
+    def __init__(self, reader: PdfReader) -> None:
+        """
+        Finds the destinations of a PDF, once a name is looked up.
+
+        Args:
+            reader (PdfReader): The PDF.
+        """
+        super().__init__()
+        self._reader = reader
+        self._tables: Optional[tuple[Dict[Any, Any], Dict[Any, Any]]] = None
+
+    def get(self, name: Any) -> Any:
+        """
+        Gets the destination that a name or string stands for.
+
+        Args:
+            name (Any): A value of the PDF, with references resolved.
+
+        Returns:
+            Any: The destination array, or a reference to it, as the PDF has
+                it, or None when the value isn't a name or string or names no
+                destination.
+        """
+        if isinstance(name, NameObject):
+            key: Any = str(name[1:])
+        elif isinstance(name, (str, bytes)):
+            key = name
+        else:
+            return None
+
+        if self._tables is None:
+            self._tables = self._read_tables()
+        names, strings = self._tables
+        first, second = (
+            (names, strings) if isinstance(name, NameObject) else (strings, names)
+        )
+        return first.get(key, second.get(key))
+
+    def _read_tables(self) -> tuple[Dict[Any, Any], Dict[Any, Any]]:
+        """
+        Reads the destinations of the catalog's `/Dests` and of its name tree.
+
+        Returns:
+            tuple[Dict[Any, Any], Dict[Any, Any]]: The destinations of the
+                `/Dests` dictionary, by name without its slash, and of the
+                name tree, by string.
+        """
+        root = self._reader.root_object
+        names: Dict[Any, Any] = {}
+        dests = get_dictionary(root, Dests)
+        if dests is not None:
+            for key in dests:
+                self._add(names, str(key[1:]), dests.raw_get(key))
+
+        strings: Dict[Any, Any] = {}
+        tree = get_dictionary(root, Names)
+        stack = [tree.raw_get(Dests)] if tree is not None and Dests in tree else []
+        seen = set()
+        while stack:
+            node = stack.pop()
+            if isinstance(node, IndirectObject):
+                if node.idnum in seen:
+                    continue
+                seen.add(node.idnum)
+            node = node.get_object()
+            if not isinstance(node, DictionaryObject):
+                continue
+            entries = get_array(node, Names)
+            for key, value in zip(entries[::2], entries[1::2], strict=False):
+                key = key.get_object()
+                if isinstance(key, (str, bytes)) and not isinstance(key, NameObject):
+                    self._add(strings, key, value)
+            stack.extend(reversed(get_array(node, Kids)))
+        return names, strings
+
+    @staticmethod
+    def _add(table: Dict[Any, Any], key: Any, value: Any) -> None:
+        """
+        Adds an entry's destination to a table, unless the name has one already.
+
+        Args:
+            table (Dict[Any, Any]): The table.
+            key (Any): The entry's name.
+            value (Any): The entry's raw value.
+        """
+        if key in table:
+            return
+        target = value.get_object()
+        if isinstance(target, DictionaryObject) and D in target:
+            value = target.raw_get(D)
+            target = value.get_object()
+        if isinstance(target, ArrayObject):
+            table[key] = value
+
+
 class ClonePlan:
     """
     Maps references for one input and guards objects before the writer copies them.
@@ -281,12 +395,16 @@ class ClonePlan:
     The plan is built from the working copies of one source PDF, and it
     changes those copies before they are cloned, never the source reader.
     Every annotation listed by a selected page is cloned unless
-    `select` rejects it or it is a link whose explicit destination is not a
-    selected page. Before cloning:
+    `select` rejects it or it is a link whose destination is not a selected
+    page. A destination is explicit or named, as `NamedDestinations` finds
+    it. Before cloning:
 
     * References to selected pages become their mapped references, and
       references to the document catalog become the writer's catalog. An
       annotation's own `/P` is first pointed at the page that lists it.
+    * A link's `/Dest` or a GoTo action's `/D` that names a destination
+      becomes that destination, since the writer doesn't have the source's
+      names. A name without a destination is kept.
     * Fields get new `/Kids` arrays without annotations that are not cloned
       and fields whose widgets are all not cloned, so a field shared with other
       pages keeps only the cloned part of its hierarchy. A button field's
@@ -294,7 +412,7 @@ class ClonePlan:
       Pruning a field raises a `ParentCycleError`, also a `ValueError`, when
       an entry it needs, such as an inherited `/Opt`, is looked up along a
       `/Parent` chain that reaches a cycle before the entry is found.
-    * GoTo actions whose explicit destination is an excluded page are removed,
+    * GoTo actions whose destination is an excluded page are removed,
       together with any actions chained after them.
     * Any other reference to an excluded page, the page tree, the AcroForm
       dictionary, an annotation that is not cloned, or a field whose widgets are
@@ -314,6 +432,7 @@ class ClonePlan:
         get_full_name: Optional[Callable[[DictionaryObject], str]] = None,
         *,
         input_number: int | None = None,
+        destinations: Optional[NamedDestinations] = None,
     ) -> None:
         """
         Plan the transfer of one source PDF into a writer.
@@ -333,11 +452,17 @@ class ClonePlan:
                 when that error is raised. Defaults to None.
             input_number (int | None): One-based position in a merge, including
                 empty inputs. Defaults to None for other operations.
+            destinations (Optional[NamedDestinations]): The named
+                destinations of the source PDF, to share their lookup between
+                the plans of one reader. Defaults to a new lookup.
         """
         super().__init__()
         reader = source.reader
         self._input_number = input_number
         self._source = source
+        self._destinations = (
+            destinations if destinations is not None else NamedDestinations(reader)
+        )
         self._writer = writer
         self._get_full_name = get_full_name
         self._pages = set(page_references)
@@ -426,21 +551,24 @@ class ClonePlan:
                 result.add(reference.idnum)
         return result
 
-    @staticmethod
-    def _get_destination_page(destination: Any) -> int | None:
+    def _get_destination_page(self, destination: Any) -> int | None:
         """
-        Gets the object number of the page an explicit destination refers to.
+        Gets the object number of the page a destination refers to.
 
         Args:
-            destination (Any): A destination value, or a reference to one.
+            destination (Any): An explicit destination, a name or string that
+                names one, or a reference to either.
 
         Returns:
             int | None: The object number of the destination's first element when
-                it is an indirect reference, or None for named destinations and
-                other values.
+                it is an indirect reference, or None for names without a
+                destination and other values.
         """
         if isinstance(destination, IndirectObject):
             destination = destination.get_object()
+        named = self._destinations.get(destination)
+        if named is not None:
+            destination = named.get_object()
         if (
             isinstance(destination, ArrayObject)
             and destination
@@ -486,7 +614,8 @@ class ClonePlan:
 
         Returns:
             bool: False if `select` rejects the annotation or it is a link whose
-                explicit destination is not a selected page, otherwise True.
+                destination, explicit or named, is not a selected page,
+                otherwise True.
         """
         target = self._get_destination_page(self._get_link_destination(annot))
         return (select is None or select(annot)) and (
@@ -652,6 +781,29 @@ class ClonePlan:
             name = target.get_object()
             if isinstance(name, str) and self._is_excluded(self._find_field(name)):
                 self._reject(entry_path, page_number)
+
+    def _resolve_destination(self, obj: DictionaryObject) -> None:
+        """
+        Replaces the name of a link's or GoTo action's destination with the destination.
+
+        The writer doesn't have the source's names, so the link's `/Dest` or
+        the action's `/D` gets the working copy of the destination that it
+        names, whose page reference the guard then maps. A name without a
+        destination is kept.
+
+        Args:
+            obj (DictionaryObject): A source dictionary, possibly a link or an
+                action.
+        """
+        if obj.get(Subtype) == Link and Dest in obj:
+            key = Dest
+        elif obj.get(S) == GoTo and D in obj:
+            key = D
+        else:
+            return
+        named = self._destinations.get(self._source.peek(obj.raw_get(key)))
+        if named is not None:
+            obj[NameObject(key)] = self._source.copy(named)
 
     @staticmethod
     def _get_inherited(
@@ -930,6 +1082,7 @@ class ClonePlan:
                 if page_number is not None and Kids in obj:
                     self._prune_kids(obj, page_number)
                 self._check_named_targets(obj, path, page_number)
+                self._resolve_destination(obj)
             entries = (
                 [(key, obj.raw_get(key)) for key in list(obj)]
                 if is_dict

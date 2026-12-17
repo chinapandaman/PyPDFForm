@@ -37,6 +37,8 @@ from tests.support.builders import (
     add_content,
     add_extra_operands,
     add_free_text,
+    build_named_destination_link,
+    build_named_destination_tables,
     change_widgets,
     drop_page,
     drop_page_from_copies,
@@ -66,6 +68,7 @@ from tests.support.checks import (
     find_widget,
     get_extensions,
     get_font_resources,
+    get_link_targets,
     get_name_bytes,
     get_own_fonts,
     get_resource_uses,
@@ -2925,3 +2928,50 @@ def test_ppf_2276_fill_keeps_unsupported_field_of_other_types(
     # a drawn image or signature removes only its own widget
     assert PdfWrapper(output, use_full_widget_name=True).data == expected
     assert_annotations_preserved(stream, output, ["standard.item"])
+
+
+@pytest.mark.parametrize("kind", ["string", "action", "name"])
+def test_ppf_2277_merge_and_pages_resolve_named_destination(kind):
+    # a link on page 1 names its destination on page 2
+    form = PdfWrapper(build_named_destination_link(kind))
+    blank = PdfWrapper(BlankPage())
+
+    # a merged PDF has no names, so the link goes straight to the page, also
+    # when the pages move and when two copies use the same name
+    for pdfs, expected in (
+        ([form, blank], [(1, 2, ["/Fit"])]),
+        ([blank, form], [(2, 3, ["/Fit"])]),
+        ([form, form], [(1, 2, ["/Fit"]), (3, 4, ["/Fit"])]),
+    ):
+        assert get_link_targets(PdfArray(pdfs).merge().pdf.read()) == expected
+
+    # page 2 isn't copied with page 1, so the link is removed, as in a slice
+    assert get_link_targets(form.pages[0].read()) == []
+    assert get_link_targets(form.pages[0:2].read()) == []
+
+    # a copy of the whole PDF keeps the name
+    name = "/target" if kind == "name" else "target"
+    assert get_link_targets(PdfArray([form]).merge().pdf.read()) == [(1, name, [])]
+
+
+def test_ppf_2277_named_destination_lookup():
+    form = PdfWrapper(build_named_destination_tables())
+
+    # a name in one table is found in the other, the first destination of a
+    # name is used, and a name without a destination is kept
+    page = form.pages[0].read()
+    assert get_link_targets(page) == [(1, 1, ["/Fit"]), (1, "bad", [])]
+    merged = PdfArray([PdfWrapper(BlankPage()), form]).merge().pdf.read()
+    assert get_link_targets(merged) == [
+        (2, 3, ["/XYZ", "0", "500", "0"]),
+        (2, 2, ["/Fit"]),
+        (2, 3, ["/Fit"]),
+        (2, "bad", []),
+    ]
+
+    # the page's GoTo action to page 2 is removed from page 1 alone, and
+    # goes to the page in the merged PDF
+    with pikepdf.open(BytesIO(page)) as pdf:
+        assert "/O" not in pdf.pages[0].obj.AA
+    with pikepdf.open(BytesIO(merged)) as pdf:
+        assert pdf.pages[1].obj.AA.O.D[0].objgen == pdf.pages[2].obj.objgen

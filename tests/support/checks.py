@@ -366,6 +366,9 @@ def get_link_targets(stream):
                 dest = annot.Dest if "/Dest" in annot else annot.A.get("/D")
                 if dest is None:
                     result.append((i + 1, str(annot.A.URI), []))
+                elif isinstance(dest, (pikepdf.String, Name)):
+                    # a destination name, which isn't resolved
+                    result.append((i + 1, str(dest), []))
                 else:
                     target = page_numbers.get(getattr(dest[0], "objgen", None))
                     result.append(
