@@ -621,7 +621,7 @@ These items change a complete operation or helper. They fit within the current a
 - **E5-01 — Field lookup.** The [field graph](../docs/dev_internals.md#field-graph) keeps every widget occurrence. For a key shared by several non-radio widgets, `PdfWrapper.widgets` still exposes only the last supported one.
 - **E5-02 — Transactions.** A failure while applying [queued properties](../docs/dev_internals.md#queued-properties-and-output) discards the batch. A later failure leaves the batch queued for retry. Each successful call stays committed. If `write()` fails, a [caller-owned stream](../docs/basic.md#write-to-a-file) may already contain part of the PDF.
 - **E5-03 — Copying.** [Extraction and multi-input merges](../docs/utils.md#what-a-copy-keeps) resolve internal links to page references but omit destination names. Extraction also omits the form's calculation order.
-- **E5-04 — Custom fonts.** ReportLab's font registry is process-wide. Callers must [serialize custom-font operations](../docs/font.md#register-fonts) across threads. A draw parses the same font once per alias.
+- **E5-04 — Custom fonts.** ReportLab's font registry is process-wide. Callers must [serialize custom-font operations](../docs/font.md#register-fonts) across threads. If two aliases point to identical font bytes, each `draw()` call still parses those bytes twice.
 
 ### E5-01 — Introduce a document-owned field graph
 
