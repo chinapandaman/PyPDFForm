@@ -16,12 +16,14 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, List, NoReturn, Optional,
 from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
+    ByteStringObject,
     DictionaryObject,
     IndirectObject,
     NameObject,
     NullObject,
     PdfObject,
     StreamObject,
+    TextStringObject,
 )
 
 from .constants import (
@@ -278,12 +280,15 @@ class NamedDestinations:
 
     A link or GoTo action can name its destination instead of giving it.
     ISO 32000-1 looks a name object up in the catalog's `/Dests` dictionary,
-    and a string in the `/Dests` name tree of the catalog's `/Names`. A name
-    or string that its own table has no entry for is looked up in the other,
-    as Poppler and pypdf find it. Of entries with the same name, a table
-    keeps the first, in the order of the name tree, that is a destination: an
-    array, or a dictionary whose `/D` is one. Kids of the name tree that a
-    cycle reaches again are skipped.
+    and a string in the `/Dests` name tree of the catalog's `/Names`, whose
+    keys are compared byte by byte. pypdf decodes strings, so `(target)` and
+    its UTF-16 form `<FEFF0074...>` read as the same text, and the tree is
+    looked up by each string's original bytes instead. A name or string that
+    its own table has no entry for is looked up in the other by its text, as
+    Poppler and pypdf find it. Of entries with the same key, a table keeps the
+    first, in the order of the name tree, that is a destination: an array, or
+    a dictionary whose `/D` is one. Kids of the name tree that a cycle
+    reaches again are skipped.
 
     The tables are read on the first lookup, so a PDF without names in its
     links isn't read for them. The reader is never changed.
@@ -298,7 +303,9 @@ class NamedDestinations:
         """
         super().__init__()
         self._reader = reader
-        self._tables: Optional[tuple[Dict[Any, Any], Dict[Any, Any]]] = None
+        self._tables: Optional[
+            tuple[Dict[str, Any], Dict[bytes, Any], Dict[str, Any]]
+        ] = None
 
     def get(self, name: Any) -> Any:
         """
@@ -312,38 +319,43 @@ class NamedDestinations:
                 it, or None when the value isn't a name or string or names no
                 destination.
         """
-        if isinstance(name, NameObject):
-            key: Any = str(name[1:])
-        elif isinstance(name, (str, bytes)):
-            key = name
-        else:
+        if not isinstance(name, (NameObject, TextStringObject, ByteStringObject)):
             return None
-
         if self._tables is None:
             self._tables = self._read_tables()
-        names, strings = self._tables
-        first, second = (
-            (names, strings) if isinstance(name, NameObject) else (strings, names)
-        )
-        return first.get(key, second.get(key))
+        names, strings, texts = self._tables
 
-    def _read_tables(self) -> tuple[Dict[Any, Any], Dict[Any, Any]]:
+        if isinstance(name, NameObject):
+            text = str(name[1:])
+            return names.get(text, texts.get(text))
+        found = strings.get(bytes(name.original_bytes))
+        if found is None and isinstance(name, TextStringObject):
+            found = names.get(str(name))
+        return found
+
+    def _read_tables(
+        self,
+    ) -> tuple[Dict[str, Any], Dict[bytes, Any], Dict[str, Any]]:
         """
         Reads the destinations of the catalog's `/Dests` and of its name tree.
 
         Returns:
-            tuple[Dict[Any, Any], Dict[Any, Any]]: The destinations of the
-                `/Dests` dictionary, by name without its slash, and of the
-                name tree, by string.
+            tuple[Dict[str, Any], Dict[bytes, Any], Dict[str, Any]]: The
+                destinations of the `/Dests` dictionary, by name without its
+                slash, and of the name tree, by the original bytes of each
+                string and by the text of each string that pypdf decodes.
         """
         root = self._reader.root_object
-        names: Dict[Any, Any] = {}
+        names: Dict[str, Any] = {}
         dests = get_dictionary(root, Dests)
         if dests is not None:
             for key in dests:
-                self._add(names, str(key[1:]), dests.raw_get(key))
+                destination = self._get_destination(dests.raw_get(key))
+                if destination is not None:
+                    names.setdefault(str(key[1:]), destination)
 
-        strings: Dict[Any, Any] = {}
+        strings: Dict[bytes, Any] = {}
+        texts: Dict[str, Any] = {}
         tree = get_dictionary(root, Names)
         stack = [tree.raw_get(Dests)] if tree is not None and Dests in tree else []
         seen = set()
@@ -359,29 +371,34 @@ class NamedDestinations:
             entries = get_array(node, Names)
             for key, value in zip(entries[::2], entries[1::2], strict=False):
                 key = key.get_object()
-                if isinstance(key, (str, bytes)) and not isinstance(key, NameObject):
-                    self._add(strings, key, value)
+                if not isinstance(key, (TextStringObject, ByteStringObject)):
+                    continue
+                destination = self._get_destination(value)
+                if destination is None:
+                    continue
+                strings.setdefault(bytes(key.original_bytes), destination)
+                if isinstance(key, TextStringObject):
+                    texts.setdefault(str(key), destination)
             stack.extend(reversed(get_array(node, Kids)))
-        return names, strings
+        return names, strings, texts
 
     @staticmethod
-    def _add(table: Dict[Any, Any], key: Any, value: Any) -> None:
+    def _get_destination(value: Any) -> Any:
         """
-        Adds an entry's destination to a table, unless the name has one already.
+        Gets the destination of an entry of a table.
 
         Args:
-            table (Dict[Any, Any]): The table.
-            key (Any): The entry's name.
             value (Any): The entry's raw value.
+
+        Returns:
+            Any: The array, or the reference to it, when the value is an array
+                or a dictionary whose `/D` is one, or else None.
         """
-        if key in table:
-            return
         target = value.get_object()
         if isinstance(target, DictionaryObject) and D in target:
             value = target.raw_get(D)
             target = value.get_object()
-        if isinstance(target, ArrayObject):
-            table[key] = value
+        return value if isinstance(target, ArrayObject) else None
 
 
 class ClonePlan:
@@ -587,15 +604,16 @@ class ClonePlan:
 
         Returns:
             Any: The link's `/Dest`, or the `/D` of its GoTo action, or None for
-                other annotations and actions.
+                other annotations and actions. A `/Subtype` or `/S` is read
+                through a reference.
         """
-        if annot.get(Subtype) != Link:
+        if get_entry(annot, Subtype) != Link:
             return None
         if Dest in annot:
             return annot.raw_get(Dest)
 
-        action = annot.get(A, DictionaryObject()).get_object()
-        if isinstance(action, DictionaryObject) and action.get(S) == GoTo:
+        action = get_entry(annot, A)
+        if isinstance(action, DictionaryObject) and get_entry(action, S) == GoTo:
             return action.get(D)
         return None
 
@@ -767,7 +785,8 @@ class ClonePlan:
         Raises:
             ValueError: If the action names a field that is not cloned.
         """
-        key = NAMED_TARGETS.get(action.get(S))
+        kind = get_entry(action, S)
+        key = NAMED_TARGETS.get(kind) if isinstance(kind, NameObject) else None
         if key is None or key not in action:
             return
 
@@ -795,9 +814,9 @@ class ClonePlan:
             obj (DictionaryObject): A source dictionary, possibly a link or an
                 action.
         """
-        if obj.get(Subtype) == Link and Dest in obj:
+        if get_entry(obj, Subtype) == Link and Dest in obj:
             key = Dest
-        elif obj.get(S) == GoTo and D in obj:
+        elif get_entry(obj, S) == GoTo and D in obj:
             key = D
         else:
             return
@@ -883,7 +902,7 @@ class ClonePlan:
             if (
                 self._get_inherited(field, FT, page_number) == Btn
                 and len(options) == len(kids)
-                and all(kid.get_object().get(Subtype) == Widget for kid in kids)
+                and all(get_entry(kid.get_object(), Subtype) == Widget for kid in kids)
             ):
                 self._renumber_states(
                     field,
@@ -1041,7 +1060,7 @@ class ClonePlan:
         action = value.get_object()
         if (
             isinstance(action, DictionaryObject)
-            and action.get(S) == GoTo
+            and get_entry(action, S) == GoTo
             and self._get_destination_page(action.get(D)) in self._excluded_pages
         ):
             return self._REMOVE

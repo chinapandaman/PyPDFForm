@@ -3,6 +3,7 @@
 import base64
 import gc
 import os
+import re
 import sys
 import zlib
 from io import BytesIO
@@ -37,6 +38,8 @@ from tests.support.builders import (
     add_content,
     add_extra_operands,
     add_free_text,
+    build_cross_page_form,
+    build_named_destination_bytes,
     build_named_destination_link,
     build_named_destination_tables,
     change_widgets,
@@ -2930,10 +2933,12 @@ def test_ppf_2276_fill_keeps_unsupported_field_of_other_types(
     assert_annotations_preserved(stream, output, ["standard.item"])
 
 
+@pytest.mark.parametrize("indirect", [False, True], ids=["direct", "indirect"])
 @pytest.mark.parametrize("kind", ["string", "action", "name"])
-def test_ppf_2277_merge_and_pages_resolve_named_destination(kind):
-    # a link on page 1 names its destination on page 2
-    form = PdfWrapper(build_named_destination_link(kind))
+def test_ppf_2277_merge_and_pages_resolve_named_destination(kind, indirect):
+    # a link on page 1 names its destination on page 2; with indirect, the
+    # link's /Subtype, or its action's /S, is a reference
+    form = PdfWrapper(build_named_destination_link(kind, indirect))
     blank = PdfWrapper(BlankPage())
 
     # a merged PDF has no names, so the link goes straight to the page, also
@@ -2954,8 +2959,10 @@ def test_ppf_2277_merge_and_pages_resolve_named_destination(kind):
     assert get_link_targets(PdfArray([form]).merge().pdf.read()) == [(1, name, [])]
 
 
-def test_ppf_2277_named_destination_lookup():
-    form = PdfWrapper(build_named_destination_tables())
+@pytest.mark.parametrize("indirect", [False, True], ids=["direct", "indirect"])
+def test_ppf_2277_named_destination_lookup(indirect):
+    # with indirect, the /S of page 1's opening action is a reference
+    form = PdfWrapper(build_named_destination_tables(indirect))
 
     # a name in one table is found in the other, the first destination of a
     # name is used, and a name without a destination is kept
@@ -2975,3 +2982,62 @@ def test_ppf_2277_named_destination_lookup():
         assert "/O" not in pdf.pages[0].obj.AA
     with pikepdf.open(BytesIO(merged)) as pdf:
         assert pdf.pages[1].obj.AA.O.D[0].objgen == pdf.pages[2].obj.objgen
+
+
+def test_ppf_2277_named_destination_string_bytes():
+    # (target) names page 1 and its UTF-16 form names page 2; the name tree
+    # tells them apart by their bytes, though pypdf reads both as "target"
+    form = PdfWrapper(build_named_destination_bytes())
+    merged = PdfArray([PdfWrapper(BlankPage()), form]).merge().pdf.read()
+    assert get_link_targets(merged) == [(2, 2, ["/Fit"]), (2, 3, ["/Fit"])]
+    assert get_link_targets(form.pages[0].read()) == [(1, 1, ["/Fit"])]
+
+
+@pytest.mark.parametrize(
+    ("kind", "key", "value", "path"),
+    [
+        ("/ResetForm", "/Fields", ["contact.solo"], "/Fields[0]"),
+        ("/Hide", "/T", "contact.solo", "/T"),
+    ],
+    ids=["reset", "hide"],
+)
+def test_ppf_2277_pages_reject_named_target_of_indirect_action(kind, key, value, path):
+    # page 1 has a button whose action names "contact.solo", whose only widget
+    # is on page 2, under a /S that is a reference
+    with pikepdf.open(BytesIO(build_cross_page_form())) as pdf:
+        action = pikepdf.Dictionary(S=pdf.make_indirect(pikepdf.Name(kind)))
+        action[key] = value
+        pdf.pages[0].Annots[7].A = action
+        stream = save(pdf)
+
+    with pytest.raises(
+        ValueError,
+        match=rf"^Cannot copy page 1: /Annots\[7\]/A{re.escape(path)} refers to "
+        "content that is not being copied",
+    ):
+        PdfWrapper(stream).pages[0]  # noqa: B018 # pylint: disable=W0104
+
+
+def test_ppf_2277_pages_renumber_radio_with_indirect_widget_subtype():
+    # a radio group with an export per widget in /Opt and positional on
+    # states, whose widget on page 3 has a /Subtype that is a reference
+    with pikepdf.open(BytesIO(build_cross_page_form())) as pdf:
+        radio = pdf.Root.AcroForm.Fields[3]
+        radio.Opt = ["FIRST_EXPORT", "THIRD_EXPORT"]
+        radio.V = pikepdf.Name("/1")
+        for index, kid in enumerate(radio.Kids):
+            state = f"/{index}"
+            kid.AP = pikepdf.Dictionary(
+                N=pikepdf.Dictionary({state: next(iter(kid.AP.N.values()))})
+            )
+            kid.AS = pikepdf.Name(state) if index else pikepdf.Name.Off
+        radio.Kids[1].Subtype = pdf.make_indirect(pikepdf.Name.Widget)
+        stream = save(pdf)
+
+    # page 3 keeps one widget, so /Opt and its state are renumbered
+    page = PdfWrapper(stream).pages[2].read()
+    with pikepdf.open(BytesIO(page)) as pdf:
+        radio = pdf.Root.AcroForm.Fields[0]
+        assert [str(each) for each in radio.Opt] == ["THIRD_EXPORT"]
+        assert (str(radio.Kids[0].AS), str(radio.V)) == ("/0", "/0")
+    assert PdfWrapper(page).data["radio"] == 0
