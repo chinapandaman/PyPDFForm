@@ -639,8 +639,10 @@ def test_fill_checkboxes_with_one_short_name(template_stream, other_state):
     assert type(obj.widgets["check"]) is Checkbox
     filled = obj.fill({"check": False}).read()
 
-    # filling the name changes both, as before; "outer.check" is on page 2
-    assert get_widget_states(filled, "check") == [["/Off", "/Off"], ["/Off", "/Off"]]
+    # filling the name changes both checkboxes, but not a button without an
+    # appearance state, which isn't a checkbox; "outer.check" is on page 2
+    other = ["/Off", "/Off"] if other_state else [None, None]
+    assert get_widget_states(filled, "check") == [["/Off", "/Off"], other]
 
 
 def test_dropdown_choices_skip_text_field_with_short_name(

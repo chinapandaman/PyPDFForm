@@ -1859,8 +1859,10 @@ class PdfWrapper:
         Only keys that already exist in `self.widgets` are applied, and a value of
         None leaves its field as it is, as if its key weren't given. A field that
         shares a key with a widget of another type, such as a checkbox and a radio
-        group with the same short name, keeps its value; its widgets are still made
-        read-only with `readonly=True`. A radio group fills only its own options.
+        group with the same short name, keeps its value, and so does a field that
+        `self.widgets` doesn't have because its type isn't supported; their widgets
+        are still made read-only with `readonly=True`. A radio group fills only its
+        own options.
         A checkbox, text field, or dropdown whose value isn't supplied, and is
         still the one the PDF holds, as read or last filled, isn't written
         again, so it keeps its appearance. A text field or dropdown that is

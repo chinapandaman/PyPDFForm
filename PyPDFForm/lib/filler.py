@@ -37,7 +37,6 @@ from .middleware.text import Text
 from .patterns import (
     get_on_state,
     get_widget_type,
-    is_pushbutton,
     is_unchanged,
     update_checkbox_value,
     update_dropdown_value,
@@ -111,10 +110,11 @@ def _is_filled_by(widget: WIDGET_TYPES, annot: DictionaryObject) -> bool:
     A key can name fields of different types, such as a checkbox and a radio
     group with the same short name. An annotation of another type than the
     widget, from `get_widget_type`, which doesn't depend on its appearance
-    state, keeps its value. A radio group fills only radio options, so no
-    other annotation takes an option index; other widgets also fill
-    annotations that aren't a supported widget, except pushbuttons, which have
-    no value.
+    state, keeps its value, as do annotations that aren't a supported widget,
+    such as a field with an unknown `/FT`, a pushbutton, or a button without
+    an appearance state, so a key fills only the fields it gives access to,
+    as `apply_widget_hooks` changes them. A radio group fills only radio
+    options, so no other annotation takes an option index.
 
     Args:
         widget (WIDGET_TYPES): The widget under the annotation's key.
@@ -123,13 +123,7 @@ def _is_filled_by(widget: WIDGET_TYPES, annot: DictionaryObject) -> bool:
     Returns:
         bool: True if filling the widget changes the annotation.
     """
-    _type = get_widget_type(annot)
-    if isinstance(widget, Radio):
-        return _type is Radio
-    if _type is None:
-        return not is_pushbutton(annot)
-
-    return _type is type(widget)
+    return get_widget_type(annot) is type(widget)
 
 
 def update_widget(
@@ -147,9 +141,9 @@ def update_widget(
     This function updates the value of a single PDF form widget based on its type. It sets
     the read-only flag first when requested, skips value updates when the
     middleware value is ``None`` or filling the widget doesn't change the
-    annotation, such as a checkbox with the short name of a radio group,
-    collects the options of each radio group in order, which `fill` selects
-    once every page is visited, and
+    annotation, such as a checkbox with the short name of a radio group or a
+    field that isn't a supported widget, collects the options of each radio
+    group in order, which `fill` selects once every page is visited, and
     prepares images or signatures for later drawing instead of writing image data directly
     into the annotation. A text field or dropdown it writes loses its
     appearance unless appearance streams are generated, as
@@ -234,9 +228,10 @@ def fill(
     widgets on each page of the PDF and updates their values based on the provided `widgets`
     dictionary. The function supports text fields, checkboxes, radio buttons, dropdowns,
     images, and signatures. A field of another type than the widget under its key,
-    such as a checkbox with the short name of a radio group, keeps its value, and a
-    radio group fills only its own options. Once every page is visited, the
-    option at a radio group's index is selected, and the other options of its
+    such as a checkbox with the short name of a radio group, keeps its value, as
+    does a field that isn't a supported widget, so an image or signature fill
+    doesn't remove it, and a radio group fills only its own options. Once
+    every page is visited, the option at a radio group's index is selected, and the other options of its
     key are cleared, with the other widgets of their fields, including those
     that a field's `/Kids` doesn't list. Radio fields that share a short name
     are one group, so the fields of the other options get the value /Off,
