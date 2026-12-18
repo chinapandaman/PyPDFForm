@@ -700,6 +700,19 @@ These items change a complete operation or helper. They fit within the current a
 
 These are decision-gated options, not scheduled commitments or prerequisites for repairing R01–R13. Select one only after the previous groups expose a specific unmet requirement and measurements support the investment. Each option starts with a bounded design/prototype effort and a written proceed/stop decision.
 
+### Assessment after Group 5
+
+**December 17, 2026 · PyPDFForm 7.2.0 at `b5cd97e8`**
+
+Only E6-01 and E6-02 are under investigation. The [appearance generation plan](2026-12-17-PyPDFForm-Appearance-Generation-Plan.md) and [issue #2286](https://github.com/chinapandaman/PyPDFForm/issues/2286) track the work. Each requires a separate decision before implementation. All four proposals remain unchecked because none has been implemented.
+
+| Item | Decision | Rationale and next steps |
+| --- | --- | --- |
+| E6-01 | **Investigate** | Even with generation enabled, PyPDFForm [leaves some fields to viewers](../docs/basic.md#handling-appearance-streams). Start by reproducing the [clipped multiline text and incorrect dropdown label](../docs/viewers.md#differences-between-renderers) on the current release and confirming which workflows users need. |
+| E6-02 | **Investigate with E6-01** | Limit the comparison to appearance generation. Compare a focused repair with a replacement using the same editable forms. Broader layout support may be possible with the existing backend. |
+| E6-03 | **Deferred** | The existing API now supports [transactional updates](../docs/dev_internals.md#queued-properties-and-output), non-mutating merges and lazy page extraction for `PdfWrapper`. Revisit if a reproducible workflow, such as addressing individual widgets that share a key, cannot be supported through a compatible extension. |
+| E6-04 | **Declined** | Incremental changes delivered the [field graph](../docs/dev_internals.md#field-graph) and shared copying rules. E4-05 cut first-page extraction from 6.453 s to 0.926 s on the 100-page benchmark. Reconsider only if measurements show that incremental repairs and targeted subsystem replacement cannot meet an agreed requirement at sustainable cost. |
+
 ### E6-01 — Build or adopt a broader appearance and text-layout engine
 
 - [ ] **Trigger:** Verified user demand requires Unicode shaping, multiline layout, alignment, font fallback, or printing behavior that the supported appearance path cannot deliver reliably.
