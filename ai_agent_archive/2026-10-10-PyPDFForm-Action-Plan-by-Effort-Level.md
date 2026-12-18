@@ -700,6 +700,8 @@ These items change a complete operation or helper. They fit within the current a
 
 These are decision-gated options, not scheduled commitments or prerequisites for repairing R01–R13. Select one only after the previous groups expose a specific unmet requirement and measurements support the investment. Each option starts with a bounded design/prototype effort and a written proceed/stop decision.
 
+The [appearance generation plan](2026-12-17-PyPDFForm-Appearance-Generation-Plan.md) and [issue #2286](https://github.com/chinapandaman/PyPDFForm/issues/2286) track the investigation of E6-01 and E6-02. Each has its own proceed or stop decision.
+
 ### E6-01 — Build or adopt a broader appearance and text-layout engine
 
 - [ ] **Trigger:** Verified user demand requires Unicode shaping, multiline layout, alignment, font fallback, or printing behavior that the supported appearance path cannot deliver reliably.
