@@ -22,7 +22,7 @@ The [action plan][group] asks two different questions. **E6-01** asks which fiel
 1. Follow [AGENTS.md](../AGENTS.md) and the [Developer Guide](../docs/dev_intro.md). Record `git rev-parse HEAD` and run `make check-zlib` from the repository root. Use `./venv` for standard zlib and the development container for zlib-ng. Record the OS, Python, PDF dependencies including qpdf, renderers and available fonts.
 2. Run the [issue example](#issue-example) with [the filled template](../pdf_samples/input/sample_template_filled.pdf). In 7.2.0 both runs retained both lines without writing an `/AP` for `test`. Generated mode redrew the untouched `test_2` on page 2 at 11 pt instead of the original 12 pt, even on a read without edits. Its `/DA` specifies automatic sizing. Check the size in `/AP/N` and compare the rendered field with the input.
 3. In the selected environment run `python -m pytest -q tests/behavior/test_appearance_options.py`. Several cases [explicitly expect a missing appearance](../tests/behavior/test_appearance_options.py). A passing test establishes current fallback behavior. It cannot tell whether the viewer drew the intended label or all the lines.
-4. Follow [Checking viewers](../docs/dev_test.md#checking-viewers) for the optional dependencies and run `make viewers`. Compare the default, `need_appearances=True` and `generate_appearance_streams=True` sheets for each case below. Each row shows a renderer and output path. Have the maintainer or their delegate review the images. Keep PDFs and images in the ignored run directory and report the observations. Leave expected samples intact.
+4. Follow [Checking viewers](../docs/dev_test.md#checking-viewers) for the optional dependencies and run `make viewers`. Compare the default, `need_appearances=True` and `generate_appearance_streams=True` sheets for the cases the script builds. Run the additional probes below separately. Each row shows a renderer and output path. Have the maintainer or their delegate review the images. Keep PDFs and images in the ignored run directory and report the observations. Leave expected samples intact.
 5. Ask which failing workflow matters to users. Record a report or maintainer-confirmed use case, the input or a shareable reproduction, target viewer and version, screen or print path, font and expected result. Separate failures that a template correction or an available font solves. If the evidence is incomplete, identify the missing check. If no need remains, go to D.
 
 ### Issue example
@@ -54,14 +54,22 @@ The [published matrix](../docs/viewers.md) covers 7.1.0. Recheck it on the revis
 | --- | --- |
 | `multiline` | Both **First line** and **Second line** fit at automatic size without clipping. Check MuPDF in particular. |
 | `dropdown` | The viewer shows **Grape**. The PDF stores `/V (G)` and `/I [1]`. Reopening selects index 1. Select Apple and recheck index 0 and export A. |
-| `existing` and `untouched` | In all three modes, `test_2` on page 2 must look the same as in the input PDF and keep its valid drawing, resources and value. Check both a read without edits and a fill of `test` on page 1. Record repairs to malformed inputs separately. |
+| `existing` and `untouched` | Check `test_2` after a read without edits and after filling `test` on page 1. Compare the rendering with the input in default and generated modes. With `need_appearances=True` alone, compare the stored drawing and resources. See [preservation checks](#preservation-checks). |
+| Stale drawing (separate probe) | In a copy of `sample_template_filled.pdf`, set only `/V` on `test_2` to `updated`, leaving `/AP/N` drawing `test2`. Fill `test` with `new`. All modes must reopen with `updated`. Generated mode must draw `updated`. The other two modes keep the original stream. |
 | `winansi`, `font`, `center`, `right`, `comb`, `created` | Check accents, registered font, alignment, one letter per cell, border and background. Also combine the registered font with centering and try a resize. These combinations need separate probes. |
 | `korean` and [#1153](https://github.com/chinapandaman/PyPDFForm/issues/1153) | The Korean sample has an invalid font reference. Compare a valid font setup. The Thai report concerns 3.4.0. Use current APIs and a font with the needed glyphs, and check registration, glyph positioning and viewer substitution separately. Report missing fonts or an unavailable reference rendering. |
 | `visibility` and malformed inputs | Check screen versus print visibility and checkbox states. Compare against the current baseline, including known limitations. |
 
-**Score preservation against the input.** Render page 2 of the original template and each output with the same viewer, fonts and resolution. Use the `untouched` crop from `scripts/viewers.py`. In Poppler 26.12.0 at 144 dpi, default mode matched the input. Generated mode showed smaller text. With `need_appearances=True` alone, the crop also changed even though the stored drawing was identical. Record viewer redraws separately from stream changes. A visible difference fails preservation even if it also occurs in the current release.
-
 Start with multiline text and the dropdown because the earlier viewer checks found incorrect visible content. Demand for a particular script, shaping or fallback needs its own evidence. Record which cases are required, which guard against regressions and which are exploratory.
+
+### Preservation checks
+
+An untouched appearance is valid for preservation when it passes the structural checks in `assert_valid_appearances` and shows the field's current display text. For a dropdown, check the selected label even when its export value differs. The stale drawing above passes the structural checks alone. Record malformed inputs separately.
+
+For `untouched`, use page 2 of [sample_template_filled.pdf](../pdf_samples/input/sample_template_filled.pdf) (`FILLED` in `scripts/viewers.py`). Check that every mode keeps the value `test2`.
+
+- **Default and generated modes.** Render the input and output with the same viewer, fonts and resolution. Compare the `untouched` crop. A visible change fails preservation. In Poppler 26.12.0 at 144 dpi, default mode matched the input. Generated mode drew smaller text. Restoring the original normal appearance in a test copy made the crop match.
+- **`need_appearances=True` alone.** Require unchanged decoded `/AP/N` content and resources. Record viewer redraws without counting them as preservation failures. Poppler changed the crop even though both checks passed. Clearing `/NeedAppearances` in a test copy made the crop match. Keep the flag enabled when testing candidates.
 
 ## B. Compare approaches
 
@@ -73,7 +81,9 @@ Apply **E6-01** to all three approaches. Approach 1 keeps qpdf responsible for d
 2. **Draw individual widget appearances with existing dependencies.** Try constructing a normal appearance stream using the existing drawing and font adapters. Explain how to identify changed occurrences, including shared fields, property-only edits and newly created widgets. Check whether the output stage has that information. Preserve valid untouched appearances. A page overlay or flattened form cannot demonstrate editable output.
 3. **Consider a specialized engine for a remaining gap.** Name the failing case first. Compare supported scripts, packaging on supported platforms, installed size, licensing, font redistribution, maintenance and fallback behavior. Prototype a viable candidate against the same cases before recommending adoption.
 
-Every candidate must preserve valid untouched appearances. If qpdf redraws them, prevent the redraw or restore the original streams and resources. Keep the [backend and transaction boundaries](../docs/dev_internals.md) intact. Document any additional inputs needed by generation and how they affect cache reuse, rollback and retry. Explain how an unsupported field falls back and how to return to the current generator.
+Apply the [preservation checks](#preservation-checks) to every candidate. If qpdf redraws a valid untouched appearance, prevent the redraw or restore the original stream and resources. In generated mode, regenerate stale drawings from the current value. Explain how the candidate distinguishes the two cases and how it handles uncertain matches.
+
+Keep the [backend and transaction boundaries](../docs/dev_internals.md) intact. Document any additional inputs needed by generation and how they affect cache reuse, rollback and retry. Explain how an unsupported field falls back and how to return to the current generator.
 
 ## C. Verify independently
 
