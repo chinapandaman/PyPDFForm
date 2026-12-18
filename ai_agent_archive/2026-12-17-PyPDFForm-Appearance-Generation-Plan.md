@@ -85,9 +85,17 @@ In generated mode, score confirmed mismatches against the expected display text.
 
 For `untouched`, use page 2 of [sample_template_filled.pdf](../pdf_samples/input/sample_template_filled.pdf) (`FILLED` in `scripts/viewers.py`) with the value `test2`. For the barcode on page 1 of `1087.pdf`, `/V` is `I-140|06/07/24|1` and `/AP/N` draws the image with `/PmdIm0 Do`. Apply these checks to each drawing marked for preservation.
 
-- **All modes.** Inspect the final output after generation and filtering. Require the original value, unchanged decoded `/AP/N` content and equivalent resources. Follow references and compare decoded resource data and drawing properties. Object numbers and compression can change. A missing drawing fails even when the rendered pixels match.
-- **Default and generated modes.** Also render the input and output with the same viewer, fonts and resolution. Compare each affected field with its input. A visible change fails preservation. In Poppler 26.12.0 at 144 dpi, the default `untouched` crop matched the input. Generated mode drew smaller text. Restoring the original normal appearance in a test copy made the crop match.
-- **`need_appearances=True` alone.** Record viewer redraws without counting them as preservation failures. Poppler changed the `untouched` crop even though the stored drawing and resources matched. Clearing `/NeedAppearances` in a test copy made the crop match. Keep the flag enabled when testing candidates.
+**Stored drawings in all modes.** Compare the final output after generation and filtering with the original input. Require the original value, unchanged decoded `/AP/N` content and equivalent resources. For state dictionaries, check each drawing and the selected `/AS`. Follow references and compare decoded resource data and drawing properties. Object numbers and compression can change. A missing drawing fails even when the rendered pixels match.
+
+**Visual comparisons.** Use the same viewer, fonts and resolution. Run candidates on the original input and render their output as written. A visible change from the applicable reference fails preservation in default and generated modes. For example, the smaller text in the generated `untouched` crop fails this check.
+
+| Mode | Visual reference for drawings to preserve |
+| --- | --- |
+| Default | Render the original input with its flag unchanged. |
+| `generate_appearance_streams=True` | If the input sets `/NeedAppearances` to true, render a separate copy with only that flag cleared. Record the original viewer redraw separately. Otherwise render the original input. |
+| `need_appearances=True` alone | Score the stored drawings and resources. Record viewer redraws separately without counting them as preservation failures. |
+
+In the blank drawing probe with `/NeedAppearances` true, also check the untouched `check_2` on page 2. Poppler 26.12.0 at 144 dpi omitted its border in the original input and default output. Generated output matched the reference with the flag cleared. Both checkbox drawings and `/AS /Yes` stayed unchanged. In the bordered `date` probe, compare page 1 outside the repaired field with the same mode-specific reference.
 
 ## B. Compare approaches
 
