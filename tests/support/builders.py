@@ -277,6 +277,16 @@ def font_resources(subtype=Name.Type1, encoding=None):
     return resources
 
 
+def graphics_state_resources(pdf):
+    # for with_drawing: resources with a graphics state that sets a font as
+    # /GS1, and one that sets only an opacity as /GS2
+    font = Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica)
+    with_font = Dictionary(Type=Name.ExtGState, Font=[pdf.make_indirect(font), 9])
+    return Dictionary(
+        ExtGState=Dictionary(GS1=with_font, GS2=Dictionary(Type=Name.ExtGState, CA=0.5))
+    )
+
+
 def image_resources(pdf):
     # for with_drawing: resources with a one-pixel image as /Im1
     image = pdf.make_stream(b"\x00", Type=Name.XObject, Subtype=Name.Image)

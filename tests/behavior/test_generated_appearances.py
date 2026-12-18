@@ -3,7 +3,7 @@
 from io import BytesIO
 
 import pytest
-from pikepdf import Dictionary, Name, Pdf, Stream
+from pikepdf import Array, Dictionary, Name, Pdf, Stream, String
 
 from PyPDFForm import Fields, PdfWrapper
 from PyPDFForm.lib.content_section import empty_variable_text
@@ -11,6 +11,7 @@ from tests.support.builders import (
     edit_pdf,
     font_resources,
     get_field,
+    graphics_state_resources,
     image_resources,
     save,
     split_widgets,
@@ -179,6 +180,28 @@ def test_generated_appearance_leaves_empty_field_to_viewers(template_stream, tri
         (b"/Tx BMC BT 1 9 Tf (other) Tj ET EMC", None, True),
         (b"/Tx BMC BT (F1) 9 Tf (other) Tj ET EMC", None, True),
         (b"/Tx BMC BT /Helv 9 Tf (other) TJ ET EMC", None, True),
+        (b"0 0 9 9 re f BT /Helv 9 Tf (other) Tj ET", None, False),
+        (
+            b"BT /F1 9 Tf ET /Tx BMC BT <0001> Tj ET EMC",
+            font_resources(Name.Type0),
+            True,
+        ),
+        (
+            b"BT /Helv 9 Tf ET q BT /F1 9 Tf ET Q /Tx BMC BT (other) Tj ET EMC",
+            font_resources(Name.Type0),
+            False,
+        ),
+        (b"/Tx BMC BT (other) Tj ET EMC", None, True),
+        (
+            b"BT /Helv 9 Tf ET /GS1 gs /Tx BMC BT (other) Tj ET EMC",
+            graphics_state_resources,
+            True,
+        ),
+        (
+            b"BT /Helv 9 Tf ET /GS2 gs /Tx BMC BT (other) Tj ET EMC",
+            graphics_state_resources,
+            False,
+        ),
     ],
     ids=[
         "same-text",
@@ -199,6 +222,12 @@ def test_generated_appearance_leaves_empty_field_to_viewers(template_stream, tri
         "font-number",
         "font-string",
         "text-array-string",
+        "text-without-section",
+        "font-before-section",
+        "font-restored",
+        "without-font",
+        "font-of-graphics-state",
+        "graphics-state-without-font",
     ],
 )
 def test_generated_appearance_of_untouched_field(
@@ -207,13 +236,14 @@ def test_generated_appearance_of_untouched_field(
     template = with_drawing(template_filled_stream, "test", content, "test", resources)
 
     # a field whose appearance shows its value, or whose text can't be read,
-    # keeps it, and one that shows other text is drawn again
+    # keeps it, and one that shows other text is drawn again without it
     output = PdfWrapper(template, generate_appearance_streams=True).read()
 
     drawn = get_normal_appearance(output, "test")
     assert (drawn == content) is kept
     if not kept:
         assert b"(test) Tj" in drawn
+        assert b"(other)" not in drawn
 
 
 def test_generated_appearance_keeps_undecodable_appearance(template_filled_stream):
@@ -241,8 +271,25 @@ def test_generated_appearance_keeps_undecodable_appearance(template_filled_strea
         (Dictionary(BaseEncoding=Name.MacRomanEncoding), "café", True),
         (Name.WinAnsiEncoding, "café", False),
         (None, "café", False),
+        (Dictionary(Differences=Array([142, Name("/eacute")])), "café", True),
+        (Dictionary(Differences=Array([142, Name("/Euro")])), "café", False),
+        (Dictionary(Differences=Array([])), "café", False),
+        (Dictionary(Differences=Array([142, Name("/g123")])), "café", True),
+        (Dictionary(Differences=Array([142, String("eacute")])), "café", True),
+        (Dictionary(Differences=Name("/eacute")), "café", True),
     ],
-    ids=["mac-roman", "base-encoding", "winansi", "standard"],
+    ids=[
+        "mac-roman",
+        "base-encoding",
+        "winansi",
+        "standard",
+        "differences",
+        "differences-other-glyph",
+        "empty-differences",
+        "unknown-glyph",
+        "differences-not-names",
+        "differences-not-array",
+    ],
 )
 def test_generated_appearance_reads_font_encoding(
     template_filled_stream, encoding, value, kept
@@ -351,6 +398,29 @@ def test_generated_appearance_without_section(
     assert b"(new) Tj" in drawn
     assert b"(old)" not in drawn
     assert drawn.startswith(content) is decorated
+
+
+def test_generated_appearance_of_dropdown_drawn_without_section(template_stream):
+    form = PdfWrapper(template_stream).bulk_create_fields(
+        [
+            Fields.DropdownField(
+                name="new",
+                page_number=1,
+                x=100,
+                y=300,
+                options=[("Apple", "A"), ("Grape", "G")],
+            )
+        ]
+    )
+    template = with_drawing(form.read(), "new", b"BT /Helv 9 Tf (G) Tj ET", "G")
+
+    # the drawing shows the export value outside a section, so it is
+    # replaced by one that shows the label
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    drawn = get_normal_appearance(output, "new")
+    assert b"(Grape) Tj" in drawn
+    assert b"(G)" not in drawn
 
 
 @pytest.mark.parametrize("appearance", ["states", "undecodable"])

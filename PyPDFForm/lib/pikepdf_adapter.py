@@ -7,6 +7,7 @@ from io import BytesIO
 from typing import Optional
 from warnings import catch_warnings, filterwarnings
 
+from fontTools.agl import toUnicode
 from pikepdf import (
     AcroFormField,
     Annotation,
@@ -22,7 +23,8 @@ from pikepdf import (
     parse_content_stream,
 )
 
-from .constants import AP, DR, Ch, Encoding, Font, N, Resources, Tx, V
+from .constants import AP, DR, Ch, Encoding, ExtGState, Font, N, Resources, Tx, V
+from .content_section import empty_variable_text
 from .errors import OutputError, UnsupportedFeatureError, translate
 
 
@@ -92,7 +94,10 @@ def generate_appearances(
     normal appearance and shows some text, or when its appearance shows
     other text, as `_needs_drawing` describes, such as an appearance whose
     value `clear_variable_text` emptied. Other appearances are kept as they
-    are. A dropdown is drawn with the text it shows, instead of its value.
+    are. qpdf draws the text in the appearance's variable text section, or
+    after an appearance without one, so an appearance without the section
+    that can draw text is removed first, as `clear_variable_text` removes
+    it. A dropdown is drawn with the text it shows, instead of its value.
     `/NeedAppearances` is removed, as qpdf removes it after drawing.
 
     Args:
@@ -115,6 +120,13 @@ def generate_appearances(
             # qpdf reads the field type as `get_widget_type` does, and as none
             # for a widget it can't find a field for
             if field.field_type in (Tx, Ch) and _needs_drawing(annot, text, acroform):
+                normal = _get_normal_appearance(annot)
+                # `_needs_drawing` read the stream, so it can be decoded
+                if (
+                    normal is not None
+                    and empty_variable_text(normal.read_bytes()) is None
+                ):
+                    del annot[AP]
                 _draw(field, Annotation(annot), text)
                 drawn.add(position)
         if isinstance(acroform, Dictionary) and "/NeedAppearances" in acroform:
@@ -178,9 +190,8 @@ def _needs_drawing(annot: Dictionary, text: Optional[str], acroform: object) -> 
     Returns:
         bool: True if qpdf should draw the widget.
     """
-    appearance = annot.get(AP)
-    normal = appearance.get(N) if isinstance(appearance, Dictionary) else None
-    if not isinstance(normal, Stream):
+    normal = _get_normal_appearance(annot)
+    if normal is None:
         return text != ""
     drawn = _get_drawn_text(normal, acroform)
     if text is None or drawn is None:
@@ -188,12 +199,30 @@ def _needs_drawing(annot: Dictionary, text: Optional[str], acroform: object) -> 
     return "".join(text.split()) != "".join(drawn.split())
 
 
+def _get_normal_appearance(annot: Dictionary) -> Optional[Stream]:
+    """
+    Gets a widget's normal appearance, when it is a stream.
+
+    Args:
+        annot (Dictionary): The widget annotation.
+
+    Returns:
+        Optional[Stream]: The normal appearance, or None when the widget has
+            none or it is a dictionary of states.
+    """
+    appearance = annot.get(AP)
+    normal = appearance.get(N) if isinstance(appearance, Dictionary) else None
+    return normal if isinstance(normal, Stream) else None
+
+
 def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
     """
     Reads the text an appearance shows in its variable text section.
 
     The section is marked `/Tx BMC ... EMC`. An appearance without one is
-    read whole.
+    read whole. The font is followed from the start of the stream, since
+    a font set before the section is still in use in it, and `Q` restores
+    the font `q` saved.
 
     Args:
         normal (Stream): The normal appearance.
@@ -202,64 +231,129 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
     Returns:
         Optional[str]: The text, empty for an appearance that shows none, or
             None when it can't be parsed, draws images, XObjects or shading
-            there, has an operand of the wrong type for setting a font or
-            showing text in an array, or shows text in a font whose codes
-            aren't characters.
+            there, has an operand of the wrong type for showing text in an
+            array, or shows text without a font, in a font it doesn't know,
+            as `_get_characters` and `_sets_font` describe, or in codes whose
+            characters aren't known.
     """
     try:
         operations = list(parse_content_stream(normal))
     except (PikepdfError, ValueError):
         return None
 
-    section = operations
+    start, end = _find_section(operations)
+    parts: list[str] = []
+    characters: Optional[list[str]] = None
+    saved: list[Optional[list[str]]] = []
+    for index, instruction in enumerate(operations):
+        operator, operands = str(instruction.operator), instruction.operands
+        if operator == "q":
+            saved.append(characters)
+        elif operator == "Q" and saved:
+            characters = saved.pop()
+        elif operator == "Tf" and operands:
+            font_name = operands[0]
+            characters = (
+                _get_characters(normal, acroform, font_name)
+                if isinstance(font_name, Name)
+                else None
+            )
+        elif operator == "gs" and operands and _sets_font(normal, operands[0]):
+            characters = None
+        elif not start < index < end:
+            continue
+        elif operator in _UNCLEAR_OPERATORS:
+            return None
+        elif operator in _SHOW_OPERATORS and operands:
+            strings = operands[0] if operator == "TJ" else Array(operands[-1:])
+            text = (
+                _decode(characters, strings)
+                if characters is not None and isinstance(strings, Array)
+                else None
+            )
+            if text is None:
+                return None
+            parts.append(text)
+    return " ".join(parts)
+
+
+def _decode(characters: list[str], strings: Array) -> Optional[str]:
+    """
+    Reads the text that the strings of a text-showing operator show.
+
+    Args:
+        characters (list[str]): The character of each code of the font, as
+            `_get_characters` gives them.
+        strings (Array): The strings, and the numbers between them in a `TJ`
+            array.
+
+    Returns:
+        Optional[str]: The text, or None when a code's character isn't known.
+    """
+    codes = b"".join(bytes(each) for each in strings if isinstance(each, String))
+    shown = [characters[code] for code in codes]
+    return None if "" in shown else "".join(shown)
+
+
+def _find_section(operations: list) -> tuple[int, int]:
+    """
+    Finds the variable text section of a parsed appearance.
+
+    Args:
+        operations (list): The appearance's content stream operations.
+
+    Returns:
+        tuple[int, int]: The indexes of the section's `/Tx BMC` and of its
+            `EMC`, or the number of operations when it has no end. An
+            appearance without the section gives -1 and the number of
+            operations, so all of it is read.
+    """
     for start, (operands, operator) in enumerate(operations):
         if str(operator) == "BMC" and operands and operands[0] == Name.Tx:
-            depth, end = 0, len(operations)
+            depth = 0
             for index in range(start, len(operations)):
                 name = str(operations[index].operator)
                 depth += name in ("BMC", "BDC")
                 depth -= name == "EMC"
                 if depth == 0:
-                    end = index
-                    break
-            section = operations[start + 1 : end]
-            break
-
-    parts, codec = [], "cp1252"
-    for instruction in section:
-        operator = str(instruction.operator)
-        if operator in _UNCLEAR_OPERATORS:
-            return None
-        operands = instruction.operands
-        if operator == "Tf" and operands:
-            font_name = operands[0]
-            codec = (
-                _get_codec(normal, acroform, font_name)
-                if isinstance(font_name, Name)
-                else None
-            )
-            if codec is None:
-                return None
-        elif operator in _SHOW_OPERATORS and operands:
-            strings = operands[0] if operator == "TJ" else Array(operands[-1:])
-            if not isinstance(strings, Array):
-                return None
-            parts.append(
-                "".join(
-                    bytes(each).decode(codec, "replace")
-                    for each in strings
-                    if isinstance(each, String)
-                )
-            )
-    return " ".join(parts)
+                    return start, index
+            return start, len(operations)
+    return -1, len(operations)
 
 
-def _get_codec(normal: Stream, acroform: object, font_name: Name) -> Optional[str]:
+def _sets_font(normal: Stream, name: object) -> bool:
     """
-    Gets the Python codec to read the codes of an appearance's font as characters.
+    Checks whether the graphics state that a `gs` operator sets has a font.
+
+    Args:
+        normal (Stream): The normal appearance, for its graphics states.
+        name (object): The operator's operand, the graphics state's name.
+
+    Returns:
+        bool: True if the graphics state, found by its name in the
+            appearance's resources, sets a font.
+    """
+    resources = normal.stream_dict.get(Resources)
+    states = resources.get(ExtGState) if isinstance(resources, Dictionary) else None
+    state = (
+        states.get(name)
+        if isinstance(states, Dictionary) and isinstance(name, Name)
+        else None
+    )
+    return isinstance(state, Dictionary) and Font in state
+
+
+def _get_characters(
+    normal: Stream, acroform: object, font_name: Name
+) -> Optional[list[str]]:
+    """
+    Gets the characters that the codes of an appearance's font show.
 
     The font is looked up in the appearance's resources, then in the
-    AcroForm's default resources (`/DR`).
+    AcroForm's default resources (`/DR`). Its encoding gives the
+    characters, with Python's `mac_roman` codec for `/MacRomanEncoding` and
+    `cp1252` for other encodings and fonts that aren't found, and then the
+    glyphs its `/Differences` names, as `_apply_differences` describes.
 
     Args:
         normal (Stream): The normal appearance.
@@ -267,9 +361,10 @@ def _get_codec(normal: Stream, acroform: object, font_name: Name) -> Optional[st
         font_name (Name): The font's resource name, as `Tf` uses it.
 
     Returns:
-        Optional[str]: `mac_roman` for `/MacRomanEncoding`, `cp1252` for
-            other simple fonts and fonts that aren't found, and None for a
-            composite (`/Type0`) font.
+        Optional[list[str]]: The character of each code from 0 to 255, empty
+            for a code whose character isn't known, or None for a composite
+            (`/Type0`) font or `/Differences` that isn't an array of codes
+            and glyph names.
     """
     for owner, key in ((normal.stream_dict, Resources), (acroform, DR)):
         resources = owner.get(key) if isinstance(owner, Dictionary) else None
@@ -278,8 +373,48 @@ def _get_codec(normal: Stream, acroform: object, font_name: Name) -> Optional[st
         if isinstance(font, Dictionary):
             if font.get("/Subtype") == "/Type0":
                 return None
-            encoding = font.get(Encoding)
+            encoding, differences = font.get(Encoding), None
             if isinstance(encoding, Dictionary):
+                differences = encoding.get("/Differences")
                 encoding = encoding.get("/BaseEncoding")
-            return _TEXT_CODECS.get(str(encoding), "cp1252")
-    return "cp1252"
+            codec = _TEXT_CODECS.get(str(encoding), "cp1252")
+            characters = list(bytes(range(256)).decode(codec, "replace"))
+            if differences is None:
+                return characters
+            return _apply_differences(characters, differences)
+    return list(bytes(range(256)).decode("cp1252", "replace"))
+
+
+def _apply_differences(
+    characters: list[str], differences: object
+) -> Optional[list[str]]:
+    """
+    Gives the codes that an encoding's `/Differences` lists their glyphs' characters.
+
+    Each code is followed by the names of the glyphs of it and the codes
+    after it. fontTools reads a name as Adobe's glyph list does, and a name
+    it doesn't know, such as `.notdef`, gives a code whose character isn't
+    known.
+
+    Args:
+        characters (list[str]): The character of each code from 0 to 255,
+            changed in place.
+        differences (object): The encoding's `/Differences`.
+
+    Returns:
+        Optional[list[str]]: The characters, or None when `/Differences`
+            isn't an array of codes and glyph names, or names a glyph for a
+            code past 255.
+    """
+    if not isinstance(differences, Array):
+        return None
+    code = 0
+    for item in differences:
+        if isinstance(item, int):
+            code = int(item)
+        elif isinstance(item, Name) and 0 <= code < len(characters):
+            characters[code] = toUnicode(str(item)[1:])
+            code += 1
+        else:
+            return None
+    return characters
