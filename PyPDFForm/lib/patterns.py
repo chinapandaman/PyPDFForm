@@ -24,9 +24,11 @@ from typing import (
 )
 
 from pypdf.errors import DependencyError, PdfReadError
+from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
+    IndirectObject,
     NameObject,
     NumberObject,
     StreamObject,
@@ -35,10 +37,12 @@ from pypdf.generic import (
 )
 
 from .constants import (
+    AA,
     AP,
     AS,
     DA,
     DV,
+    DecodeParms,
     FT,
     HIDDEN,
     IMAGE_IMPORT_JAVASCRIPT,
@@ -51,8 +55,11 @@ from .constants import (
     Ch,
     F,
     Ff,
+    Filter,
     I,
+    K,
     Kids,
+    Length,
     MaxLen,
     N,
     Off,
@@ -68,6 +75,7 @@ from .constants import (
     Widget,
     Yes,
 )
+from .content_section import empty_variable_text
 from .default_appearance import TextStyle, read_default_appearance
 from .errors import UnsupportedFeatureValueError
 from .middleware.checkbox import Checkbox
@@ -77,7 +85,7 @@ from .middleware.radio import Radio
 from .middleware.rules import Choice
 from .middleware.signature import Signature
 from .middleware.text import Text
-from .pypdf_adapter import get_array, get_dictionary, get_entry
+from .pypdf_adapter import add_object, get_array, get_dictionary, get_entry
 from .utils import find_pattern_match, has_name, is_appearance_dictionary
 
 # an image field is a pushbutton, so it is found by the action that imports
@@ -408,16 +416,16 @@ def update_dropdown_value(
 
     This function sets the field's value (V) to the selected option's export
     value and its selected index (I), and removes the annotation's appearance
-    (AP), as `remove_appearance` describes, unless appearance streams are
-    generated. Child annotations write V and I to their parent field
-    dictionary.
+    (AP), as `remove_appearance` describes, or with generated appearance
+    streams empties its value, as `clear_variable_text` describes. Child
+    annotations write V and I to their parent field dictionary.
 
     Args:
         annot (DictionaryObject): The dropdown annotation dictionary.
         widget (Dropdown): The Dropdown widget object containing the selected value.
-        generate_appearance_streams (bool): If True, keeps the appearance,
-            which the generator then draws the value in, keeping its border
-            and background.
+        generate_appearance_streams (bool): If True, keeps the appearance's
+            border and background, which the generator then draws the
+            selected option's displayed text in.
     """
     # update_widget only writes fields with a value.
     index = cast(int, widget.value)
@@ -425,7 +433,9 @@ def update_dropdown_value(
     field = get_widget_field(annot)
     field[NameObject(V)] = TextStringObject(option.export)
     field[NameObject(I)] = ArrayObject([NumberObject(index)])
-    if not generate_appearance_streams:
+    if generate_appearance_streams:
+        clear_variable_text(annot)
+    else:
         remove_appearance(annot)
 
 
@@ -517,19 +527,89 @@ def update_text_value(
 
     This function sets the value (V) of the field the widget belongs to, as
     `get_widget_field` describes, and removes the annotation's appearance
-    (AP), as `remove_appearance` describes, unless appearance streams are
-    generated.
+    (AP), as `remove_appearance` describes, or with generated appearance
+    streams empties its value, as `clear_variable_text` describes.
 
     Args:
         annot (DictionaryObject): The text annotation dictionary.
         widget (Text): The Text widget object containing the text value.
-        generate_appearance_streams (bool): If True, keeps the appearance,
-            which the generator then draws the value in, keeping its border
-            and background.
+        generate_appearance_streams (bool): If True, keeps the appearance's
+            border and background, which the generator then draws the value
+            in.
     """
     get_widget_field(annot)[NameObject(V)] = TextStringObject(widget.value)
-    if not generate_appearance_streams:
+    if generate_appearance_streams:
+        clear_variable_text(annot)
+    else:
         remove_appearance(annot)
+
+
+def clear_variable_text(annot: DictionaryObject) -> None:
+    """
+    Empties the value that the appearance of a text field or dropdown draws.
+
+    The appearance generator then draws the value again in the variable text
+    section (`/Tx BMC ... EMC`) of the normal appearance, keeping the border
+    and background drawn outside it. The section is emptied in a copy of the
+    stream, since other widgets can share it. A drawing without the section
+    gets an empty one after it if it draws only paths. The appearance is
+    removed, as `remove_appearance` describes, when the drawing has no
+    section and can draw a value, when its stream can't be decoded, and when
+    the field has a format or keystroke action, as `has_format_action`
+    describes, since the value it shows isn't known.
+
+    Args:
+        annot (DictionaryObject): The widget annotation.
+    """
+    appearance = get_dictionary(annot, AP)
+    reference = dict.get(appearance, N) if appearance is not None else None
+    normal = reference.get_object() if isinstance(reference, IndirectObject) else None
+    data = None
+    if isinstance(normal, StreamObject) and not has_format_action(annot):
+        try:
+            data = empty_variable_text(normal.get_data())
+        except (DependencyError, NotImplementedError, PdfReadError, ValueError):
+            data = None
+    if data is None:
+        remove_appearance(annot)
+        return
+
+    stream = StreamObject()
+    for key, value in cast(StreamObject, normal).items():
+        if key not in (Length, Filter, DecodeParms):
+            stream[NameObject(key)] = value
+    stream.set_data(data)
+    copy = DictionaryObject(cast(DictionaryObject, appearance))
+    copy[NameObject(N)] = add_object(
+        cast(PdfWriter, cast(IndirectObject, reference).pdf), stream
+    )
+    annot[NameObject(AP)] = copy
+
+
+def has_format_action(annot: DictionaryObject) -> bool:
+    """
+    Checks whether a widget or a field above it formats its value or keystrokes.
+
+    Such a field can show another text than its value (`/V`), as a number
+    format does, so the text its appearance draws can't be checked.
+
+    Args:
+        annot (DictionaryObject): The widget annotation.
+
+    Returns:
+        bool: True if the widget or a field along its `/Parent` chain has a
+            format (`/F`) or keystroke (`/K`) action in its additional
+            actions (`/AA`).
+    """
+    node: object = annot
+    seen: set[int] = set()
+    while isinstance(node, DictionaryObject) and id(node) not in seen:
+        seen.add(id(node))
+        actions = get_dictionary(node, AA)
+        if actions is not None and (F in actions or K in actions):
+            return True
+        node = get_entry(node, Parent)
+    return False
 
 
 def remove_appearance(annot: DictionaryObject) -> None:
@@ -540,10 +620,10 @@ def remove_appearance(annot: DictionaryObject) -> None:
     so it is removed when they change. PDF viewers then draw the field from
     its value (V) and default appearance (DA). `/NeedAppearances` isn't set,
     since it makes viewers draw every field again. With
-    `generate_appearance_streams`, the generator draws a new appearance
-    without the border and background of the old one, so it is removed only
+    `generate_appearance_streams`, the generator draws the value in the old
+    appearance, as `clear_variable_text` describes, so it is removed only
     when the widget's size changes, since the generator would keep the old
-    size.
+    size, or when `clear_variable_text` can't empty its value.
 
     Args:
         annot (DictionaryObject): The widget annotation.

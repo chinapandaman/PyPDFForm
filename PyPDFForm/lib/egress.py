@@ -74,11 +74,12 @@ from .patterns import (
     get_text_field_style,
     get_widget_field,
     get_widget_type,
+    has_format_action,
     is_state_name,
     parse_alignment,
     resolve_inherited_entry,
 )
-from .pikepdf_adapter import generate_appearances
+from .pikepdf_adapter import Position, generate_appearances
 from .pypdf_adapter import (
     add_object,
     edit_pdf,
@@ -152,16 +153,19 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
     2. Setting the /NeedAppearances flag in the AcroForm dictionary, which asks
        PDF viewers to generate appearance streams for form fields.
     3. Generating appearance streams with pikepdf if `generate_appearance_streams`
-       is True. `generate_appearances` restores the original values of
-       text streams and checkboxes without `/AP` after generation. Then
-       `_remove_unsupported_appearances` removes appearances that the generator
-       cannot draw correctly so PDF viewers draw those fields instead.
+       is True. `generate_appearances` draws the text fields and dropdowns
+       whose appearance is missing or shows other text than
+       `_get_shown_text` reads, such as the ones filling changed, and keeps
+       the other appearances. Then `_remove_unsupported_appearances`
+       removes the appearances it drew that the generator cannot draw
+       correctly, so PDF viewers draw those fields instead.
 
     The result can be reused while caching is enabled.
 
     Args:
         pdf (bytes): The PDF file content as a bytes stream.
-        generate_appearance_streams (bool): Whether to explicitly generate appearance streams for all form fields.
+        generate_appearance_streams (bool): Whether to generate the appearance
+            streams of the text fields and dropdowns that need one.
 
     Returns:
         bytes: The modified PDF content as a bytes stream.
@@ -176,16 +180,74 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
         del acroform[XFA]
 
     writer.set_need_appearances_writer()
+    shown = _get_shown_texts(writer) if generate_appearance_streams else {}
 
     result = write_pdf(writer)
 
     if generate_appearance_streams:
-        result = _remove_unsupported_appearances(generate_appearances(result))
+        result = _remove_unsupported_appearances(*generate_appearances(result, shown))
 
     return result
 
 
-def _remove_unsupported_appearances(pdf: bytes) -> bytes:
+def _get_shown_texts(writer: PdfWriter) -> Dict[Position, Optional[str]]:
+    """
+    Reads the text that each text field and dropdown widget shows, by position.
+
+    Args:
+        writer (PdfWriter): The PDF.
+
+    Returns:
+        Dict[Position, Optional[str]]: The text `_get_shown_text` reads for
+            each widget, by its page's index and its index in the page's
+            `/Annots`.
+    """
+    shown = {}
+    for page_index, page in enumerate(writer.pages):
+        for index, annot in enumerate(get_array(page, Annots)):
+            widget = annot.get_object()
+            if isinstance(widget, DictionaryObject):
+                _type = get_widget_type(widget)
+                if _type in (Text, Dropdown):
+                    shown[(page_index, index)] = _get_shown_text(widget, _type)
+    return shown
+
+
+def _get_shown_text(widget: DictionaryObject, _type: type) -> Optional[str]:
+    """
+    Reads the text that a text field or dropdown widget shows.
+
+    This is a text field's value (`/V`), or a dropdown's selected option's
+    displayed text, as `get_selected_option` reads it, or its value when no
+    option matches. A field without a value shows no text, even with a
+    format action, since formatting an empty value shows nothing.
+
+    Args:
+        widget (DictionaryObject): The widget annotation.
+        _type (type): The widget's middleware type, `Text` or `Dropdown`.
+
+    Returns:
+        Optional[str]: The text, or None when it isn't known: for a field with
+            a format or keystroke action, as `has_format_action` describes,
+            and a value that isn't text, such as a stream that can't be
+            decoded.
+    """
+    value = _resolve_entry(widget, V, None)
+    if _type is Text and isinstance(value, StreamObject):
+        value = decode_text_stream(value)
+        if not isinstance(value, str):
+            return None
+    option = get_selected_option(widget) if _type is Dropdown else None
+    if option is None and value in (None, ""):
+        return ""
+    if has_format_action(widget):
+        return None
+    if option is not None:
+        return option.display
+    return value if isinstance(value, str) else None
+
+
+def _remove_unsupported_appearances(pdf: bytes, drawn: frozenset[Position]) -> bytes:
     """
     Removes generated appearances that don't show what a field shows.
 
@@ -197,12 +259,17 @@ def _remove_unsupported_appearances(pdf: bytes) -> bytes:
     when it is centered or right aligned, including by the AcroForm's
     default, when it is a multiline or comb text field, when its value has
     such a character, or when it is a dropdown whose selected option, as
-    `get_selected_option` reads it, has another displayed text than its
-    value. PDF viewers then draw
-    it from its value, as after a fill without generated appearances.
+    `get_selected_option` reads it, has another displayed text than the
+    text qpdf drew. qpdf draws a dropdown's displayed text, as
+    `_get_shown_text` reads it, or its value when that text isn't known.
+    PDF viewers then draw
+    it from its value, as after a fill without generated appearances. Only
+    the widgets qpdf drew are checked, so other appearances are kept.
 
     Args:
         pdf (bytes): The PDF with generated appearance streams.
+        drawn (frozenset[Position]): The positions of the widgets qpdf drew,
+            as `generate_appearances` returns them.
 
     Returns:
         bytes: The PDF without those appearances, or `pdf` when no widget
@@ -211,11 +278,12 @@ def _remove_unsupported_appearances(pdf: bytes) -> bytes:
     writer = edit_pdf(pdf)
     acroform = get_dictionary(writer.root_object, AcroForm)
     removed = False
-    for page in writer.pages:
-        for annot in get_array(page, Annots):
+    for page_index, page in enumerate(writer.pages):
+        for index, annot in enumerate(get_array(page, Annots)):
             widget = annot.get_object()
             if (
-                isinstance(widget, DictionaryObject)
+                (page_index, index) in drawn
+                and isinstance(widget, DictionaryObject)
                 and AP in widget
                 and not _can_generator_draw(widget, acroform)
             ):
@@ -232,7 +300,7 @@ def _can_generator_draw(
     widget: DictionaryObject, acroform: Optional[DictionaryObject]
 ) -> bool:
     """
-    Checks whether qpdf's appearance of a widget shows what the field shows.
+    Checks whether qpdf's appearance of a text field or dropdown shows what the field shows.
 
     Args:
         widget (DictionaryObject): The widget annotation, with the appearance
@@ -240,14 +308,11 @@ def _can_generator_draw(
         acroform (Optional[DictionaryObject]): The AcroForm dictionary, or None.
 
     Returns:
-        bool: False for a text field or dropdown that
-            `_remove_unsupported_appearances` removes the appearance of, and
-            True for any other widget.
+        bool: False for a widget that `_remove_unsupported_appearances`
+            removes the appearance of, and True otherwise.
     """
-    _type = get_widget_type(widget)
-    if _type not in (Text, Dropdown):
-        return True
-
+    # qpdf draws only text fields and dropdowns, as `_get_shown_texts` finds them
+    _type = cast(type, get_widget_type(widget))
     multiline_or_comb = _type is Text and (
         check_field_flag(widget, MULTILINE) or check_field_flag(widget, COMB)
     )
@@ -270,18 +335,21 @@ def _can_generator_draw_value(
         acroform (Optional[DictionaryObject]): The AcroForm dictionary, or None.
 
     Returns:
-        bool: False for a value with a character the font's encoding doesn't
-            have, or a dropdown whose selected option has another displayed
-            text than its value, and True otherwise.
+        bool: False for a drawn text with a character the font's encoding
+            doesn't have, or a dropdown whose selected option has another
+            displayed text than the drawn text, and True otherwise.
     """
     value = _resolve_entry(widget, V, None)
     if _type is Text and isinstance(value, StreamObject):
         value = decode_text_stream(value)
     if not isinstance(value, str):
         return True
-    option = get_selected_option(widget) if _type is Dropdown else None
-    if option is not None and option.display != value:
-        return False
+    if _type is Dropdown:
+        shown = _get_shown_text(widget, _type)
+        value = value if shown is None else shown
+        option = get_selected_option(widget)
+        if option is not None and option.display != value:
+            return False
     try:
         value.encode(_get_generator_encoding(widget, acroform))
     except UnicodeEncodeError:

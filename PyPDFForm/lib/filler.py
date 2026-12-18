@@ -156,8 +156,9 @@ def update_widget(
         radio_options (Dict[str | None, List[WidgetOccurrence]]): The options of
             each radio group so far, by key, in the order they are filled.
         images_to_draw_page (list[_ImagePlacement]): A list to store image data for the current page.
-        generate_appearance_streams (bool): If True, keeps the appearance of
-            a text field or dropdown it writes, for the generator to draw in.
+        generate_appearance_streams (bool): If True, keeps the border and
+            background of the appearance of a text field or dropdown it
+            writes, for the generator to draw the value in.
         readonly (bool): Whether to make the widget read-only to prevent further editing.
         write_value (bool): False to leave the value unchanged, such as the
             value of a checkbox, text field, or dropdown that wasn't supplied
@@ -253,9 +254,9 @@ def fill(
         template (bytes | PdfWriter): The template or a writer with styles applied.
         widgets (Dict[str | None, WIDGET_TYPES]): A dictionary of widgets to fill, where the keys are the
                                             widget names and the values are the widget objects.
-        generate_appearance_streams (bool): If True, keeps the appearances of
-            the text fields and dropdowns it writes, for the generator to
-            draw in.
+        generate_appearance_streams (bool): If True, keeps the borders and
+            backgrounds of the appearances of the text fields and dropdowns it
+            writes, for the generator to draw the values in.
         use_full_widget_name (bool): Whether to use the full widget name when looking up widgets
                                       in the `widgets` dictionary.
         supplied (Set[str | None]): The keys whose values the caller supplied.

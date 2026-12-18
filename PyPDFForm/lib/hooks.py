@@ -84,6 +84,7 @@ from .middleware.rules import Choice
 from .middleware.text import Text
 from .patterns import (
     check_field_flag,
+    clear_variable_text,
     get_dropdown_choices,
     get_field_rect,
     get_field_tooltip,
@@ -212,7 +213,9 @@ def trigger_widget_hooks(
     field share the entries that its hooks change, such as `/Q` on the field.
     A change to the value the PDF already has, or to its position, flags,
     tooltip, or JavaScript, keeps it. When appearance streams are generated,
-    only a size change removes it.
+    a change that keeps the annotation's size empties the value its
+    appearance draws instead, as `clear_variable_text` describes, so the
+    generator draws it again.
     Annotations of other types keep theirs, since their appearances hold
     their states. Widget hook queues are left
     unchanged, so the caller can clear them once the modified PDF is returned,
@@ -277,11 +280,7 @@ def apply_widget_hooks(
             # read before any hook runs, since the widgets of a field share
             # the entries that a hook changes on the field
             with naming_field(field_label(key, widget)):
-                before = (
-                    _get_drawn_state(annot, acroform, generate_appearance_streams)
-                    if drawn
-                    else None
-                )
+                before = _get_drawn_state(annot, acroform) if drawn else None
             targets.append(_HookTarget(annot, key, widget, before))
 
     selections = _read_selections(targets)
@@ -301,11 +300,39 @@ def apply_widget_hooks(
         if before is None:
             continue
         with naming_field(field_label(key, widget)):
-            changed = before != _get_drawn_state(
-                annot, acroform, generate_appearance_streams
-            )
-        if changed:
-            remove_appearance(annot)
+            after = _get_drawn_state(annot, acroform)
+        _update_drawn_appearance(annot, before, after, generate_appearance_streams)
+
+
+def _update_drawn_appearance(
+    annot: DictionaryObject,
+    before: tuple,
+    after: tuple,
+    generate_appearance_streams: bool,
+) -> None:
+    """
+    Updates the appearance of a text field or dropdown after its hooks ran.
+
+    An appearance that draws what it drew before is kept. Otherwise, it is
+    removed, as `remove_appearance` describes, or, when appearance streams
+    are generated and its size is the same, its value is emptied, as
+    `clear_variable_text` describes, so the generator draws it again in the
+    old appearance, which has the old size.
+
+    Args:
+        annot (DictionaryObject): The widget annotation.
+        before (tuple): What it drew before the hooks ran, as
+            `_get_drawn_state` reads it.
+        after (tuple): What it draws after the hooks ran.
+        generate_appearance_streams (bool): Whether appearance streams are
+            generated.
+    """
+    if before == after:
+        return
+    if generate_appearance_streams and before[0] == after[0]:
+        clear_variable_text(annot)
+    else:
+        remove_appearance(annot)
 
 
 def _read_selections(targets: list[_HookTarget]) -> dict[int, _Selection]:
@@ -384,32 +411,26 @@ def _move_selections(
             )
 
 
-def _get_drawn_state(
-    annot: DictionaryObject, acroform: DictionaryObject, size_only: bool
-) -> tuple:
+def _get_drawn_state(annot: DictionaryObject, acroform: DictionaryObject) -> tuple:
     """
     Reads what the appearance of a text field or dropdown draws.
 
-    This is its size and, unless only the size is asked for, its font, font
-    size, and font color, alignment, multiline and comb flags, maximum
-    length, options, and a dropdown's selected option, which new choices can
-    move or clear, read as reopening the PDF reads them, so a hook that sets
-    the value the PDF already has changes none of them.
+    This is its size, font, font size, and font color, alignment, multiline
+    and comb flags, maximum length, options, and a dropdown's selected
+    option, which new choices can move or clear, read as reopening the PDF
+    reads them, so a hook that sets the value the PDF already has changes
+    none of them.
 
     Args:
         annot (DictionaryObject): The widget annotation.
         acroform (DictionaryObject): The AcroForm dictionary, for its default
             appearance.
-        size_only (bool): Whether only the size is read, for appearance
-            streams that are generated in the existing appearance.
 
     Returns:
-        tuple: The entries, to compare before and after hooks are applied.
+        tuple: The entries, starting with the size, to compare before and
+            after hooks are applied.
     """
     size = get_field_rect(annot)[2:]
-    if size_only:
-        return size
-
     return (
         size,
         get_text_field_style(annot, acroform),

@@ -2822,7 +2822,12 @@ def test_ppf_2256_unreadable_stream(
         field = get_field(pdf, "test")
         assert field.V.Filter == filter_name
         assert field.V.read_raw_bytes() == raw
-        assert b"() Tj" in field.AP.N.read_bytes()
+        if expected == "":
+            # an empty field without an appearance is left to PDF viewers
+            assert "/AP" not in field
+        else:
+            # qpdf can't read the text, so it draws none
+            assert b"() Tj" in field.AP.N.read_bytes()
 
 
 @pytest.mark.parametrize("raw", [b"\x7f", b"\xfe\xff\x00", b"\xfe\xff\xd8\x00"])

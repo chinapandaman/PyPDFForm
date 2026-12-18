@@ -8,7 +8,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from pikepdf import Pdf, PdfError, String
+from pikepdf import AcroFormField, Pdf, PdfError, String
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import FileNotDecryptedError, PdfReadError, PdfStreamError, PyPdfError
 from typer.testing import CliRunner
@@ -166,10 +166,11 @@ def test_write(template_stream, tmp_path):
     ],
 )
 def test_write_failure_preserves_destination(
-    template_stream, tmp_path, monkeypatch, failure, operation
+    template_filled_stream, tmp_path, monkeypatch, failure, operation
 ):
+    # "test" has a value, so the appearance generator draws it again
     source = tmp_path / "input.pdf"
-    source.write_bytes(template_stream)
+    source.write_bytes(template_filled_stream)
     destination = source if operation == "cli_in_place" else tmp_path / "output.pdf"
     if destination != source:
         destination.write_bytes(b"existing output")
@@ -184,7 +185,7 @@ def test_write_failure_preserves_destination(
         monkeypatch.setattr("PyPDFForm.lib.hooks.update_text_field_font_size", fail)
     elif failure == "appearance":
         CacheControl.clear()
-        monkeypatch.setattr(Pdf, "generate_appearance_streams", fail)
+        monkeypatch.setattr(AcroFormField, "generate_appearance", fail)
     elif failure in ("write", "close"):
         temporary_file = egress.NamedTemporaryFile
 
@@ -213,7 +214,7 @@ def test_write_failure_preserves_destination(
         monkeypatch.setattr(egress.os, "unlink", readonly_unlink)
 
     if operation == "library":
-        obj = PdfWrapper(template_stream, generate_appearance_streams=True)
+        obj = PdfWrapper(template_filled_stream, generate_appearance_streams=True)
         widget = obj.widgets["test"]
         widget.font_size = 14
         state = widget.save_state()
@@ -262,7 +263,7 @@ def test_write_failure_preserves_destination(
             assert isinstance(result.exception, OSError)
 
     assert destination.read_bytes() == original
-    assert source.read_bytes() == template_stream
+    assert source.read_bytes() == template_filled_stream
     assert set(tmp_path.iterdir()) == original_entries
 
 
@@ -902,20 +903,21 @@ def test_truncated_pdf_preserves_backend_error():
     ("backend", "method", "error", "category"),
     [
         (
-            Pdf,
-            "generate_appearance_streams",
+            AcroFormField,
+            "generate_appearance",
             PdfError("invalid form"),
             UnsupportedFeatureError,
         ),
         (Pdf, "save", PdfError("save failed"), OutputError),
         (PdfWriter, "write", PyPdfError("write failed"), OutputError),
-        (Pdf, "generate_appearance_streams", KeyError("unexpected"), None),
+        (AcroFormField, "generate_appearance", KeyError("unexpected"), None),
     ],
 )
 def test_backend_failure_and_retry(
-    template_stream, monkeypatch, backend, method, error, category
+    template_filled_stream, monkeypatch, backend, method, error, category
 ):
-    form = PdfWrapper(template_stream, generate_appearance_streams=True)
+    # "test" has a value, so the appearance generator draws it again
+    form = PdfWrapper(template_filled_stream, generate_appearance_streams=True)
     widget = form.widgets["test"]
     widget.font_size = 17
     CacheControl.clear()

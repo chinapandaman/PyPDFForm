@@ -11,6 +11,6 @@
   "fonttools": "4.69.1",
   "pikepdf": "10.18.4",
   "pillow": "13.0.0",
-  "pypdf": "7.3.1",
+  "pypdf": "7.4.0",
   "reportlab": "5.1.3"
 }
