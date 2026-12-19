@@ -8,6 +8,10 @@
 
 **Deliverable:** Implementation backlog, ordered by increasing effort. Completed items record subsequent implementation and validation below.
 
+**Outcome · December 19, 2026**
+
+**40 of 42 actions are complete.** They address [all 13 review findings](#finding-to-action-map) within the agreed scope. The [two unchecked actions](#outcome-of-the-appearance-investigation) reflect the maintainer's decisions to defer the public API redesign (E6-03) and decline the core rewrite (E6-04).
+
 The recommended direction is to fix preservation and output safety first, then strengthen the existing architecture incrementally. A wholesale rewrite is an option to evaluate only if narrower changes prove insufficient; the source review does not recommend one.
 
 This plan contains **42 action items in six effort groups**. Each item identifies concrete work, a completion test, and relevant dependencies or decisions. Findings R01–R13 refer to the source report; references to numbered sections cover its additional recommendations. Reported failures and test results from that review remain baseline evidence; subsequent validation is recorded under completed items.

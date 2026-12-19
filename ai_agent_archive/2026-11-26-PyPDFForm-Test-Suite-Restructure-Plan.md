@@ -8,6 +8,10 @@
 
 **Deliverable:** Four phases, one pull request each. Completed phases record their implementation and validation below.
 
+**Outcome · November 27, 2026**
+
+All [four phases](#phases) are complete. The final change, [PR #2149](https://github.com/chinapandaman/PyPDFForm/pull/2149), moved input and expected PDFs into separate directories and closed the tracking issue.
+
 The issue holds the full design: the target layout, where each of today's tests goes, and the `expect_pdf` fixture. This file tracks the phases, the maintainer's decisions, and the evidence for each phase. The issue body and its acceptance criteria stay as filed. Progress after each merged pull request goes in a "Progress after #N" comment on the issue.
 
 ## How to use this file
