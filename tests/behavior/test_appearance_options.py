@@ -70,28 +70,37 @@ def test_generated_text_appearance_fallback(
 
 
 @pytest.mark.parametrize(
-    ("options", "index", "generated"),
+    ("options", "index", "value", "shown"),
     [
-        (["apple", "grape"], 1, True),
-        ([("apple", "A"), ("grape", "G")], 1, False),
-        (["same", ("other display", "same")], 0, True),
-        (["same", ("other display", "same")], 1, False),
+        (["apple", "grape"], 1, "grape", b"(grape) Tj"),
+        ([("apple", "A"), ("grape", "G")], 1, "G", b"(grape) Tj"),
+        (["same", ("other display", "same")], 0, "same", b"(same) Tj"),
+        (["same", ("other display", "same")], 1, "same", b"(other display) Tj"),
+        ([("apple", "A"), ("한국", "K")], 1, "K", None),
     ],
-    ids=["same-export", "other-export", "shared-export-same", "shared-export-other"],
+    ids=[
+        "same-export",
+        "other-export",
+        "shared-export-same",
+        "shared-export-other",
+        "outside-font-encoding",
+    ],
 )
-def test_generated_dropdown_appearance_fallback(
-    template_stream, options, index, generated
-):
+def test_generated_dropdown_appearance(template_stream, options, index, value, shown):
     form = PdfWrapper(template_stream, generate_appearance_streams=True)
     form.bulk_create_fields(
         [Fields.DropdownField(name="new", page_number=1, x=100, y=300, options=options)]
     )
 
-    # the generator draws the export value, which is right only when the
-    # selected option shows it
+    # the generator draws the selected option's displayed text, and PDF
+    # viewers draw it when its font can't encode the text
     output = form.fill({"new": index}).read()
 
-    assert ("/AP" in find_widget(output, "new")) is generated
+    assert find_widget(output, "new")["/V"] == value
+    if shown is None:
+        assert "/AP" not in find_widget(output, "new")
+    else:
+        assert shown in get_normal_appearance(output, "new")
 
 
 @pytest.mark.parametrize(
@@ -132,11 +141,12 @@ def test_generated_appearance_fallback_with_parent_cycle(
     template = with_parent_cycle(template_stream, "test")
 
     output = PdfWrapper(template, generate_appearance_streams=True)
-    output = output.fill({"test_2": "café"}).read()
+    output = output.fill({"test": "plain"}).read()
 
     # entries above the field can't be resolved, so it reads as having none
+    # and keeps the generated appearance
     assert_valid_appearances(output)
-    assert "/AP" in find_widget(output, "test")
+    assert b"(plain) Tj" in get_normal_appearance(output, "test")
 
 
 @pytest.mark.parametrize("width", [None, 200], ids=["created", "resized"])

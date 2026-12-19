@@ -215,8 +215,9 @@ class PdfWrapper:
             Current parameters include:
                 - `use_full_widget_name` (bool): Whether to use the full widget name when filling the form.
                 - `need_appearances` (bool): Whether to set the `NeedAppearances` flag in the PDF's AcroForm dictionary.
-                - `generate_appearance_streams` (bool): Whether to explicitly generate appearance streams for form fields using pikepdf,
-                  except for text fields and dropdowns it can't draw, which PDF viewers draw instead.
+                - `generate_appearance_streams` (bool): Whether to generate appearance streams with pikepdf for the text fields
+                  and dropdowns that need one, such as the ones filled, except for those it can't draw, which PDF viewers
+                  draw instead. Other fields keep their appearance streams.
                 - `title` (str | None): The title stored in the PDF's document
                   metadata. A non-None value replaces the existing title; None
                   preserves it.
@@ -1874,8 +1875,9 @@ class PdfWrapper:
         written loses its appearance, so PDF viewers draw the new value, and so
         does a checkbox whose normal appearance has no on state. When
         `read()` generates appearance streams, which needs both
-        `need_appearances` and `generate_appearance_streams`, it keeps its
-        appearance instead, which the generator draws the new value in.
+        `need_appearances` and `generate_appearance_streams`, it keeps the
+        border and background of its appearance instead, which the generator
+        draws the new value in.
         Filling delegates to the
         lower-level filler, which draws image/signature values onto the page
         and removes only the consumed widgets. Other annotations and unfilled

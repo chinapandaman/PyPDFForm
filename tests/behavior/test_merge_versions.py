@@ -224,12 +224,12 @@ def test_merge_keeps_lowered_version_of_catalog_only_field():
 
 
 def test_merge_skips_appearance_that_read_removes():
-    # generated appearances remove the centered field's transparent one
-    # (1.4), so it doesn't count beside a lowered second input
+    # generated appearances remove the filled centered field's transparent
+    # one (1.4), so it doesn't count beside a lowered second input
     first = PdfWrapper(
         with_transparent_centered_field(text_fields(["a"]), "a"),
         generate_appearance_streams=True,
-    )
+    ).fill({"a": "centered"})
     first.change_version("1.2")
     second = PdfWrapper(blank_pdf("1.2"))
     second.on_open_javascript = "app.alert(1);"

@@ -153,9 +153,8 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
             * **Unsupported characters:** Text that the field's font can't encode, such as Korean. Depending on the font, only ASCII or Western European text, such as `café`, is supported.
             * **Multiline and comb text fields.**
             * **Center or right alignment.**
-            * **Export values:** A dropdown whose selected option has an export value other than its displayed text.
 
-            A field whose width or height changes loses the border and background of its old appearance stream.
+            PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
 === "CLI"
     Appearance stream handling options are set with global options when running a command.
 
@@ -174,9 +173,8 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
             * **Unsupported characters:** Text that the field's font can't encode, such as Korean. Depending on the font, only ASCII or Western European text, such as `café`, is supported.
             * **Multiline and comb text fields.**
             * **Center or right alignment.**
-            * **Export values:** A dropdown whose selected option has an export value other than its displayed text.
 
-            A field whose width or height changes loses the border and background of its old appearance stream.
+            PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
 
 ## Use full name for PDF form fields
 

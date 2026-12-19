@@ -211,7 +211,8 @@ def with_catalog_reference(stream, on_page=False):
 
 def with_transparent_centered_field(stream, name):
     # centers the field and gives it a normal appearance with constant
-    # opacity (1.4), which generated appearances remove for a centered field
+    # opacity (1.4), which generated appearances remove when the centered
+    # field is filled
     def change(pdf):
         widget = next(each for each in pdf.pages[0].Annots if each.get("/T") == name)
         widget.Q = 1
@@ -223,6 +224,103 @@ def with_transparent_centered_field(stream, name):
         widget.AP = Dictionary(N=appearance)
 
     return edit_pdf(stream, change)
+
+
+def with_field_action(stream, name, trigger):
+    # gives the widgets of a field a JavaScript action in /AA, such as a
+    # format (/F) or keystroke (/K) action, which can change what it shows
+    def change(annot):
+        annot.AA = Dictionary(
+            {
+                trigger: Dictionary(
+                    S=Name.JavaScript,
+                    JS=String('AFNumber_Format(2, 0, 0, 0, "", true);'),
+                )
+            }
+        )
+
+    return change_widgets(stream, {name: change})
+
+
+def with_drawing(stream, name, content, value=None, resources=None):
+    # gives the widgets of a field a normal appearance that draws the content,
+    # with the resources, such as fonts, and the field a value
+    def change(pdf):
+        for page in pdf.pages:
+            for annot in page.get("/Annots", []):
+                field = annot if "/T" in annot else annot.get("/Parent", {})
+                if str(field.get("/T")) != name:
+                    continue
+                x0, y0, x1, y1 = (float(each) for each in annot.Rect)
+                drawing = pdf.make_stream(content)
+                drawing.Type = Name.XObject
+                drawing.Subtype = Name.Form
+                drawing.BBox = [0, 0, x1 - x0, y1 - y0]
+                if resources is not None:
+                    drawing.Resources = resources(pdf)
+                annot.AP = Dictionary(N=drawing)
+                if value is not None:
+                    field.V = String(value)
+
+    return edit_pdf(stream, change)
+
+
+def font_resources(
+    subtype=Name.Type1, encoding=None, base_font=Name.Helvetica, flags=None
+):
+    # for with_drawing: resources with a font of this subtype, encoding and
+    # base font as /F1, and a descriptor with these flags
+    def resources(pdf):
+        font = Dictionary(Type=Name.Font, Subtype=subtype, BaseFont=base_font)
+        if encoding is not None:
+            font.Encoding = encoding
+        if flags is not None:
+            font.FontDescriptor = Dictionary(Type=Name.FontDescriptor, Flags=flags)
+        return Dictionary(Font=Dictionary(F1=pdf.make_indirect(font)))
+
+    return resources
+
+
+def graphics_state_resources(pdf):
+    # for with_drawing: resources with a graphics state that sets a font as
+    # /GS1, and one that sets only an opacity as /GS2
+    font = Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica)
+    with_font = Dictionary(Type=Name.ExtGState, Font=[pdf.make_indirect(font), 9])
+    return Dictionary(
+        ExtGState=Dictionary(GS1=with_font, GS2=Dictionary(Type=Name.ExtGState, CA=0.5))
+    )
+
+
+def image_resources(pdf):
+    # for with_drawing: resources with a one-pixel image as /Im1
+    image = pdf.make_stream(b"\x00", Type=Name.XObject, Subtype=Name.Image)
+    image.Width, image.Height = 1, 1
+    image.ColorSpace, image.BitsPerComponent = Name.DeviceGray, 8
+    return Dictionary(XObject=Dictionary(Im1=image))
+
+
+def with_decorated_text_field(stream, name):
+    # adds a text field whose appearance draws a background and a border
+    # outside its variable text section
+    return (
+        PdfWrapper(stream)
+        .bulk_create_fields(
+            [
+                Fields.TextField(
+                    name=name,
+                    page_number=1,
+                    x=100,
+                    y=300,
+                    width=120,
+                    height=30,
+                    bg_color=(0.8, 0.9, 1),
+                    border_color=(0.1, 0.1, 0.1),
+                    border_width=1,
+                )
+            ]
+        )
+        .read()
+    )
 
 
 def blank_pdf(version):
