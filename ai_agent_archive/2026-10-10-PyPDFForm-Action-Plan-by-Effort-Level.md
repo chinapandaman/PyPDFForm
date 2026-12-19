@@ -706,6 +706,8 @@ These are decision-gated options, not scheduled commitments or prerequisites for
 
 Only E6-01 and E6-02 are under investigation. The [appearance generation plan](2026-12-17-PyPDFForm-Appearance-Generation-Plan.md) and [issue #2286](https://github.com/chinapandaman/PyPDFForm/issues/2286) track the work. Each requires a separate decision before implementation. All four proposals remain unchecked because none has been implemented.
 
+**Update, December 19, 2026.** E6-01 and E6-02 are now complete for the agreed cases. See the [outcome](#outcome-of-the-appearance-investigation).
+
 | Item | Decision | Rationale and next steps |
 | --- | --- | --- |
 | E6-01 | **Investigate** | Even with generation enabled, PyPDFForm [leaves some fields to viewers](../docs/basic.md#handling-appearance-streams). Start by reproducing the [clipped multiline text and incorrect dropdown label](../docs/viewers.md#differences-between-renderers) on the current release and confirming which workflows users need. |
@@ -715,13 +717,20 @@ Only E6-01 and E6-02 are under investigation. The [appearance generation plan](2
 
 ### Outcome of the appearance investigation
 
-**December 19, 2026 · `master` at `8663dddb`**
+**December 19, 2026 · `master` at `45b50339`**
 
-[#2286](https://github.com/chinapandaman/PyPDFForm/issues/2286) decided E6-01 and E6-02 on December 17. [PR #2288](https://github.com/chinapandaman/PyPDFForm/pull/2288), [PR #2289](https://github.com/chinapandaman/PyPDFForm/pull/2289) and [PR #2290](https://github.com/chinapandaman/PyPDFForm/pull/2290) implemented the decisions on `master` by `8663dddb`. Both items stay unchecked until the independent MuPDF repeats in their records below pass. E6-03 and E6-04 are unchanged.
+The maintainer decided the scope in [#2286](https://github.com/chinapandaman/PyPDFForm/issues/2286) on December 17. [PR #2288](https://github.com/chinapandaman/PyPDFForm/pull/2288), [PR #2289](https://github.com/chinapandaman/PyPDFForm/pull/2289) and [PR #2290](https://github.com/chinapandaman/PyPDFForm/pull/2290) implemented the decisions on `master` by `8663dddb`. **E6-01 and E6-02 are complete for the agreed dropdown and multiline cases.** E6-03 remains deferred and E6-04 remains declined.
+
+The maintainer independently verified initial rendering and edited both fields in `mupdf-gl` 1.28.7 on macOS 26.7.3. Both PDFs were generated at `45b50339` with `generate_appearance_streams=True`.
+
+- **Dropdown.** The `dropdown` case in [`scripts/viewers.py`](../scripts/viewers.py) adds the field to [`sample_template.pdf`](../pdf_samples/input/sample_template.pdf).
+- **Multiline.** The [issue example](2026-12-17-PyPDFForm-Appearance-Generation-Plan.md#issue-example) sets the `test` field in [`sample_template_filled.pdf`](../pdf_samples/input/sample_template_filled.pdf) to multiline.
+
+Each saved file begins with the exact bytes PyPDFForm produced. A separate check compared the original revisions with the revisions MuPDF appended on save. It inspected field values and appearances with pikepdf and pypdf and rendered page 1 of each revision with MuPDF's `mutool draw` and Poppler's `pdftoppm`.
 
 ### E6-01 — Build or adopt a broader appearance and text-layout engine
 
-- [ ] **Trigger:** Verified user demand requires Unicode shaping, multiline layout, alignment, font fallback, or printing behavior that the supported appearance path cannot deliver reliably.
+- [x] **Trigger:** Verified user demand requires Unicode shaping, multiline layout, alignment, font fallback, or printing behavior that the supported appearance path cannot deliver reliably.
 - **Work:** Define the required language/layout corpus; compare extending the current generator, integrating a specialized engine, or owning a new renderer. Prototype editable field appearances with correct resources, then evaluate fidelity, packaging, licensing, performance, and maintenance cost.
 - **Proceed/stop gate:** Proceed only if the prototype passes the agreed multi-engine rendering corpus and maintains correct form values/editability. Otherwise retain the valid limited policy and document unsupported cases.
 - **Basis and dependencies:** R04; report §§5.6 and 7.2–7.3. Requires E3-05, E4-03, and a stable backend boundary from E5-04. This is a capability expansion, not justification to defer fixing invalid `/AP` objects.
@@ -749,8 +758,9 @@ Only E6-01 and E6-02 are under investigation. The [appearance generation plan](2
   - **Suite:** at `8663dddb`, 3,335 tests passed with 100% statement coverage. With the lowest supported dependency versions, 3,332 passed and 3 were skipped. `make linting` passed.
   - **Benchmarks:** `make compare-benchmarks` met every budget against `master` in each PR. These benchmarks don't generate appearances.
   - **Generated-mode timing:** two runs of five cold processes each compared #2290 with `master`. The first read was 2–6% slower for a new dropdown and 1–2% slower for `1087.pdf`. Output bytes were the same, and peak memory was within 0.2 MB.
-- **Pending.** #2288's check 6: someone other than the author repeats the dropdown case and edits the field in a MuPDF window. The maintainer will run it before the next release. E6-01 stays unchecked until it passes.
+- **Independent GUI check passed (#2288, check 6).** The dropdown showed `Grape` before the maintainer clicked it. The maintainer selected `Apple` and saved the form. MuPDF and Poppler both showed `Apple` on reopening.
 - **Remaining limitations.** This updates the E3-05 note above.
+  - **Dropdown saved by MuPDF.** PyPDFForm wrote `/V (G)` and `/I [1]` for `Grape`. MuPDF saved the label `/V (Apple)` in place of the export value `A` and left `/I [1]` pointing to `Grape`. PyPDFForm reopens the saved field at index 0 (`Apple`).
   - **Left to viewers:** with generation, PyPDFForm still leaves these fields to viewers:
     - text that the field's font can't encode;
     - comb text fields;
@@ -758,17 +768,17 @@ Only E6-01 and E6-02 are under investigation. The [appearance generation plan](2
     - filled fields with format or keystroke actions;
     - fields whose `/DA` names a color space or pattern that can't be found.
   - **Resized fields:** a field whose width or height changes still loses the border and background of its old appearance.
-  - **Not checked:** GUI editing in Acrobat or browsers, physical printing, and rendering on macOS and Windows.
+  - **Other environments.** The macOS checks covered only the two required cases. GUI editing in Acrobat or browsers, physical printing and rendering on Windows remain unverified.
 
 ### E6-02 — Replace a backend subsystem only after a comparative prototype
 
-- [ ] **Trigger:** Measured correctness, resource, or dependency-maintenance limits remain after adapter isolation and focused repairs, and cannot reasonably be solved within the current backend.
+- [x] **Trigger:** Measured correctness, resource, or dependency-maintenance limits remain after adapter isolation and focused repairs, and cannot reasonably be solved within the current backend.
 - **Work:** Select one bounded subsystem—such as page-graph transfer or appearance generation—and implement a candidate behind the same adapter contract. Compare the existing and candidate implementations over the preservation corpus, dependency/platform support, installed size, speed, memory, and failure behavior.
 - **Proceed/stop gate:** Adopt only if the candidate meets all required semantics and offers a material documented benefit with an acceptable migration/maintenance cost. Keep a rollback path and avoid an all-backend replacement by default.
 - **Basis and dependencies:** An architectural option derived from report §3.3, not a confirmed need or a named recommendation to change dependencies. Requires E4-03/E4-04 and E5-04; narrower replacement precedes consideration of E6-04.
 - **Decision.** December 17, 2026, [#2286](https://github.com/chinapandaman/PyPDFForm/issues/2286).
   - **Comparison:** [Task B](https://github.com/chinapandaman/PyPDFForm/issues/2286#issuecomment-7828880622) compared a focused qpdf repair with drawing widget appearances with existing dependencies. qpdf draws only single lines, so only the second approach met the multiline case.
-  - **No engine:** a specialized engine was ruled out before implementation, since both required cases are WinAnsi Latin text. The one engine at hand that fixed both, PyMuPDF, is licensed under AGPL-3.0 or commercially.
+  - **No engine.** The investigation ruled out a specialized engine before implementation because both cases use WinAnsi Latin text. Task B also considered PyMuPDF's licensing and installed size. The rendering checks below correct Task B's claim that PyMuPDF fixed both cases.
   - **Outcome:** the maintainer [decided](https://github.com/chinapandaman/PyPDFForm/issues/2286#issuecomment-7831428388) to replace qpdf only for multiline, non-comb text fields, with no engine or new dependency. qpdf keeps drawing everything else. The maintainer accepted a 12 pt cap at automatic size, where Poppler's own redraw is larger.
 - **Implementation.** December 18, 2026, [PR #2289](https://github.com/chinapandaman/PyPDFForm/pull/2289) (`1caf85c3`). `lib/variable_text.py` draws the text.
   - It wraps the text at the field's width and aligns it as `/Q` says.
@@ -780,12 +790,17 @@ Only E6-01 and E6-02 are under investigation. The [appearance generation plan](2
 - **Validation.** In E6-01's environment:
   - **Required case:** MuPDF, Poppler and PDFium show both lines on screen, and Poppler and PDFium also in print.
   - **Corpus:** the 17 corpus fields that PyPDFForm draws look the same in all five paths.
-  - **Edits:** after an edit through PDFium or PyMuPDF, the required case shows the new lines.
+  - **Edits.** Task C found both edited lines in the field value and in the `/Tx` section of each saved drawing. Its script rendered the page only before editing, so it missed the clipping after the PyMuPDF edit.
   - **Benchmarks:** `make compare-benchmarks` met every budget against `master`.
   - **Timing:** in generated mode, the first read of the Sejda form with 6 multiline fields took a median 0.146 s both on `master` and with #2289.
+- **Rendering checks on macOS.** MuPDF 1.28.2 and Poppler 26.12.0 agreed on all three results.
+  - **Fresh fill with PyMuPDF 1.28.2.** With `test` set to multiline at automatic size in either template, the drawing clipped `Second line`.
+  - **PDFium edit.** Both `Edited one` and `Edited two` were visible.
+  - **PyMuPDF 1.28.2 edit.** Only `Third` was visible. PyMuPDF wrote the same 12 pt drawing as `mupdf-gl` 1.28.7, clipping `Fourth`.
 - **Rollback.** `_draw_text` in `lib/pikepdf_adapter.py` is the only route to PyPDFForm's drawing. qpdf draws every field that it declines.
-- **Pending.** #2289's check 4: someone other than the author repeats the multiline case and edits the field in a MuPDF window. The maintainer will run it before the next release. E6-02 stays unchecked until it passes.
+- **Independent GUI check passed (#2289, check 4).** The maintainer saw both `First line` and `Second line` at automatic size, then replaced them with `Third` and `Fourth` on separate lines. PyPDFForm reads both edited lines back from the saved form.
 - **Remaining limitations.**
+  - **Multiline field saved by MuPDF.** MuPDF replaced PyPDFForm's 6.5 pt drawing with a 12 pt drawing that places `Fourth` below the field's visible area. Rendering the saved page with MuPDF 1.28.7 and Poppler 26.12.0 shows only `Third`, even though the field value contains both lines.
   - **Comb fields** are still left to viewers.
   - **Fallback:** when PyPDFForm's drawing declines a multiline field, the field goes to qpdf, and since qpdf can't draw it, to the viewer. Reasons include:
     - an unsupported font: one that isn't a Type 1 or TrueType font, such as a composite font, or one missing its widths, ascent or descent, with no standard 14 metrics to use instead;

@@ -6,8 +6,8 @@
 
 - **Decisions:** on December 17, the maintainer decided to proceed with E6-01 for multiline text at automatic size and for dropdown labels. Under E6-02, qpdf is replaced only for multiline, non-comb text fields, with no engine or new dependency.
 - **Implementation:** [PR #2288](https://github.com/chinapandaman/PyPDFForm/pull/2288), [PR #2289](https://github.com/chinapandaman/PyPDFForm/pull/2289) and [PR #2290](https://github.com/chinapandaman/PyPDFForm/pull/2290) implemented the decisions.
-- **Record:** the [action plan][group] records the decisions, validation and remaining limitations. The [Task D handoff](https://github.com/chinapandaman/PyPDFForm/issues/2286#issuecomment-7831428388) has the full reasoning.
-- **Still open:** two independent MuPDF repeats remain before the release.
+- **Independent verification.** In `mupdf-gl` 1.28.7 on macOS, the maintainer confirmed that the dropdown showed `Grape` and both lines of text fit, then edited both fields. E6-01 and E6-02 are complete for these cases.
+- **After a MuPDF save.** The dropdown shows `Apple` but its stored index still points to `Grape`. The text field stores both edited lines, but MuPDF and Poppler show only `Third` when rendering the saved page. The [action plan][outcome] records the checks and limitations. The [Task D handoff](https://github.com/chinapandaman/PyPDFForm/issues/2286#issuecomment-7831428388) explains the original decisions.
 
 The tasks below record how the investigation was run.
 
@@ -179,3 +179,4 @@ Return this report to the maintainer or add it to [#2286][issue] when authorized
 
 [issue]: https://github.com/chinapandaman/PyPDFForm/issues/2286
 [group]: 2026-10-10-PyPDFForm-Action-Plan-by-Effort-Level.md#group-6--conditional-redesign-or-rewrite
+[outcome]: 2026-10-10-PyPDFForm-Action-Plan-by-Effort-Level.md#outcome-of-the-appearance-investigation
