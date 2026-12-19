@@ -10,7 +10,7 @@
 
 **Outcome · December 19, 2026**
 
-**40 of 42 actions are complete.** They address [all 13 review findings](#finding-to-action-map) within the agreed scope. The [two unchecked actions](#outcome-of-the-appearance-investigation) reflect the maintainer's decisions to defer the public API redesign (E6-03) and decline the core rewrite (E6-04).
+**40 of 42 actions are complete.** They address [all 13 review findings](#finding-to-action-map) within the agreed scope. The [two unchecked actions](#assessment-after-group-5) reflect the maintainer's decisions to defer the public API redesign (E6-03) and decline the core rewrite (E6-04).
 
 The recommended direction is to fix preservation and output safety first, then strengthen the existing architecture incrementally. A wholesale rewrite is an option to evaluate only if narrower changes prove insufficient; the source review does not recommend one.
 
