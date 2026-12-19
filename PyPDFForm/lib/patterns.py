@@ -31,6 +31,7 @@ from pypdf.generic import (
     IndirectObject,
     NameObject,
     NumberObject,
+    PdfObject,
     StreamObject,
     TextStringObject,
     create_string_object,
@@ -548,12 +549,15 @@ def clear_variable_text(annot: DictionaryObject) -> None:
     """
     Empties the value that the appearance of a text field or dropdown draws.
 
-    The appearance generator then draws the value again in the variable text
-    section (`/Tx BMC ... EMC`) of the normal appearance, keeping the border
-    and background drawn outside it. Each section is emptied in a copy of
-    the stream, since other widgets can share it. A drawing without a section
-    gets an empty one after it if it draws only paths. The appearance is
-    removed, as `remove_appearance` describes, when `empty_variable_text`
+    The appearance is the stream the widget shows, as `_find_shown_appearance`
+    finds it. The appearance generator then draws the value again in its
+    variable text section (`/Tx BMC ... EMC`), keeping the border and
+    background drawn outside it. Each section is emptied in a copy of the
+    stream, which goes in copies of the appearance dictionary and of the
+    dictionary of states, since other widgets can share them, so the other
+    states are kept. A drawing without a section gets an empty one after it
+    if it draws only paths. The appearance is removed, as `remove_appearance`
+    describes, when the widget shows no stream, when `empty_variable_text`
     can't empty it, such as a drawing without a section that can draw a
     value, when its stream can't be decoded, and when the field has a format
     or keystroke action, as `has_format_action` describes, since the value
@@ -563,7 +567,11 @@ def clear_variable_text(annot: DictionaryObject) -> None:
         annot (DictionaryObject): The widget annotation.
     """
     appearance = get_dictionary(annot, AP)
-    reference = dict.get(appearance, N) if appearance is not None else None
+    states, reference = (
+        _find_shown_appearance(annot, appearance)
+        if appearance is not None
+        else (None, None)
+    )
     normal = reference.get_object() if isinstance(reference, IndirectObject) else None
     data = None
     if isinstance(normal, StreamObject) and not has_format_action(annot):
@@ -580,11 +588,67 @@ def clear_variable_text(annot: DictionaryObject) -> None:
         if key not in (Length, Filter, DecodeParms):
             stream[NameObject(key)] = value
     stream.set_data(data)
+    added = add_object(cast(PdfWriter, cast(IndirectObject, reference).pdf), stream)
     copy = DictionaryObject(cast(DictionaryObject, appearance))
-    copy[NameObject(N)] = add_object(
-        cast(PdfWriter, cast(IndirectObject, reference).pdf), stream
-    )
+    if states is not None:
+        states = DictionaryObject(states)
+        states[NameObject(cast(NameObject, get_entry(annot, AS)))] = added
+        copy[NameObject(N)] = states
+    else:
+        copy[NameObject(N)] = added
     annot[NameObject(AP)] = copy
+
+
+def get_shown_appearance(annot: DictionaryObject) -> Optional[StreamObject]:
+    """
+    Gets the stream a text field or dropdown widget shows.
+
+    The stream is found as `_find_shown_appearance` finds it.
+
+    Args:
+        annot (DictionaryObject): The widget annotation.
+
+    Returns:
+        Optional[StreamObject]: The stream, or None when the widget shows
+            none.
+    """
+    appearance = get_dictionary(annot, AP)
+    reference = (
+        _find_shown_appearance(annot, appearance)[1] if appearance is not None else None
+    )
+    normal = reference.get_object() if reference is not None else None
+    return normal if isinstance(normal, StreamObject) else None
+
+
+def _find_shown_appearance(
+    annot: DictionaryObject, appearance: DictionaryObject
+) -> tuple[Optional[DictionaryObject], Optional[PdfObject]]:
+    """
+    Finds the entry of the stream a widget shows in its appearance dictionary.
+
+    That is its normal appearance (`/N`), or, when `/N` is a dictionary of
+    states, the state that its appearance state (`/AS`) names, which the
+    appearance generator draws in.
+
+    Args:
+        annot (DictionaryObject): The widget annotation.
+        appearance (DictionaryObject): Its appearance dictionary (`/AP`).
+
+    Returns:
+        tuple[Optional[DictionaryObject], Optional[PdfObject]]: The
+            dictionary of states, or None when `/N` isn't one, and the
+            entry, unresolved, or None when there is none.
+    """
+    reference = dict.get(appearance, N)
+    normal = reference.get_object() if reference is not None else None
+    state = get_entry(annot, AS)
+    if (
+        isinstance(normal, DictionaryObject)
+        and not isinstance(normal, StreamObject)
+        and isinstance(state, NameObject)
+    ):
+        return normal, dict.get(normal, state)
+    return None, reference
 
 
 def has_format_action(annot: DictionaryObject) -> bool:

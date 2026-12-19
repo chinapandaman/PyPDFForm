@@ -640,13 +640,16 @@ def test_generated_multiline_text_of_untouched_field(template_filled_stream):
     [None, "state", "form"],
     ids=["without-color-space", "color-space-of-state", "color-space-of-form"],
 )
-def test_generated_multiline_text_of_appearance_state(template_filled_stream, owner):
-    content = b"1 g 0 0 9 9 re f /Tx BMC EMC"
+@pytest.mark.parametrize("filled", [True, False], ids=["filled", "untouched"])
+def test_generated_multiline_text_of_appearance_state(
+    template_filled_stream, owner, filled
+):
+    content = b"1 g 0 0 9 9 re f /Tx BMC BT /Helv 9 Tf (old) Tj ET EMC"
     template = with_appearance_states(
         template_filled_stream,
         "test",
         content,
-        "first\nsecond",
+        "old" if filled else "first\nsecond",
         color_resources if owner == "state" else None,
     )
     template = with_multiline_text(template, "test")
@@ -661,8 +664,12 @@ def test_generated_multiline_text_of_appearance_state(template_filled_stream, ow
     # the text goes in a copy of the stream of the appearance state, which
     # names the color space the default appearance names, whether the state
     # or the form has it, and the other states and the stream the state
-    # shares are kept
-    output = PdfWrapper(template, generate_appearance_streams=True).read()
+    # shares are kept, whether the field is filled or its state shows other
+    # text
+    form = PdfWrapper(template, generate_appearance_streams=True)
+    if filled:
+        form.fill({"test": "first\nsecond"})
+    output = form.read()
 
     with Pdf.open(BytesIO(output)) as pdf:
         appearance = get_field(pdf, "test").AP
@@ -674,6 +681,7 @@ def test_generated_multiline_text_of_appearance_state(template_filled_stream, ow
         assert drawn.startswith(b"1 g 0 0 9 9 re f /Tx BMC\n")
         assert b"(first) Tj" in drawn
         assert b"(second) Tj" in drawn
+        assert b"(old)" not in drawn
         shared = appearance.D.On
         assert shared.read_bytes() == content
         if owner is not None:

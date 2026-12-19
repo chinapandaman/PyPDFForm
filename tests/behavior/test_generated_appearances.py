@@ -211,20 +211,27 @@ def test_generated_appearance_leaves_empty_field_to_viewers(template_stream, tri
         assert "/NeedAppearances" not in pdf.Root.AcroForm
 
 
+@pytest.mark.parametrize("states", [False, True], ids=["stream", "states"])
 @pytest.mark.parametrize("trigger", ["/F", None], ids=["format", "plain"])
 def test_generated_appearance_of_empty_field_with_placeholder(
-    template_filled_stream, trigger
+    template_filled_stream, trigger, states
 ):
     content = b"/Tx BMC BT /Helv 9 Tf 2 4 Td (Enter amount) Tj ET EMC"
-    template = with_drawing(template_filled_stream, "test", content, "")
+    if states:
+        template = with_appearance_states(template_filled_stream, "test", content, "")
+    else:
+        template = with_drawing(template_filled_stream, "test", content, "")
     if trigger is not None:
         template = with_field_action(template, "test", trigger)
 
     # a format action can show a placeholder for an empty value, so the
-    # appearance that shows one is kept
+    # appearance that shows one is kept, whether it is the normal appearance
+    # or the stream of the appearance state
     output = PdfWrapper(template, generate_appearance_streams=True).read()
 
-    drawn = get_normal_appearance(output, "test")
+    with Pdf.open(BytesIO(output)) as pdf:
+        normal = get_field(pdf, "test").AP.N
+        drawn = (normal.On if states else normal).read_bytes()
     assert (drawn == content) is (trigger is not None)
 
 
@@ -643,13 +650,16 @@ def test_generated_appearance_with_other_marked_content(
     [None, "state", "form"],
     ids=["without-color-space", "color-space-of-state", "color-space-of-form"],
 )
-def test_generated_appearance_of_appearance_state(template_filled_stream, owner):
-    content = b"1 g 0 0 9 9 re f /Tx BMC EMC"
+@pytest.mark.parametrize("filled", [True, False], ids=["filled", "untouched"])
+def test_generated_appearance_of_appearance_state(
+    template_filled_stream, owner, filled
+):
+    content = b"1 g 0 0 9 9 re f /Tx BMC BT /Helv 9 Tf (old) Tj ET EMC"
     template = with_appearance_states(
         template_filled_stream,
         "test",
         content,
-        "shown",
+        "old" if filled else "shown",
         color_resources if owner == "state" else None,
     )
     if owner is not None:
@@ -663,8 +673,12 @@ def test_generated_appearance_of_appearance_state(template_filled_stream, owner)
     # qpdf draws the value in a copy of the stream of the appearance state, as
     # viewers show it, which names the color space the default appearance
     # names, whether the state or the form has it, and the other states and
-    # the stream the state shares are kept
-    output = PdfWrapper(template, generate_appearance_streams=True).read()
+    # the stream the state shares are kept, whether the field is filled or
+    # its state shows other text
+    form = PdfWrapper(template, generate_appearance_streams=True)
+    if filled:
+        form.fill({"test": "shown"})
+    output = form.read()
 
     with Pdf.open(BytesIO(output)) as pdf:
         appearance = get_field(pdf, "test").AP
@@ -675,6 +689,7 @@ def test_generated_appearance_of_appearance_state(template_filled_stream, owner)
         drawn = states.On.read_bytes()
         assert drawn.startswith(b"1 g 0 0 9 9 re f /Tx BMC\n")
         assert b"(shown) Tj" in drawn
+        assert b"(old)" not in drawn
         shared = appearance.D.On
         assert shared.read_bytes() == content
         if owner is not None:
@@ -715,6 +730,30 @@ def test_generated_appearance_keeps_appearance_state(
         assert isinstance(states, Dictionary)
         assert sorted(str(key) for key in states) == ["/Off", "/On"]
         assert states.On.read_raw_bytes() == kept.read_raw_bytes()
+
+
+def test_generated_appearance_of_appearance_state_with_own_font(
+    template_filled_stream,
+):
+    template = with_appearance_states(
+        template_filled_stream,
+        "test",
+        b"1 g 0 0 9 9 re f /Tx BMC EMC",
+        "café",
+        font_resources(encoding=Name.WinAnsiEncoding),
+    )
+    template = with_default_appearance(template, "test", "/F1 0 Tf 0 g")
+
+    # qpdf draws in the font of the state's own resources, which /DR doesn't
+    # have, so the value is checked in that font's encoding, which has é
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        states = get_field(pdf, "test").AP.N
+        assert isinstance(states, Dictionary)
+        assert b"/F1 " in states.On.read_bytes()
+        assert "/F1" not in pdf.Root.AcroForm.DR.Font
+    assert PdfWrapper(output).data["test"] == "café"
 
 
 def test_generated_appearance_replaces_unusual_appearance_state(
