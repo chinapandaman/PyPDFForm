@@ -6,8 +6,9 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, Stream, String, parse_content_stream
 
 from PyPDFForm import Fields, PdfWrapper
-from PyPDFForm.lib.content_section import empty_variable_text
+from PyPDFForm.lib.content_section import empty_variable_text, read_variable_text
 from tests.support.builders import (
+    color_resources,
     edit_pdf,
     font_resources,
     get_field,
@@ -15,7 +16,9 @@ from tests.support.builders import (
     image_resources,
     save,
     split_widgets,
+    with_appearance_states,
     with_decorated_text_field,
+    with_default_appearance,
     with_drawing,
     with_field_action,
 )
@@ -60,9 +63,18 @@ TEXT = b"/Tx BMC BT /Helv 9 Tf 2 4 Td (test) Tj ET EMC"
             b"/OC /L BDC 0 0 3 3 re f EMC /Tx BMC (a) Tj EMC",
             b"/OC /L BDC 0 0 3 3 re f EMC /Tx BMC\nEMC",
         ),
-        (b"/Artifact BMC 0 0 3 3 re f EMC /Tx BMC (a) Tj EMC", None),
-        (b"/OC /L BDC /Artifact BMC EMC EMC /Tx BMC (a) Tj EMC", None),
-        (b"/Artifact BMC 0 0 3 3 re f EMC", None),
+        (
+            b"/Artifact BMC 0 0 3 3 re f EMC /Tx BMC (a) Tj EMC",
+            b"/Artifact BMC 0 0 3 3 re f EMC /Tx BMC\nEMC",
+        ),
+        (
+            b"/OC /L BDC /Artifact BMC EMC EMC /Tx BMC (a) Tj EMC",
+            b"/OC /L BDC /Artifact BMC EMC EMC /Tx BMC\nEMC",
+        ),
+        (
+            b"/Artifact BMC 0 0 3 3 re f EMC",
+            b"/Artifact BMC 0 0 3 3 re f EMC\n/Tx BMC\nEMC\n",
+        ),
     ],
     ids=[
         "section",
@@ -92,9 +104,25 @@ TEXT = b"/Tx BMC BT /Helv 9 Tf 2 4 Td (test) Tj ET EMC"
     ],
 )
 def test_empty_variable_text(data, expected):
-    # the bytes outside the sections are kept as written, and the generator
-    # draws in the first marked content opened with BMC, so it must be one
+    # the bytes outside the sections are kept as written, including other
+    # marked content before them
     assert empty_variable_text(data) == expected
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (b"/Tx BMC\nq\nBT (a) Tj ET\nQ\nEMC\n", b"q\nBT (a) Tj ET\nQ\n"),
+        (b"/Tx BMC (a) Tj EMC /Tx BMC (b) Tj EMC", b"(a) Tj "),
+        (b"/Artifact BMC (a) Tj EMC /Tx BMC (b) Tj", b"(b) Tj"),
+        (b"/Tx BMC\nEMC\n", b""),
+        (b"BT (a) Tj ET", None),
+    ],
+    ids=["section", "two-sections", "section-without-end", "empty", "no-section"],
+)
+def test_read_variable_text(data, expected):
+    # the operations of the first section, as qpdf draws them in one
+    assert read_variable_text(data) == expected
 
 
 def test_untouched_appearances_are_kept(
@@ -183,20 +211,27 @@ def test_generated_appearance_leaves_empty_field_to_viewers(template_stream, tri
         assert "/NeedAppearances" not in pdf.Root.AcroForm
 
 
+@pytest.mark.parametrize("states", [False, True], ids=["stream", "states"])
 @pytest.mark.parametrize("trigger", ["/F", None], ids=["format", "plain"])
 def test_generated_appearance_of_empty_field_with_placeholder(
-    template_filled_stream, trigger
+    template_filled_stream, trigger, states
 ):
     content = b"/Tx BMC BT /Helv 9 Tf 2 4 Td (Enter amount) Tj ET EMC"
-    template = with_drawing(template_filled_stream, "test", content, "")
+    if states:
+        template = with_appearance_states(template_filled_stream, "test", content, "")
+    else:
+        template = with_drawing(template_filled_stream, "test", content, "")
     if trigger is not None:
         template = with_field_action(template, "test", trigger)
 
     # a format action can show a placeholder for an empty value, so the
-    # appearance that shows one is kept
+    # appearance that shows one is kept, whether it is the normal appearance
+    # or the stream of the appearance state
     output = PdfWrapper(template, generate_appearance_streams=True).read()
 
-    drawn = get_normal_appearance(output, "test")
+    with Pdf.open(BytesIO(output)) as pdf:
+        normal = get_field(pdf, "test").AP.N
+        drawn = (normal.On if states else normal).read_bytes()
     assert (drawn == content) is (trigger is not None)
 
 
@@ -559,15 +594,24 @@ def test_generated_appearance_of_untouched_field_shared_with_another(
         second.AP = Dictionary(N=first.AP.N)
         second.V = String("other")
 
-    content = b"/Tx BMC BT /Helv 9 Tf (test) Tj ET EMC"
-    template = with_drawing(template_filled_stream, "test", content, "test")
+    content = b"/Tx BMC BT /F1 9 Tf (test) Tj ET EMC"
+    template = with_drawing(
+        template_filled_stream, "test", content, "test", font_resources()
+    )
     template = edit_pdf(template, share)
+    template = with_default_appearance(template, "test_2", "/Helv 0 Tf 0 g")
 
-    # the field whose value the shared stream doesn't show gets its own copy
+    # the field whose value the shared stream doesn't show gets its own copy,
+    # and the font qpdf adds is only in the copy's resources
     output = PdfWrapper(template, generate_appearance_streams=True).read()
 
     assert get_normal_appearance(output, "test") == content
     assert b"(other) Tj" in get_normal_appearance(output, "test_2")
+    with Pdf.open(BytesIO(output)) as pdf:
+        shared = get_field(pdf, "test").AP.N.Resources.Font
+        copy = get_field(pdf, "test_2").AP.N.Resources.Font
+        assert sorted(str(key) for key in shared) == ["/F1"]
+        assert sorted(str(key) for key in copy) == ["/F1", "/Helv"]
 
 
 @pytest.mark.parametrize("filled", [True, False], ids=["filled", "untouched"])
@@ -586,9 +630,8 @@ def test_generated_appearance_with_other_marked_content(
         template_filled_stream, "test", content, "old value" if filled else "new"
     )
 
-    # the generator draws in the first marked content opened with BMC, so no
-    # part of the old value is left and the new one is in a variable text
-    # section
+    # no part of the old value is left, the new one is in the variable text
+    # section, and other marked content is kept
     output = PdfWrapper(template, generate_appearance_streams=True)
     if filled:
         output = output.fill({"test": "new"})
@@ -599,6 +642,136 @@ def test_generated_appearance_with_other_marked_content(
     assert b"(old)" not in drawn
     assert b"(value)" not in drawn
     assert drawn.rfind(b"/Tx BMC", 0, shown) > drawn.rfind(b"/Artifact", 0, shown)
+    assert drawn.startswith(content.split(b"/Tx BMC")[0])
+
+
+@pytest.mark.parametrize(
+    "owner",
+    [None, "state", "form"],
+    ids=["without-color-space", "color-space-of-state", "color-space-of-form"],
+)
+@pytest.mark.parametrize("filled", [True, False], ids=["filled", "untouched"])
+def test_generated_appearance_of_appearance_state(
+    template_filled_stream, owner, filled
+):
+    content = b"1 g 0 0 9 9 re f /Tx BMC BT /Helv 9 Tf (old) Tj ET EMC"
+    template = with_appearance_states(
+        template_filled_stream,
+        "test",
+        content,
+        "old" if filled else "shown",
+        color_resources if owner == "state" else None,
+    )
+    if owner is not None:
+        template = with_default_appearance(
+            template,
+            "test",
+            "/Helv 10 Tf /CS1 cs 1 0 0 sc",
+            color_resources if owner == "form" else None,
+        )
+
+    # qpdf draws the value in a copy of the stream of the appearance state, as
+    # viewers show it, which names the color space the default appearance
+    # names, whether the state or the form has it, and the other states and
+    # the stream the state shares are kept, whether the field is filled or
+    # its state shows other text
+    form = PdfWrapper(template, generate_appearance_streams=True)
+    if filled:
+        form.fill({"test": "shown"})
+    output = form.read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        appearance = get_field(pdf, "test").AP
+        states = appearance.N
+        assert isinstance(states, Dictionary)
+        assert sorted(str(key) for key in states) == ["/Off", "/On"]
+        assert states.Off.read_bytes() == b"0 0 9 9 re S"
+        drawn = states.On.read_bytes()
+        assert drawn.startswith(b"1 g 0 0 9 9 re f /Tx BMC\n")
+        assert b"(shown) Tj" in drawn
+        assert b"(old)" not in drawn
+        shared = appearance.D.On
+        assert shared.read_bytes() == content
+        if owner is not None:
+            assert states.On.Resources.ColorSpace["/CS1"] == Name.DeviceRGB
+        if owner == "state":
+            assert "/Font" not in shared.Resources
+
+
+@pytest.mark.parametrize(
+    ("content", "change"),
+    [
+        (b"/Tx BMC BT /Helv 9 Tf (shown) Tj ET EMC", None),
+        (b"(other) Tj", "undecodable"),
+        (b"/Tx BMC BT /Helv 9 Tf (other) Tj ET EMC", "format-action"),
+    ],
+    ids=["same-text", "undecodable", "format-action"],
+)
+def test_generated_appearance_keeps_appearance_state(
+    template_filled_stream, content, change
+):
+    def make_undecodable(pdf):
+        get_field(pdf, "test").AP.N.On.Filter = Name("/FooDecode")
+
+    template = with_appearance_states(template_filled_stream, "test", content, "shown")
+    if change == "undecodable":
+        template = edit_pdf(template, make_undecodable)
+    elif change == "format-action":
+        template = with_field_action(template, "test", "/F")
+
+    # the stream of the appearance state is read as a normal appearance is,
+    # so it is kept when it shows the field's text, or when the text it or
+    # the field shows can't be read
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(output)) as after:
+        kept = get_field(before, "test").AP.N.On
+        states = get_field(after, "test").AP.N
+        assert isinstance(states, Dictionary)
+        assert sorted(str(key) for key in states) == ["/Off", "/On"]
+        assert states.On.read_raw_bytes() == kept.read_raw_bytes()
+
+
+def test_generated_appearance_of_appearance_state_with_own_font(
+    template_filled_stream,
+):
+    template = with_appearance_states(
+        template_filled_stream,
+        "test",
+        b"1 g 0 0 9 9 re f /Tx BMC EMC",
+        "café",
+        font_resources(encoding=Name.WinAnsiEncoding),
+    )
+    template = with_default_appearance(template, "test", "/F1 0 Tf 0 g")
+
+    # qpdf draws in the font of the state's own resources, which /DR doesn't
+    # have, so the value is checked in that font's encoding, which has é
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        states = get_field(pdf, "test").AP.N
+        assert isinstance(states, Dictionary)
+        assert b"/F1 " in states.On.read_bytes()
+        assert "/F1" not in pdf.Root.AcroForm.DR.Font
+    assert PdfWrapper(output).data["test"] == "café"
+
+
+def test_generated_appearance_replaces_unusual_appearance_state(
+    template_filled_stream,
+):
+    template = with_appearance_states(
+        template_filled_stream, "test", b"BT /Helv 9 Tf (old) Tj ET", "new"
+    )
+
+    # the value of the state's stream can't be told apart, so qpdf draws a
+    # new appearance in place of the states, as filling removes them
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        drawing = get_field(pdf, "test").AP.N
+        assert isinstance(drawing, Stream)
+        assert b"(new) Tj" in drawing.read_bytes()
+        assert b"(old)" not in drawing.read_bytes()
 
 
 @pytest.mark.parametrize("appearance", ["states", "undecodable"])
@@ -625,3 +798,192 @@ def test_generated_appearance_replaces_unusual_appearance(
         widget = next(each for each in pdf.pages[0].Annots if each.get("/T") == "test")
         assert isinstance(widget.AP.N, Stream)
         assert b"(new) Tj" in widget.AP.N.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("content", "default_appearance", "kept"),
+    [
+        (
+            b"1 g 0 0 9 9 re f /Tx BMC EMC",
+            "/Helv 0 Tf",
+            b"1 g 0 0 9 9 re f /Tx BMC\nq\n0 g\n",
+        ),
+        (
+            b"1 g 0 0 9 9 re f /Tx BMC EMC",
+            "/Helv 0 Tf 0 0 1 rg",
+            b"1 g 0 0 9 9 re f /Tx BMC\n",
+        ),
+        (
+            b"1 G 0 0 9 9 re S /Tx BMC EMC",
+            "/Helv 0 Tf",
+            b"1 G 0 0 9 9 re S /Tx BMC\n",
+        ),
+        (
+            b"/Artifact BMC 1 g 0 0 9 9 re f EMC /Tx BMC EMC",
+            "/Helv 0 Tf",
+            b"/Artifact BMC 1 g 0 0 9 9 re f EMC /Tx BMC\nq\n0 g\n",
+        ),
+        (b"/Tx BMC EMC 1 g 0 0 9 9 re f", "/Helv 0 Tf", b"/Tx BMC\n"),
+        (
+            b"1 g 0 0 9 9 re f",
+            "/Helv 0 Tf",
+            b"1 g 0 0 9 9 re f\n/Tx BMC\nq\n0 g\n",
+        ),
+        (
+            b"BT 3 Tr ET /Tx BMC EMC",
+            "/Helv 0 Tf 0 g",
+            b"BT 3 Tr ET /Tx BMC\nq\n0 Tc\n0 Tw\n100 Tz\n0 Ts\n0 Tr\n",
+        ),
+        (
+            b"2 Tc 1 Tw 50 Tz 3 Ts /Tx BMC EMC",
+            "/Helv 0 Tf 0 g",
+            b"2 Tc 1 Tw 50 Tz 3 Ts /Tx BMC\nq\n0 Tc\n0 Tw\n100 Tz\n0 Ts\n0 Tr\n",
+        ),
+        (
+            b"1 g BT 3 Tr ET /Tx BMC EMC",
+            "/Helv 0 Tf",
+            b"1 g BT 3 Tr ET /Tx BMC\nq\n0 Tc\n0 Tw\n100 Tz\n0 Ts\n0 Tr\n0 g\n",
+        ),
+        (
+            b"BT (1 g 3 Tr) Tj ET /Tx BMC EMC",
+            "/Helv 0 Tf",
+            b"BT (1 g 3 Tr) Tj ET /Tx BMC\n",
+        ),
+    ],
+    ids=[
+        "fill-color",
+        "own-color",
+        "stroke-color",
+        "in-other-marked-content",
+        "after-section",
+        "without-section",
+        "rendering-mode",
+        "spacing-scaling-and-rise",
+        "fill-color-and-rendering-mode",
+        "operators-in-string",
+    ],
+)
+@pytest.mark.parametrize("filled", [True, False], ids=["filled", "untouched"])
+def test_generated_appearance_resets_kept_state(
+    template_filled_stream, content, default_appearance, kept, filled
+):
+    value = "old" if filled else "Example"
+    template = with_drawing(template_filled_stream, "test", content, value)
+    template = with_default_appearance(template, "test", default_appearance)
+
+    # the fill color and text state that the kept drawing sets before the
+    # section, which neither q nor BT resets, are set back around what qpdf
+    # draws, unless the default appearance sets the fill color itself
+    output = PdfWrapper(template, generate_appearance_streams=True)
+    if filled:
+        output.fill({"test": "Example"})
+    drawn = get_normal_appearance(output.read(), "test")
+    assert drawn is not None
+
+    assert drawn.startswith(kept + b"q\nBT\n")
+    wrapped = not kept.endswith(b"/Tx BMC\n")
+    section = drawn[: drawn.index(b"EMC", len(kept)) + len(b"EMC")]
+    assert section.endswith(b"ET\nQ\nQ\nEMC" if wrapped else b"ET\nQ\nEMC")
+    assert b"(Example) Tj" in drawn
+
+
+@pytest.mark.parametrize(
+    ("default_appearance", "category", "name"),
+    [
+        ("/Helv 0 Tf /CS1 cs 1 0 0 sc", "/ColorSpace", "/CS1"),
+        ("/Helv 0 Tf /CS1 CS 1 0 0 SC", "/ColorSpace", "/CS1"),
+        ("/Helv 0 Tf /Pattern cs /P#31 scn", "/Pattern", "/P1"),
+    ],
+    ids=["fill-color-space", "stroke-color-space", "pattern"],
+)
+@pytest.mark.parametrize("owner", ["form", "appearance", "form-without-appearance"])
+def test_generated_appearance_color_resources(
+    template_filled_stream, default_appearance, category, name, owner
+):
+    def remove_appearance(pdf):
+        del get_field(pdf, "test").AP
+
+    template = template_filled_stream
+    if owner == "appearance":
+        template = with_drawing(
+            template, "test", b"/Tx BMC EMC", "old", color_resources
+        )
+    elif owner == "form-without-appearance":
+        template = edit_pdf(template, remove_appearance)
+    template = with_default_appearance(
+        template,
+        "test",
+        default_appearance,
+        color_resources if owner != "appearance" else None,
+    )
+
+    # the color space or pattern the default appearance names is found as
+    # the font is, and what qpdf draws names it, with the font, since a
+    # viewer such as Poppler then looks for the font only there
+    output = PdfWrapper(template, generate_appearance_streams=True)
+    output = output.fill({"test": "colored"}).read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        drawing = get_field(pdf, "test").AP.N
+        resources = drawing.Resources
+        assert b"(colored) Tj" in drawing.read_bytes()
+        assert list(resources[category].keys()) == [name]
+        assert "/Helv" in resources.Font
+        if category == "/ColorSpace":
+            assert resources[category][name] == Name.DeviceRGB
+        else:
+            assert resources[category][name].PatternType == 2
+
+
+@pytest.mark.parametrize(
+    ("resources", "fonts"),
+    [(None, ["/Helv"]), (font_resources(), ["/F1", "/Helv"])],
+    ids=["without-resources", "with-resources"],
+)
+def test_generated_appearance_names_font_from_form(
+    template_filled_stream, resources, fonts
+):
+    content = b"0 0 1 rg 0 0 9 9 re f /Tx BMC EMC"
+    template = with_drawing(template_filled_stream, "test", content, "old", resources)
+    template = with_default_appearance(template, "test", "/Helv 0 Tf 1 1 0 rg")
+
+    # qpdf names the font it finds in /DR only in a resources dictionary, so
+    # the drawing has one, and a viewer such as Poppler finds the font
+    output = PdfWrapper(template, generate_appearance_streams=True)
+    output = output.fill({"test": "Example"}).read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        drawing = get_field(pdf, "test").AP.N
+        assert drawing.read_bytes().startswith(content.split(b"/Tx")[0])
+        assert sorted(str(key) for key in drawing.Resources.Font) == fonts
+
+
+@pytest.mark.parametrize(
+    "default_appearance",
+    [
+        "/Helv 0 Tf /CS9 cs 1 0 0 sc",
+        "/Helv 0 Tf /Pattern cs /P9 scn",
+        b"/Helv 0 Tf /C#BA cs 1 sc",
+    ],
+    ids=["color-space-not-found", "pattern-not-found", "name-not-utf-8"],
+)
+@pytest.mark.parametrize("appearance", [True, False], ids=["drawn", "without"])
+def test_generated_appearance_left_to_viewers_without_color_resource(
+    template_filled_stream, default_appearance, appearance
+):
+    def remove_appearance(pdf):
+        del get_field(pdf, "test").AP
+
+    template = template_filled_stream
+    if not appearance:
+        template = edit_pdf(template, remove_appearance)
+    template = with_default_appearance(template, "test", default_appearance)
+
+    # without the color space or pattern the text is drawn in, PDF viewers
+    # draw the field from its value instead
+    output = PdfWrapper(template, generate_appearance_streams=True)
+    output = output.fill({"test": "colored", "test_2": "other"}).read()
+
+    assert "/AP" not in find_widget(output, "test")
+    assert PdfWrapper(output).data["test"] == "colored"
+    assert b"(other) Tj" in get_normal_appearance(output, "test_2")

@@ -71,6 +71,7 @@ from .patterns import (
     decode_text_stream,
     get_field_rect,
     get_selected_option,
+    get_shown_appearance,
     get_text_field_style,
     get_widget_field,
     get_widget_type,
@@ -220,8 +221,9 @@ def _get_shown_text(widget: DictionaryObject, _type: type) -> Optional[str]:
     This is a text field's value (`/V`), or a dropdown's selected option's
     displayed text, as `get_selected_option` reads it, or its value when no
     option matches. A field without a value shows no text, unless it has a
-    format action and a normal appearance stream, which can show the
-    placeholder that the action gives an empty value.
+    format action and shows an appearance stream, as `get_shown_appearance`
+    gets it, which can show the placeholder that the action gives an empty
+    value.
 
     Args:
         widget (DictionaryObject): The widget annotation.
@@ -230,8 +232,8 @@ def _get_shown_text(widget: DictionaryObject, _type: type) -> Optional[str]:
     Returns:
         Optional[str]: The text, or None when it isn't known: for a field with
             a format or keystroke action, as `has_format_action` describes,
-            except an empty one without a normal appearance stream, and a
-            value that isn't text, such as a stream that can't be decoded.
+            except an empty one that shows no appearance stream, and a value
+            that isn't text, such as a stream that can't be decoded.
     """
     value = _resolve_entry(widget, V, None)
     if _type is Text and isinstance(value, StreamObject):
@@ -240,10 +242,8 @@ def _get_shown_text(widget: DictionaryObject, _type: type) -> Optional[str]:
             return None
     option = get_selected_option(widget) if _type is Dropdown else None
     if option is None and value in (None, ""):
-        appearance = get_dictionary(widget, AP)
-        normal = get_entry(appearance, N) if appearance is not None else None
         # a format action can show a placeholder, which a stream keeps
-        if isinstance(normal, StreamObject) and has_format_action(widget):
+        if get_shown_appearance(widget) is not None and has_format_action(widget):
             return None
         return ""
     if has_format_action(widget):
@@ -371,8 +371,9 @@ def _get_generator_encoding(
     Gets the Python codec of the encoding qpdf drew a widget's value in.
 
     The font is the one the default appearance (`/DA`) names, looked up in
-    the generated appearance's resources and then in the AcroForm's default
-    resources (`/DR`), as qpdf looks it up.
+    the resources of the stream qpdf drew in, as `get_shown_appearance` gets
+    it, and then in the AcroForm's default resources (`/DR`), as qpdf looks
+    it up.
 
     Args:
         widget (DictionaryObject): The widget annotation, with the appearance
@@ -384,8 +385,7 @@ def _get_generator_encoding(
             `/MacRomanEncoding`, and `ascii` otherwise.
     """
     font_name = get_text_field_style(widget, acroform).font
-    appearance = get_dictionary(widget, AP)
-    stream = get_dictionary(appearance, N) if appearance is not None else None
+    stream = get_shown_appearance(widget)
     for owner, key in ((stream, Resources), (acroform, DR)):
         resources = get_dictionary(owner, key) if owner is not None else None
         fonts = get_dictionary(resources, Font) if resources is not None else None

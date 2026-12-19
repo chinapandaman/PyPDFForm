@@ -14,6 +14,7 @@ from PyPDFForm.lib.default_appearance import (
     read_default_appearance,
     read_drawing_style,
     read_font_names,
+    read_text_colors,
     rename_fonts,
 )
 from tests.support.builders import (
@@ -399,6 +400,30 @@ def test_read_drawing_style(default_appearance, expected):
     style = read_drawing_style(default_appearance)
 
     assert (style if style is None else tuple(style)) == expected
+
+
+@pytest.mark.parametrize(
+    ("default_appearance", "expected"),
+    [
+        ("/Helv 0 Tf 0 g", (["0 g"], [])),
+        (b"/F#31 9 Tf 2 Tc .5 0 0 rg", ([".5 0 0 rg"], [])),
+        (
+            "/F1 12 Tf q /CS0 cs 1 sc Q",
+            (["/CS0 cs", "1 sc"], [("/ColorSpace", "/CS0")]),
+        ),
+        ("/Pattern cs /P1 scn", (["/Pattern cs", "/P1 scn"], [("/Pattern", "/P1")])),
+        ("/F1 12 Tf", ([], [])),
+        ("/F1 12 Tf {0} 0 g", None),
+        ("/F1 12 Tf 0 g 0", None),
+        (None, None),
+    ],
+)
+def test_read_text_colors(default_appearance, expected):
+    # the colors are read whatever else the default appearance sets, for
+    # qpdf, which writes it as it is
+    colors = read_text_colors(default_appearance)
+
+    assert (colors if colors is None else tuple(colors)) == expected
 
 
 @pytest.mark.parametrize(

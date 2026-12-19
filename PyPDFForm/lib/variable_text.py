@@ -19,15 +19,13 @@ from fontTools.agl import UV2AGL
 from pikepdf import Array, Dictionary
 
 from .constants import BS, MK, BaseFont, FontDescriptor, Subtype
-from .default_appearance import DrawingStyle
+from .default_appearance import DrawingStyle, sets_fill_color_space
 from .reportlab_fonts import get_standard_metrics
 
 _MAX_AUTO_SIZE = Decimal(12)
 _MIN_AUTO_SIZE = Decimal(4)
 _SIZE_STEP = Decimal("0.5")
 _LINE_BREAKS = re.compile(r"\r\n|\r|\n")
-# the color operators that set the fill color space, as well as the color
-_FILL_SPACE_OPERATORS = frozenset({"g", "rg", "k", "cs"})
 # character and word spacing, horizontal scaling, text rise and rendering
 # mode, at their initial values
 _TEXT_STATE_RESETS = (b"0 Tc", b"0 Tw", b"100 Tz", b"0 Ts", b"0 Tr")
@@ -160,6 +158,37 @@ def get_border_width(annot: Dictionary) -> Decimal:
     return Decimal(0)
 
 
+def get_state_resets(
+    colors: list[str], reset_text_state: bool, reset_fill_color: bool
+) -> list[bytes]:
+    """
+    Writes the operations that set back what a kept border and background set.
+
+    An appearance's border and background can leave a fill color and text
+    state set before its variable text section, and neither `q` nor `BT`
+    resets them.
+
+    Args:
+        colors (list[str]): The color operations the text is drawn with, as
+            `TextColors` gives them.
+        reset_text_state (bool): Whether to set character and word spacing,
+            horizontal scaling, text rise and the text rendering mode back to
+            their initial values, for an appearance whose border and
+            background set them, as `sets_text_state` tells.
+        reset_fill_color (bool): Whether to draw the text in black unless its
+            own color operations set the fill color space, as
+            `sets_fill_color_space` describes, for an appearance whose border
+            and background can set another fill color.
+
+    Returns:
+        list[bytes]: The operations, each without a line break.
+    """
+    resets: list[bytes] = list(_TEXT_STATE_RESETS) if reset_text_state else []
+    if reset_fill_color and not sets_fill_color_space(colors):
+        resets.append(b"0 g")
+    return resets
+
+
 def draw_multiline_text(
     text: str,
     style: DrawingStyle,
@@ -176,9 +205,9 @@ def draw_multiline_text(
     Each line break in the text starts a new line, and a line that is wider
     than the clipped area, one more point in from each side, wraps at a
     space, or between characters in a word that is wider than that. The
-    text is black unless the default appearance sets the fill color space,
-    since the appearance's border and background can leave another fill
-    color set.
+    text state that the appearance's border and background can leave set is
+    set back, as `get_state_resets` describes, and the text is black unless
+    the default appearance sets the fill color space.
 
     Args:
         text (str): The text.
@@ -190,10 +219,8 @@ def draw_multiline_text(
         border (Decimal): The width of the field's border.
         quadding (int): The field's quadding: 1 to center the text, 2 to
             align it right, and any other value to align it left.
-        reset_text_state (bool): Whether to set character and word spacing,
-            horizontal scaling, text rise and the text rendering mode back to
-            their initial values, for an appearance whose border and
-            background set them.
+        reset_text_state (bool): Whether to reset the text state, as
+            `get_state_resets` describes.
 
     Returns:
         Optional[bytes]: The operations, each on a line of its own, or None
@@ -216,17 +243,14 @@ def draw_multiline_text(
 
     if size == 0:
         size = _fit(font, paragraphs, width, height)
-    colors = [each.encode("latin-1") for each in style.colors]
-    if not any(each.split()[-1] in _FILL_SPACE_OPERATORS for each in style.colors):
-        colors.insert(0, b"0 g")
     operations = [
         b"q",
         _join(left + inset, bottom + inset, right - left - 2 * inset, height, b"re"),
         b"W",
         b"n",
         b"BT",
-        *(_TEXT_STATE_RESETS if reset_text_state else ()),
-        *colors,
+        *get_state_resets(style.colors, reset_text_state, True),
+        *(each.encode("latin-1") for each in style.colors),
         style.font_operand.encode("latin-1") + b" " + _join(size, b"Tf"),
     ]
     baseline = top - inset - font.ascent * size / 1000

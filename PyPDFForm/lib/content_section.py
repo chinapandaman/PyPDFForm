@@ -20,6 +20,7 @@ _OPEN_STRING = b"("
 # operators that set character or word spacing, horizontal scaling, text rise
 # or the text rendering mode, which `"` sets with word and character spacing
 _TEXT_STATE_OPERATORS = {b"Tc", b"Tw", b"Tz", b"Ts", b"Tr", b'"'}
+_FILL_COLOR_OPERATORS = {b"g", b"rg", b"k", b"cs", b"sc", b"scn"}
 
 
 def _tokens(data: bytes) -> Iterator[tuple[bytes, int, int]]:
@@ -122,26 +123,26 @@ def _inline_image_end(data: bytes, index: int) -> Iterator[tuple[bytes, int, int
     return len(data)
 
 
-def _find_variable_texts(data: bytes) -> Optional[list[tuple[int, int]]]:
+def _find_variable_texts(data: bytes) -> list[tuple[int, int]]:
     """
     Finds the content of each of a drawing's variable text sections.
+
+    Other marked content, such as `/Artifact BMC … EMC`, isn't a section,
+    and neither is marked content in a section.
 
     Args:
         data (bytes): The content stream.
 
     Returns:
-        Optional[list[tuple[int, int]]]: The offset after each `/Tx BMC` and
-            the offset of its matching `EMC`, or the end of the data when it
-            has none, empty when the drawing has no section. None when other
-            marked content opened with `BMC` comes before the first section.
+        list[tuple[int, int]]: The offset after each `/Tx BMC` and the offset
+            of its matching `EMC`, or the end of the data when it has none,
+            empty when the drawing has no section.
     """
     sections, previous, start, depth = [], b"", None, 0
     for token, begin, end in _tokens(data):
         if start is None:
             if token == b"BMC" and previous == b"/Tx":
                 start, depth = end, 1
-            elif token == b"BMC" and not sections:
-                return None
         elif token in (b"BMC", b"BDC"):
             depth += 1
         elif token == b"EMC":
@@ -170,14 +171,65 @@ def sets_text_state(data: bytes) -> bool:
             spacing, horizontal scaling, text rise or the text rendering
             mode.
     """
+    return _sets_before_section(data, _TEXT_STATE_OPERATORS)
+
+
+def sets_fill_color(data: bytes) -> bool:
+    """
+    Tells whether a drawing can change the fill color its value is drawn in.
+
+    Like the text state, as `sets_text_state` describes, the value is drawn
+    in the fill color the operations before its section leave.
+
+    Args:
+        data (bytes): The content stream.
+
+    Returns:
+        bool: True when an operation before the first variable text section,
+            or anywhere in a drawing without one, sets the fill color or the
+            fill color space.
+    """
+    return _sets_before_section(data, _FILL_COLOR_OPERATORS)
+
+
+def _sets_before_section(data: bytes, operators: set[bytes]) -> bool:
+    """
+    Tells whether one of some operators comes before a drawing's first section.
+
+    Args:
+        data (bytes): The content stream.
+        operators (set[bytes]): The operators.
+
+    Returns:
+        bool: True when one of them comes before the first variable text
+            section, or anywhere in a drawing without one.
+    """
     previous = b""
     for token, _, _ in _tokens(data):
         if token == b"BMC" and previous == b"/Tx":
             return False
-        if token in _TEXT_STATE_OPERATORS:
+        if token in operators:
             return True
         previous = token
     return False
+
+
+def read_variable_text(data: bytes) -> Optional[bytes]:
+    """
+    Reads the operations in a drawing's first variable text section.
+
+    Args:
+        data (bytes): The content stream.
+
+    Returns:
+        Optional[bytes]: The operations, without the whitespace before them,
+            or None when the drawing has no section.
+    """
+    sections = _find_variable_texts(data)
+    if not sections:
+        return None
+    start, end = sections[0]
+    return data[start:end].lstrip(_WHITESPACE)
 
 
 def empty_variable_text(data: bytes) -> Optional[bytes]:
@@ -185,9 +237,7 @@ def empty_variable_text(data: bytes) -> Optional[bytes]:
     Empties the variable text sections of a drawing, keeping the rest.
 
     A drawing without a section gets an empty one after it if it draws only
-    paths, as a border or background does. The appearance generator draws
-    the value in place of the first marked content opened with `BMC`, up to
-    the first `EMC`, so it must be the first section.
+    paths, as a border or background does.
 
     Args:
         data (bytes): The content stream.
@@ -215,13 +265,10 @@ def replace_variable_text(data: bytes, content: bytes) -> Optional[bytes]:
     Returns:
         Optional[bytes]: The drawing with the content, or None when it has no
             section and can draw a value, since the value can't be told apart
-            from the decoration, when other marked content opened with `BMC`
-            comes before the first section, or when it ends in a string
-            without an end, which would take in the section.
+            from the decoration, or when it ends in a string without an end,
+            which would take in the section.
     """
     sections = _find_variable_texts(data)
-    if sections is None:
-        return None
     if not sections:
         unsafe = _VALUE_OPERATORS | {_OPEN_STRING}
         if any(token in unsafe for token, _, _ in _tokens(data)):
