@@ -787,10 +787,14 @@ Only E6-01 and E6-02 are under investigation. The [appearance generation plan](2
 - **Pending.** #2289's check 4: someone other than the author repeats the multiline case and edits the field in a MuPDF window. The maintainer will run it before the next release. E6-02 stays unchecked until it passes.
 - **Remaining limitations.**
   - **Comb fields** are still left to viewers.
-  - **Fallback:** a multiline field also goes to qpdf, and since qpdf can't draw it, to the viewer, in two cases:
-    - its font is unsupported: one that isn't a Type 1 or TrueType font, such as a composite font, or one missing its widths, ascent or descent, with no standard 14 metrics to use instead;
-    - the text has characters the font can't encode, such as Korean.
-  - **Fonts covered:** besides WinAnsi and MacRoman, the drawing reads the built-in standard encoding of a standard 14 Type 1 font, and codes that `/Differences` remaps. For another font's built-in encoding, only printable ASCII is known.
+  - **Fallback:** when PyPDFForm's drawing declines a multiline field, the field goes to qpdf, and since qpdf can't draw it, to the viewer. Reasons include:
+    - an unsupported font: one that isn't a Type 1 or TrueType font, such as a composite font, or one missing its widths, ascent or descent, with no standard 14 metrics to use instead;
+    - characters the font can't encode, such as Korean;
+    - a rotated field (`/MK /R`), character spacing set in `/DA`, or a box with no room for text.
+  - **Fonts covered:** besides WinAnsi and MacRoman, the drawing reads codes that `/Differences` remaps. A font whose encoding names neither uses its built-in encoding:
+    - a symbolic font, such as Symbol, ZapfDingbats or one its descriptor flags as symbolic, has no known codes there, so even ASCII text falls back;
+    - another standard 14 Type 1 font uses the standard encoding;
+    - for any other font, only printable ASCII is known.
   - **Size:** auto-sized multiline text is at most 12 pt, where Poppler's own redraw is larger.
 
 ### E6-03 — Design a major-version public API around explicit documents and operations
