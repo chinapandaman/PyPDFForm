@@ -33,7 +33,9 @@ from tests.support.checks import find_widget, get_normal_appearance
         ({"alignment": 2}, "right", False),
         ({"comb": True, "max_length": 6}, "ABCDEF", False),
         ({"font": "registered"}, "registered font", True),
-        ({"font": "registered"}, "Ωmega", False),
+        ({"font": "registered"}, "Ωmega", True),
+        ({"font": "registered"}, "ไทย", False),
+        ({"font": "registered"}, "Ω\nline", False),
     ],
     ids=[
         "ascii",
@@ -46,6 +48,8 @@ from tests.support.checks import find_widget, get_normal_appearance
         "comb",
         "registered-font",
         "outside-font-encoding",
+        "missing-glyphs",
+        "single-line-break",
     ],
 )
 def test_generated_text_appearance_fallback(
