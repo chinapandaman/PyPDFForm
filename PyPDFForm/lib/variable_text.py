@@ -26,6 +26,8 @@ _MAX_AUTO_SIZE = Decimal(12)
 _MIN_AUTO_SIZE = Decimal(4)
 _SIZE_STEP = Decimal("0.5")
 _LINE_BREAKS = re.compile(r"\r\n|\r|\n")
+# the color operators that set the fill color space, as well as the color
+_FILL_SPACE_OPERATORS = frozenset({"g", "rg", "k", "cs"})
 _SIMPLE_FONTS = {"/Type1", "/MMType1", "/TrueType"}
 # the space between a border and the clipped area, and between that and the text
 _PADDING = Decimal(1)
@@ -169,7 +171,10 @@ def draw_multiline_text(
     The text is clipped to the box, inside the border and one more point.
     Each line break in the text starts a new line, and a line that is wider
     than the clipped area, one more point in from each side, wraps at a
-    space, or between characters in a word that is wider than that.
+    space, or between characters in a word that is wider than that. The
+    text is black unless the default appearance sets the fill color space,
+    since the appearance's border and background can leave another fill
+    color set.
 
     Args:
         text (str): The text.
@@ -203,13 +208,16 @@ def draw_multiline_text(
 
     if size == 0:
         size = _fit(font, paragraphs, width, height)
+    colors = [each.encode("latin-1") for each in style.colors]
+    if not any(each.split()[-1] in _FILL_SPACE_OPERATORS for each in style.colors):
+        colors.insert(0, b"0 g")
     operations = [
         b"q",
         _join(left + inset, bottom + inset, right - left - 2 * inset, height, b"re"),
         b"W",
         b"n",
         b"BT",
-        *(each.encode("latin-1") for each in style.colors),
+        *colors,
         style.font_operand.encode("latin-1") + b" " + _join(size, b"Tf"),
     ]
     baseline = top - inset - font.ascent * size / 1000
@@ -243,13 +251,16 @@ def _fit(
 
     Returns:
         Decimal: The largest size, up to 12 points, at which the wrapped lines
-            fit in the height, in steps of half a point, or 4 points when
-            they fit at no larger size.
+            fit in the height, and each of them in the width, in steps of half
+            a point, or 4 points when they fit at no larger size. A line is
+            wider than the width only when it is a character that is.
     """
     size = _MAX_AUTO_SIZE
     while size > _MIN_AUTO_SIZE:
         lines = _wrap(font, paragraphs, size, width)
-        if len(lines) * _line_height(font, size) <= height:
+        if len(lines) * _line_height(font, size) <= height and all(
+            _measure(font, line, size) <= width for line in lines
+        ):
             break
         size -= _SIZE_STEP
     return size
@@ -271,26 +282,58 @@ def _wrap(
         list[str]: The lines. A line wraps at the last space before it gets
             wider than the width, which is left out, and a word wider than
             the width is broken after its last character that fits, or its
-            first.
+            first, as `_break_word` describes.
     """
     lines = []
     for paragraph in paragraphs:
         line: Optional[str] = None
+        units = Decimal(0)
         for word in paragraph.split(" "):
-            joined = word if line is None else f"{line} {word}"
-            if line is None or _measure(font, joined, size) <= width:
-                line = joined
-            else:
+            word_units = _units(font, word)
+            if line is not None:
+                joined = units + font.widths[" "] + word_units
+                if joined * size / 1000 <= width:
+                    line, units = f"{line} {word}", joined
+                    continue
                 lines.append(line)
-                line = word
-            while len(line) > 1 and _measure(font, line, size) > width:
-                cut = len(line) - 1
-                while cut > 1 and _measure(font, line[:cut], size) > width:
-                    cut -= 1
-                lines.append(line[:cut])
-                line = line[cut:]
+            line, units = word, word_units
+            if units * size / 1000 > width:
+                pieces, line, units = _break_word(font, word, size, width)
+                lines += pieces
         lines.append(line)
     return lines
+
+
+def _break_word(
+    font: TextFont, word: str, size: Decimal, width: Decimal
+) -> tuple[list[str], str, Decimal]:
+    """
+    Breaks a word that is wider than a width into lines that fit in it.
+
+    The widths of its characters are added up from the start of each line,
+    and a line ends before the character that would make it wider than the
+    width, so a word takes time in proportion to its length.
+
+    Args:
+        font (TextFont): The font's codes and metrics.
+        word (str): The word.
+        size (Decimal): The font size.
+        width (Decimal): The width.
+
+    Returns:
+        tuple[list[str], str, Decimal]: The lines before the last, the last
+            line, and its width in thousandths of the font size. Each line
+            has at least one character, even when that is wider than the
+            width.
+    """
+    pieces, start, units = [], 0, Decimal(0)
+    for index, character in enumerate(word):
+        glyph = font.widths[character]
+        if index > start and (units + glyph) * size / 1000 > width:
+            pieces.append(word[start:index])
+            start, units = index, Decimal(0)
+        units += glyph
+    return pieces, word[start:], units
 
 
 def _measure(font: TextFont, text: str, size: Decimal) -> Decimal:
@@ -305,7 +348,21 @@ def _measure(font: TextFont, text: str, size: Decimal) -> Decimal:
     Returns:
         Decimal: The width.
     """
-    return sum((font.widths[each] for each in text), Decimal(0)) * size / 1000
+    return _units(font, text) * size / 1000
+
+
+def _units(font: TextFont, text: str) -> Decimal:
+    """
+    Adds up the widths of the characters of text.
+
+    Args:
+        font (TextFont): The font's codes and metrics.
+        text (str): The text, whose characters the font has codes for.
+
+    Returns:
+        Decimal: The width, in thousandths of the font size.
+    """
+    return sum((font.widths[each] for each in text), Decimal(0))
 
 
 def _line_height(font: TextFont, size: Decimal) -> Decimal:

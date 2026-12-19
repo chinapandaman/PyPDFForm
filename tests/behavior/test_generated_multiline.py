@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import re
+from dataclasses import replace
 from decimal import Decimal
 from io import BytesIO
 
@@ -8,6 +9,7 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, String
 
 from PyPDFForm import PdfWrapper
+from PyPDFForm.lib import pikepdf_adapter
 from PyPDFForm.lib.content_section import replace_variable_text
 from tests.support.builders import (
     edit_pdf,
@@ -105,6 +107,20 @@ def test_generated_multiline_text_size(
     assert b"/Arial " + size + b" Tf" in drawn
     assert drawn.count(b" Tj") == value.count("\n") + 1
     assert b" re\nW\nn\n" in drawn
+
+
+def test_generated_multiline_text_size_fits_width(template_stream):
+    template = with_multiline_text(
+        template_stream, "test", "/Helv 0 Tf 0 g", Rect=Array([0, 0, 10, 40])
+    )
+
+    # a glyph wider than the field at 12 points is drawn at the largest size
+    # it fits at, here 6 points in the 6 points inside the padding
+    output = PdfWrapper(template, generate_appearance_streams=True)
+    drawn = get_normal_appearance(output.fill({"test": "W"}).read(), "test")
+    assert drawn is not None
+
+    assert b"/Helv 6 Tf" in drawn
 
 
 def test_generated_multiline_text_alignment(template_stream):
@@ -292,6 +308,37 @@ def test_generated_multiline_text_wraps(template_stream, value, lines):
         assert not each.startswith(b" ") or value.startswith(" ")
 
 
+def test_generated_multiline_text_wraps_in_linear_time(monkeypatch, template_stream):
+    lookups = []
+    read_text_font = pikepdf_adapter.read_text_font
+
+    class CountedWidths(dict):
+        def __getitem__(self, key):
+            lookups.append(key)
+            return super().__getitem__(key)
+
+    def read_counted(font, characters):
+        text_font = read_text_font(font, characters)
+        assert text_font is not None
+        return replace(text_font, widths=CountedWidths(text_font.widths))
+
+    monkeypatch.setattr(pikepdf_adapter, "read_text_font", read_counted)
+    template = with_multiline_text(template_stream, "test")
+
+    # a word twice as long takes about twice as many width lookups to break
+    # into lines, rather than eight times as many
+    counts = []
+    for length in (200, 400):
+        lookups.clear()
+        output = PdfWrapper(template, generate_appearance_streams=True)
+        output.fill({"test": "W" * length}).read()
+        counts.append(len(lookups))
+
+    small, large = counts
+    assert small
+    assert large <= 2.5 * small
+
+
 def test_generated_multiline_text_refill(template_stream):
     template = with_multiline_text(template_stream, "test")
     first = PdfWrapper(template, generate_appearance_streams=True)
@@ -398,6 +445,33 @@ def test_generated_multiline_text_keeps_decoration(template_stream):
     assert b"(two) Tj" in drawn
     with Pdf.open(BytesIO(output)) as pdf:
         assert list(get_field(pdf, "decorated").AP.N.BBox) == box
+
+
+@pytest.mark.parametrize(
+    ("default_appearance", "colors"),
+    [
+        ("/Helv 0 Tf", b"0 g\n"),
+        ("/Helv 0 Tf .5 sc", b"0 g\n.5 sc\n"),
+        ("/Helv 0 Tf 0 0 1 rg", b"0 0 1 rg\n"),
+        ("/Helv 0 Tf /DeviceRGB cs 0 0 1 sc", b"/DeviceRGB cs\n0 0 1 sc\n"),
+    ],
+    ids=["font-only", "color-only", "color", "color-space"],
+)
+def test_generated_multiline_text_default_color(
+    template_stream, default_appearance, colors
+):
+    content = b"1 g 0 0 120 30 re f /Tx BMC 0 g EMC"
+    template = with_drawing(template_stream, "test", content, "old")
+    template = with_multiline_text(template, "test", default_appearance)
+
+    # the white background is kept, and the text is black unless the
+    # default appearance sets the fill color itself
+    output = PdfWrapper(template, generate_appearance_streams=True)
+    drawn = get_normal_appearance(output.fill({"test": "Example"}).read(), "test")
+    assert drawn is not None
+
+    assert drawn.startswith(b"1 g 0 0 120 30 re f ")
+    assert b"BT\n" + colors + b"/Helv " in drawn
 
 
 @pytest.mark.parametrize(
