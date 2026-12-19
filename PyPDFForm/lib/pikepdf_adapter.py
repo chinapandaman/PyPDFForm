@@ -172,14 +172,14 @@ def _empty_drawn_value(pdf: Pdf, annot: Dictionary) -> None:
     """
     Empties the value a widget's appearance draws, before qpdf draws it again.
 
-    qpdf draws the value in place of the appearance's variable text section
-    up to its first `EMC`, even one that ends marked content nested in it,
-    and after an appearance without the section, even in a comment that
-    ends it. So the widget gets a copy of its appearance that
+    qpdf draws the value in place of the appearance's first marked content
+    opened with `BMC`, up to its first `EMC`, even one that ends marked
+    content nested in it, and after an appearance without one, even in a
+    comment that ends it. So the widget gets a copy of its appearance that
     `empty_variable_text` emptied, when that changes it, keeping the
     stream's dictionary and the appearance other widgets share. An
-    appearance without the section that can draw a value is removed, as
-    `clear_variable_text` removes it.
+    appearance it can't empty is removed, as `clear_variable_text` removes
+    it.
 
     Args:
         pdf (Pdf): The PDF, for the copy.
@@ -287,12 +287,12 @@ def _get_normal_appearance(annot: Dictionary) -> Optional[Stream]:
 
 def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
     """
-    Reads the text an appearance shows in its variable text section.
+    Reads the text an appearance shows in its variable text sections.
 
-    The section is marked `/Tx BMC ... EMC`. An appearance without one is
-    read whole. The font is followed from the start of the stream, since
-    a font set before the section is still in use in it, and `Q` restores
-    the font `q` saved.
+    A section is marked `/Tx BMC ... EMC`, and the text of each is read. An
+    appearance without one is read whole. The font is followed from the
+    start of the stream, since a font set before a section is still in use
+    in it, and `Q` restores the font `q` saved.
 
     Args:
         normal (Stream): The normal appearance.
@@ -311,7 +311,7 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
     except (PikepdfError, ValueError):
         return None
 
-    start, end = _find_section(operations)
+    inside = _find_variable_texts(operations)
     parts: list[str] = []
     characters: Optional[list[str]] = None
     saved: list[Optional[list[str]]] = []
@@ -330,7 +330,7 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
             )
         elif operator == "gs" and operands and _sets_font(normal, operands[0]):
             characters = None
-        elif not start < index < end:
+        elif not inside[index]:
             continue
         elif operator in _UNCLEAR_OPERATORS:
             return None
@@ -365,30 +365,29 @@ def _decode(characters: list[str], strings: Array) -> Optional[str]:
     return None if "" in shown else "".join(shown)
 
 
-def _find_section(operations: list) -> tuple[int, int]:
+def _find_variable_texts(operations: list) -> list[bool]:
     """
-    Finds the variable text section of a parsed appearance.
+    Finds the operations in the variable text sections of a parsed appearance.
 
     Args:
         operations (list): The appearance's content stream operations.
 
     Returns:
-        tuple[int, int]: The indexes of the section's `/Tx BMC` and of its
-            `EMC`, or the number of operations when it has no end. An
-            appearance without the section gives -1 and the number of
-            operations, so all of it is read.
+        list[bool]: Whether each operation is in a section, between a `/Tx
+            BMC` and its matching `EMC` or the end of the stream when it has
+            none. Every operation of an appearance without a section is in
+            one, so all of it is read.
     """
-    for start, (operands, operator) in enumerate(operations):
-        if str(operator) == "BMC" and operands and operands[0] == Name.Tx:
-            depth = 0
-            for index in range(start, len(operations)):
-                name = str(operations[index].operator)
-                depth += name in ("BMC", "BDC")
-                depth -= name == "EMC"
-                if depth == 0:
-                    return start, index
-            return start, len(operations)
-    return -1, len(operations)
+    inside, depth, found = [False] * len(operations), 0, False
+    for index, (operands, operator) in enumerate(operations):
+        name = str(operator)
+        if depth:
+            depth += name in ("BMC", "BDC")
+            depth -= name == "EMC"
+            inside[index] = depth > 0
+        elif name == "BMC" and operands and operands[0] == Name.Tx:
+            depth, found = 1, True
+    return inside if found else [True] * len(operations)
 
 
 def _sets_font(normal: Stream, name: object) -> bool:

@@ -47,6 +47,22 @@ TEXT = b"/Tx BMC BT /Helv 9 Tf 2 4 Td (test) Tj ET EMC"
         (b"q BI /W 1 /H 1 ID x", None),
         (b"0 0 9 9 re f (open \\", None),
         (b"0 0 9 9 re f <41", None),
+        (
+            b"/Tx BMC BT (a) Tj ET EMC 0 g /Tx BMC BT (b) Tj ET EMC",
+            b"/Tx BMC\nEMC 0 g /Tx BMC\nEMC",
+        ),
+        (b"/Tx BMC (a) Tj EMC /Tx BMC (b) Tj", b"/Tx BMC\nEMC /Tx BMC\nEMC\n"),
+        (
+            b"/Tx BMC (a) Tj EMC /Artifact BMC 0 0 3 3 re f EMC",
+            b"/Tx BMC\nEMC /Artifact BMC 0 0 3 3 re f EMC",
+        ),
+        (
+            b"/OC /L BDC 0 0 3 3 re f EMC /Tx BMC (a) Tj EMC",
+            b"/OC /L BDC 0 0 3 3 re f EMC /Tx BMC\nEMC",
+        ),
+        (b"/Artifact BMC 0 0 3 3 re f EMC /Tx BMC (a) Tj EMC", None),
+        (b"/OC /L BDC /Artifact BMC EMC EMC /Tx BMC (a) Tj EMC", None),
+        (b"/Artifact BMC 0 0 3 3 re f EMC", None),
     ],
     ids=[
         "section",
@@ -66,10 +82,18 @@ TEXT = b"/Tx BMC BT /Helv 9 Tf 2 4 Td (test) Tj ET EMC"
         "inline-image-without-end",
         "open-string",
         "open-hex-string",
+        "two-sections",
+        "two-sections-second-without-end",
+        "marked-content-after",
+        "properties-before",
+        "marked-content-before",
+        "marked-content-nested-before",
+        "marked-content-without-section",
     ],
 )
 def test_empty_variable_text(data, expected):
-    # the bytes outside the section are kept as written
+    # the bytes outside the sections are kept as written, and the generator
+    # draws in the first marked content opened with BMC, so it must be one
     assert empty_variable_text(data) == expected
 
 
@@ -159,6 +183,23 @@ def test_generated_appearance_leaves_empty_field_to_viewers(template_stream, tri
         assert "/NeedAppearances" not in pdf.Root.AcroForm
 
 
+@pytest.mark.parametrize("trigger", ["/F", None], ids=["format", "plain"])
+def test_generated_appearance_of_empty_field_with_placeholder(
+    template_filled_stream, trigger
+):
+    content = b"/Tx BMC BT /Helv 9 Tf 2 4 Td (Enter amount) Tj ET EMC"
+    template = with_drawing(template_filled_stream, "test", content, "")
+    if trigger is not None:
+        template = with_field_action(template, "test", trigger)
+
+    # a format action can show a placeholder for an empty value, so the
+    # appearance that shows one is kept
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    drawn = get_normal_appearance(output, "test")
+    assert (drawn == content) is (trigger is not None)
+
+
 @pytest.mark.parametrize(
     ("content", "resources", "kept"),
     [
@@ -202,6 +243,7 @@ def test_generated_appearance_leaves_empty_field_to_viewers(template_stream, tri
             graphics_state_resources,
             False,
         ),
+        (TEXT + b" /Tx BMC BT /Helv 9 Tf (other) Tj ET EMC", None, False),
     ],
     ids=[
         "same-text",
@@ -228,6 +270,7 @@ def test_generated_appearance_leaves_empty_field_to_viewers(template_stream, tri
         "without-font",
         "font-of-graphics-state",
         "graphics-state-without-font",
+        "second-section",
     ],
 )
 def test_generated_appearance_of_untouched_field(
@@ -525,6 +568,37 @@ def test_generated_appearance_of_untouched_field_shared_with_another(
 
     assert get_normal_appearance(output, "test") == content
     assert b"(other) Tj" in get_normal_appearance(output, "test_2")
+
+
+@pytest.mark.parametrize("filled", [True, False], ids=["filled", "untouched"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"/Tx BMC BT /Helv 9 Tf (old) Tj ET EMC /Tx BMC BT /Helv 9 Tf (value) Tj ET EMC",
+        b"/Artifact BMC 0 g 0 0 3 3 re f EMC /Tx BMC BT /Helv 9 Tf (old) Tj ET EMC",
+    ],
+    ids=["two-sections", "marked-content-before"],
+)
+def test_generated_appearance_with_other_marked_content(
+    template_filled_stream, content, filled
+):
+    template = with_drawing(
+        template_filled_stream, "test", content, "old value" if filled else "new"
+    )
+
+    # the generator draws in the first marked content opened with BMC, so no
+    # part of the old value is left and the new one is in a variable text
+    # section
+    output = PdfWrapper(template, generate_appearance_streams=True)
+    if filled:
+        output = output.fill({"test": "new"})
+    drawn = get_normal_appearance(output.read(), "test")
+
+    assert drawn is not None
+    shown = drawn.index(b"(new) Tj")
+    assert b"(old)" not in drawn
+    assert b"(value)" not in drawn
+    assert drawn.rfind(b"/Tx BMC", 0, shown) > drawn.rfind(b"/Artifact", 0, shown)
 
 
 @pytest.mark.parametrize("appearance", ["states", "undecodable"])

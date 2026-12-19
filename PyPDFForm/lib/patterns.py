@@ -550,13 +550,15 @@ def clear_variable_text(annot: DictionaryObject) -> None:
 
     The appearance generator then draws the value again in the variable text
     section (`/Tx BMC ... EMC`) of the normal appearance, keeping the border
-    and background drawn outside it. The section is emptied in a copy of the
-    stream, since other widgets can share it. A drawing without the section
+    and background drawn outside it. Each section is emptied in a copy of
+    the stream, since other widgets can share it. A drawing without a section
     gets an empty one after it if it draws only paths. The appearance is
-    removed, as `remove_appearance` describes, when the drawing has no
-    section and can draw a value, when its stream can't be decoded, and when
-    the field has a format or keystroke action, as `has_format_action`
-    describes, since the value it shows isn't known.
+    removed, as `remove_appearance` describes, when `empty_variable_text`
+    can't empty it, such as a drawing without a section that can draw a
+    value or one with other marked content before its first section, when
+    its stream can't be decoded, and when the field has a format or
+    keystroke action, as `has_format_action` describes, since the value it
+    shows isn't known.
 
     Args:
         annot (DictionaryObject): The widget annotation.

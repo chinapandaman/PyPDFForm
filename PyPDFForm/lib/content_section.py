@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Finds the variable text section of an appearance stream in its bytes.
+Finds the variable text sections of an appearance stream in its bytes.
 
 A text field or dropdown's appearance draws its value in a section marked
 `/Tx BMC … EMC`. The bytes outside the section, such as a border and
@@ -119,57 +119,69 @@ def _inline_image_end(data: bytes, index: int) -> Iterator[tuple[bytes, int, int
     return len(data)
 
 
-def _find_variable_text(data: bytes) -> Optional[tuple[int, int]]:
+def _find_variable_texts(data: bytes) -> Optional[list[tuple[int, int]]]:
     """
-    Finds the content of a drawing's first variable text section.
+    Finds the content of each of a drawing's variable text sections.
 
     Args:
         data (bytes): The content stream.
 
     Returns:
-        Optional[tuple[int, int]]: The offset after `/Tx BMC` and the offset of
-            its matching `EMC`, or the end of the data when it has none. None
-            when the drawing has no such section.
+        Optional[list[tuple[int, int]]]: The offset after each `/Tx BMC` and
+            the offset of its matching `EMC`, or the end of the data when it
+            has none, empty when the drawing has no section. None when other
+            marked content opened with `BMC` comes before the first section.
     """
-    previous, start, depth = b"", None, 0
+    sections, previous, start, depth = [], b"", None, 0
     for token, begin, end in _tokens(data):
         if start is None:
             if token == b"BMC" and previous == b"/Tx":
                 start, depth = end, 1
+            elif token == b"BMC" and not sections:
+                return None
         elif token in (b"BMC", b"BDC"):
             depth += 1
         elif token == b"EMC":
             depth -= 1
             if depth == 0:
-                return start, begin
+                sections.append((start, begin))
+                start = None
         previous = token
-    return None if start is None else (start, len(data))
+    return sections if start is None else [*sections, (start, len(data))]
 
 
 def empty_variable_text(data: bytes) -> Optional[bytes]:
     """
-    Empties the variable text section of a drawing, keeping the rest.
+    Empties the variable text sections of a drawing, keeping the rest.
 
-    A drawing without the section gets an empty one after it if it draws
-    only paths, as a border or background does.
+    A drawing without a section gets an empty one after it if it draws only
+    paths, as a border or background does. The appearance generator draws
+    the value in place of the first marked content opened with `BMC`, up to
+    the first `EMC`, so it must be the first section.
 
     Args:
         data (bytes): The content stream.
 
     Returns:
-        Optional[bytes]: The drawing with an empty section, or None when it
-            has no section and can draw a value, since the value can't be told
-            apart from the decoration, or ends in a string without an end,
-            which would take in the section.
+        Optional[bytes]: The drawing with empty sections, or None when it has
+            no section and can draw a value, since the value can't be told
+            apart from the decoration, when other marked content opened with
+            `BMC` comes before the first section, or when it ends in a string
+            without an end, which would take in the section.
     """
-    section = _find_variable_text(data)
-    if section is None:
+    sections = _find_variable_texts(data)
+    if sections is None:
+        return None
+    if not sections:
         unsafe = _VALUE_OPERATORS | {_OPEN_STRING}
         if any(token in unsafe for token, _, _ in _tokens(data)):
             return None
         # a comment runs to the end of its line
         separator = b"" if not data or data[-1] in b"\r\n" else b"\n"
         return data + separator + b"/Tx BMC\nEMC\n"
-    start, end = section
-    closing = b"" if end < len(data) else b"EMC\n"
-    return data[:start] + b"\n" + data[end:] + closing
+    parts, position = [], 0
+    for start, end in sections:
+        parts += [data[position:start], b"\n"]
+        position = end
+    closing = b"" if position < len(data) else b"EMC\n"
+    return b"".join(parts) + data[position:] + closing

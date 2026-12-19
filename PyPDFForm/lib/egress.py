@@ -219,8 +219,9 @@ def _get_shown_text(widget: DictionaryObject, _type: type) -> Optional[str]:
 
     This is a text field's value (`/V`), or a dropdown's selected option's
     displayed text, as `get_selected_option` reads it, or its value when no
-    option matches. A field without a value shows no text, even with a
-    format action, since formatting an empty value shows nothing.
+    option matches. A field without a value shows no text, unless it has a
+    format action and a normal appearance stream, which can show the
+    placeholder that the action gives an empty value.
 
     Args:
         widget (DictionaryObject): The widget annotation.
@@ -229,8 +230,8 @@ def _get_shown_text(widget: DictionaryObject, _type: type) -> Optional[str]:
     Returns:
         Optional[str]: The text, or None when it isn't known: for a field with
             a format or keystroke action, as `has_format_action` describes,
-            and a value that isn't text, such as a stream that can't be
-            decoded.
+            except an empty one without a normal appearance stream, and a
+            value that isn't text, such as a stream that can't be decoded.
     """
     value = _resolve_entry(widget, V, None)
     if _type is Text and isinstance(value, StreamObject):
@@ -239,6 +240,11 @@ def _get_shown_text(widget: DictionaryObject, _type: type) -> Optional[str]:
             return None
     option = get_selected_option(widget) if _type is Dropdown else None
     if option is None and value in (None, ""):
+        appearance = get_dictionary(widget, AP)
+        normal = get_entry(appearance, N) if appearance is not None else None
+        # a format action can show a placeholder, which a stream keeps
+        if isinstance(normal, StreamObject) and has_format_action(widget):
+            return None
         return ""
     if has_format_action(widget):
         return None
