@@ -8,6 +8,7 @@ from typing import Optional
 from warnings import catch_warnings, filterwarnings
 
 from fontTools.agl import toUnicode
+from fontTools.encodings.StandardEncoding import StandardEncoding
 from pikepdf import (
     AcroFormField,
     Annotation,
@@ -23,7 +24,25 @@ from pikepdf import (
     parse_content_stream,
 )
 
-from .constants import AP, DR, Ch, Encoding, ExtGState, Font, N, Resources, Tx, V
+from .constants import (
+    AP,
+    DR,
+    BaseFont,
+    Ch,
+    DecodeParms,
+    Encoding,
+    ExtGState,
+    Filter,
+    Flags,
+    Font,
+    FontDescriptor,
+    Length,
+    N,
+    Resources,
+    Subtype,
+    Tx,
+    V,
+)
 from .content_section import empty_variable_text
 from .errors import OutputError, UnsupportedFeatureError, translate
 
@@ -77,8 +96,30 @@ def decrypt(pdf: bytes) -> bytes:
 # the position of a widget: its page's index and its index in the page's /Annots
 Position = tuple[int, int]
 
-# the Python codecs of the simple font encodings a drawing's text is read in
-_TEXT_CODECS = {"/WinAnsiEncoding": "cp1252", "/MacRomanEncoding": "mac_roman"}
+# the character of each code from 0 to 255 in the simple font encodings a
+# drawing's text is read in, empty for a code whose character isn't known
+_ENCODINGS = {
+    name: tuple(bytes(range(256)).decode(codec, "replace"))
+    for name, codec in (
+        ("/WinAnsiEncoding", "cp1252"),
+        ("/MacRomanEncoding", "mac_roman"),
+    )
+}
+_STANDARD_ENCODING = tuple(toUnicode(name) for name in StandardEncoding)
+_PRINTABLE_ASCII = tuple(chr(code) if 32 <= code < 127 else "" for code in range(256))
+_NO_CHARACTERS = ("",) * 256
+# the standard Type 1 fonts whose built-in encoding is the standard encoding
+_STANDARD_FONTS = {
+    f"/{family}{style}"
+    for family, styles in (
+        ("Helvetica", ("", "-Bold", "-Oblique", "-BoldOblique")),
+        ("Courier", ("", "-Bold", "-Oblique", "-BoldOblique")),
+        ("Times", ("-Roman", "-Bold", "-Italic", "-BoldItalic")),
+    )
+    for style in styles
+}
+_SYMBOLIC_FONTS = {"/Symbol", "/ZapfDingbats"}
+_SYMBOLIC_FLAG = 4
 _SHOW_OPERATORS = {"Tj", "TJ", "'", '"'}
 _UNCLEAR_OPERATORS = {"Do", "BI", "INLINE IMAGE", "sh"}
 
@@ -94,11 +135,10 @@ def generate_appearances(
     normal appearance and shows some text, or when its appearance shows
     other text, as `_needs_drawing` describes, such as an appearance whose
     value `clear_variable_text` emptied. Other appearances are kept as they
-    are. qpdf draws the text in the appearance's variable text section, or
-    after an appearance without one, so an appearance without the section
-    that can draw text is removed first, as `clear_variable_text` removes
-    it. A dropdown is drawn with the text it shows, instead of its value.
-    `/NeedAppearances` is removed, as qpdf removes it after drawing.
+    are. The value an appearance already draws is emptied first, as
+    `_empty_drawn_value` describes. A dropdown is drawn with the text it
+    shows, instead of its value. `/NeedAppearances` is removed, as qpdf
+    removes it after drawing.
 
     Args:
         data (bytes): The PDF.
@@ -120,18 +160,48 @@ def generate_appearances(
             # qpdf reads the field type as `get_widget_type` does, and as none
             # for a widget it can't find a field for
             if field.field_type in (Tx, Ch) and _needs_drawing(annot, text, acroform):
-                normal = _get_normal_appearance(annot)
-                # `_needs_drawing` read the stream, so it can be decoded
-                if (
-                    normal is not None
-                    and empty_variable_text(normal.read_bytes()) is None
-                ):
-                    del annot[AP]
+                _empty_drawn_value(pdf, annot)
                 _draw(field, Annotation(annot), text)
                 drawn.add(position)
         if isinstance(acroform, Dictionary) and "/NeedAppearances" in acroform:
             del acroform["/NeedAppearances"]
         return save_pdf(pdf), frozenset(drawn)
+
+
+def _empty_drawn_value(pdf: Pdf, annot: Dictionary) -> None:
+    """
+    Empties the value a widget's appearance draws, before qpdf draws it again.
+
+    qpdf draws the value in place of the appearance's variable text section
+    up to its first `EMC`, even one that ends marked content nested in it,
+    and after an appearance without the section, even in a comment that
+    ends it. So the widget gets a copy of its appearance that
+    `empty_variable_text` emptied, when that changes it, keeping the
+    stream's dictionary and the appearance other widgets share. An
+    appearance without the section that can draw a value is removed, as
+    `clear_variable_text` removes it.
+
+    Args:
+        pdf (Pdf): The PDF, for the copy.
+        annot (Dictionary): The widget annotation, whose appearance, if it
+            has one, `_needs_drawing` could read.
+    """
+    normal = _get_normal_appearance(annot)
+    if normal is None:
+        return
+    # `_needs_drawing` read the stream, so it can be decoded
+    data = normal.read_bytes()
+    emptied = empty_variable_text(data)
+    if emptied is None:
+        del annot[AP]
+    elif emptied != data:
+        copy = pdf.make_stream(emptied)
+        for key, value in normal.stream_dict.items():
+            if key not in (Length, Filter, DecodeParms):
+                copy[key] = value
+        appearance = Dictionary(annot[AP])
+        appearance[N] = copy
+        annot[AP] = appearance
 
 
 def _draw(field: AcroFormField, annotation: Annotation, text: Optional[str]) -> None:
@@ -350,10 +420,11 @@ def _get_characters(
     Gets the characters that the codes of an appearance's font show.
 
     The font is looked up in the appearance's resources, then in the
-    AcroForm's default resources (`/DR`). Its encoding gives the
-    characters, with Python's `mac_roman` codec for `/MacRomanEncoding` and
-    `cp1252` for other encodings and fonts that aren't found, and then the
-    glyphs its `/Differences` names, as `_apply_differences` describes.
+    AcroForm's default resources (`/DR`). `/WinAnsiEncoding` and
+    `/MacRomanEncoding` give the characters, and a font whose encoding
+    names neither uses its built-in encoding, as `_get_built_in_characters`
+    describes. The glyphs its `/Differences` names change them, as
+    `_apply_differences` describes.
 
     Args:
         normal (Stream): The normal appearance.
@@ -366,23 +437,56 @@ def _get_characters(
             (`/Type0`) font or `/Differences` that isn't an array of codes
             and glyph names.
     """
+    font = None
     for owner, key in ((normal.stream_dict, Resources), (acroform, DR)):
         resources = owner.get(key) if isinstance(owner, Dictionary) else None
         fonts = resources.get(Font) if isinstance(resources, Dictionary) else None
         font = fonts.get(font_name) if isinstance(fonts, Dictionary) else None
         if isinstance(font, Dictionary):
-            if font.get("/Subtype") == "/Type0":
-                return None
-            encoding, differences = font.get(Encoding), None
-            if isinstance(encoding, Dictionary):
-                differences = encoding.get("/Differences")
-                encoding = encoding.get("/BaseEncoding")
-            codec = _TEXT_CODECS.get(str(encoding), "cp1252")
-            characters = list(bytes(range(256)).decode(codec, "replace"))
-            if differences is None:
-                return characters
-            return _apply_differences(characters, differences)
-    return list(bytes(range(256)).decode("cp1252", "replace"))
+            break
+    if not isinstance(font, Dictionary):
+        return list(_get_built_in_characters(None))
+    if font.get(Subtype) == "/Type0":
+        return None
+    encoding, differences = font.get(Encoding), None
+    if isinstance(encoding, Dictionary):
+        differences = encoding.get("/Differences")
+        encoding = encoding.get("/BaseEncoding")
+    characters = list(_ENCODINGS.get(str(encoding)) or _get_built_in_characters(font))
+    if differences is None:
+        return characters
+    return _apply_differences(characters, differences)
+
+
+def _get_built_in_characters(font: Optional[Dictionary]) -> tuple[str, ...]:
+    """
+    Gets the characters of a simple font's built-in encoding.
+
+    A standard Type 1 font, such as Helvetica, uses the standard encoding.
+    PDF viewers read the codes of other fonts in different encodings, which
+    agree only on the printable ASCII characters, so other codes aren't
+    known. The codes of a symbolic font, such as Symbol or one whose
+    descriptor's flags say so, aren't known.
+
+    Args:
+        font (Optional[Dictionary]): The font, or None when it isn't found.
+
+    Returns:
+        tuple[str, ...]: The character of each code from 0 to 255, empty for
+            a code whose character isn't known.
+    """
+    if font is None:
+        return _PRINTABLE_ASCII
+    descriptor = font.get(FontDescriptor)
+    flags = descriptor.get(Flags) if isinstance(descriptor, Dictionary) else None
+    base_font = str(font.get(BaseFont))
+    if base_font in _SYMBOLIC_FONTS or (
+        isinstance(flags, int) and flags & _SYMBOLIC_FLAG
+    ):
+        return _NO_CHARACTERS
+    if font.get(Subtype) == "/Type1" and base_font in _STANDARD_FONTS:
+        return _STANDARD_ENCODING
+    return _PRINTABLE_ASCII
 
 
 def _apply_differences(

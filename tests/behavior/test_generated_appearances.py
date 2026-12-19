@@ -3,7 +3,7 @@
 from io import BytesIO
 
 import pytest
-from pikepdf import Array, Dictionary, Name, Pdf, Stream, String
+from pikepdf import Array, Dictionary, Name, Pdf, Stream, String, parse_content_stream
 
 from PyPDFForm import Fields, PdfWrapper
 from PyPDFForm.lib.content_section import empty_variable_text
@@ -270,10 +270,14 @@ def test_generated_appearance_keeps_undecodable_appearance(template_filled_strea
         (Name.MacRomanEncoding, "café", True),
         (Dictionary(BaseEncoding=Name.MacRomanEncoding), "café", True),
         (Name.WinAnsiEncoding, "café", False),
-        (None, "café", False),
+        (None, "café", True),
         (Dictionary(Differences=Array([142, Name("/eacute")])), "café", True),
         (Dictionary(Differences=Array([142, Name("/Euro")])), "café", False),
-        (Dictionary(Differences=Array([])), "café", False),
+        (
+            Dictionary(BaseEncoding=Name.WinAnsiEncoding, Differences=Array([])),
+            "café",
+            False,
+        ),
         (Dictionary(Differences=Array([142, Name("/g123")])), "café", True),
         (Dictionary(Differences=Array([142, String("eacute")])), "café", True),
         (Dictionary(Differences=Name("/eacute")), "café", True),
@@ -294,7 +298,8 @@ def test_generated_appearance_keeps_undecodable_appearance(template_filled_strea
 def test_generated_appearance_reads_font_encoding(
     template_filled_stream, encoding, value, kept
 ):
-    # é is 0x8e in MacRomanEncoding and Ž in WinAnsiEncoding
+    # é is 0x8e in MacRomanEncoding and Ž in WinAnsiEncoding, and 0x8e has no
+    # character in the standard encoding that Helvetica has built in
     content = b"/Tx BMC BT /F1 9 Tf (caf\x8e) Tj ET EMC"
     template = with_drawing(
         template_filled_stream,
@@ -304,6 +309,49 @@ def test_generated_appearance_reads_font_encoding(
         font_resources(encoding=encoding),
     )
 
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    assert (get_normal_appearance(output, "test") == content) is kept
+
+
+@pytest.mark.parametrize(
+    ("resources", "text", "value", "kept"),
+    [
+        (font_resources(), b"<AE>", "ﬁ", True),
+        (font_resources(), b"<AE>", "®", False),
+        (font_resources(Name.TrueType, base_font=Name.Arial), b"<AE>", "®", True),
+        (
+            font_resources(Name.TrueType, base_font=Name.Arial),
+            b"(other)",
+            "test",
+            False,
+        ),
+        (font_resources(base_font=Name.Symbol), b"(other)", "test", True),
+        (
+            font_resources(Name.TrueType, base_font=Name.Arial, flags=4),
+            b"(other)",
+            "test",
+            True,
+        ),
+    ],
+    ids=[
+        "standard",
+        "standard-other-text",
+        "other-font",
+        "other-font-ascii",
+        "symbol",
+        "symbolic-flag",
+    ],
+)
+def test_generated_appearance_reads_built_in_encoding(
+    template_filled_stream, resources, text, value, kept
+):
+    # 0xae is the fi ligature in the standard encoding, and ® in WinAnsiEncoding
+    content = b"/Tx BMC BT /F1 9 Tf 2 4 Td " + text + b" Tj ET EMC"
+    template = with_drawing(template_filled_stream, "test", content, value, resources)
+
+    # a font without an encoding of its own is read in its built-in one, and
+    # codes that PDF viewers read differently aren't known
     output = PdfWrapper(template, generate_appearance_streams=True).read()
 
     assert (get_normal_appearance(output, "test") == content) is kept
@@ -400,7 +448,17 @@ def test_generated_appearance_without_section(
     assert drawn.startswith(content) is decorated
 
 
-def test_generated_appearance_of_dropdown_drawn_without_section(template_stream):
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"BT /Helv 9 Tf (G) Tj ET",
+        b"/Tx BMC /Span BMC BT /Helv 9 Tf (G) Tj ET EMC BT /Helv 9 Tf (old) Tj ET EMC",
+    ],
+    ids=["without-section", "nested-marked-content"],
+)
+def test_generated_appearance_of_dropdown_showing_export_value(
+    template_stream, content
+):
     form = PdfWrapper(template_stream).bulk_create_fields(
         [
             Fields.DropdownField(
@@ -412,15 +470,61 @@ def test_generated_appearance_of_dropdown_drawn_without_section(template_stream)
             )
         ]
     )
-    template = with_drawing(form.read(), "new", b"BT /Helv 9 Tf (G) Tj ET", "G")
+    template = with_drawing(form.read(), "new", content, "G")
 
-    # the drawing shows the export value outside a section, so it is
-    # replaced by one that shows the label
+    # the drawing shows the export value, so it is replaced by one that shows
+    # only the label, which another read keeps
     output = PdfWrapper(template, generate_appearance_streams=True).read()
+    again = PdfWrapper(output, generate_appearance_streams=True).read()
 
     drawn = get_normal_appearance(output, "new")
+    assert drawn is not None
     assert b"(Grape) Tj" in drawn
     assert b"(G)" not in drawn
+    assert b"(old)" not in drawn
+    assert drawn.count(b"BMC") == drawn.count(b"EMC")
+    assert get_normal_appearance(again, "new") == drawn
+
+
+def test_generated_appearance_of_untouched_field_keeps_decoration(
+    template_filled_stream,
+):
+    # the comment runs to the end of the line, so the section goes on the next
+    content = b"0 0 1 rg 0 0 9 9 re f % border"
+    template = with_drawing(template_filled_stream, "test", content, "test")
+
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(output)) as after:
+        drawing = get_field(after, "test").AP.N
+        operations = [
+            (str(operator), list(operands))
+            for operands, operator in parse_content_stream(drawing)
+        ]
+        assert drawing.read_bytes().startswith(content)
+        assert ("BMC", [Name.Tx]) in operations
+        assert ("Tj", [String("test")]) in operations
+        assert ("EMC", []) in operations
+        assert drawing.BBox == get_field(before, "test").AP.N.BBox
+
+
+def test_generated_appearance_of_untouched_field_shared_with_another(
+    template_filled_stream,
+):
+    def share(pdf):
+        first, second = get_field(pdf, "test"), get_field(pdf, "test_2")
+        second.AP = Dictionary(N=first.AP.N)
+        second.V = String("other")
+
+    content = b"/Tx BMC BT /Helv 9 Tf (test) Tj ET EMC"
+    template = with_drawing(template_filled_stream, "test", content, "test")
+    template = edit_pdf(template, share)
+
+    # the field whose value the shared stream doesn't show gets its own copy
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    assert get_normal_appearance(output, "test") == content
+    assert b"(other) Tj" in get_normal_appearance(output, "test_2")
 
 
 @pytest.mark.parametrize("appearance", ["states", "undecodable"])

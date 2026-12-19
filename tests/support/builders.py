@@ -265,13 +265,17 @@ def with_drawing(stream, name, content, value=None, resources=None):
     return edit_pdf(stream, change)
 
 
-def font_resources(subtype=Name.Type1, encoding=None):
-    # for with_drawing: resources with a Helvetica font of this subtype and
-    # encoding as /F1
+def font_resources(
+    subtype=Name.Type1, encoding=None, base_font=Name.Helvetica, flags=None
+):
+    # for with_drawing: resources with a font of this subtype, encoding and
+    # base font as /F1, and a descriptor with these flags
     def resources(pdf):
-        font = Dictionary(Type=Name.Font, Subtype=subtype, BaseFont=Name.Helvetica)
+        font = Dictionary(Type=Name.Font, Subtype=subtype, BaseFont=base_font)
         if encoding is not None:
             font.Encoding = encoding
+        if flags is not None:
+            font.FontDescriptor = Dictionary(Type=Name.FontDescriptor, Flags=flags)
         return Dictionary(Font=Dictionary(F1=pdf.make_indirect(font)))
 
     return resources
