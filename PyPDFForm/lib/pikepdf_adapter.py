@@ -50,10 +50,19 @@ from .constants import (
     Type,
     V,
 )
-from .content_section import empty_variable_text, replace_variable_text
-from .default_appearance import read_drawing_style
+from .content_section import (
+    empty_variable_text,
+    replace_variable_text,
+    sets_text_state,
+)
+from .default_appearance import DrawingStyle, read_drawing_style
 from .errors import OutputError, UnsupportedFeatureError, translate
 from .variable_text import draw_multiline_text, get_border_width, read_text_font
+
+
+# the types of a color space, which is a name or an array, and of a pattern,
+# which is a dictionary or a stream
+_COLOR_RESOURCES = (Name, Array, Dictionary, Stream)
 
 
 @contextmanager
@@ -195,10 +204,13 @@ def _draw_text(
     qpdf draws a value on a single line, so PyPDFForm draws the text of a
     multiline text field that isn't a comb field, as `draw_multiline_text`
     describes. The font is the one its default appearance (`/DA`) names, as
-    `read_drawing_style` reads it, found as `_find_font` finds it, and the
-    text is written in the codes `_get_characters` gives, so that
-    `_get_drawn_text` reads it back. The text goes in a copy of the
-    widget's appearance, as `_write_text` describes.
+    `read_drawing_style` reads it, and the text is written in the codes
+    `_get_characters` gives, so that `_get_drawn_text` reads it back. The
+    font, and the color spaces and patterns the `/DA` names, are found as
+    `_find_drawing_resources` describes. The text state is reset when the
+    appearance's border and background set it, as `sets_text_state`
+    describes. The text goes in a copy of the widget's appearance, as
+    `_write_text` describes.
 
     Args:
         pdf (Pdf): The PDF, for the copy.
@@ -212,8 +224,9 @@ def _draw_text(
         bool: True if PyPDFForm drew the text, or False for a widget that qpdf
             draws instead: one that isn't a multiline, non-comb text field,
             whose text isn't known, that is rotated (`/MK /R`), whose default
-            appearance can't be read, or whose font isn't found, or whose font
-            or text `read_text_font` and `draw_multiline_text` can't use.
+            appearance can't be read, whose font, color spaces or patterns
+            aren't found, or whose font or text `read_text_font` and
+            `draw_multiline_text` can't use.
     """
     flags = field.flags
     characteristics = annot.get(MK)
@@ -227,28 +240,70 @@ def _draw_text(
     style = read_drawing_style(field.default_appearance)
     if style is None:
         return False
-    try:
-        font_name = Name(style.font)
-    except TypeError:  # pikepdf reads a name that isn't UTF-8 only from a PDF
-        return False
     normal = _get_normal_appearance(annot)
-    font = _find_font(normal, acroform, font_name)
-    if font is None:
+    found = _find_drawing_resources(normal, acroform, style)
+    if found is None:
         return False
+    font, used = found
     characters = _get_characters(font)
     text_font = read_text_font(font, characters) if characters is not None else None
     box = _get_box(annot, normal)
+    # `_needs_drawing` read the stream, so it can be decoded
+    data = normal.read_bytes() if normal is not None else None
     content = (
         draw_multiline_text(
-            text, style, text_font, box, get_border_width(annot), field.quadding
+            text,
+            style,
+            text_font,
+            box,
+            get_border_width(annot),
+            field.quadding,
+            data is not None and sets_text_state(data),
         )
         if text_font is not None
         else None
     )
     if content is None:
         return False
-    _write_text(pdf, annot, normal, content, font_name, font, box)
+    _write_text(pdf, annot, normal, data, content, used, box)
     return True
+
+
+def _find_drawing_resources(
+    normal: Optional[Stream], acroform: object, style: DrawingStyle
+) -> Optional[tuple[Dictionary, list[tuple[str, Name, object]]]]:
+    """
+    Finds the font, color spaces and patterns that a default appearance names.
+
+    Each is found as `_find_resource` finds it.
+
+    Args:
+        normal (Optional[Stream]): The normal appearance, or None for a
+            widget without one.
+        acroform (object): The AcroForm dictionary.
+        style (DrawingStyle): The default appearance, as `read_drawing_style`
+            reads it.
+
+    Returns:
+        Optional[tuple[Dictionary, list[tuple[str, Name, object]]]]: The font,
+            and every resource, as `_write_text` takes them, or None when a
+            name isn't UTF-8 or a resource isn't found.
+    """
+    try:
+        font_name = Name(style.font)
+        colors = [(category, Name(name)) for category, name in style.color_resources]
+    except TypeError:  # pikepdf reads a name that isn't UTF-8 only from a PDF
+        return None
+    font = _find_font(normal, acroform, font_name)
+    if font is None:
+        return None
+    used: list[tuple[str, Name, object]] = [(Font, font_name, font)]
+    for category, name in colors:
+        value = _find_resource(normal, acroform, category, name, _COLOR_RESOURCES)
+        if value is None:
+            return None
+        used.append((category, name, value))
+    return font, used
 
 
 def _get_box(
@@ -298,9 +353,9 @@ def _write_text(
     pdf: Pdf,
     annot: Dictionary,
     normal: Optional[Stream],
+    data: Optional[bytes],
     content: bytes,
-    font_name: Name,
-    font: Dictionary,
+    used: list[tuple[str, Name, object]],
     box: tuple[Decimal, Decimal, Decimal, Decimal],
 ) -> None:
     """
@@ -310,25 +365,23 @@ def _write_text(
     `replace_variable_text` describes, keeping its border and background,
     or they replace the whole drawing when that can't be done, as qpdf
     would draw it. The copy keeps the stream's dictionary and the appearance
-    other widgets share. Its resources name the font.
+    other widgets share. Its resources name the font, and the color spaces
+    and patterns the operations use.
 
     Args:
         pdf (Pdf): The PDF, for the copy.
         annot (Dictionary): The widget annotation.
         normal (Optional[Stream]): Its normal appearance, or None.
+        data (Optional[bytes]): The appearance's decoded data, or None.
         content (bytes): The operations, as `draw_multiline_text` writes them.
-        font_name (Name): The font's resource name.
-        font (Dictionary): The font.
+        used (list[tuple[str, Name, object]]): The resources the operations
+            use, each as its category, such as `/Font`, its name, and itself.
         box (tuple[Decimal, Decimal, Decimal, Decimal]): The bounding box the
             operations draw in, for an appearance without one.
     """
-    data = (
-        replace_variable_text(normal.read_bytes(), content)
-        if normal is not None
-        else None
-    )
+    replaced = replace_variable_text(data, content) if data is not None else None
     stream = pdf.make_stream(
-        data if data is not None else b"/Tx BMC\n" + content + b"EMC\n"
+        replaced if replaced is not None else b"/Tx BMC\n" + content + b"EMC\n"
     )
     resources = None
     if normal is not None:
@@ -344,10 +397,13 @@ def _write_text(
     resources = (
         Dictionary(resources) if isinstance(resources, Dictionary) else Dictionary()
     )
-    fonts = resources.get(Font)
-    fonts = Dictionary(fonts) if isinstance(fonts, Dictionary) else Dictionary()
-    fonts[font_name] = font
-    resources[Font] = fonts
+    for category, name, value in used:
+        entries = resources.get(category)
+        entries = (
+            Dictionary(entries) if isinstance(entries, Dictionary) else Dictionary()
+        )
+        entries[name] = value
+        resources[category] = entries
     stream[Resources] = resources
     appearance = annot.get(AP)
     appearance = (
@@ -605,10 +661,7 @@ def _find_font(
     normal: Optional[Stream], acroform: object, font_name: Name
 ) -> Optional[Dictionary]:
     """
-    Finds the font that an appearance names.
-
-    The font is looked up in the appearance's resources, then in the
-    AcroForm's default resources (`/DR`).
+    Finds the font that an appearance names, as `_find_resource` finds it.
 
     Args:
         normal (Optional[Stream]): The normal appearance, or None for a
@@ -619,13 +672,42 @@ def _find_font(
     Returns:
         Optional[Dictionary]: The font, or None when it isn't found.
     """
+    font = _find_resource(normal, acroform, Font, font_name, (Dictionary,))
+    return font if isinstance(font, Dictionary) else None
+
+
+def _find_resource(
+    normal: Optional[Stream],
+    acroform: object,
+    category: str,
+    name: Name,
+    kinds: tuple[type, ...],
+) -> Optional[object]:
+    """
+    Finds a resource that an appearance names.
+
+    The resource is looked up in the appearance's resources, then in the
+    AcroForm's default resources (`/DR`).
+
+    Args:
+        normal (Optional[Stream]): The normal appearance, or None for a
+            widget without one.
+        acroform (object): The AcroForm dictionary.
+        category (str): The kind of resource, such as `/Font`.
+        name (Name): The resource's name, as the operations use it.
+        kinds (tuple[type, ...]): The types the resource can have.
+
+    Returns:
+        Optional[object]: The first resource of one of the types, or None
+            when there is none.
+    """
     stream_dict = normal.stream_dict if normal is not None else None
     for owner, key in ((stream_dict, Resources), (acroform, DR)):
         resources = owner.get(key) if isinstance(owner, Dictionary) else None
-        fonts = resources.get(Font) if isinstance(resources, Dictionary) else None
-        font = fonts.get(font_name) if isinstance(fonts, Dictionary) else None
-        if isinstance(font, Dictionary):
-            return font
+        entries = resources.get(category) if isinstance(resources, Dictionary) else None
+        value = entries.get(name) if isinstance(entries, Dictionary) else None
+        if isinstance(value, kinds):
+            return value
     return None
 
 

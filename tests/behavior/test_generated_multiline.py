@@ -12,6 +12,7 @@ from PyPDFForm import PdfWrapper
 from PyPDFForm.lib import pikepdf_adapter
 from PyPDFForm.lib.content_section import replace_variable_text
 from tests.support.builders import (
+    color_resources,
     edit_pdf,
     font_resources,
     get_field,
@@ -212,6 +213,9 @@ def test_generated_multiline_text_font(
         ("/Arial 0 Tf 2 Tc 0 g", None, {}, "spaced"),
         ("/Arial -1 Tf 0 g", None, {}, "negative"),
         ("/Missing 0 Tf 0 g", None, {}, "no font"),
+        ("/Arial 0 Tf /CS1 cs 1 0 0 sc", None, {}, "no color space"),
+        ("/Arial 0 Tf /Pattern cs /P1 scn", None, {}, "no pattern"),
+        (b"/Arial 0 Tf /C#BA cs 1 sc", None, {}, "color space name"),
         (b"/F#BA 0 Tf 0 g", None, {}, "name that isn't UTF-8"),
         ("/F1 0 Tf 0 g", font_resources(subtype=Name.Type0), {}, "composite"),
         ("/F1 0 Tf 0 g", font_resources(subtype=Name.Type3), {}, "type 3"),
@@ -243,6 +247,9 @@ def test_generated_multiline_text_font(
         "character-spacing",
         "negative-size",
         "font-not-found",
+        "color-space-not-found",
+        "pattern-not-found",
+        "color-space-name-not-utf-8",
         "name-not-utf-8",
         "composite-font",
         "type-3-font",
@@ -472,6 +479,90 @@ def test_generated_multiline_text_default_color(
 
     assert drawn.startswith(b"1 g 0 0 120 30 re f ")
     assert b"BT\n" + colors + b"/Helv " in drawn
+
+
+@pytest.mark.parametrize(
+    ("default_appearance", "category", "name"),
+    [
+        ("/Helv 0 Tf /CS1 cs 1 0 0 sc", "/ColorSpace", "/CS1"),
+        ("/Helv 0 Tf /CS1 CS 1 0 0 SC", "/ColorSpace", "/CS1"),
+        ("/Helv 0 Tf /Pattern cs /P#31 scn", "/Pattern", "/P1"),
+    ],
+    ids=["fill-color-space", "stroke-color-space", "pattern"],
+)
+@pytest.mark.parametrize("owner", ["form", "appearance"])
+def test_generated_multiline_text_color_resources(
+    template_stream, default_appearance, category, name, owner
+):
+    def add_to_form(pdf):
+        for key, value in color_resources(pdf).items():
+            pdf.Root.AcroForm.DR[key] = value
+
+    if owner == "form":
+        template = edit_pdf(template_stream, add_to_form)
+    else:
+        template = with_drawing(
+            template_stream, "test", b"/Tx BMC EMC", "old", color_resources
+        )
+    template = with_multiline_text(template, "test", default_appearance)
+
+    # the color space or pattern the default appearance names is found as
+    # its font is, and the drawing's resources name it
+    output = PdfWrapper(template, generate_appearance_streams=True)
+    output = output.fill({"test": "colored"}).read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        widget = next(a for a in pdf.pages[0].Annots if a.get("/T") == "test")
+        resources = widget.AP.N.Resources
+        assert b"(colored) Tj" in widget.AP.N.read_bytes()
+        assert list(resources[category].keys()) == [name]
+        if category == "/ColorSpace":
+            assert resources[category][name] == Name.DeviceRGB
+        else:
+            assert resources[category][name].PatternType == 2
+
+
+@pytest.mark.parametrize(
+    ("content", "reset"),
+    [
+        (b"BT 3 Tr ET /Tx BMC BT 0 Tr ET EMC", True),
+        (b"2 Tc 1 Tw 50 Tz 3 Ts /Tx BMC EMC", True),
+        (b'BT 1 2 (x) " ET /Tx BMC EMC', True),
+        (b"1 g 0 0 120 30 re f /Tx BMC EMC", False),
+        (b"BT (3 Tr) Tj ET /Tx BMC EMC", False),
+        (b"/Tx BMC EMC BT 3 Tr ET", False),
+        (b"3 Tr 0 0 1 1 re f", True),
+        (b"0 0 1 1 re f", False),
+    ],
+    ids=[
+        "rendering-mode",
+        "spacing-scaling-and-rise",
+        "spacing-with-text",
+        "paths",
+        "operator-in-string",
+        "after-section",
+        "without-section",
+        "paths-without-section",
+    ],
+)
+@pytest.mark.parametrize("filled", [True, False], ids=["filled", "untouched"])
+def test_generated_multiline_text_text_state(template_stream, content, reset, filled):
+    value = "old" if filled else "Example"
+    template = with_drawing(template_stream, "test", content, value)
+    template = with_multiline_text(template, "test", "/Helv 0 Tf 0 g")
+
+    # text state that the kept drawing sets before the section, which
+    # neither q nor BT resets, is reset before the text is shown, whether
+    # the field is filled or its drawing doesn't show its value
+    output = PdfWrapper(template, generate_appearance_streams=True)
+    if filled:
+        output.fill({"test": "Example"})
+    drawn = get_normal_appearance(output.read(), "test")
+    assert drawn is not None
+
+    resets = b"BT\n0 Tc\n0 Tw\n100 Tz\n0 Ts\n0 Tr\n0 g\n/Helv "
+    assert (resets in drawn) is reset
+    assert b"(Example) Tj" in drawn
 
 
 @pytest.mark.parametrize(

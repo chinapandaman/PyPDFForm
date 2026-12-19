@@ -265,6 +265,25 @@ def with_drawing(stream, name, content, value=None, resources=None):
     return edit_pdf(stream, change)
 
 
+def color_resources(pdf):
+    # resources with a color space /CS1, which is /DeviceRGB, and a pattern
+    # /P1, which shades from red to blue
+    shading = Dictionary(
+        ShadingType=2,
+        ColorSpace=Name.DeviceRGB,
+        Coords=[0, 0, 1, 0],
+        Function=Dictionary(
+            FunctionType=2, Domain=[0, 1], C0=[1, 0, 0], C1=[0, 0, 1], N=1
+        ),
+    )
+    return Dictionary(
+        ColorSpace=Dictionary(CS1=Name.DeviceRGB),
+        Pattern=Dictionary(
+            P1=pdf.make_indirect(Dictionary(PatternType=2, Shading=shading))
+        ),
+    )
+
+
 def font_resources(
     subtype=Name.Type1,
     encoding=None,

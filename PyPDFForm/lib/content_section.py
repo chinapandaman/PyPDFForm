@@ -17,6 +17,9 @@ _DELIMITERS = b"()<>[]{}/%"
 _VALUE_OPERATORS = {b"BT", b"Tj", b"TJ", b"'", b'"', b"Do", b"sh", b"BI"}
 # yielded for a string without an end, which takes in any text after it
 _OPEN_STRING = b"("
+# operators that set character or word spacing, horizontal scaling, text rise
+# or the text rendering mode, which `"` sets with word and character spacing
+_TEXT_STATE_OPERATORS = {b"Tc", b"Tw", b"Tz", b"Ts", b"Tr", b'"'}
 
 
 def _tokens(data: bytes) -> Iterator[tuple[bytes, int, int]]:
@@ -148,6 +151,33 @@ def _find_variable_texts(data: bytes) -> Optional[list[tuple[int, int]]]:
                 start = None
         previous = token
     return sections if start is None else [*sections, (start, len(data))]
+
+
+def sets_text_state(data: bytes) -> bool:
+    """
+    Tells whether a drawing can change the text state its value is drawn in.
+
+    The text state is part of the graphics state, so neither `q` nor `BT`
+    resets it, and the value is drawn in the state the operations before its
+    section leave.
+
+    Args:
+        data (bytes): The content stream.
+
+    Returns:
+        bool: True when an operation before the first variable text section,
+            or anywhere in a drawing without one, sets character or word
+            spacing, horizontal scaling, text rise or the text rendering
+            mode.
+    """
+    previous = b""
+    for token, _, _ in _tokens(data):
+        if token == b"BMC" and previous == b"/Tx":
+            return False
+        if token in _TEXT_STATE_OPERATORS:
+            return True
+        previous = token
+    return False
 
 
 def empty_variable_text(data: bytes) -> Optional[bytes]:

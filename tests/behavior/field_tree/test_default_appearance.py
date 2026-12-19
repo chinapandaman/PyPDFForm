@@ -364,10 +364,25 @@ def test_read_font_names(default_appearance, expected):
 @pytest.mark.parametrize(
     ("default_appearance", "expected"),
     [
-        ("/Helv 0 Tf 0 g", ("/Helv", "/Helv", 0, ["0 g"])),
-        (b"/F#31 9.5 Tf .5 0 0 rg", ("/F1", "/F#31", 9.5, [".5 0 0 rg"])),
-        ("/F1 12 Tf /CS0 cs 1 sc", ("/F1", "/F1", 12, ["/CS0 cs", "1 sc"])),
-        ("/F1 9 Tf 0 G /F2 12 Tf", ("/F2", "/F2", 12, ["0 G"])),
+        ("/Helv 0 Tf 0 g", ("/Helv", "/Helv", 0, ["0 g"], [])),
+        (b"/F#31 9.5 Tf .5 0 0 rg", ("/F1", "/F#31", 9.5, [".5 0 0 rg"], [])),
+        (
+            "/F1 12 Tf /CS0 cs 1 sc",
+            ("/F1", "/F1", 12, ["/CS0 cs", "1 sc"], [("/ColorSpace", "/CS0")]),
+        ),
+        (
+            b"/F1 12 Tf /C#53 CS 1 SC",
+            ("/F1", "/F1", 12, ["/C#53 CS", "1 SC"], [("/ColorSpace", "/CS")]),
+        ),
+        (
+            "/F1 12 Tf /DeviceRGB cs 1 0 0 sc",
+            ("/F1", "/F1", 12, ["/DeviceRGB cs", "1 0 0 sc"], []),
+        ),
+        (
+            "/F1 12 Tf /Pattern cs /P1 scn",
+            ("/F1", "/F1", 12, ["/Pattern cs", "/P1 scn"], [("/Pattern", "/P1")]),
+        ),
+        ("/F1 9 Tf 0 G /F2 12 Tf", ("/F2", "/F2", 12, ["0 G"], [])),
         ("/F1 12 Tf 1 Tc", None),
         ("/F1 12 Tf q 0 g Q", None),
         ("F1 12 Tf", None),
@@ -379,7 +394,8 @@ def test_read_font_names(default_appearance, expected):
     ],
 )
 def test_read_drawing_style(default_appearance, expected):
-    # the colors are kept as written, and only colors and a font are drawn
+    # the colors are kept as written, with the named resources they use, and
+    # only colors and a font are drawn
     style = read_drawing_style(default_appearance)
 
     assert (style if style is None else tuple(style)) == expected

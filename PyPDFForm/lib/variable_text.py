@@ -28,6 +28,9 @@ _SIZE_STEP = Decimal("0.5")
 _LINE_BREAKS = re.compile(r"\r\n|\r|\n")
 # the color operators that set the fill color space, as well as the color
 _FILL_SPACE_OPERATORS = frozenset({"g", "rg", "k", "cs"})
+# character and word spacing, horizontal scaling, text rise and rendering
+# mode, at their initial values
+_TEXT_STATE_RESETS = (b"0 Tc", b"0 Tw", b"100 Tz", b"0 Ts", b"0 Tr")
 _SIMPLE_FONTS = {"/Type1", "/MMType1", "/TrueType"}
 # the space between a border and the clipped area, and between that and the text
 _PADDING = Decimal(1)
@@ -164,6 +167,7 @@ def draw_multiline_text(
     box: tuple[Decimal, Decimal, Decimal, Decimal],
     border: Decimal,
     quadding: int,
+    reset_text_state: bool,
 ) -> Optional[bytes]:
     """
     Writes the operations that draw a multiline text field's text.
@@ -186,6 +190,10 @@ def draw_multiline_text(
         border (Decimal): The width of the field's border.
         quadding (int): The field's quadding: 1 to center the text, 2 to
             align it right, and any other value to align it left.
+        reset_text_state (bool): Whether to set character and word spacing,
+            horizontal scaling, text rise and the text rendering mode back to
+            their initial values, for an appearance whose border and
+            background set them.
 
     Returns:
         Optional[bytes]: The operations, each on a line of its own, or None
@@ -217,6 +225,7 @@ def draw_multiline_text(
         b"W",
         b"n",
         b"BT",
+        *(_TEXT_STATE_RESETS if reset_text_state else ()),
         *colors,
         style.font_operand.encode("latin-1") + b" " + _join(size, b"Tf"),
     ]
