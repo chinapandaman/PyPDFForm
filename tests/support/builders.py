@@ -265,6 +265,28 @@ def with_drawing(stream, name, content, value=None, resources=None):
     return edit_pdf(stream, change)
 
 
+def with_appearance_states(stream, name, content, value, resources=None):
+    # gives the widget of a field a dictionary of states whose /On state,
+    # which /AS selects, draws the content with the resources, such as fonts,
+    # and whose /Off state draws a border, a down appearance (/D) whose /On
+    # state shares the stream of the normal one, and the field a value
+    def change(pdf):
+        widget = get_field(pdf, name)
+        drawing = pdf.make_stream(content, Type=Name.XObject, Subtype=Name.Form)
+        drawing.BBox = [0, 0, 100, 20]
+        if resources is not None:
+            drawing.Resources = resources(pdf)
+        off = pdf.make_stream(b"0 0 9 9 re S", Type=Name.XObject, Subtype=Name.Form)
+        off.BBox = [0, 0, 100, 20]
+        widget.AP = Dictionary(
+            N=Dictionary(On=drawing, Off=off), D=Dictionary(On=drawing)
+        )
+        widget.AS = Name.On
+        widget.V = String(value)
+
+    return edit_pdf(stream, change)
+
+
 def color_resources(pdf):
     # resources with a color space /CS1, which is /DeviceRGB, and a pattern
     # /P1, which shades from red to blue

@@ -16,6 +16,7 @@ from tests.support.builders import (
     image_resources,
     save,
     split_widgets,
+    with_appearance_states,
     with_decorated_text_field,
     with_default_appearance,
     with_drawing,
@@ -637,29 +638,101 @@ def test_generated_appearance_with_other_marked_content(
     assert drawn.startswith(content.split(b"/Tx BMC")[0])
 
 
-def test_generated_appearance_of_appearance_state(template_filled_stream):
-    def change(pdf):
-        widget = get_field(pdf, "test")
-        drawing = pdf.make_stream(
-            b"1 g 0 0 9 9 re f /Tx BMC EMC", Type=Name.XObject, Subtype=Name.Form
+@pytest.mark.parametrize(
+    "owner",
+    [None, "state", "form"],
+    ids=["without-color-space", "color-space-of-state", "color-space-of-form"],
+)
+def test_generated_appearance_of_appearance_state(template_filled_stream, owner):
+    content = b"1 g 0 0 9 9 re f /Tx BMC EMC"
+    template = with_appearance_states(
+        template_filled_stream,
+        "test",
+        content,
+        "shown",
+        color_resources if owner == "state" else None,
+    )
+    if owner is not None:
+        template = with_default_appearance(
+            template,
+            "test",
+            "/Helv 10 Tf /CS1 cs 1 0 0 sc",
+            color_resources if owner == "form" else None,
         )
-        drawing.BBox = [0, 0, 100, 20]
-        widget.AP = Dictionary(N=Dictionary(On=drawing))
-        widget.AS = Name.On
-        widget.V = String("shown")
 
-    template = edit_pdf(template_filled_stream, change)
-
-    # qpdf draws the value in the stream of the appearance state, as viewers
-    # show it, and the states are kept
+    # qpdf draws the value in a copy of the stream of the appearance state, as
+    # viewers show it, which names the color space the default appearance
+    # names, whether the state or the form has it, and the other states and
+    # the stream the state shares are kept
     output = PdfWrapper(template, generate_appearance_streams=True).read()
 
     with Pdf.open(BytesIO(output)) as pdf:
-        states = get_field(pdf, "test").AP.N
+        appearance = get_field(pdf, "test").AP
+        states = appearance.N
         assert isinstance(states, Dictionary)
+        assert sorted(str(key) for key in states) == ["/Off", "/On"]
+        assert states.Off.read_bytes() == b"0 0 9 9 re S"
         drawn = states.On.read_bytes()
-        assert drawn.startswith(b"1 g 0 0 9 9 re f /Tx BMC")
+        assert drawn.startswith(b"1 g 0 0 9 9 re f /Tx BMC\n")
         assert b"(shown) Tj" in drawn
+        shared = appearance.D.On
+        assert shared.read_bytes() == content
+        if owner is not None:
+            assert states.On.Resources.ColorSpace["/CS1"] == Name.DeviceRGB
+        if owner == "state":
+            assert "/Font" not in shared.Resources
+
+
+@pytest.mark.parametrize(
+    ("content", "change"),
+    [
+        (b"/Tx BMC BT /Helv 9 Tf (shown) Tj ET EMC", None),
+        (b"(other) Tj", "undecodable"),
+        (b"/Tx BMC BT /Helv 9 Tf (other) Tj ET EMC", "format-action"),
+    ],
+    ids=["same-text", "undecodable", "format-action"],
+)
+def test_generated_appearance_keeps_appearance_state(
+    template_filled_stream, content, change
+):
+    def make_undecodable(pdf):
+        get_field(pdf, "test").AP.N.On.Filter = Name("/FooDecode")
+
+    template = with_appearance_states(template_filled_stream, "test", content, "shown")
+    if change == "undecodable":
+        template = edit_pdf(template, make_undecodable)
+    elif change == "format-action":
+        template = with_field_action(template, "test", "/F")
+
+    # the stream of the appearance state is read as a normal appearance is,
+    # so it is kept when it shows the field's text, or when the text it or
+    # the field shows can't be read
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(output)) as after:
+        kept = get_field(before, "test").AP.N.On
+        states = get_field(after, "test").AP.N
+        assert isinstance(states, Dictionary)
+        assert sorted(str(key) for key in states) == ["/Off", "/On"]
+        assert states.On.read_raw_bytes() == kept.read_raw_bytes()
+
+
+def test_generated_appearance_replaces_unusual_appearance_state(
+    template_filled_stream,
+):
+    template = with_appearance_states(
+        template_filled_stream, "test", b"BT /Helv 9 Tf (old) Tj ET", "new"
+    )
+
+    # the value of the state's stream can't be told apart, so qpdf draws a
+    # new appearance in place of the states, as filling removes them
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        drawing = get_field(pdf, "test").AP.N
+        assert isinstance(drawing, Stream)
+        assert b"(new) Tj" in drawing.read_bytes()
+        assert b"(old)" not in drawing.read_bytes()
 
 
 @pytest.mark.parametrize("appearance", ["states", "undecodable"])

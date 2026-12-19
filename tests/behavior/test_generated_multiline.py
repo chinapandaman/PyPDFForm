@@ -19,6 +19,8 @@ from tests.support.builders import (
     with_decorated_text_field,
     with_drawing,
     with_field_action,
+    with_appearance_states,
+    with_default_appearance,
     with_multiline_text,
 )
 from tests.support.checks import find_widget, get_normal_appearance
@@ -628,6 +630,77 @@ def test_generated_multiline_text_of_untouched_field(template_filled_stream):
 
     drawn = get_normal_appearance(output, "test")
     assert drawn is not None
+    assert b"(old)" not in drawn
+    assert b"(new) Tj" in drawn
+    assert b"(value) Tj" in drawn
+
+
+@pytest.mark.parametrize(
+    "owner",
+    [None, "state", "form"],
+    ids=["without-color-space", "color-space-of-state", "color-space-of-form"],
+)
+def test_generated_multiline_text_of_appearance_state(template_filled_stream, owner):
+    content = b"1 g 0 0 9 9 re f /Tx BMC EMC"
+    template = with_appearance_states(
+        template_filled_stream,
+        "test",
+        content,
+        "first\nsecond",
+        color_resources if owner == "state" else None,
+    )
+    template = with_multiline_text(template, "test")
+    if owner is not None:
+        template = with_default_appearance(
+            template,
+            "test",
+            "/Helv 0 Tf /CS1 cs 1 0 0 sc",
+            color_resources if owner == "form" else None,
+        )
+
+    # the text goes in a copy of the stream of the appearance state, which
+    # names the color space the default appearance names, whether the state
+    # or the form has it, and the other states and the stream the state
+    # shares are kept
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        appearance = get_field(pdf, "test").AP
+        states = appearance.N
+        assert isinstance(states, Dictionary)
+        assert sorted(str(key) for key in states) == ["/Off", "/On"]
+        assert states.Off.read_bytes() == b"0 0 9 9 re S"
+        drawn = states.On.read_bytes()
+        assert drawn.startswith(b"1 g 0 0 9 9 re f /Tx BMC\n")
+        assert b"(first) Tj" in drawn
+        assert b"(second) Tj" in drawn
+        shared = appearance.D.On
+        assert shared.read_bytes() == content
+        if owner is not None:
+            assert states.On.Resources.ColorSpace["/CS1"] == Name.DeviceRGB
+        if owner == "state":
+            assert "/Font" not in shared.Resources
+
+
+def test_generated_multiline_text_replaces_unusual_appearance_state(
+    template_filled_stream,
+):
+    template = with_appearance_states(
+        template_filled_stream, "test", b"BT /Arial 9 Tf (old) Tj ET", "new\nvalue"
+    )
+    template = with_multiline_text(template, "test")
+
+    # the value of the state's stream can't be told apart, so the text
+    # replaces its whole drawing, as of a normal appearance, and the other
+    # states are kept
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        states = get_field(pdf, "test").AP.N
+        assert isinstance(states, Dictionary)
+        assert sorted(str(key) for key in states) == ["/Off", "/On"]
+        drawn = states.On.read_bytes()
+    assert drawn.startswith(b"/Tx BMC\nq\n")
     assert b"(old)" not in drawn
     assert b"(new) Tj" in drawn
     assert b"(value) Tj" in drawn

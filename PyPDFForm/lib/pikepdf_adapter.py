@@ -27,6 +27,7 @@ from pikepdf import (
 
 from .constants import (
     AP,
+    AS,
     COMB,
     DR,
     MK,
@@ -156,10 +157,11 @@ def generate_appearances(
     Generates the appearances of the widgets that need one.
 
     Each widget in `shown` is a text field or dropdown, with the text it
-    shows, or None when that isn't known. One is drawn when it has no normal
-    appearance and shows some text, or when its appearance shows other text,
-    as `_needs_drawing` describes, such as an appearance whose value
-    `clear_variable_text` emptied. Other appearances are kept as they are.
+    shows, or None when that isn't known. One is drawn when it shows some
+    text and no appearance stream, or when the stream it shows, as
+    `_get_shown_appearance` gets it, shows other text, as `_needs_drawing`
+    describes, such as an appearance whose value `clear_variable_text`
+    emptied. Other appearances are kept as they are.
     PyPDFForm draws the text of a multiline text field, as `_draw_text`
     describes, and qpdf draws the others, as `_draw_spliced` describes. A
     dropdown is drawn with the text it shows, instead of its value.
@@ -212,16 +214,17 @@ def _draw_text(
     `read_drawing_style` reads it, and the text is written in the codes
     `_get_characters` gives, so that `_get_drawn_text` reads it back. The
     font, and the color spaces and patterns the `/DA` names, are found as
-    `_find_drawing_resources` describes. The text state is reset when the
-    appearance's border and background set it, as `sets_text_state`
-    describes. The text goes in a copy of the widget's appearance, as
-    `_write_text` describes.
+    `_find_drawing_resources` describes. The widget's appearance is the
+    stream it shows, as `_get_shown_appearance` gets it. The text state is
+    reset when the appearance's border and background set it, as
+    `sets_text_state` describes. The text goes in a copy of the appearance,
+    as `_write_text` describes.
 
     Args:
         pdf (Pdf): The PDF, for the copy.
         field (AcroFormField): The field the widget belongs to.
         annot (Dictionary): The widget annotation, whose appearance, if it
-            has one, `_needs_drawing` could read.
+            shows one, `_needs_drawing` could read.
         text (Optional[str]): The text the widget shows, or None.
         acroform (object): The AcroForm dictionary, for its fonts.
 
@@ -245,7 +248,7 @@ def _draw_text(
     style = read_drawing_style(field.default_appearance)
     if style is None:
         return False
-    normal = _get_normal_appearance(annot)
+    normal = _get_shown_appearance(annot)
     found = _find_drawing_resources(normal, acroform, style)
     if found is None:
         return False
@@ -283,8 +286,8 @@ def _find_drawing_resources(
     Each is found as `_find_resource` finds it.
 
     Args:
-        normal (Optional[Stream]): The normal appearance, or None for a
-            widget without one.
+        normal (Optional[Stream]): The stream the widget shows, or None for
+            a widget that shows none.
         acroform (object): The AcroForm dictionary.
         style (DrawingStyle): The default appearance, as `read_drawing_style`
             reads it.
@@ -313,7 +316,7 @@ def _get_box(
 
     Args:
         annot (Dictionary): The widget annotation.
-        normal (Optional[Stream]): Its normal appearance, or None.
+        normal (Optional[Stream]): The stream it shows, or None.
 
     Returns:
         tuple[Decimal, Decimal, Decimal, Decimal]: The left, bottom, right,
@@ -364,14 +367,15 @@ def _write_text(
     `replace_variable_text` describes, keeping its border and background,
     or they replace the whole drawing when that can't be done, as qpdf
     would draw it. The copy keeps the stream's dictionary and the appearance
-    other widgets share. Its resources name the font, and the color spaces
-    and patterns the operations use.
+    other widgets share, and goes where the appearance was, as
+    `_set_shown_appearance` describes. Its resources name the font, and the
+    color spaces and patterns the operations use.
 
     Args:
         pdf (Pdf): The PDF, for the copy.
         annot (Dictionary): The widget annotation.
-        normal (Optional[Stream]): Its normal appearance, or None.
-        data (Optional[bytes]): The appearance's decoded data, or None.
+        normal (Optional[Stream]): The stream it shows, or None.
+        data (Optional[bytes]): The stream's decoded data, or None.
         content (bytes): The operations, as `draw_multiline_text` writes them.
         used (list[tuple[str, Name, object]]): The resources the operations
             use, each as its category, such as `/Font`, its name, and itself.
@@ -391,12 +395,7 @@ def _write_text(
     if _read_box(stream.get(BBox)) is None:
         stream[BBox] = Array(box)
     _add_resources(stream, used)
-    appearance = annot.get(AP)
-    appearance = (
-        Dictionary(appearance) if isinstance(appearance, Dictionary) else Dictionary()
-    )
-    appearance[N] = stream
-    annot[AP] = appearance
+    _set_shown_appearance(annot, stream)
 
 
 def _draw_spliced(
@@ -409,27 +408,32 @@ def _draw_spliced(
     """
     Draws a widget with qpdf, keeping the border and background of its appearance.
 
-    qpdf draws a value in place of the first marked content opened with
-    `BMC`, up to its first `EMC`, even one that ends marked content nested in
-    it, or after a drawing without one, even in a comment that ends it. So
-    qpdf draws in a copy of the widget's appearance, as `_copy_for_drawing`
-    describes. What it draws there then replaces the value in
-    the appearance's own sections, as `replace_variable_text` describes,
-    set apart with `q` and `Q` from the fill color and text state that the
-    rest of the drawing can leave set, as `get_state_resets` describes. The
-    copy keeps the appearance other widgets share.
+    The widget's appearance is the stream it shows, as
+    `_get_shown_appearance` gets it, which is where qpdf draws. qpdf draws a
+    value in place of the first marked content opened with `BMC`, up to its
+    first `EMC`, even one that ends marked content nested in it, or after a
+    drawing without one, even in a comment that ends it. So qpdf draws in a copy of the appearance, as
+    `_copy_for_drawing` describes, put where the appearance was, as
+    `_set_shown_appearance` describes. What it draws there then replaces the
+    value in the appearance's own sections, as `replace_variable_text`
+    describes, set apart with `q` and `Q` from the fill color and text state
+    that the rest of the drawing can leave set, as `get_state_resets`
+    describes. The copy keeps the appearance other widgets share, which qpdf
+    would otherwise copy into the normal appearance (`/N`), in place of a
+    dictionary of states.
 
-    qpdf draws a new appearance for a widget without one, or with one whose
-    value can't be told apart from the rest, as `empty_variable_text`
-    describes, which it replaces. The color spaces and patterns the default
-    appearance (`/DA`) names are added to the resources of what qpdf drew,
-    as `_find_color_resources` finds them.
+    qpdf draws a new normal appearance for a widget that shows none, and a
+    new appearance in place of all the widget's appearances when the value
+    of the stream it shows can't be told apart from the rest, as
+    `empty_variable_text` describes. The color spaces and patterns the default appearance (`/DA`)
+    names are added to the resources of what qpdf drew, as
+    `_find_color_resources` finds them, in the appearance or the form.
 
     Args:
         pdf (Pdf): The PDF, for the copy.
         field (AcroFormField): The field the widget belongs to.
         annot (Dictionary): The widget annotation, whose appearance, if it
-            has one, `_needs_drawing` could read.
+            shows one, `_needs_drawing` could read.
         text (Optional[str]): The text the widget shows, or None.
         acroform (object): The AcroForm dictionary, for its resources.
 
@@ -438,7 +442,7 @@ def _draw_spliced(
             pattern the `/DA` names isn't found or its name isn't UTF-8, and
             the widget's appearance is removed, so PDF viewers draw it.
     """
-    normal = _get_normal_appearance(annot)
+    normal = _get_shown_appearance(annot)
     colors = read_text_colors(field.default_appearance)
     used = _find_color_resources(normal, acroform, colors.resources if colors else [])
     if used is None:
@@ -454,14 +458,14 @@ def _draw_spliced(
             del annot[AP]
             data = None
         else:
-            appearance = Dictionary(annot[AP])
-            appearance[N] = _copy_for_drawing(pdf, normal)
-            annot[AP] = appearance
+            # the copy has no other reference, so qpdf draws in it
+            _set_shown_appearance(annot, _copy_for_drawing(pdf, normal))
 
     _draw(field, Annotation(annot), text)
-    drawing = _get_normal_appearance(annot)
-    if drawing is None:
-        return True
+    # qpdf draws in the stream `_get_shown_appearance` gets, or in a new
+    # normal appearance, since `sync_acroform_fields` left the widget's
+    # appearance a dictionary, or none
+    drawing = cast(Stream, _get_shown_appearance(annot))
     content = read_variable_text(drawing.read_bytes()) if data is not None else None
     if data is not None and content is not None:
         resets = get_state_resets(
@@ -490,7 +494,7 @@ def _copy_for_drawing(pdf: Pdf, normal: Stream) -> Stream:
 
     Args:
         pdf (Pdf): The PDF, for the copy.
-        normal (Stream): The normal appearance.
+        normal (Stream): The stream a widget shows.
 
     Returns:
         Stream: The copy.
@@ -520,8 +524,8 @@ def _find_color_resources(
     Each is found as `_find_resource` finds it.
 
     Args:
-        normal (Optional[Stream]): The normal appearance, or None for a
-            widget without one.
+        normal (Optional[Stream]): The stream the widget shows, or None for
+            a widget that shows none.
         acroform (object): The AcroForm dictionary.
         names (list[tuple[str, str]]): Each resource's category and name, as
             `TextColors` gives them.
@@ -611,14 +615,15 @@ def _draw(field: AcroFormField, annotation: Annotation, text: Optional[str]) -> 
 
 def _needs_drawing(annot: Dictionary, text: Optional[str], acroform: object) -> bool:
     """
-    Checks whether a widget's appearance is missing or shows other text.
+    Checks whether the appearance a widget shows is missing or shows other text.
 
-    A widget without a normal appearance needs one unless it shows no text,
-    so PDF viewers keep drawing an empty field. An appearance is kept when
-    the text it shows can't be compared, because the widget's text isn't
-    known or `_get_drawn_text` can't read it. Otherwise it is drawn again
-    when its text differs, ignoring whitespace, including an appearance
-    that shows no text for a field that shows some.
+    The appearance is the stream the widget shows, as `_get_shown_appearance`
+    gets it. A widget that shows none needs one unless it shows no text, so
+    PDF viewers keep drawing an empty field. An appearance is kept when the
+    text it shows can't be compared, because the widget's text isn't known
+    or `_get_drawn_text` can't read it. Otherwise it is drawn again when its
+    text differs, ignoring whitespace, including an appearance that shows no
+    text for a field that shows some.
 
     Args:
         annot (Dictionary): The widget annotation.
@@ -628,7 +633,7 @@ def _needs_drawing(annot: Dictionary, text: Optional[str], acroform: object) -> 
     Returns:
         bool: True if qpdf should draw the widget.
     """
-    normal = _get_normal_appearance(annot)
+    normal = _get_shown_appearance(annot)
     if normal is None:
         return text != ""
     drawn = _get_drawn_text(normal, acroform)
@@ -637,20 +642,55 @@ def _needs_drawing(annot: Dictionary, text: Optional[str], acroform: object) -> 
     return "".join(text.split()) != "".join(drawn.split())
 
 
-def _get_normal_appearance(annot: Dictionary) -> Optional[Stream]:
+def _get_shown_appearance(annot: Dictionary) -> Optional[Stream]:
     """
-    Gets a widget's normal appearance, when it is a stream.
+    Gets the stream a widget shows, as qpdf finds the one it draws in.
+
+    That is its normal appearance (`/N`), when it is a stream, or the stream
+    of the state that its appearance state (`/AS`) names, when `/N` is a
+    dictionary of states.
 
     Args:
         annot (Dictionary): The widget annotation.
 
     Returns:
-        Optional[Stream]: The normal appearance, or None when the widget has
-            none or it is a dictionary of states.
+        Optional[Stream]: The stream, or None when the widget shows none.
     """
     appearance = annot.get(AP)
     normal = appearance.get(N) if isinstance(appearance, Dictionary) else None
+    state = annot.get(AS)
+    if isinstance(normal, Dictionary) and isinstance(state, Name):
+        normal = normal.get(state)
     return normal if isinstance(normal, Stream) else None
+
+
+def _set_shown_appearance(annot: Dictionary, stream: Stream) -> None:
+    """
+    Puts a stream in place of the one a widget shows.
+
+    The stream goes where `_get_shown_appearance` gets the one the widget
+    shows, or in the normal appearance (`/N`) of a widget that shows none,
+    as qpdf puts a new appearance. The appearance dictionary and the
+    dictionary of states are copied, since other widgets can share them, so
+    the other appearances and states are kept.
+
+    Args:
+        annot (Dictionary): The widget annotation.
+        stream (Stream): The stream.
+    """
+    appearance = annot.get(AP)
+    appearance = (
+        Dictionary(appearance) if isinstance(appearance, Dictionary) else Dictionary()
+    )
+    states = appearance.get(N)
+    if isinstance(states, Dictionary) and _get_shown_appearance(annot) is not None:
+        states = Dictionary(states)
+        # `_get_shown_appearance` found the state `/AS` names
+        states[cast(Name, annot[AS])] = stream
+        appearance[N] = states
+    else:
+        appearance[N] = stream
+    annot[AP] = appearance
 
 
 def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
@@ -663,7 +703,7 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
     in it, and `Q` restores the font `q` saved.
 
     Args:
-        normal (Stream): The normal appearance.
+        normal (Stream): The stream a widget shows.
         acroform (object): The AcroForm dictionary, for its fonts.
 
     Returns:
@@ -763,7 +803,7 @@ def _sets_font(normal: Stream, name: object) -> bool:
     Checks whether the graphics state that a `gs` operator sets has a font.
 
     Args:
-        normal (Stream): The normal appearance, for its graphics states.
+        normal (Stream): The stream a widget shows, for its graphics states.
         name (object): The operator's operand, the graphics state's name.
 
     Returns:
@@ -787,8 +827,8 @@ def _find_font(
     Finds the font that an appearance names, as `_find_resource` finds it.
 
     Args:
-        normal (Optional[Stream]): The normal appearance, or None for a
-            widget without one.
+        normal (Optional[Stream]): The stream the widget shows, or None for
+            a widget that shows none.
         acroform (object): The AcroForm dictionary.
         font_name (Name): The font's resource name, as `Tf` uses it.
 
@@ -813,8 +853,8 @@ def _find_resource(
     AcroForm's default resources (`/DR`).
 
     Args:
-        normal (Optional[Stream]): The normal appearance, or None for a
-            widget without one.
+        normal (Optional[Stream]): The stream the widget shows, or None for
+            a widget that shows none.
         acroform (object): The AcroForm dictionary.
         category (str): The kind of resource, such as `/Font`.
         name (Name): The resource's name, as the operations use it.
