@@ -33,7 +33,7 @@ from .constants import (
 )
 from .content_section import get_state_resets
 from .default_appearance import DrawingStyle
-from .reportlab_fonts import get_standard_metrics
+from .reportlab_fonts import GlyphMetrics, get_standard_metrics
 
 _MAX_AUTO_SIZE = Decimal(12)
 _MIN_AUTO_SIZE = Decimal(4)
@@ -126,13 +126,25 @@ def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont
         ):
             codes[character], measured[character] = code, width
 
+    return measured_font(codes, measured, descriptor, standard)
+
+
+def measured_font(
+    codes: Mapping[str, int],
+    measured: Mapping[str, Decimal],
+    descriptor: Dictionary,
+    standard: GlyphMetrics | None = None,
+    *,
+    composite: bool = False,
+) -> Optional[TextFont]:
+    """Validate vertical metrics before using them to fit text to a field."""
     ascent = _get_number(descriptor.get("/Ascent"))
     descent = _get_number(descriptor.get("/Descent"))
     if (ascent is None or descent is None) and standard is not None:
         ascent, descent = _get_number(standard.ascent), _get_number(standard.descent)
     if ascent is None or descent is None or ascent <= descent:
         return None
-    return TextFont(codes, measured, ascent, descent)
+    return TextFont(codes, measured, ascent, descent, composite)
 
 
 def _get_number(value: object) -> Optional[Decimal]:
@@ -441,7 +453,12 @@ def _encode(font: TextFont, text: str) -> bytes:
             printable ASCII written in octal.
     """
     if font.composite:
-        return b"<" + b"".join(b"%04X" % font.codes[c] for c in text) + b">"
+        # A pair can select a contextual glyph for the second character.
+        codes = (
+            font.codes.get(text[i - 1 : i + 1], font.codes[c])
+            for i, c in enumerate(text)
+        )
+        return b"<" + b"".join(b"%04X" % code for code in codes) + b">"
     escaped = []
     for code in bytes(font.codes[each] for each in text):
         if code in b"\\()":

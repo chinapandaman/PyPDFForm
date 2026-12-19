@@ -66,7 +66,7 @@ from .default_appearance import DrawingStyle, read_drawing_style, read_text_colo
 from .errors import OutputError, UnsupportedFeatureError, translate
 from .reportlab_fonts import STANDARD_FONTS
 from .resource_names import get_new_name
-from .unicode_font import RegisteredFonts, outside_winansi
+from .unicode_font import EmbeddedFonts, generated_characters, outside_winansi
 from .variable_text import (
     TextFont,
     draw_field_text,
@@ -145,7 +145,7 @@ _COLOR_RESOURCE_TYPES = (Name, Array, Dictionary, Stream)
 
 
 def generate_appearances(
-    data: bytes, shown: Mapping[Position, Optional[str]], registered: dict[str, bytes]
+    data: bytes, shown: Mapping[Position, Optional[str]]
 ) -> tuple[bytes, frozenset[Position]]:
     """
     Generates the appearances of the widgets that need one.
@@ -156,7 +156,7 @@ def generate_appearances(
     `_get_shown_appearance` gets it, shows other text, as `_needs_drawing`
     describes, such as an appearance whose value `clear_variable_text`
     emptied. Other appearances are kept as they are.
-    PyPDFForm draws multiline text and registered text outside WinAnsi, as `_draw_text`
+    PyPDFForm draws multiline text and text outside WinAnsi, as `_draw_text`
     describes, and qpdf draws the others, as `_draw_spliced` describes. A
     dropdown is drawn with the text it shows, instead of its value.
     `/NeedAppearances` is removed, as qpdf removes it after drawing.
@@ -165,7 +165,6 @@ def generate_appearances(
         data (bytes): The PDF.
         shown (Mapping[Position, Optional[str]]): The text each text field or
             dropdown widget shows, by position.
-        registered: Registered TrueType files keyed by resource name.
 
     Returns:
         tuple[bytes, frozenset[Position]]: The PDF and the positions of the
@@ -174,7 +173,7 @@ def generate_appearances(
     with open_pdf(data) as pdf:
         form = pdf.acroform
         acroform = pdf.Root.get(AcroForm)
-        fonts = RegisteredFonts(registered)
+        fonts = EmbeddedFonts()
         drawn = set()
         for position, text in shown.items():
             page_index, index = position
@@ -182,16 +181,50 @@ def generate_appearances(
             field = form.get_field_for_annotation(Annotation(annot))
             # qpdf reads the field type as `get_widget_type` does, and as none
             # for a widget it can't find a field for
+            redraw = field.field_type in (Tx, Ch) and _needs_drawing(
+                annot, text, acroform
+            )
             if (
-                field.field_type in (Tx, Ch)
-                and _needs_drawing(annot, text, acroform)
+                redraw
                 and not _draw_text(pdf, field, annot, text, acroform, fonts)
                 and _draw_spliced(pdf, field, annot, text, acroform)
             ):
                 drawn.add(position)
+            # Clearing a value can leave an empty section that needs no drawing.
+            if redraw or text == "":
+                _drop_unused_fonts(pdf, annot)
         if isinstance(acroform, Dictionary) and "/NeedAppearances" in acroform:
             del acroform["/NeedAppearances"]
         return save_pdf(pdf), frozenset(drawn)
+
+
+def _drop_unused_fonts(pdf: Pdf, annot: Dictionary) -> None:
+    """Remove obsolete character maps without changing shared resources or decoration."""
+    normal = _get_shown_appearance(annot)
+    resources = normal.get(Resources) if normal is not None else None
+    fonts = resources.get(Font) if isinstance(resources, Dictionary) else None
+    if normal is None or not isinstance(fonts, Dictionary):
+        return
+    candidates = {name for name in set(fonts.keys()) if name.startswith("/Uni")}
+    if not candidates:
+        return
+    try:
+        for operands, _operator in parse_content_stream(normal, "Tf"):
+            if operands:
+                candidates.discard(str(operands[0]))
+    except (PikepdfError, ValueError):
+        return
+    obsolete = [
+        name for name in candidates if generated_characters(fonts[name]) is not None
+    ]
+    if obsolete:
+        kept = Dictionary(fonts)
+        for name in obsolete:
+            del kept[name]
+        copy = _copy_stream(pdf, normal, normal.read_bytes())
+        copy[Resources] = Dictionary(resources)
+        copy[Resources][Font] = kept
+        _set_shown_appearance(annot, copy)
 
 
 def _draw_text(
@@ -200,12 +233,12 @@ def _draw_text(
     annot: Dictionary,
     text: Optional[str],
     acroform: object,
-    fonts: RegisteredFonts,
+    fonts: EmbeddedFonts,
 ) -> bool:
     """
-    Draws multiline text and registered text outside WinAnsi.
+    Draws multiline text and text outside WinAnsi with an embedded font.
 
-    Registered fonts use a separate composite font in the appearance when
+    Embedded TrueType fonts use a separate composite font in the appearance when
     the text falls outside WinAnsi. Otherwise PyPDFForm draws the text of a
     multiline text field that isn't a comb field, as `draw_field_text`
     describes. The font is the one its default appearance (`/DA`) names, as
@@ -225,7 +258,7 @@ def _draw_text(
             shows one, `_needs_drawing` could read.
         text (Optional[str]): The text the widget shows, or None.
         acroform (object): The AcroForm dictionary, for its resources.
-        fonts: TrueType fonts registered on this wrapper.
+        fonts: TrueType files in the form resources.
 
     Returns:
         bool: True if PyPDFForm drew the text, or False for a widget that qpdf
@@ -244,7 +277,7 @@ def _draw_text(
     rotated = not isinstance(rotation, int) or rotation % 360
     if field.field_type != Tx or flags & COMB or text is None or rotated:
         return False
-    unicode_text = bool(fonts.files) and not flags & PASSWORD and outside_winansi(text)
+    unicode_text = not flags & PASSWORD and outside_winansi(text)
     if not multiline and not unicode_text:
         return False
     style = read_drawing_style(field.default_appearance)
@@ -255,9 +288,9 @@ def _draw_text(
     if found is None:
         return False
     font, used = found
-    if unicode_text and style.font in fonts.files:
+    if unicode_text:
         registered = _find_font(None, acroform, Name(style.font))
-        result = fonts.for_text(pdf, style.font, registered, text, multiline)
+        result = fonts.for_text(pdf, registered, text, multiline)
         if result is None:
             return False
         text_font, resource = result
@@ -270,7 +303,7 @@ def _draw_text(
         style = style._replace(font_operand=alias)
         used[0] = (Font, Name(alias), resource)
     else:
-        text_font = _multiline_font(font) if multiline else None
+        text_font = _multiline_font(font)
     box = _get_box(annot, normal)
     # `_needs_drawing` read the stream, so it can be decoded
     data = normal.read_bytes() if normal is not None else None
@@ -761,8 +794,8 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
 
     inside = _find_variable_texts(operations)
     parts: list[str] = []
-    characters: Optional[list[str]] = None
-    saved: list[Optional[list[str]]] = []
+    characters: list[str] | dict[int, str] | None = None
+    saved: list[list[str] | dict[int, str] | None] = []
     for index, instruction in enumerate(operations):
         operator, operands = str(instruction.operator), instruction.operands
         if operator == "q":
@@ -771,11 +804,10 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
             characters = saved.pop()
         elif operator == "Tf" and operands:
             font_name = operands[0]
-            characters = (
-                _get_characters(_find_font(normal, acroform, font_name))
-                if isinstance(font_name, Name)
-                else None
-            )
+            characters = None
+            if isinstance(font_name, Name):
+                font = _find_font(normal, acroform, font_name)
+                characters = _get_characters(font) or generated_characters(font)
         elif operator == "gs" and operands and _sets_font(normal, operands[0]):
             characters = None
         elif not inside[index]:
@@ -795,13 +827,13 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
     return " ".join(parts)
 
 
-def _decode(characters: list[str], strings: Array) -> Optional[str]:
+def _decode(characters: list[str] | dict[int, str], strings: Array) -> Optional[str]:
     """
     Reads the text that the strings of a text-showing operator show.
 
     Args:
-        characters (list[str]): The character of each code of the font, as
-            `_get_characters` gives them.
+        characters: Single-byte codes from `_get_characters` or two-byte
+            codes from `generated_characters`.
         strings (Array): The strings, and the numbers between them in a `TJ`
             array.
 
@@ -809,7 +841,15 @@ def _decode(characters: list[str], strings: Array) -> Optional[str]:
         Optional[str]: The text, or None when a code's character isn't known.
     """
     codes = b"".join(bytes(each) for each in strings if isinstance(each, String))
-    shown = [characters[code] for code in codes]
+    if isinstance(characters, dict):
+        if len(codes) % 2:
+            return None
+        shown = [
+            characters.get(int.from_bytes(codes[i : i + 2], "big"), "")
+            for i in range(0, len(codes), 2)
+        ]
+    else:
+        shown = [characters[code] for code in codes]
     return None if "" in shown else "".join(shown)
 
 

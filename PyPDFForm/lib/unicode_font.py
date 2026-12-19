@@ -1,14 +1,27 @@
 # -*- coding: utf-8 -*-
-"""Use a registered TrueType file for text outside WinAnsi in an appearance."""
+"""Use an embedded TrueType file for text outside WinAnsi in an appearance."""
 
+import re
 from decimal import Decimal
 from io import BytesIO
+from struct import error as struct_error
+from unicodedata import bidirectional
 
-from fontTools.ttLib import TTFont
-from pikepdf import Dictionary, Name, Pdf
+from fontTools.ttLib import TTFont, TTLibError
+from fontTools.unicodedata import script
+from pikepdf import Dictionary, Name, Pdf, PikepdfError, Stream
 
-from .constants import ENCODING_CODECS, WinAnsiEncoding
-from .variable_text import TextFont
+from .constants import (
+    ENCODING_CODECS,
+    BaseFont,
+    Encoding,
+    FontDescriptor,
+    FontFile2,
+    Subtype,
+    TrueType,
+    WinAnsiEncoding,
+)
+from .variable_text import TextFont, measured_font
 
 
 def _to_unicode(characters: list[str]) -> bytes:
@@ -45,61 +58,124 @@ def outside_winansi(text: str) -> bool:
     return False
 
 
-class RegisteredFonts:
-    """Parse each registered file at most once per appearance generation pass."""
+def generated_characters(font: object) -> dict[int, str] | None:
+    """Recognize only the two-byte ToUnicode format written by this module."""
+    if not isinstance(font, Dictionary) or font.get(Subtype) != Name.Type0:
+        return None
+    stream = font.get("/ToUnicode")
+    if not isinstance(stream, Stream):
+        return None
+    try:
+        data = stream.read_bytes()
+        values = re.findall(rb"^<[0-9A-F]{4}> <([0-9a-f]{4,8})>$", data, re.MULTILINE)
+        characters = [
+            bytes.fromhex(value.decode("ascii")).decode("utf-16-be") for value in values
+        ]
+    except (PikepdfError, ValueError):
+        return None
+    if not characters or data != _to_unicode(characters):
+        return None
+    return dict(enumerate(characters, 1))
 
-    def __init__(self, files: dict[str, bytes]):
+
+# Leave bidirectional layout and scripts that need more shaping to the viewer.
+_SUPPORTED = {"Zyyy", "Latn", "Grek", "Cyrl", "Thai", "Hani", "Hira", "Kana", "Hang"}
+
+
+class EmbeddedFonts:
+    """Parse each embedded TrueType file at most once per generation pass."""
+
+    def __init__(self):
         super().__init__()
-        self.files = files
-        self._fonts: dict[str, TTFont] = {}
+        self._fonts: dict[tuple[int, int], TTFont] = {}
 
     def for_text(
-        self, pdf: Pdf, name: str, font: Dictionary | None, text: str, multiline: bool
+        self, pdf: Pdf, font: Dictionary | None, text: str, multiline: bool
     ) -> tuple[TextFont, Dictionary] | None:
-        """Share the form's descriptor and file, with codes local to this appearance.
-
-        Reserve zero for the missing glyph. Distinct characters can share a
-        glyph, so assign each character its own CID and map it to a glyph ID.
-        Leave the field to the viewer if even one glyph is unavailable.
-        """
+        """Use full WinAnsi TrueType form resources, including merged and reopened ones."""
         if font is None or (not multiline and ("\r" in text or "\n" in text)):
             return None
-        if name not in self._fonts:
-            self._fonts[name] = TTFont(BytesIO(self.files[name]))
-        ttf = self._fonts[name]
-        cmap = ttf.getBestCmap() or {}
-        characters = list(dict.fromkeys(text.replace("\r", "").replace("\n", "")))
-        if len(characters) > 65535 or any(not cmap.get(ord(c)) for c in characters):
+        if any(
+            bidirectional(c) in ("R", "AL", "AN") or script(c) not in _SUPPORTED
+            for c in text
+        ):
             return None
-        glyphs = [cmap[ord(c)] for c in characters]
-        ids = b"\0\0" + b"".join(ttf.getGlyphID(g).to_bytes(2, "big") for g in glyphs)
-        scale = Decimal(1000) / ttf["head"].unitsPerEm
-        widths = [round(ttf["hmtx"][g][0] * scale, 3) for g in glyphs]
-        descriptor = font.FontDescriptor
-        metrics = TextFont(
-            {c: i for i, c in enumerate(characters, 1)},
-            dict(zip(characters, widths, strict=True)),
-            Decimal(descriptor.Ascent),
-            Decimal(descriptor.Descent),
-            composite=True,
-        )
-        descendant = Dictionary(
-            Type=Name.Font,
-            Subtype=Name.CIDFontType2,
-            BaseFont=font.BaseFont,
-            CIDSystemInfo=Dictionary(
-                Registry="Adobe", Ordering="Identity", Supplement=0
-            ),
-            FontDescriptor=descriptor,
-            CIDToGIDMap=pdf.make_stream(ids),
-            W=[1, widths],
-        )
-        resource = Dictionary(
-            Type=Name.Font,
-            Subtype=Name.Type0,
-            BaseFont=font.BaseFont,
-            Encoding=Name("/Identity-H"),
-            DescendantFonts=[pdf.make_indirect(descendant)],
-            ToUnicode=pdf.make_stream(_to_unicode(characters)),
-        )
-        return metrics, pdf.make_indirect(resource)
+        descriptor = font.get(FontDescriptor)
+        if (
+            font.get(Subtype) != TrueType
+            or font.get(Encoding) != WinAnsiEncoding
+            or not isinstance(font.get(BaseFont), Name)
+            or re.match(r"/[A-Z]{6}\+", str(font.BaseFont))
+            or not isinstance(descriptor, Dictionary)
+        ):
+            return None
+        file = descriptor.get(FontFile2)
+        if not isinstance(file, Stream):
+            return None
+        try:
+            if file.objgen not in self._fonts:
+                self._fonts[file.objgen] = TTFont(BytesIO(file.read_bytes()))
+            return _composite(pdf, font, text, self._fonts[file.objgen])
+        except (
+            TTLibError,
+            PikepdfError,
+            KeyError,
+            struct_error,
+            IndexError,
+            ValueError,
+        ):
+            # Embedded files can be damaged, including tables read lazily by fontTools.
+            return None
+
+
+def _composite(
+    pdf: Pdf, font: Dictionary, text: str, ttf: TTFont
+) -> tuple[TextFont, Dictionary] | None:
+    """Use local codes for distinct characters, even when they share a glyph."""
+    cmap = ttf.getBestCmap() or {}
+    advances = ttf["hmtx"].metrics
+    characters = list(dict.fromkeys(text.replace("\r", "").replace("\n", "")))
+    glyphs = [cmap.get(ord(c)) for c in characters]
+    if any(g not in advances or g == ".notdef" for g in glyphs):
+        return None
+    # Noto Sans Thai has a raised, zero-width form for a tone above a vowel.
+    # Keep a separate code for the same tone directly above a consonant.
+    for pair in dict.fromkeys(
+        re.findall(r"[\u0e31\u0e34-\u0e37\u0e47\u0e4d][\u0e48-\u0e4b]", text)
+    ):
+        alternate = cmap[ord(pair[1])] + ".small"
+        if alternate in advances and advances[alternate][0] == 0:
+            characters.append(pair)
+            glyphs.append(alternate)
+    if len(characters) > 65535 or not ttf["head"].unitsPerEm:
+        return None
+    scale = Decimal(1000) / ttf["head"].unitsPerEm
+    widths = [round(advances[g][0] * scale, 3) for g in glyphs]
+    descriptor = font.FontDescriptor
+    metrics = measured_font(
+        {c: i for i, c in enumerate(characters, 1)},
+        dict(zip(characters, widths, strict=True)),
+        descriptor,
+        composite=True,
+    )
+    if metrics is None:
+        return None
+    ids = b"\0\0" + b"".join(ttf.getGlyphID(g).to_bytes(2, "big") for g in glyphs)
+    descendant = Dictionary(
+        Type=Name.Font,
+        Subtype=Name.CIDFontType2,
+        BaseFont=font.BaseFont,
+        CIDSystemInfo=Dictionary(Registry="Adobe", Ordering="Identity", Supplement=0),
+        FontDescriptor=descriptor,
+        CIDToGIDMap=pdf.make_stream(ids),
+        W=[1, widths],
+    )
+    resource = Dictionary(
+        Type=Name.Font,
+        Subtype=Name.Type0,
+        BaseFont=font.BaseFont,
+        Encoding=Name("/Identity-H"),
+        DescendantFonts=[pdf.make_indirect(descendant)],
+        ToUnicode=pdf.make_stream(_to_unicode([c[-1] for c in characters])),
+    )
+    return metrics, pdf.make_indirect(resource)

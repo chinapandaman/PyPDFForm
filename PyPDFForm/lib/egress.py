@@ -138,11 +138,7 @@ def write_path(dest: str | bytes | os.PathLike, content: bytes) -> None:
 
 
 @cached
-def appearance_streams_handler(
-    pdf: bytes,
-    generate_appearance_streams: bool,
-    registered: tuple[tuple[str, bytes], ...],
-) -> bytes:
+def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) -> bytes:
     """
     Handles appearance streams and the /NeedAppearances flag for a PDF form.
 
@@ -166,7 +162,6 @@ def appearance_streams_handler(
         pdf (bytes): The PDF file content as a bytes stream.
         generate_appearance_streams (bool): Whether to generate the appearance
             streams of the text fields and dropdowns that need one.
-        registered: TrueType files by form resource name.
 
     Returns:
         bytes: The modified PDF content as a bytes stream.
@@ -186,9 +181,7 @@ def appearance_streams_handler(
     result = write_pdf(writer)
 
     if generate_appearance_streams:
-        result = _remove_unsupported_appearances(
-            *generate_appearances(result, shown, dict(registered))
-        )
+        result = _remove_unsupported_appearances(*generate_appearances(result, shown))
 
     return result
 

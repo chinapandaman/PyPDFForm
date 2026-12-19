@@ -128,7 +128,7 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
 
 To display text such as Thai, [register a TrueType font](font.md) that covers every character, set it on the text field and enable appearance generation. For text outside the Windows Western European encoding (WinAnsi), PyPDFForm reduces the displayed font size if needed to fit a single-line field. The field stays editable, and a viewer may redraw it differently during editing.
 
-PyPDFForm maps characters directly to glyphs. Scripts that need shaping or right-to-left layout may still display incorrectly.
+PyPDFForm leaves right-to-left text and scripts such as Devanagari to the viewer. It uses raised Thai tone marks after upper vowels when the font provides the variants used by Noto Sans Thai. Other fonts may show overlapping marks. PyPDFForm does not perform full text shaping.
 
 === "Library"
     Appearance stream handling options are set with keyword arguments when instantiating `PdfWrapper`.
@@ -152,11 +152,11 @@ PyPDFForm maps characters directly to glyphs. Scripts that need shaping or right
         ```
 
         ???+ warning
-            PyPDFForm draws multiline text fields and text fields with a registered font and characters outside WinAnsi. It uses [qpdf](https://github.com/qpdf/qpdf) for other fields. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
+            PyPDFForm draws multiline text fields and supported text outside WinAnsi in fields with a full embedded TrueType font. It uses [qpdf](https://github.com/qpdf/qpdf) for other fields. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
 
             * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
             * **Comb text fields.**
-            * **Center or right alignment**, except in multiline text fields or when drawing text outside WinAnsi with a registered font.
+            * **Center or right alignment**, except in multiline text fields or when drawing supported text outside WinAnsi with an embedded TrueType font.
 
             PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
 === "CLI"
@@ -172,11 +172,11 @@ PyPDFForm maps characters directly to glyphs. Scripts that need shaping or right
         ```
 
         ???+ warning
-            PyPDFForm draws multiline text fields and text fields with a registered font and characters outside WinAnsi. It uses [qpdf](https://github.com/qpdf/qpdf) for other fields. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
+            PyPDFForm draws multiline text fields and supported text outside WinAnsi in fields with a full embedded TrueType font. It uses [qpdf](https://github.com/qpdf/qpdf) for other fields. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
 
             * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
             * **Comb text fields.**
-            * **Center or right alignment**, except in multiline text fields or when drawing text outside WinAnsi with a registered font.
+            * **Center or right alignment**, except in multiline text fields or when drawing supported text outside WinAnsi with an embedded TrueType font.
 
             PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
 
