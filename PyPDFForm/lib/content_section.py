@@ -17,6 +17,9 @@ _DELIMITERS = b"()<>[]{}/%"
 _VALUE_OPERATORS = {b"BT", b"Tj", b"TJ", b"'", b'"', b"Do", b"sh", b"BI"}
 # yielded for a string without an end, which takes in any text after it
 _OPEN_STRING = b"("
+# operators that set character or word spacing, horizontal scaling, text rise
+# or the text rendering mode, which `"` sets with word and character spacing
+_TEXT_STATE_OPERATORS = {b"Tc", b"Tw", b"Tz", b"Ts", b"Tr", b'"'}
 
 
 def _tokens(data: bytes) -> Iterator[tuple[bytes, int, int]]:
@@ -150,6 +153,33 @@ def _find_variable_texts(data: bytes) -> Optional[list[tuple[int, int]]]:
     return sections if start is None else [*sections, (start, len(data))]
 
 
+def sets_text_state(data: bytes) -> bool:
+    """
+    Tells whether a drawing can change the text state its value is drawn in.
+
+    The text state is part of the graphics state, so neither `q` nor `BT`
+    resets it, and the value is drawn in the state the operations before its
+    section leave.
+
+    Args:
+        data (bytes): The content stream.
+
+    Returns:
+        bool: True when an operation before the first variable text section,
+            or anywhere in a drawing without one, sets character or word
+            spacing, horizontal scaling, text rise or the text rendering
+            mode.
+    """
+    previous = b""
+    for token, _, _ in _tokens(data):
+        if token == b"BMC" and previous == b"/Tx":
+            return False
+        if token in _TEXT_STATE_OPERATORS:
+            return True
+        previous = token
+    return False
+
+
 def empty_variable_text(data: bytes) -> Optional[bytes]:
     """
     Empties the variable text sections of a drawing, keeping the rest.
@@ -163,10 +193,30 @@ def empty_variable_text(data: bytes) -> Optional[bytes]:
         data (bytes): The content stream.
 
     Returns:
-        Optional[bytes]: The drawing with empty sections, or None when it has
-            no section and can draw a value, since the value can't be told
-            apart from the decoration, when other marked content opened with
-            `BMC` comes before the first section, or when it ends in a string
+        Optional[bytes]: The drawing with empty sections, or None when
+            `replace_variable_text` can't replace its value.
+    """
+    return replace_variable_text(data, b"")
+
+
+def replace_variable_text(data: bytes, content: bytes) -> Optional[bytes]:
+    """
+    Replaces the value a drawing draws, keeping the rest.
+
+    The content goes in the first variable text section, and the other
+    sections are emptied. A drawing without a section gets one after it if
+    it draws only paths, as a border or background does.
+
+    Args:
+        data (bytes): The content stream.
+        content (bytes): The operations that draw the new value, empty or
+            ending in a line break.
+
+    Returns:
+        Optional[bytes]: The drawing with the content, or None when it has no
+            section and can draw a value, since the value can't be told apart
+            from the decoration, when other marked content opened with `BMC`
+            comes before the first section, or when it ends in a string
             without an end, which would take in the section.
     """
     sections = _find_variable_texts(data)
@@ -178,10 +228,10 @@ def empty_variable_text(data: bytes) -> Optional[bytes]:
             return None
         # a comment runs to the end of its line
         separator = b"" if not data or data[-1] in b"\r\n" else b"\n"
-        return data + separator + b"/Tx BMC\nEMC\n"
+        return data + separator + b"/Tx BMC\n" + content + b"EMC\n"
     parts, position = [], 0
     for start, end in sections:
-        parts += [data[position:start], b"\n"]
-        position = end
+        parts += [data[position:start], b"\n" + content]
+        position, content = end, b""
     closing = b"" if position < len(data) else b"EMC\n"
     return b"".join(parts) + data[position:] + closing

@@ -148,11 +148,11 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
         ```
 
         ???+ warning
-            PyPDFForm's internal appearance stream generation relies on [qpdf](https://github.com/qpdf/qpdf) and shares its limitations. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
+            PyPDFForm's internal appearance stream generation relies on [qpdf](https://github.com/qpdf/qpdf) and shares its limitations, except that PyPDFForm draws multiline text fields itself. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
 
             * **Unsupported characters:** Text that the field's font can't encode, such as Korean. Depending on the font, only ASCII or Western European text, such as `café`, is supported.
-            * **Multiline and comb text fields.**
-            * **Center or right alignment.**
+            * **Comb text fields.**
+            * **Center or right alignment**, except in multiline text fields.
 
             PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
 === "CLI"
@@ -168,11 +168,11 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
         ```
 
         ???+ warning
-            PyPDFForm's internal appearance stream generation relies on [qpdf](https://github.com/qpdf/qpdf) and shares its limitations. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
+            PyPDFForm's internal appearance stream generation relies on [qpdf](https://github.com/qpdf/qpdf) and shares its limitations, except that PyPDFForm draws multiline text fields itself. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
 
             * **Unsupported characters:** Text that the field's font can't encode, such as Korean. Depending on the font, only ASCII or Western European text, such as `café`, is supported.
-            * **Multiline and comb text fields.**
-            * **Center or right alignment.**
+            * **Comb text fields.**
+            * **Center or right alignment**, except in multiline text fields.
 
             PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
 

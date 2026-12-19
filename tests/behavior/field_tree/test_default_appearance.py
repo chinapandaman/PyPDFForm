@@ -12,6 +12,7 @@ from PyPDFForm import InvalidInputError, PdfWrapper, UnsupportedFeatureError
 from PyPDFForm.lib import wrapper
 from PyPDFForm.lib.default_appearance import (
     read_default_appearance,
+    read_drawing_style,
     read_font_names,
     rename_fonts,
 )
@@ -358,6 +359,46 @@ def test_read_font_names(default_appearance, expected):
         assert rename_fonts(
             default_appearance, {"/F1": "/F2"}
         ) == default_appearance.replace("/F1", "/F2")
+
+
+@pytest.mark.parametrize(
+    ("default_appearance", "expected"),
+    [
+        ("/Helv 0 Tf 0 g", ("/Helv", "/Helv", 0, ["0 g"], [])),
+        (b"/F#31 9.5 Tf .5 0 0 rg", ("/F1", "/F#31", 9.5, [".5 0 0 rg"], [])),
+        (
+            "/F1 12 Tf /CS0 cs 1 sc",
+            ("/F1", "/F1", 12, ["/CS0 cs", "1 sc"], [("/ColorSpace", "/CS0")]),
+        ),
+        (
+            b"/F1 12 Tf /C#53 CS 1 SC",
+            ("/F1", "/F1", 12, ["/C#53 CS", "1 SC"], [("/ColorSpace", "/CS")]),
+        ),
+        (
+            "/F1 12 Tf /DeviceRGB cs 1 0 0 sc",
+            ("/F1", "/F1", 12, ["/DeviceRGB cs", "1 0 0 sc"], []),
+        ),
+        (
+            "/F1 12 Tf /Pattern cs /P1 scn",
+            ("/F1", "/F1", 12, ["/Pattern cs", "/P1 scn"], [("/Pattern", "/P1")]),
+        ),
+        ("/F1 9 Tf 0 G /F2 12 Tf", ("/F2", "/F2", 12, ["0 G"], [])),
+        ("/F1 12 Tf 1 Tc", None),
+        ("/F1 12 Tf q 0 g Q", None),
+        ("F1 12 Tf", None),
+        ("/F1 Tf 0 g", None),
+        ("0 g", None),
+        ("/F1 12 Tf {0} 0 g", None),
+        ("/F1 12 Tf 0 g 0", None),
+        (None, None),
+    ],
+)
+def test_read_drawing_style(default_appearance, expected):
+    # the colors are kept as written, with the named resources they use, and
+    # only colors and a font are drawn
+    style = read_drawing_style(default_appearance)
+
+    assert (style if style is None else tuple(style)) == expected
 
 
 @pytest.mark.parametrize(

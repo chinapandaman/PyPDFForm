@@ -27,7 +27,7 @@ from tests.support.checks import find_widget, get_normal_appearance
         ({}, "plain text", True),
         ({}, "café naïve", True),
         ({}, "한국어 테스트", False),
-        ({"multiline": True}, "one line", False),
+        ({"multiline": True}, "one line", True),
         ({"alignment": 0}, "left", True),
         ({"alignment": 1}, "centered", False),
         ({"alignment": 2}, "right", False),

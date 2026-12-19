@@ -265,20 +265,71 @@ def with_drawing(stream, name, content, value=None, resources=None):
     return edit_pdf(stream, change)
 
 
+def color_resources(pdf):
+    # resources with a color space /CS1, which is /DeviceRGB, and a pattern
+    # /P1, which shades from red to blue
+    shading = Dictionary(
+        ShadingType=2,
+        ColorSpace=Name.DeviceRGB,
+        Coords=[0, 0, 1, 0],
+        Function=Dictionary(
+            FunctionType=2, Domain=[0, 1], C0=[1, 0, 0], C1=[0, 0, 1], N=1
+        ),
+    )
+    return Dictionary(
+        ColorSpace=Dictionary(CS1=Name.DeviceRGB),
+        Pattern=Dictionary(
+            P1=pdf.make_indirect(Dictionary(PatternType=2, Shading=shading))
+        ),
+    )
+
+
 def font_resources(
-    subtype=Name.Type1, encoding=None, base_font=Name.Helvetica, flags=None
+    subtype=Name.Type1,
+    encoding=None,
+    base_font=Name.Helvetica,
+    flags=None,
+    widths=None,
+    descriptor=None,
 ):
     # for with_drawing: resources with a font of this subtype, encoding and
-    # base font as /F1, and a descriptor with these flags
+    # base font as /F1, its widths from code 32, and a descriptor with these
+    # flags and entries
     def resources(pdf):
         font = Dictionary(Type=Name.Font, Subtype=subtype, BaseFont=base_font)
         if encoding is not None:
             font.Encoding = encoding
-        if flags is not None:
-            font.FontDescriptor = Dictionary(Type=Name.FontDescriptor, Flags=flags)
+        if widths is not None:
+            font.FirstChar, font.Widths = 32, Array(widths)
+        if flags is not None or descriptor is not None:
+            font.FontDescriptor = Dictionary(
+                Type=Name.FontDescriptor, **(descriptor or {})
+            )
+            if flags is not None:
+                font.FontDescriptor.Flags = flags
         return Dictionary(Font=Dictionary(F1=pdf.make_indirect(font)))
 
     return resources
+
+
+def with_multiline_text(
+    stream, name, default_appearance=None, resources=None, **entries
+):
+    # makes a text field multiline, with this default appearance, the fonts
+    # of the resources, such as from font_resources, in the form's /DR, and
+    # these entries, such as /Q, on its widget
+    def change(pdf):
+        field = get_field(pdf, name)
+        field.Ff = int(field.get("/Ff", 0)) | 1 << 12
+        if default_appearance is not None:
+            field.DA = pdf_value(default_appearance)
+        if resources is not None:
+            for key, font in resources(pdf).Font.items():
+                pdf.Root.AcroForm.DR.Font[Name(key)] = font
+        for key, value in entries.items():
+            field[Name("/" + key)] = value
+
+    return edit_pdf(stream, change)
 
 
 def graphics_state_resources(pdf):
