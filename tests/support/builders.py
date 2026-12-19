@@ -242,25 +242,16 @@ def with_field_action(stream, name, trigger):
     return change_widgets(stream, {name: change})
 
 
-def with_drawing(stream, name, content, value=None, resources=None):
-    # gives the widgets of a field a normal appearance that draws the content,
+def with_drawing(stream, name, content, value, resources=None):
+    # gives the widget of a field a normal appearance that draws the content,
     # with the resources, such as fonts, and the field a value
     def change(pdf):
-        for page in pdf.pages:
-            for annot in page.get("/Annots", []):
-                field = annot if "/T" in annot else annot.get("/Parent", {})
-                if str(field.get("/T")) != name:
-                    continue
-                x0, y0, x1, y1 = (float(each) for each in annot.Rect)
-                drawing = pdf.make_stream(content)
-                drawing.Type = Name.XObject
-                drawing.Subtype = Name.Form
-                drawing.BBox = [0, 0, x1 - x0, y1 - y0]
-                if resources is not None:
-                    drawing.Resources = resources(pdf)
-                annot.AP = Dictionary(N=drawing)
-                if value is not None:
-                    field.V = String(value)
+        widget = get_field(pdf, name)
+        x0, y0, x1, y1 = (float(each) for each in widget.Rect)
+        drawing = make_form(pdf, content, resources and resources(pdf))
+        drawing.BBox = [0, 0, x1 - x0, y1 - y0]
+        widget.AP = Dictionary(N=drawing)
+        widget.V = String(value)
 
     return edit_pdf(stream, change)
 
@@ -272,17 +263,34 @@ def with_appearance_states(stream, name, content, value, resources=None):
     # state shares the stream of the normal one, and the field a value
     def change(pdf):
         widget = get_field(pdf, name)
-        drawing = pdf.make_stream(content, Type=Name.XObject, Subtype=Name.Form)
-        drawing.BBox = [0, 0, 100, 20]
-        if resources is not None:
-            drawing.Resources = resources(pdf)
-        off = pdf.make_stream(b"0 0 9 9 re S", Type=Name.XObject, Subtype=Name.Form)
-        off.BBox = [0, 0, 100, 20]
+        drawing = make_form(pdf, content, resources and resources(pdf))
+        off = make_form(pdf, b"0 0 9 9 re S")
+        for each in (drawing, off):
+            each.BBox = [0, 0, 100, 20]
         widget.AP = Dictionary(
             N=Dictionary(On=drawing, Off=off), D=Dictionary(On=drawing)
         )
         widget.AS = Name.On
         widget.V = String(value)
+
+    return edit_pdf(stream, change)
+
+
+def with_shared_appearance(stream, name, other, value):
+    # gives the widget of another field the normal appearance stream of this
+    # one, and the other field a value
+    def change(pdf):
+        widget = get_field(pdf, other)
+        widget.AP = Dictionary(N=get_field(pdf, name).AP.N)
+        widget.V = String(value)
+
+    return edit_pdf(stream, change)
+
+
+def without_appearance(stream, name):
+    # removes the appearance of the widget of a field
+    def change(pdf):
+        del get_field(pdf, name).AP
 
     return edit_pdf(stream, change)
 
@@ -310,25 +318,20 @@ def font_resources(
     subtype=Name.Type1,
     encoding=None,
     base_font=Name.Helvetica,
-    flags=None,
     widths=None,
     descriptor=None,
 ):
     # for with_drawing: resources with a font of this subtype, encoding and
     # base font as /F1, its widths from code 32, and a descriptor with these
-    # flags and entries
+    # entries
     def resources(pdf):
         font = Dictionary(Type=Name.Font, Subtype=subtype, BaseFont=base_font)
         if encoding is not None:
             font.Encoding = encoding
         if widths is not None:
             font.FirstChar, font.Widths = 32, Array(widths)
-        if flags is not None or descriptor is not None:
-            font.FontDescriptor = Dictionary(
-                Type=Name.FontDescriptor, **(descriptor or {})
-            )
-            if flags is not None:
-                font.FontDescriptor.Flags = flags
+        if descriptor is not None:
+            font.FontDescriptor = Dictionary(Type=Name.FontDescriptor, **descriptor)
         return Dictionary(Font=Dictionary(F1=pdf.make_indirect(font)))
 
     return resources
@@ -337,36 +340,17 @@ def font_resources(
 def with_multiline_text(
     stream, name, default_appearance=None, resources=None, **entries
 ):
-    # makes a text field multiline, with this default appearance, the fonts
-    # of the resources, such as from font_resources, in the form's /DR, and
-    # these entries, such as /Q, on its widget
+    # makes a text field multiline, with this default appearance and its
+    # resources, as set_default_appearance sets them, and these entries, such
+    # as /Q, on its widget
     def change(pdf):
         field = get_field(pdf, name)
         field.Ff = int(field.get("/Ff", 0)) | 1 << 12
-        if default_appearance is not None:
-            field.DA = pdf_value(default_appearance)
-        if resources is not None:
-            for key, font in resources(pdf).Font.items():
-                pdf.Root.AcroForm.DR.Font[Name(key)] = font
         for key, value in entries.items():
             field[Name("/" + key)] = value
 
-    return edit_pdf(stream, change)
-
-
-def with_default_appearance(stream, name, default_appearance, resources=None):
-    # gives a field this default appearance, with the resources, such as from
-    # color_resources, added to the form's /DR
-    def change(pdf):
-        get_field(pdf, name).DA = pdf_value(default_appearance)
-        if resources is not None:
-            form_resources = pdf.Root.AcroForm.DR
-            for category, entries in resources(pdf).items():
-                merged = Dictionary(form_resources.get(category, Dictionary()))
-                for key, value in entries.items():
-                    merged[key] = value
-                form_resources[category] = merged
-
+    if default_appearance is not None:
+        stream = set_default_appearance(stream, name, default_appearance, resources)
     return edit_pdf(stream, change)
 
 
@@ -378,14 +362,6 @@ def graphics_state_resources(pdf):
     return Dictionary(
         ExtGState=Dictionary(GS1=with_font, GS2=Dictionary(Type=Name.ExtGState, CA=0.5))
     )
-
-
-def image_resources(pdf):
-    # for with_drawing: resources with a one-pixel image as /Im1
-    image = pdf.make_stream(b"\x00", Type=Name.XObject, Subtype=Name.Image)
-    image.Width, image.Height = 1, 1
-    image.ColorSpace, image.BitsPerComponent = Name.DeviceGray, 8
-    return Dictionary(XObject=Dictionary(Im1=image))
 
 
 def with_decorated_text_field(stream, name):
@@ -943,12 +919,20 @@ def without_default_appearance(stream, key):
         return f.getvalue()
 
 
-def set_default_appearance(stream, name, default_appearance):
-    # sets the /DA of a field whose widget has its name
+def set_default_appearance(stream, name, default_appearance, resources=None):
+    # sets the /DA of a field whose widget has its name, and adds the
+    # resources, such as from color_resources, to the form's /DR
     with Pdf.open(BytesIO(stream)) as pdf:
         for field in pdf.Root.AcroForm.Fields:
             if str(field.get("/T")) == name:
                 field.DA = pdf_value(default_appearance)
+        if resources is not None:
+            form_resources = pdf.Root.AcroForm.DR
+            for category, entries in resources(pdf).items():
+                merged = Dictionary(form_resources.get(category, Dictionary()))
+                for key, value in entries.items():
+                    merged[key] = value
+                form_resources[category] = merged
 
         return save(pdf)
 

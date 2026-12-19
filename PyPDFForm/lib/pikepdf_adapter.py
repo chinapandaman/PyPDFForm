@@ -30,8 +30,10 @@ from .constants import (
     AS,
     COMB,
     DR,
+    ENCODING_CODECS,
     MK,
     MULTILINE,
+    AcroForm,
     BaseFont,
     BBox,
     Ch,
@@ -44,15 +46,16 @@ from .constants import (
     FontDescriptor,
     Length,
     N,
+    R,
     Rect,
     Resources,
     Subtype,
     Tx,
-    Type,
     V,
 )
 from .content_section import (
     empty_variable_text,
+    get_state_resets,
     read_variable_text,
     replace_variable_text,
     sets_fill_color,
@@ -60,17 +63,8 @@ from .content_section import (
 )
 from .default_appearance import DrawingStyle, read_drawing_style, read_text_colors
 from .errors import OutputError, UnsupportedFeatureError, translate
-from .variable_text import (
-    draw_multiline_text,
-    get_border_width,
-    get_state_resets,
-    read_text_font,
-)
-
-
-# the types of a color space, which is a name or an array, and of a pattern,
-# which is a dictionary or a stream
-_COLOR_RESOURCES = (Name, Array, Dictionary, Stream)
+from .reportlab_fonts import STANDARD_FONTS
+from .variable_text import draw_multiline_text, get_border_width, read_text_font
 
 
 @contextmanager
@@ -126,28 +120,20 @@ Position = tuple[int, int]
 # drawing's text is read in, empty for a code whose character isn't known
 _ENCODINGS = {
     name: tuple(bytes(range(256)).decode(codec, "replace"))
-    for name, codec in (
-        ("/WinAnsiEncoding", "cp1252"),
-        ("/MacRomanEncoding", "mac_roman"),
-    )
+    for name, codec in ENCODING_CODECS.items()
 }
 _STANDARD_ENCODING = tuple(toUnicode(name) for name in StandardEncoding)
 _PRINTABLE_ASCII = tuple(chr(code) if 32 <= code < 127 else "" for code in range(256))
 _NO_CHARACTERS = ("",) * 256
-# the standard Type 1 fonts whose built-in encoding is the standard encoding
-_STANDARD_FONTS = {
-    f"/{family}{style}"
-    for family, styles in (
-        ("Helvetica", ("", "-Bold", "-Oblique", "-BoldOblique")),
-        ("Courier", ("", "-Bold", "-Oblique", "-BoldOblique")),
-        ("Times", ("-Roman", "-Bold", "-Italic", "-BoldItalic")),
-    )
-    for style in styles
-}
 _SYMBOLIC_FONTS = {"/Symbol", "/ZapfDingbats"}
+# the standard Type 1 fonts whose built-in encoding is the standard encoding
+_STANDARD_FONTS = {f"/{name}" for name in STANDARD_FONTS} - _SYMBOLIC_FONTS
 _SYMBOLIC_FLAG = 4
 _SHOW_OPERATORS = {"Tj", "TJ", "'", '"'}
 _UNCLEAR_OPERATORS = {"Do", "BI", "INLINE IMAGE", "sh"}
+# the types of a color space, which is a name or an array, and of a pattern,
+# which is a dictionary or a stream
+_COLOR_RESOURCE_TYPES = (Name, Array, Dictionary, Stream)
 
 
 def generate_appearances(
@@ -178,7 +164,7 @@ def generate_appearances(
     """
     with open_pdf(data) as pdf:
         form = pdf.acroform
-        acroform = pdf.Root.get("/AcroForm")
+        acroform = pdf.Root.get(AcroForm)
         drawn = set()
         for position, text in shown.items():
             page_index, index = position
@@ -226,7 +212,7 @@ def _draw_text(
         annot (Dictionary): The widget annotation, whose appearance, if it
             shows one, `_needs_drawing` could read.
         text (Optional[str]): The text the widget shows, or None.
-        acroform (object): The AcroForm dictionary, for its fonts.
+        acroform (object): The AcroForm dictionary, for its resources.
 
     Returns:
         bool: True if PyPDFForm drew the text, or False for a widget that qpdf
@@ -239,7 +225,7 @@ def _draw_text(
     flags = field.flags
     characteristics = annot.get(MK)
     rotation = (
-        characteristics.get("/R", 0) if isinstance(characteristics, Dictionary) else 0
+        characteristics.get(R, 0) if isinstance(characteristics, Dictionary) else 0
     )
     multiline = field.field_type == Tx and flags & MULTILINE and not flags & COMB
     rotated = not isinstance(rotation, int) or rotation % 360
@@ -255,21 +241,19 @@ def _draw_text(
     font, used = found
     characters = _get_characters(font)
     text_font = read_text_font(font, characters) if characters is not None else None
+    if text_font is None:
+        return False
     box = _get_box(annot, normal)
     # `_needs_drawing` read the stream, so it can be decoded
     data = normal.read_bytes() if normal is not None else None
-    content = (
-        draw_multiline_text(
-            text,
-            style,
-            text_font,
-            box,
-            get_border_width(annot),
-            field.quadding,
-            data is not None and sets_text_state(data),
-        )
-        if text_font is not None
-        else None
+    content = draw_multiline_text(
+        text,
+        style,
+        text_font,
+        box,
+        get_border_width(annot),
+        field.quadding,
+        data is not None and sets_text_state(data),
     )
     if content is None:
         return False
@@ -302,7 +286,7 @@ def _find_drawing_resources(
     except TypeError:  # pikepdf reads a name that isn't UTF-8 only from a PDF
         return None
     font = _find_font(normal, acroform, font_name)
-    colors = _find_color_resources(normal, acroform, style.color_resources)
+    colors = _find_color_resources(normal, acroform, style.colors.resources)
     if font is None or colors is None:
         return None
     return font, [(Font, font_name, font), *colors]
@@ -383,15 +367,12 @@ def _write_text(
             operations draw in, for an appearance without one.
     """
     replaced = replace_variable_text(data, content) if data is not None else None
-    stream = pdf.make_stream(
-        replaced if replaced is not None else b"/Tx BMC\n" + content + b"EMC\n"
-    )
+    if replaced is None:
+        replaced = b"/Tx BMC\n" + content + b"EMC\n"
     if normal is not None:
-        for key, value in normal.stream_dict.items():
-            if key not in (Length, Filter, DecodeParms):
-                stream[key] = value
+        stream = _copy_stream(pdf, normal, replaced)
     else:
-        stream[Type], stream[Subtype] = Name.XObject, Name.Form
+        stream = pdf.make_stream(replaced, Type=Name.XObject, Subtype=Name.Form)
     if _read_box(stream.get(BBox)) is None:
         stream[BBox] = Array(box)
     _add_resources(stream, used)
@@ -412,22 +393,23 @@ def _draw_spliced(
     `_get_shown_appearance` gets it, which is where qpdf draws. qpdf draws a
     value in place of the first marked content opened with `BMC`, up to its
     first `EMC`, even one that ends marked content nested in it, or after a
-    drawing without one, even in a comment that ends it. So qpdf draws in a copy of the appearance, as
-    `_copy_for_drawing` describes, put where the appearance was, as
-    `_set_shown_appearance` describes. What it draws there then replaces the
-    value in the appearance's own sections, as `replace_variable_text`
-    describes, set apart with `q` and `Q` from the fill color and text state
-    that the rest of the drawing can leave set, as `get_state_resets`
-    describes. The copy keeps the appearance other widgets share, which qpdf
-    would otherwise copy into the normal appearance (`/N`), in place of a
-    dictionary of states.
+    drawing without one, even in a comment that ends it. So qpdf draws in a
+    copy of the appearance, as `_copy_for_drawing` describes, put where the
+    appearance was, as `_set_shown_appearance` describes. What it draws there
+    then replaces the value in the appearance's own sections, as
+    `replace_variable_text` describes, set apart with `q` and `Q` from the
+    fill color and text state that the rest of the drawing can leave set, as
+    `get_state_resets` describes. The copy keeps the appearance other widgets
+    share, which qpdf would otherwise copy into the normal appearance (`/N`),
+    in place of a dictionary of states.
 
     qpdf draws a new normal appearance for a widget that shows none, and a
     new appearance in place of all the widget's appearances when the value
     of the stream it shows can't be told apart from the rest, as
-    `empty_variable_text` describes. The color spaces and patterns the default appearance (`/DA`)
-    names are added to the resources of what qpdf drew, as
-    `_find_color_resources` finds them, in the appearance or the form.
+    `empty_variable_text` describes. The color spaces and patterns the
+    default appearance (`/DA`) names are added to the resources of what qpdf
+    drew, as `_find_color_resources` finds them, in the appearance or the
+    form.
 
     Args:
         pdf (Pdf): The PDF, for the copy.
@@ -444,7 +426,7 @@ def _draw_spliced(
     """
     normal = _get_shown_appearance(annot)
     colors = read_text_colors(field.default_appearance)
-    used = _find_color_resources(normal, acroform, colors.resources if colors else [])
+    used = _find_color_resources(normal, acroform, colors.resources)
     if used is None:
         if AP in annot:
             del annot[AP]
@@ -466,12 +448,11 @@ def _draw_spliced(
     # normal appearance, since `sync_acroform_fields` left the widget's
     # appearance a dictionary, or none
     drawing = cast(Stream, _get_shown_appearance(annot))
-    content = read_variable_text(drawing.read_bytes()) if data is not None else None
-    if data is not None and content is not None:
+    if data is not None:
+        # `_copy_for_drawing` gave the copy the section qpdf drew in
+        content = cast(bytes, read_variable_text(drawing.read_bytes()))
         resets = get_state_resets(
-            colors.operations if colors else [],
-            sets_text_state(data),
-            sets_fill_color(data),
+            colors.operations, sets_text_state(data), sets_fill_color(data)
         )
         if resets and content:
             content = b"q\n" + b"\n".join(resets) + b"\n" + content + b"Q\n"
@@ -499,10 +480,7 @@ def _copy_for_drawing(pdf: Pdf, normal: Stream) -> Stream:
     Returns:
         Stream: The copy.
     """
-    copy = pdf.make_stream(b"/Tx BMC\nEMC\n")
-    for key, value in normal.stream_dict.items():
-        if key not in (Length, Filter, DecodeParms):
-            copy[key] = value
+    copy = _copy_stream(pdf, normal, b"/Tx BMC\nEMC\n")
     resources = copy.get(Resources)
     if not isinstance(resources, Dictionary):
         copy[Resources] = Dictionary()
@@ -513,6 +491,39 @@ def _copy_for_drawing(pdf: Pdf, normal: Stream) -> Stream:
             resources[Font] = Dictionary(fonts)
         copy[Resources] = resources
     return copy
+
+
+def _copy_stream(pdf: Pdf, stream: Stream, data: bytes) -> Stream:
+    """
+    Copies a stream's dictionary to a new stream with other data.
+
+    Args:
+        pdf (Pdf): The PDF, for the copy.
+        stream (Stream): The stream.
+        data (bytes): The copy's data, decoded.
+
+    Returns:
+        Stream: The copy, without the entries that describe how the stream's
+            own data is stored.
+    """
+    copy = pdf.make_stream(data)
+    for key, value in stream.stream_dict.items():
+        if key not in (Length, Filter, DecodeParms):
+            copy[key] = value
+    return copy
+
+
+def _copy_dictionary(value: object) -> Dictionary:
+    """
+    Copies a dictionary that others can share, so the copy can be changed.
+
+    Args:
+        value (object): The resolved value.
+
+    Returns:
+        Dictionary: A direct copy, empty when the value isn't a dictionary.
+    """
+    return Dictionary(value) if isinstance(value, Dictionary) else Dictionary()
 
 
 def _find_color_resources(
@@ -541,7 +552,7 @@ def _find_color_resources(
         return None
     used = []
     for category, name in named:
-        value = _find_resource(normal, acroform, category, name, _COLOR_RESOURCES)
+        value = _find_resource(normal, acroform, category, name, _COLOR_RESOURCE_TYPES)
         if value is None:
             return None
         used.append((category, name, value))
@@ -562,15 +573,9 @@ def _add_resources(stream: Stream, used: list[tuple[str, Name, object]]) -> None
     """
     if not used:
         return
-    resources = stream.get(Resources)
-    resources = (
-        Dictionary(resources) if isinstance(resources, Dictionary) else Dictionary()
-    )
+    resources = _copy_dictionary(stream.get(Resources))
     for category, name, value in used:
-        entries = resources.get(category)
-        entries = (
-            Dictionary(entries) if isinstance(entries, Dictionary) else Dictionary()
-        )
+        entries = _copy_dictionary(resources.get(category))
         entries[name] = value
         resources[category] = entries
     stream[Resources] = resources
@@ -631,7 +636,7 @@ def _needs_drawing(annot: Dictionary, text: Optional[str], acroform: object) -> 
         acroform (object): The AcroForm dictionary, for its fonts.
 
     Returns:
-        bool: True if qpdf should draw the widget.
+        bool: True if the widget should be drawn.
     """
     normal = _get_shown_appearance(annot)
     if normal is None:
@@ -678,10 +683,7 @@ def _set_shown_appearance(annot: Dictionary, stream: Stream) -> None:
         annot (Dictionary): The widget annotation.
         stream (Stream): The stream.
     """
-    appearance = annot.get(AP)
-    appearance = (
-        Dictionary(appearance) if isinstance(appearance, Dictionary) else Dictionary()
-    )
+    appearance = _copy_dictionary(annot.get(AP))
     states = appearance.get(N)
     if isinstance(states, Dictionary) and _get_shown_appearance(annot) is not None:
         states = Dictionary(states)
@@ -810,11 +812,9 @@ def _sets_font(normal: Stream, name: object) -> bool:
         bool: True if the graphics state, found by its name in the
             appearance's resources, sets a font.
     """
-    resources = normal.stream_dict.get(Resources)
-    states = resources.get(ExtGState) if isinstance(resources, Dictionary) else None
     state = (
-        states.get(name)
-        if isinstance(states, Dictionary) and isinstance(name, Name)
+        _find_resource(normal, None, ExtGState, name, (Dictionary,))
+        if isinstance(name, Name)
         else None
     )
     return isinstance(state, Dictionary) and Font in state
@@ -878,6 +878,7 @@ def _get_characters(font: Optional[Dictionary]) -> Optional[list[str]]:
     """
     Gets the characters that the codes of a font show.
 
+    Only the printable ASCII characters of a font that isn't found are known.
     `/WinAnsiEncoding` and `/MacRomanEncoding` give the characters, and a
     font whose encoding names neither uses its built-in encoding, as
     `_get_built_in_characters` describes. The glyphs its `/Differences`
@@ -893,7 +894,7 @@ def _get_characters(font: Optional[Dictionary]) -> Optional[list[str]]:
             and glyph names.
     """
     if font is None:
-        return list(_get_built_in_characters(None))
+        return list(_PRINTABLE_ASCII)
     if font.get(Subtype) == "/Type0":
         return None
     encoding, differences = font.get(Encoding), None
@@ -906,7 +907,7 @@ def _get_characters(font: Optional[Dictionary]) -> Optional[list[str]]:
     return _apply_differences(characters, differences)
 
 
-def _get_built_in_characters(font: Optional[Dictionary]) -> tuple[str, ...]:
+def _get_built_in_characters(font: Dictionary) -> tuple[str, ...]:
     """
     Gets the characters of a simple font's built-in encoding.
 
@@ -917,14 +918,12 @@ def _get_built_in_characters(font: Optional[Dictionary]) -> tuple[str, ...]:
     descriptor's flags say so, aren't known.
 
     Args:
-        font (Optional[Dictionary]): The font, or None when it isn't found.
+        font (Dictionary): The font.
 
     Returns:
         tuple[str, ...]: The character of each code from 0 to 255, empty for
             a code whose character isn't known.
     """
-    if font is None:
-        return _PRINTABLE_ASCII
     descriptor = font.get(FontDescriptor)
     flags = descriptor.get(Flags) if isinstance(descriptor, Dictionary) else None
     base_font = str(font.get(BaseFont))

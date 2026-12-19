@@ -365,25 +365,25 @@ def test_read_font_names(default_appearance, expected):
 @pytest.mark.parametrize(
     ("default_appearance", "expected"),
     [
-        ("/Helv 0 Tf 0 g", ("/Helv", "/Helv", 0, ["0 g"], [])),
-        (b"/F#31 9.5 Tf .5 0 0 rg", ("/F1", "/F#31", 9.5, [".5 0 0 rg"], [])),
+        ("/Helv 0 Tf 0 g", ("/Helv", "/Helv", 0, (["0 g"], []))),
+        (b"/F#31 9.5 Tf .5 0 0 rg", ("/F1", "/F#31", 9.5, ([".5 0 0 rg"], []))),
         (
             "/F1 12 Tf /CS0 cs 1 sc",
-            ("/F1", "/F1", 12, ["/CS0 cs", "1 sc"], [("/ColorSpace", "/CS0")]),
+            ("/F1", "/F1", 12, (["/CS0 cs", "1 sc"], [("/ColorSpace", "/CS0")])),
         ),
         (
             b"/F1 12 Tf /C#53 CS 1 SC",
-            ("/F1", "/F1", 12, ["/C#53 CS", "1 SC"], [("/ColorSpace", "/CS")]),
+            ("/F1", "/F1", 12, (["/C#53 CS", "1 SC"], [("/ColorSpace", "/CS")])),
         ),
         (
             "/F1 12 Tf /DeviceRGB cs 1 0 0 sc",
-            ("/F1", "/F1", 12, ["/DeviceRGB cs", "1 0 0 sc"], []),
+            ("/F1", "/F1", 12, (["/DeviceRGB cs", "1 0 0 sc"], [])),
         ),
         (
             "/F1 12 Tf /Pattern cs /P1 scn",
-            ("/F1", "/F1", 12, ["/Pattern cs", "/P1 scn"], [("/Pattern", "/P1")]),
+            ("/F1", "/F1", 12, (["/Pattern cs", "/P1 scn"], [("/Pattern", "/P1")])),
         ),
-        ("/F1 9 Tf 0 G /F2 12 Tf", ("/F2", "/F2", 12, ["0 G"], [])),
+        ("/F1 9 Tf 0 G /F2 12 Tf", ("/F2", "/F2", 12, (["0 G"], []))),
         ("/F1 12 Tf 1 Tc", None),
         ("/F1 12 Tf q 0 g Q", None),
         ("F1 12 Tf", None),
@@ -397,9 +397,7 @@ def test_read_font_names(default_appearance, expected):
 def test_read_drawing_style(default_appearance, expected):
     # the colors are kept as written, with the named resources they use, and
     # only colors and a font are drawn
-    style = read_drawing_style(default_appearance)
-
-    assert (style if style is None else tuple(style)) == expected
+    assert read_drawing_style(default_appearance) == expected
 
 
 @pytest.mark.parametrize(
@@ -413,17 +411,15 @@ def test_read_drawing_style(default_appearance, expected):
         ),
         ("/Pattern cs /P1 scn", (["/Pattern cs", "/P1 scn"], [("/Pattern", "/P1")])),
         ("/F1 12 Tf", ([], [])),
-        ("/F1 12 Tf {0} 0 g", None),
-        ("/F1 12 Tf 0 g 0", None),
-        (None, None),
+        ("/F1 12 Tf {0} 0 g", ([], [])),
+        ("/F1 12 Tf 0 g 0", ([], [])),
+        (None, ([], [])),
     ],
 )
 def test_read_text_colors(default_appearance, expected):
     # the colors are read whatever else the default appearance sets, for
     # qpdf, which writes it as it is
-    colors = read_text_colors(default_appearance)
-
-    assert (colors if colors is None else tuple(colors)) == expected
+    assert read_text_colors(default_appearance) == expected
 
 
 @pytest.mark.parametrize(

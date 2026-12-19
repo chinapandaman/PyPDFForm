@@ -190,6 +190,8 @@ These checks ran on Linux with PyPDFForm 7.1.0 on December 12, 2026. The results
 
 With `generate_appearance_streams=True`, MuPDF showed the registered bold italic font in the left-aligned field. Centering the same field left it without an appearance, so MuPDF used a plain font again.
 
+The MuPDF results for two lines and the dropdown are from before [#2286](https://github.com/chinapandaman/PyPDFForm/issues/2286). With `generate_appearance_streams=True`, PyPDFForm now draws both fields, and MuPDF 1.28.2 shows both lines and `Grape`.
+
 The Korean sample has an invalid font reference in its default appearance (`Courier 12 Tf`). Poppler reported a font error. In a separate check, giving PDFium a path to Noto CJK made both values visible on screen and after flattening for print. Results depend on the form and available fonts.
 
 #### Screen and print differences

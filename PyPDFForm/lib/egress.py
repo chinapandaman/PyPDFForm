@@ -36,6 +36,7 @@ from .constants import (
     AS,
     COMB,
     DR,
+    ENCODING_CODECS,
     MULTILINE,
     XFA,
     AcroForm,
@@ -46,7 +47,6 @@ from .constants import (
     Fields,
     Font,
     Form,
-    MacRomanEncoding,
     N,
     Off,
     Q,
@@ -55,7 +55,6 @@ from .constants import (
     Subtype,
     Type,
     V,
-    WinAnsiEncoding,
     XObject,
 )
 from .encryption import use_encryption
@@ -91,10 +90,6 @@ from .pypdf_adapter import (
     write_pdf,
 )
 from .utils import is_appearance_dictionary
-
-# the Python codecs of the font encodings qpdf draws generated appearances in;
-# it draws in ASCII with a font of any other encoding
-GENERATOR_ENCODINGS = {WinAnsiEncoding: "cp1252", MacRomanEncoding: "mac_roman"}
 
 
 def write_path(dest: str | bytes | os.PathLike, content: bytes) -> None:
@@ -158,8 +153,8 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
        whose appearance is missing or shows other text than
        `_get_shown_text` reads, such as the ones filling changed, and keeps
        the other appearances. Then `_remove_unsupported_appearances`
-       removes the appearances it drew that the generator cannot draw
-       correctly, so PDF viewers draw those fields instead.
+       removes the ones qpdf drew that it cannot draw correctly, so PDF
+       viewers draw those fields instead.
 
     The result can be reused while caching is enabled.
 
@@ -268,9 +263,9 @@ def _remove_unsupported_appearances(pdf: bytes, drawn: frozenset[Position]) -> b
     `get_selected_option` reads it, has another displayed text than the
     text qpdf drew. qpdf draws a dropdown's displayed text, as
     `_get_shown_text` reads it, or its value when that text isn't known.
-    PDF viewers then draw
-    it from its value, as after a fill without generated appearances. Only
-    the widgets qpdf drew are checked, so other appearances are kept.
+    PDF viewers then draw it from its value, as after a fill without
+    generated appearances. Only the widgets qpdf drew are checked, so other
+    appearances are kept.
 
     Args:
         pdf (bytes): The PDF with generated appearance streams.
@@ -281,20 +276,18 @@ def _remove_unsupported_appearances(pdf: bytes, drawn: frozenset[Position]) -> b
         bytes: The PDF without those appearances, or `pdf` when no widget
             loses one.
     """
+    if not drawn:
+        return pdf
+
     writer = edit_pdf(pdf)
     acroform = get_dictionary(writer.root_object, AcroForm)
     removed = False
-    for page_index, page in enumerate(writer.pages):
-        for index, annot in enumerate(get_array(page, Annots)):
-            widget = annot.get_object()
-            if (
-                (page_index, index) in drawn
-                and isinstance(widget, DictionaryObject)
-                and AP in widget
-                and not _can_generator_draw(widget, acroform)
-            ):
-                del widget[AP]
-                removed = True
+    for page_index, index in drawn:
+        widget = get_array(writer.pages[page_index], Annots)[index].get_object()
+        # pages can share a widget, whose appearance is then removed once
+        if AP in widget and not _can_generator_draw(widget, acroform):
+            del widget[AP]
+            removed = True
 
     if not removed:
         return pdf
@@ -306,7 +299,7 @@ def _can_generator_draw(
     widget: DictionaryObject, acroform: Optional[DictionaryObject]
 ) -> bool:
     """
-    Checks whether qpdf's appearance of a text field or dropdown shows what the field shows.
+    Checks whether qpdf's appearance of a widget shows what its field shows.
 
     Args:
         widget (DictionaryObject): The widget annotation, with the appearance
@@ -398,7 +391,7 @@ def _get_generator_encoding(
                     if isinstance(font, DictionaryObject)
                     else None
                 )
-                return GENERATOR_ENCODINGS.get(str(encoding), "ascii")
+                return ENCODING_CODECS.get(str(encoding), "ascii")
 
     return "ascii"
 
