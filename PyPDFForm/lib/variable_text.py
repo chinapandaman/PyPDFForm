@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Draws the text of a multiline text field.
+Draws multiline text and text outside WinAnsi in registered fonts.
 
 qpdf, which generates appearance streams for pikepdf, draws a text field's
 value on a single line, so PyPDFForm draws a multiline text field's text
@@ -48,7 +48,7 @@ _ROUNDING = Decimal("0.001")
 @dataclass(frozen=True)
 class TextFont:
     """
-    The codes and metrics of a simple font, for drawing text with it.
+    The codes and metrics of a font used to draw a field.
 
     Attributes:
         codes (Mapping[str, int]): The code of each character the font can
@@ -58,12 +58,14 @@ class TextFont:
         ascent (Decimal): How far its glyphs reach above the baseline, in
             thousandths of the font size.
         descent (Decimal): How far they reach below it, as a negative number.
+        composite (bool): Whether character codes occupy two bytes.
     """
 
     codes: Mapping[str, int]
     widths: Mapping[str, Decimal]
     ascent: Decimal
     descent: Decimal
+    composite: bool = False
 
 
 def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont]:
@@ -169,7 +171,7 @@ def get_border_width(annot: Dictionary) -> Decimal:
     return Decimal(0)
 
 
-def draw_multiline_text(
+def draw_field_text(
     text: str,
     style: DrawingStyle,
     font: TextFont,
@@ -177,9 +179,10 @@ def draw_multiline_text(
     border: Decimal,
     quadding: int,
     reset_text_state: bool,
+    multiline: bool,
 ) -> Optional[bytes]:
     """
-    Writes the operations that draw a multiline text field's text.
+    Writes the operations that draw a text field's value.
 
     The text is clipped to the box, inside the border and one more point.
     Each line break in the text starts a new line, and a line that is wider
@@ -201,6 +204,8 @@ def draw_multiline_text(
             align it right, and any other value to align it left.
         reset_text_state (bool): Whether to reset the text state, as
             `get_state_resets` describes.
+        multiline (bool): Wrap lines when true. Otherwise center the line
+            vertically and reduce its size if it would overflow.
 
     Returns:
         Optional[bytes]: The operations, each on a line of its own, or None
@@ -221,8 +226,18 @@ def draw_multiline_text(
     ):
         return None
 
-    if size == 0:
-        size = _fit(font, paragraphs, width, height)
+    if not multiline:
+        size = min(size or _MAX_AUTO_SIZE, height * 1000 / (font.ascent - font.descent))
+        units = _units(font, text)
+        if units:
+            size = min(size, width * 1000 / units)
+        lines = [text]
+        baseline = (top + bottom - (font.ascent + font.descent) * size / 1000) / 2
+    else:
+        if size == 0:
+            size = _fit(font, paragraphs, width, height)
+        lines = _wrap(font, paragraphs, size, width)
+        baseline = top - inset - font.ascent * size / 1000
     operations = [
         b"q",
         _join(left + inset, bottom + inset, right - left - 2 * inset, height, b"re"),
@@ -233,8 +248,7 @@ def draw_multiline_text(
         *(each.encode("latin-1") for each in style.colors.operations),
         style.font_operand.encode("latin-1") + b" " + _join(size, b"Tf"),
     ]
-    baseline = top - inset - font.ascent * size / 1000
-    for line in _wrap(font, paragraphs, size, width):
+    for line in lines:
         if line:
             line_width = _measure(font, line, size)
             if quadding == 1:
@@ -416,7 +430,7 @@ def _join(*operands: object) -> bytes:
 
 def _encode(font: TextFont, text: str) -> bytes:
     """
-    Writes text as a literal string of the codes of its characters.
+    Writes composite codes as a hex string and simple codes as a literal string.
 
     Args:
         font (TextFont): The font's codes and metrics.
@@ -426,6 +440,8 @@ def _encode(font: TextFont, text: str) -> bytes:
         bytes: The string, with `\\`, `(` and `)` escaped, and a code outside
             printable ASCII written in octal.
     """
+    if font.composite:
+        return b"<" + b"".join(b"%04X" % font.codes[c] for c in text) + b">"
     escaped = []
     for code in bytes(font.codes[each] for each in text):
         if code in b"\\()":

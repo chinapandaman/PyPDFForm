@@ -36,7 +36,7 @@ Catch only known backend errors at the operation that can classify them. Include
 
 With `generate_appearance_streams=True`, filling and widget hooks empty the old value of a text field or dropdown with `patterns.clear_variable_text`, or remove the appearance when that isn't possible. `appearance_streams_handler` in `lib/egress.py` then reads the text each of these widgets shows and passes it to `generate_appearances` in `lib/pikepdf_adapter.py` by page and annotation index. A widget is drawn only when its appearance is missing or shows other text. The text of a field with a format or keystroke action isn't known, so the appearance it has is kept.
 
-* `lib/variable_text.py` lays out and draws multiline text. qpdf draws the rest, including the multiline fields that `_draw_text` declines.
+* `lib/variable_text.py` lays out multiline text and text outside WinAnsi with a registered font. For the latter, `lib/unicode_font.py` maps characters to glyphs in the registered font file and creates a composite font for the appearance. qpdf draws the fields that `_draw_text` declines.
 * `generate_appearances` returns the positions of the widgets qpdf drew. `lib/egress.py` removes the appearances among them that qpdf can't draw correctly, so PDF viewers draw those fields. The ones PyPDFForm drew skip this check, so `_draw_text` must decline whatever it can't draw.
 * `lib/content_section.py` replaces the value in a stream's bytes, which keeps the border and background as written. It also writes the operations that reset the text state and fill color they leave set. When adding a text state operator, add its reset too.
 * Widgets can share an appearance dictionary, its states, a stream and its resources. Copy each one before changing it.

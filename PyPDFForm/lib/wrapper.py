@@ -1279,6 +1279,14 @@ class PdfWrapper:
         self._adopt_updates(staged, pending)
         self._last_output = staged._last_output  # noqa: SLF001
 
+    def _appearance_fonts(self) -> tuple[tuple[str, bytes], ...]:
+        """Return only the registered files available to the appearance generator."""
+        if not self._generates_appearances:
+            return ()
+        return tuple(
+            (resource, data) for (_, data), resource in self._font_resources.items()
+        )
+
     def _output_settings(self) -> tuple:
         """Return the inputs to output processing other than the stored PDF."""
         return (
@@ -1287,6 +1295,7 @@ class PdfWrapper:
             getattr(self, "need_appearances"),
             getattr(self, "generate_appearance_streams"),
             tuple(self._fonts_without_metrics.items()),
+            self._appearance_fonts(),
         )
 
     def _reusable_output(self) -> Iterator[bytes]:
@@ -1368,7 +1377,9 @@ class PdfWrapper:
             if self._generates_appearances:
                 result = sync_acroform_fields(result)
             result = appearance_streams_handler(
-                result, getattr(self, "generate_appearance_streams")
+                result,
+                getattr(self, "generate_appearance_streams"),
+                self._appearance_fonts(),
             )
 
         if not result:

@@ -5,6 +5,7 @@ from io import BytesIO
 
 import pikepdf
 import pytest
+from fontTools.ttLib import TTFont
 from pypdf import PdfReader
 from pypdf.generic import ArrayObject, StreamObject
 
@@ -33,7 +34,9 @@ from tests.support.checks import find_widget, get_normal_appearance
         ({"alignment": 2}, "right", False),
         ({"comb": True, "max_length": 6}, "ABCDEF", False),
         ({"font": "registered"}, "registered font", True),
-        ({"font": "registered"}, "Ωmega", False),
+        ({"font": "registered"}, "Ωmega", True),
+        ({"font": "registered"}, "ไทย", False),
+        ({"font": "registered"}, "Ω\nline", False),
     ],
     ids=[
         "ascii",
@@ -46,6 +49,8 @@ from tests.support.checks import find_widget, get_normal_appearance
         "comb",
         "registered-font",
         "outside-font-encoding",
+        "missing-glyphs",
+        "single-line-break",
     ],
 )
 def test_generated_text_appearance_fallback(
@@ -736,3 +741,76 @@ def test_generate_appearance_streams_issue_613(pdf_samples, assert_valid_appeara
     # a second read of the same wrapper also has valid appearances
     obj.read()
     assert_valid_appearances(obj.read())
+
+
+@pytest.mark.parametrize("multiline", [True, False])
+def test_registered_unicode_appearance(sample_font_stream, multiline):
+    # Exercise Thai code points without redistributing the reporter's font.
+    ttf = TTFont(BytesIO(sample_font_stream))
+    for table in ttf["cmap"].tables:
+        if table.isUnicode():
+            table.cmap[ord("ก")] = "A"
+    font = BytesIO()
+    ttf.save(font)
+    form = PdfWrapper(BlankPage(), generate_appearance_streams=True)
+    form.register_font("custom", font.getvalue())
+    form.bulk_create_fields(
+        [
+            Fields.TextField(
+                "date",
+                1,
+                50,
+                100,
+                font="custom",
+                width=40,
+                height=50,
+                font_size=12,
+                multiline=multiline,
+            )
+        ]
+    )
+    text = "กAก" if multiline else "กAกAกAก"
+    output = form.fill({"date": text}).read()
+    reopened = PdfWrapper(output, generate_appearance_streams=True).read()
+    assert get_normal_appearance(reopened, "date") == get_normal_appearance(
+        output, "date"
+    )
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        widget = pdf.pages[0].Annots[0]
+        assert str(widget.V) == text
+        appearance = widget.AP.N
+        font_name = str(widget.DA).split()[0]
+        composite = appearance.Resources.Font.Uni1
+        assert composite.Subtype == "/Type0"
+        assert composite.Encoding == "/Identity-H"
+        assert b"<0001> <0e01>" in composite.ToUnicode.read_bytes()
+        assert b"<0002> <0041>" in composite.ToUnicode.read_bytes()
+        descendant = composite.DescendantFonts[0]
+        assert (
+            descendant.FontDescriptor.objgen
+            == pdf.Root.AcroForm.DR.Font[font_name].FontDescriptor.objgen
+        )
+        assert (
+            descendant.CIDToGIDMap.read_bytes()
+            == b"\0\0" + ttf.getGlyphID("A").to_bytes(2, "big") * 2
+        )
+        operators = pikepdf.parse_content_stream(appearance)
+        codes = b"".join(bytes(args[0]) for args, op in operators if str(op) == "Tj")
+        assert codes == b"".join(b"\0\1" if c == "ก" else b"\0\2" for c in text)
+        size = next(args[1] for args, op in operators if str(op) == "Tf")
+        if multiline:
+            assert size == 12
+        else:
+            assert 0 < size < 12
+
+
+@pytest.mark.parametrize("options", [{}, {"need_appearances": True}])
+def test_registered_unicode_without_generation(
+    template_stream, sample_font_stream, options
+):
+    form = PdfWrapper(template_stream, **options).register_font(
+        "custom", sample_font_stream
+    )
+    form.widgets["test"].font = "custom"
+    output = form.fill({"test": "Ωmega"}).read()
+    assert "/AP" not in find_widget(output, "test")
