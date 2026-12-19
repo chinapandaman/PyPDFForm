@@ -163,10 +163,30 @@ def empty_variable_text(data: bytes) -> Optional[bytes]:
         data (bytes): The content stream.
 
     Returns:
-        Optional[bytes]: The drawing with empty sections, or None when it has
-            no section and can draw a value, since the value can't be told
-            apart from the decoration, when other marked content opened with
-            `BMC` comes before the first section, or when it ends in a string
+        Optional[bytes]: The drawing with empty sections, or None when
+            `replace_variable_text` can't replace its value.
+    """
+    return replace_variable_text(data, b"")
+
+
+def replace_variable_text(data: bytes, content: bytes) -> Optional[bytes]:
+    """
+    Replaces the value a drawing draws, keeping the rest.
+
+    The content goes in the first variable text section, and the other
+    sections are emptied. A drawing without a section gets one after it if
+    it draws only paths, as a border or background does.
+
+    Args:
+        data (bytes): The content stream.
+        content (bytes): The operations that draw the new value, empty or
+            ending in a line break.
+
+    Returns:
+        Optional[bytes]: The drawing with the content, or None when it has no
+            section and can draw a value, since the value can't be told apart
+            from the decoration, when other marked content opened with `BMC`
+            comes before the first section, or when it ends in a string
             without an end, which would take in the section.
     """
     sections = _find_variable_texts(data)
@@ -178,10 +198,10 @@ def empty_variable_text(data: bytes) -> Optional[bytes]:
             return None
         # a comment runs to the end of its line
         separator = b"" if not data or data[-1] in b"\r\n" else b"\n"
-        return data + separator + b"/Tx BMC\nEMC\n"
+        return data + separator + b"/Tx BMC\n" + content + b"EMC\n"
     parts, position = [], 0
     for start, end in sections:
-        parts += [data[position:start], b"\n"]
-        position = end
+        parts += [data[position:start], b"\n" + content]
+        position, content = end, b""
     closing = b"" if position < len(data) else b"EMC\n"
     return b"".join(parts) + data[position:] + closing

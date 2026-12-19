@@ -81,6 +81,7 @@ _RGB_OPERATOR = "rg"
 _COLOR_OPERAND_COUNTS = {"g": 1, _RGB_OPERATOR: 3, "k": 4}
 # every operator that changes the fill color, including through a color space
 _FILL_COLOR_OPERATORS = frozenset({"cs", "sc", "scn", *_COLOR_OPERAND_COUNTS})
+_COLOR_OPERATORS = _FILL_COLOR_OPERATORS | {"CS", "SC", "SCN", "G", "RG", "K"}
 
 
 class _Token(NamedTuple):
@@ -849,6 +850,84 @@ def read_default_appearance(default_appearance: object) -> TextStyle:
         font_color = _read_rgb_color(text, colors[-1])
 
     return TextStyle(font, font_size, font_color)
+
+
+class DrawingStyle(NamedTuple):
+    """
+    The font, font size, and colors that a default appearance draws text with.
+
+    Attributes:
+        font (str): The font resource name, as `_get_name` gives it, such as
+            `/F1` for `/F#31`.
+        font_operand (str): The font operand, as the `/DA` writes it.
+        font_size (float): The font size, where 0 sizes the text to fit.
+        colors (List[str]): The color operations, as the `/DA` writes them.
+    """
+
+    font: str
+    font_operand: str
+    font_size: float
+    colors: List[str]
+
+
+def read_drawing_style(default_appearance: object) -> Optional[DrawingStyle]:
+    """
+    Reads how a default appearance draws text, for drawing the text with it.
+
+    The last `Tf` operation sets the font and font size, as for
+    `read_default_appearance`. The color operations are kept as they are
+    written, including a color set through a color space.
+
+    Args:
+        default_appearance (object): The resolved `/DA` value, or None.
+
+    Returns:
+        Optional[DrawingStyle]: The font, font size, and color operations, or
+            None when the value isn't a string or can't be read, has no `Tf`
+            with a font name and a numeric size, or has another operation,
+            such as character spacing (`Tc`), which changes how wide the
+            text is.
+    """
+    text = _decode(default_appearance)
+    if text is None:
+        return None
+
+    try:
+        operations = _parse(text, "default appearance")
+    except ValueError:
+        return None
+
+    fonts = [each for each in operations if each.operator == _FONT_OPERATOR]
+    if (
+        not fonts
+        or not _has_font_and_size(fonts[-1])
+        or fonts[-1].operands[0].kind != "name"
+        or any(
+            each.operator not in _COLOR_OPERATORS | {_FONT_OPERATOR}
+            for each in operations
+        )
+    ):
+        return None
+
+    name, size = fonts[-1].operands
+    font = text[name.start : name.end]
+    colors = [
+        text[
+            (
+                each.operands[0].start
+                if each.operands
+                else each.end - len(each.operator)
+            ) : each.end
+        ]
+        for each in operations
+        if each.operator in _COLOR_OPERATORS
+    ]
+    return DrawingStyle(
+        _get_name(default_appearance, font),
+        font,
+        _read_number(text[size.start : size.end]),
+        colors,
+    )
 
 
 def read_font_names(default_appearance: object) -> List[str]:

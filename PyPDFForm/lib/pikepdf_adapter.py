@@ -3,6 +3,7 @@
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
+from decimal import Decimal
 from io import BytesIO
 from typing import Optional
 from warnings import catch_warnings, filterwarnings
@@ -26,8 +27,12 @@ from pikepdf import (
 
 from .constants import (
     AP,
+    COMB,
     DR,
+    MK,
+    MULTILINE,
     BaseFont,
+    BBox,
     Ch,
     DecodeParms,
     Encoding,
@@ -38,13 +43,17 @@ from .constants import (
     FontDescriptor,
     Length,
     N,
+    Rect,
     Resources,
     Subtype,
     Tx,
+    Type,
     V,
 )
-from .content_section import empty_variable_text
+from .content_section import empty_variable_text, replace_variable_text
+from .default_appearance import read_drawing_style
 from .errors import OutputError, UnsupportedFeatureError, translate
+from .variable_text import draw_multiline_text, get_border_width, read_text_font
 
 
 @contextmanager
@@ -131,14 +140,15 @@ def generate_appearances(
     Generates the appearances of the widgets that need one.
 
     Each widget in `shown` is a text field or dropdown, with the text it
-    shows, or None when that isn't known. qpdf draws one when it has no
-    normal appearance and shows some text, or when its appearance shows
-    other text, as `_needs_drawing` describes, such as an appearance whose
-    value `clear_variable_text` emptied. Other appearances are kept as they
-    are. The value an appearance already draws is emptied first, as
-    `_empty_drawn_value` describes. A dropdown is drawn with the text it
-    shows, instead of its value. `/NeedAppearances` is removed, as qpdf
-    removes it after drawing.
+    shows, or None when that isn't known. One is drawn when it has no normal
+    appearance and shows some text, or when its appearance shows other text,
+    as `_needs_drawing` describes, such as an appearance whose value
+    `clear_variable_text` emptied. Other appearances are kept as they are.
+    PyPDFForm draws the text of a multiline text field, as `_draw_text`
+    describes, and qpdf draws the others, after the value their appearance
+    already draws is emptied, as `_empty_drawn_value` describes. A dropdown
+    is drawn with the text it shows, instead of its value.
+    `/NeedAppearances` is removed, as qpdf removes it after drawing.
 
     Args:
         data (bytes): The PDF.
@@ -159,13 +169,192 @@ def generate_appearances(
             field = form.get_field_for_annotation(Annotation(annot))
             # qpdf reads the field type as `get_widget_type` does, and as none
             # for a widget it can't find a field for
-            if field.field_type in (Tx, Ch) and _needs_drawing(annot, text, acroform):
+            if (
+                field.field_type in (Tx, Ch)
+                and _needs_drawing(annot, text, acroform)
+                and not _draw_text(pdf, field, annot, text, acroform)
+            ):
                 _empty_drawn_value(pdf, annot)
                 _draw(field, Annotation(annot), text)
                 drawn.add(position)
         if isinstance(acroform, Dictionary) and "/NeedAppearances" in acroform:
             del acroform["/NeedAppearances"]
         return save_pdf(pdf), frozenset(drawn)
+
+
+def _draw_text(
+    pdf: Pdf,
+    field: AcroFormField,
+    annot: Dictionary,
+    text: Optional[str],
+    acroform: object,
+) -> bool:
+    """
+    Draws the text of a multiline text field with PyPDFForm, instead of qpdf.
+
+    qpdf draws a value on a single line, so PyPDFForm draws the text of a
+    multiline text field that isn't a comb field, as `draw_multiline_text`
+    describes. The font is the one its default appearance (`/DA`) names, as
+    `read_drawing_style` reads it, found as `_find_font` finds it, and the
+    text is written in the codes `_get_characters` gives, so that
+    `_get_drawn_text` reads it back. The text goes in a copy of the
+    widget's appearance, as `_write_text` describes.
+
+    Args:
+        pdf (Pdf): The PDF, for the copy.
+        field (AcroFormField): The field the widget belongs to.
+        annot (Dictionary): The widget annotation, whose appearance, if it
+            has one, `_needs_drawing` could read.
+        text (Optional[str]): The text the widget shows, or None.
+        acroform (object): The AcroForm dictionary, for its fonts.
+
+    Returns:
+        bool: True if PyPDFForm drew the text, or False for a widget that qpdf
+            draws instead: one that isn't a multiline, non-comb text field,
+            whose text isn't known, that is rotated (`/MK /R`), whose default
+            appearance can't be read, or whose font isn't found, or whose font
+            or text `read_text_font` and `draw_multiline_text` can't use.
+    """
+    flags = field.flags
+    characteristics = annot.get(MK)
+    rotation = (
+        characteristics.get("/R", 0) if isinstance(characteristics, Dictionary) else 0
+    )
+    multiline = field.field_type == Tx and flags & MULTILINE and not flags & COMB
+    rotated = not isinstance(rotation, int) or rotation % 360
+    if not multiline or text is None or rotated:
+        return False
+    style = read_drawing_style(field.default_appearance)
+    if style is None:
+        return False
+    try:
+        font_name = Name(style.font)
+    except TypeError:  # pikepdf reads a name that isn't UTF-8 only from a PDF
+        return False
+    normal = _get_normal_appearance(annot)
+    font = _find_font(normal, acroform, font_name)
+    if font is None:
+        return False
+    characters = _get_characters(font)
+    text_font = read_text_font(font, characters) if characters is not None else None
+    box = _get_box(annot, normal)
+    content = (
+        draw_multiline_text(
+            text, style, text_font, box, get_border_width(annot), field.quadding
+        )
+        if text_font is not None
+        else None
+    )
+    if content is None:
+        return False
+    _write_text(pdf, annot, normal, content, font_name, font, box)
+    return True
+
+
+def _get_box(
+    annot: Dictionary, normal: Optional[Stream]
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """
+    Gets the bounding box a widget's appearance draws in.
+
+    Args:
+        annot (Dictionary): The widget annotation.
+        normal (Optional[Stream]): Its normal appearance, or None.
+
+    Returns:
+        tuple[Decimal, Decimal, Decimal, Decimal]: The left, bottom, right,
+            and top of the appearance's `/BBox` or, when it has none, of a
+            box at the origin the size of the widget's rectangle (`/Rect`),
+            which is empty when the widget has none.
+    """
+    box = _read_box(normal.stream_dict.get(BBox)) if normal is not None else None
+    if box is not None:
+        return box
+    left, bottom, right, top = _read_box(annot.get(Rect)) or (Decimal(0),) * 4
+    return Decimal(0), Decimal(0), right - left, top - bottom
+
+
+def _read_box(value: object) -> Optional[tuple[Decimal, Decimal, Decimal, Decimal]]:
+    """
+    Reads a rectangle, such as a `/BBox` or `/Rect`.
+
+    Args:
+        value (object): The value.
+
+    Returns:
+        Optional[tuple[Decimal, Decimal, Decimal, Decimal]]: Its left, bottom,
+            right, and top, or None when it isn't an array of four numbers.
+    """
+    if not isinstance(value, Array) or len(value) != 4:
+        return None
+    numbers = [Decimal(str(each)) for each in value if isinstance(each, (int, Decimal))]
+    if len(numbers) != 4:
+        return None
+    x1, y1, x2, y2 = numbers
+    return min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
+
+
+def _write_text(
+    pdf: Pdf,
+    annot: Dictionary,
+    normal: Optional[Stream],
+    content: bytes,
+    font_name: Name,
+    font: Dictionary,
+    box: tuple[Decimal, Decimal, Decimal, Decimal],
+) -> None:
+    """
+    Puts the operations that draw a widget's text in a copy of its appearance.
+
+    The operations replace the value the appearance draws, as
+    `replace_variable_text` describes, keeping its border and background,
+    or they replace the whole drawing when that can't be done, as qpdf
+    would draw it. The copy keeps the stream's dictionary and the appearance
+    other widgets share. Its resources name the font.
+
+    Args:
+        pdf (Pdf): The PDF, for the copy.
+        annot (Dictionary): The widget annotation.
+        normal (Optional[Stream]): Its normal appearance, or None.
+        content (bytes): The operations, as `draw_multiline_text` writes them.
+        font_name (Name): The font's resource name.
+        font (Dictionary): The font.
+        box (tuple[Decimal, Decimal, Decimal, Decimal]): The bounding box the
+            operations draw in, for an appearance without one.
+    """
+    data = (
+        replace_variable_text(normal.read_bytes(), content)
+        if normal is not None
+        else None
+    )
+    stream = pdf.make_stream(
+        data if data is not None else b"/Tx BMC\n" + content + b"EMC\n"
+    )
+    resources = None
+    if normal is not None:
+        for key, value in normal.stream_dict.items():
+            if key not in (Length, Filter, DecodeParms):
+                stream[key] = value
+        resources = normal.stream_dict.get(Resources)
+    else:
+        stream[Type], stream[Subtype] = Name.XObject, Name.Form
+    if _read_box(stream.get(BBox)) is None:
+        stream[BBox] = Array(box)
+
+    resources = (
+        Dictionary(resources) if isinstance(resources, Dictionary) else Dictionary()
+    )
+    fonts = resources.get(Font)
+    fonts = Dictionary(fonts) if isinstance(fonts, Dictionary) else Dictionary()
+    fonts[font_name] = font
+    resources[Font] = fonts
+    stream[Resources] = resources
+    appearance = annot.get(AP)
+    appearance = (
+        Dictionary(appearance) if isinstance(appearance, Dictionary) else Dictionary()
+    )
+    appearance[N] = stream
+    annot[AP] = appearance
 
 
 def _empty_drawn_value(pdf: Pdf, annot: Dictionary) -> None:
@@ -303,8 +492,8 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
             None when it can't be parsed, draws images, XObjects or shading
             there, has an operand of the wrong type for showing text in an
             array, or shows text without a font, in a font it doesn't know,
-            as `_get_characters` and `_sets_font` describe, or in codes whose
-            characters aren't known.
+            as `_find_font`, `_get_characters` and `_sets_font` describe, or
+            in codes whose characters aren't known.
     """
     try:
         operations = list(parse_content_stream(normal))
@@ -324,7 +513,7 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
         elif operator == "Tf" and operands:
             font_name = operands[0]
             characters = (
-                _get_characters(normal, acroform, font_name)
+                _get_characters(_find_font(normal, acroform, font_name))
                 if isinstance(font_name, Name)
                 else None
             )
@@ -412,23 +601,45 @@ def _sets_font(normal: Stream, name: object) -> bool:
     return isinstance(state, Dictionary) and Font in state
 
 
-def _get_characters(
-    normal: Stream, acroform: object, font_name: Name
-) -> Optional[list[str]]:
+def _find_font(
+    normal: Optional[Stream], acroform: object, font_name: Name
+) -> Optional[Dictionary]:
     """
-    Gets the characters that the codes of an appearance's font show.
+    Finds the font that an appearance names.
 
     The font is looked up in the appearance's resources, then in the
-    AcroForm's default resources (`/DR`). `/WinAnsiEncoding` and
-    `/MacRomanEncoding` give the characters, and a font whose encoding
-    names neither uses its built-in encoding, as `_get_built_in_characters`
-    describes. The glyphs its `/Differences` names change them, as
-    `_apply_differences` describes.
+    AcroForm's default resources (`/DR`).
 
     Args:
-        normal (Stream): The normal appearance.
+        normal (Optional[Stream]): The normal appearance, or None for a
+            widget without one.
         acroform (object): The AcroForm dictionary.
         font_name (Name): The font's resource name, as `Tf` uses it.
+
+    Returns:
+        Optional[Dictionary]: The font, or None when it isn't found.
+    """
+    stream_dict = normal.stream_dict if normal is not None else None
+    for owner, key in ((stream_dict, Resources), (acroform, DR)):
+        resources = owner.get(key) if isinstance(owner, Dictionary) else None
+        fonts = resources.get(Font) if isinstance(resources, Dictionary) else None
+        font = fonts.get(font_name) if isinstance(fonts, Dictionary) else None
+        if isinstance(font, Dictionary):
+            return font
+    return None
+
+
+def _get_characters(font: Optional[Dictionary]) -> Optional[list[str]]:
+    """
+    Gets the characters that the codes of a font show.
+
+    `/WinAnsiEncoding` and `/MacRomanEncoding` give the characters, and a
+    font whose encoding names neither uses its built-in encoding, as
+    `_get_built_in_characters` describes. The glyphs its `/Differences`
+    names change them, as `_apply_differences` describes.
+
+    Args:
+        font (Optional[Dictionary]): The font, as `_find_font` finds it.
 
     Returns:
         Optional[list[str]]: The character of each code from 0 to 255, empty
@@ -436,14 +647,7 @@ def _get_characters(
             (`/Type0`) font or `/Differences` that isn't an array of codes
             and glyph names.
     """
-    font = None
-    for owner, key in ((normal.stream_dict, Resources), (acroform, DR)):
-        resources = owner.get(key) if isinstance(owner, Dictionary) else None
-        fonts = resources.get(Font) if isinstance(resources, Dictionary) else None
-        font = fonts.get(font_name) if isinstance(fonts, Dictionary) else None
-        if isinstance(font, Dictionary):
-            break
-    if not isinstance(font, Dictionary):
+    if font is None:
         return list(_get_built_in_characters(None))
     if font.get(Subtype) == "/Type0":
         return None

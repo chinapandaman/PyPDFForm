@@ -19,7 +19,7 @@ Browser viewers, interactive editing and physical printers are unverified. A tes
 ## Differences between renderers
 
 * **Registered fonts:** MuPDF substituted a plain font for a [registered font](font.md) unless PyPDFForm generated the field's appearance. The built-in generator [skips some fields](basic.md#handling-appearance-streams), such as centered text.
-* **Multiline text:** At automatic font size, MuPDF clipped the second line.
+* **Multiline text:** When MuPDF drew a multiline field itself at automatic font size, it clipped the second line. The built-in generator draws every line.
 * **Dropdowns:** When MuPDF drew a dropdown itself, it showed the export value, such as `G`, instead of the label `Grape`. The built-in generator draws the label.
 * **Checkboxes:** With `need_appearances=True`, Poppler drew a checked box without its border.
 * **Korean text:** In the tested Korean form, Poppler drew neither value, PDFium drew them only when it could find a Korean font, and MuPDF drew both. Results depend on the form and the fonts installed.

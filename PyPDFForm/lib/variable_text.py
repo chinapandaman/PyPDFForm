@@ -1,0 +1,367 @@
+# -*- coding: utf-8 -*-
+"""
+Draws the text of a multiline text field.
+
+qpdf, which generates appearance streams for pikepdf, draws a text field's
+value on a single line, so PyPDFForm draws a multiline text field's text
+itself. The text wraps at the field's width and is aligned as the field's
+quadding (`/Q`) says. At an automatic font size (`0 Tf`), it is drawn at the
+largest size, up to 12 points, at which every line fits, trying sizes half a
+point apart down to 4 points. Text that doesn't fit is clipped to the field.
+"""
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Mapping, Optional
+
+from fontTools.agl import UV2AGL
+from pikepdf import Array, Dictionary
+
+from .constants import BS, MK, BaseFont, FontDescriptor, Subtype
+from .default_appearance import DrawingStyle
+from .reportlab_fonts import get_standard_metrics
+
+_MAX_AUTO_SIZE = Decimal(12)
+_MIN_AUTO_SIZE = Decimal(4)
+_SIZE_STEP = Decimal("0.5")
+_LINE_BREAKS = re.compile(r"\r\n|\r|\n")
+_SIMPLE_FONTS = {"/Type1", "/MMType1", "/TrueType"}
+# the space between a border and the clipped area, and between that and the text
+_PADDING = Decimal(1)
+_ROUNDING = Decimal("0.001")
+
+
+@dataclass(frozen=True)
+class TextFont:
+    """
+    The codes and metrics of a simple font, for drawing text with it.
+
+    Attributes:
+        codes (Mapping[str, int]): The code of each character the font can
+            show.
+        widths (Mapping[str, Decimal]): The width of each of those
+            characters, in thousandths of the font size.
+        ascent (Decimal): How far its glyphs reach above the baseline, in
+            thousandths of the font size.
+        descent (Decimal): How far they reach below it, as a negative number.
+    """
+
+    codes: Mapping[str, int]
+    widths: Mapping[str, Decimal]
+    ascent: Decimal
+    descent: Decimal
+
+
+def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont]:
+    """
+    Reads the codes and metrics of a simple font.
+
+    Each character is shown with its lowest code. The widths are the font's
+    `/Widths`, with its descriptor's `/MissingWidth` for a code they leave
+    out, or, for a standard 14 font without them, ReportLab's widths of the
+    glyphs Adobe's glyph list names for the characters. The ascent and
+    descent are its descriptor's or, for a standard 14 font without them,
+    ReportLab's.
+
+    Args:
+        font (Dictionary): The font.
+        characters (list[str]): The character of each code from 0 to 255,
+            empty for a code whose character isn't known.
+
+    Returns:
+        Optional[TextFont]: The codes and metrics, without the characters
+            that aren't printable or have no width, or the replacement
+            character an encoding's undefined code reads as, or None when the
+            font isn't a Type 1 or TrueType font, or has neither the widths
+            nor the ascent and descent of its glyphs.
+    """
+    if font.get(Subtype) not in _SIMPLE_FONTS:
+        return None
+    descriptor = font.get(FontDescriptor)
+    descriptor = descriptor if isinstance(descriptor, Dictionary) else Dictionary()
+    standard = get_standard_metrics(str(font.get(BaseFont))[1:])
+    widths, first = font.get("/Widths"), font.get("/FirstChar")
+    if isinstance(widths, Array) and isinstance(first, int):
+        missing = descriptor.get("/MissingWidth", 0)
+        by_code = [
+            widths[code - int(first)]
+            if 0 <= code - int(first) < len(widths)
+            else missing
+            for code in range(len(characters))
+        ]
+    elif standard is not None:
+        by_code = [
+            standard.widths.get(UV2AGL.get(ord(each), "")) if len(each) == 1 else None
+            for each in characters
+        ]
+    else:
+        return None
+
+    codes, measured = {}, {}
+    for code, character in enumerate(characters):
+        width = _get_number(by_code[code])
+        # an encoding's undefined code reads as the replacement character
+        if (
+            len(character) == 1
+            and character.isprintable()
+            and character not in (*codes, "�")
+            and width is not None
+        ):
+            codes[character], measured[character] = code, width
+
+    ascent = _get_number(descriptor.get("/Ascent"))
+    descent = _get_number(descriptor.get("/Descent"))
+    if (ascent is None or descent is None) and standard is not None:
+        ascent, descent = _get_number(standard.ascent), _get_number(standard.descent)
+    if ascent is None or descent is None or ascent <= descent:
+        return None
+    return TextFont(codes, measured, ascent, descent)
+
+
+def _get_number(value: object) -> Optional[Decimal]:
+    """
+    Reads a number of a font's metrics.
+
+    Args:
+        value (object): The value.
+
+    Returns:
+        Optional[Decimal]: The number, or None when the value isn't one.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        return None
+    return Decimal(str(value))
+
+
+def get_border_width(annot: Dictionary) -> Decimal:
+    """
+    Gets the width of a widget's border.
+
+    Args:
+        annot (Dictionary): The widget annotation.
+
+    Returns:
+        Decimal: The border style's (`/BS`) width, or 1 when the widget has a
+            border color and no such width, or 0.
+    """
+    style = annot.get(BS)
+    width = _get_number(style.get("/W")) if isinstance(style, Dictionary) else None
+    if width is not None:
+        return max(width, Decimal(0))
+    characteristics = annot.get(MK)
+    if isinstance(characteristics, Dictionary) and "/BC" in characteristics:
+        return Decimal(1)
+    return Decimal(0)
+
+
+def draw_multiline_text(
+    text: str,
+    style: DrawingStyle,
+    font: TextFont,
+    box: tuple[Decimal, Decimal, Decimal, Decimal],
+    border: Decimal,
+    quadding: int,
+) -> Optional[bytes]:
+    """
+    Writes the operations that draw a multiline text field's text.
+
+    The text is clipped to the box, inside the border and one more point.
+    Each line break in the text starts a new line, and a line that is wider
+    than the clipped area, one more point in from each side, wraps at a
+    space, or between characters in a word that is wider than that.
+
+    Args:
+        text (str): The text.
+        style (DrawingStyle): The font, font size, and colors of the field's
+            default appearance.
+        font (TextFont): The font's codes and metrics.
+        box (tuple[Decimal, Decimal, Decimal, Decimal]): The left, bottom,
+            right, and top of the appearance's bounding box.
+        border (Decimal): The width of the field's border.
+        quadding (int): The field's quadding: 1 to center the text, 2 to
+            align it right, and any other value to align it left.
+
+    Returns:
+        Optional[bytes]: The operations, each on a line of its own, or None
+            when the font has no code for a character of the text, the font
+            size is negative, or the box has no room for text.
+    """
+    left, bottom, right, top = box
+    inset = border + _PADDING
+    width = right - left - 2 * (inset + _PADDING)
+    height = top - bottom - 2 * inset
+    paragraphs = _LINE_BREAKS.split(text)
+    size = Decimal(str(style.font_size))
+    if (
+        width <= 0
+        or height <= 0
+        or size < 0
+        or any(character not in font.codes for character in "".join(paragraphs))
+    ):
+        return None
+
+    if size == 0:
+        size = _fit(font, paragraphs, width, height)
+    operations = [
+        b"q",
+        _join(left + inset, bottom + inset, right - left - 2 * inset, height, b"re"),
+        b"W",
+        b"n",
+        b"BT",
+        *(each.encode("latin-1") for each in style.colors),
+        style.font_operand.encode("latin-1") + b" " + _join(size, b"Tf"),
+    ]
+    baseline = top - inset - font.ascent * size / 1000
+    for line in _wrap(font, paragraphs, size, width):
+        if line:
+            line_width = _measure(font, line, size)
+            if quadding == 1:
+                x = left + (right - left - line_width) / 2
+            elif quadding == 2:
+                x = right - inset - _PADDING - line_width
+            else:
+                x = left + inset + _PADDING
+            operations.append(_join(1, 0, 0, 1, x, baseline, b"Tm"))
+            operations.append(_encode(font, line) + b" Tj")
+        baseline -= _line_height(font, size)
+    operations += [b"ET", b"Q"]
+    return b"\n".join(operations) + b"\n"
+
+
+def _fit(
+    font: TextFont, paragraphs: list[str], width: Decimal, height: Decimal
+) -> Decimal:
+    """
+    Finds the font size of text at an automatic size.
+
+    Args:
+        font (TextFont): The font's codes and metrics.
+        paragraphs (list[str]): The text's lines, between its line breaks.
+        width (Decimal): The width the lines wrap at.
+        height (Decimal): The height the lines must fit in.
+
+    Returns:
+        Decimal: The largest size, up to 12 points, at which the wrapped lines
+            fit in the height, in steps of half a point, or 4 points when
+            they fit at no larger size.
+    """
+    size = _MAX_AUTO_SIZE
+    while size > _MIN_AUTO_SIZE:
+        lines = _wrap(font, paragraphs, size, width)
+        if len(lines) * _line_height(font, size) <= height:
+            break
+        size -= _SIZE_STEP
+    return size
+
+
+def _wrap(
+    font: TextFont, paragraphs: list[str], size: Decimal, width: Decimal
+) -> list[str]:
+    """
+    Wraps text into the lines that fit in a width.
+
+    Args:
+        font (TextFont): The font's codes and metrics.
+        paragraphs (list[str]): The text's lines, between its line breaks.
+        size (Decimal): The font size.
+        width (Decimal): The width.
+
+    Returns:
+        list[str]: The lines. A line wraps at the last space before it gets
+            wider than the width, which is left out, and a word wider than
+            the width is broken after its last character that fits, or its
+            first.
+    """
+    lines = []
+    for paragraph in paragraphs:
+        line: Optional[str] = None
+        for word in paragraph.split(" "):
+            joined = word if line is None else f"{line} {word}"
+            if line is None or _measure(font, joined, size) <= width:
+                line = joined
+            else:
+                lines.append(line)
+                line = word
+            while len(line) > 1 and _measure(font, line, size) > width:
+                cut = len(line) - 1
+                while cut > 1 and _measure(font, line[:cut], size) > width:
+                    cut -= 1
+                lines.append(line[:cut])
+                line = line[cut:]
+        lines.append(line)
+    return lines
+
+
+def _measure(font: TextFont, text: str, size: Decimal) -> Decimal:
+    """
+    Measures how wide text is.
+
+    Args:
+        font (TextFont): The font's codes and metrics.
+        text (str): The text, whose characters the font has codes for.
+        size (Decimal): The font size.
+
+    Returns:
+        Decimal: The width.
+    """
+    return sum((font.widths[each] for each in text), Decimal(0)) * size / 1000
+
+
+def _line_height(font: TextFont, size: Decimal) -> Decimal:
+    """
+    Gets the distance between the baselines of two lines.
+
+    Args:
+        font (TextFont): The font's codes and metrics.
+        size (Decimal): The font size.
+
+    Returns:
+        Decimal: The font size, or the height of its glyphs when that is
+            larger.
+    """
+    return max(size, (font.ascent - font.descent) * size / 1000)
+
+
+def _join(*operands: object) -> bytes:
+    """
+    Writes an operation, its operands and then its operator, separated by spaces.
+
+    Args:
+        *operands (object): The numbers, as int or Decimal, and the operator
+            as bytes. A Decimal is rounded to three decimal places.
+
+    Returns:
+        bytes: The operation.
+    """
+    parts = []
+    for each in operands:
+        if isinstance(each, bytes):
+            parts.append(each)
+            continue
+        text = format(Decimal(each).quantize(_ROUNDING).normalize(), "f")
+        parts.append(b"0" if text == "-0" else text.encode("ascii"))
+    return b" ".join(parts)
+
+
+def _encode(font: TextFont, text: str) -> bytes:
+    """
+    Writes text as a literal string of the codes of its characters.
+
+    Args:
+        font (TextFont): The font's codes and metrics.
+        text (str): The text, whose characters the font has codes for.
+
+    Returns:
+        bytes: The string, with `\\`, `(` and `)` escaped, and a code outside
+            printable ASCII written in octal.
+    """
+    escaped = []
+    for code in bytes(font.codes[each] for each in text):
+        if code in b"\\()":
+            escaped.append(b"\\" + bytes([code]))
+        elif 32 <= code < 127:
+            escaped.append(bytes([code]))
+        else:
+            escaped.append(b"\\%03o" % code)
+    return b"(" + b"".join(escaped) + b")"
