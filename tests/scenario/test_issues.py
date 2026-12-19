@@ -2619,6 +2619,27 @@ def test_xfa_to_regular_form(issue_pdf_directory, expect_pdf):
     expect_pdf(obj.read(), encrypted=True)
 
 
+def test_ppf_1153_thai_appearances(issue_pdf_directory, font_samples, expect_pdf):
+    form = PdfWrapper(
+        os.path.join(issue_pdf_directory, "PPF-1153.pdf"),
+        generate_appearance_streams=True,
+    )
+    form.register_font(
+        "Default", os.path.join(font_samples, "NotoSansThai-Regular.ttf")
+    )
+    for widget in form.widgets.values():
+        widget.font = "Default"
+    form.fill(
+        {
+            "AgreementId": "AGM-250800001",
+            "CustomerName": "Channarong Aranchaiya",
+            "AgreementDate": "19 สิงหาคม 2025",
+            "TotalAmount": "1,284.00 บาท ( หนึ่งพันสองร้อยแปดสิบสี่บาทถ้วน )",
+        }
+    )
+    expect_pdf(form.read())
+
+
 def test_full_widget_name(issue_pdf_directory):
     obj = PdfWrapper(
         os.path.join(issue_pdf_directory, "PPF-1159.pdf"), use_full_widget_name=True
