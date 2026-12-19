@@ -85,6 +85,8 @@ _COLOR_OPERATORS = _FILL_COLOR_OPERATORS | {"CS", "SC", "SCN", "G", "RG", "K"}
 # the resources that the names of color operations refer to: a color space
 # that isn't one of these, or a pattern
 _COLOR_RESOURCES = {"cs": "/ColorSpace", "CS": "/ColorSpace"}
+# the color operators that set the fill color space, as well as the color
+_FILL_SPACE_OPERATORS = frozenset({"g", "rg", "k", "cs"})
 _PATTERN_OPERATORS = frozenset({"scn", "SCN"})
 _COLOR_SPACE_FAMILIES = frozenset(
     {"/DeviceGray", "/DeviceRGB", "/DeviceCMYK", "/Pattern"}
@@ -924,6 +926,84 @@ def read_drawing_style(default_appearance: object) -> Optional[DrawingStyle]:
 
     name, size = fonts[-1].operands
     font = text[name.start : name.end]
+    colors = _get_colors(default_appearance, text, operations)
+    return DrawingStyle(
+        _get_name(default_appearance, font),
+        font,
+        _read_number(text[size.start : size.end]),
+        colors.operations,
+        colors.resources,
+    )
+
+
+class TextColors(NamedTuple):
+    """
+    The color operations of a default appearance.
+
+    Attributes:
+        operations (List[str]): The color operations, as the `/DA` writes
+            them.
+        resources (List[Tuple[str, str]]): The resources they name, as
+            `DrawingStyle` describes.
+    """
+
+    operations: List[str]
+    resources: List[Tuple[str, str]]
+
+
+def read_text_colors(default_appearance: object) -> Optional[TextColors]:
+    """
+    Reads the color operations of a default appearance, whatever else it sets.
+
+    Args:
+        default_appearance (object): The resolved `/DA` value, or None.
+
+    Returns:
+        Optional[TextColors]: The color operations, with the color spaces and
+            patterns they name, or None when the value isn't a string or
+            can't be read.
+    """
+    text = _decode(default_appearance)
+    if text is None:
+        return None
+    try:
+        operations = _parse(text, "default appearance")
+    except ValueError:
+        return None
+    return _get_colors(default_appearance, text, operations)
+
+
+def sets_fill_color_space(colors: List[str]) -> bool:
+    """
+    Tells whether color operations set the fill color space.
+
+    An operation that sets it also sets the fill color, so text drawn after
+    them doesn't keep the fill color that earlier operations set. `sc` and
+    `scn` alone set a color in the current fill color space.
+
+    Args:
+        colors (List[str]): The color operations, as `TextColors` gives them.
+
+    Returns:
+        bool: True when one of them is `g`, `rg`, `k` or `cs`.
+    """
+    return any(each.split()[-1] in _FILL_SPACE_OPERATORS for each in colors)
+
+
+def _get_colors(
+    default_appearance: object, text: str, operations: List[_Operation]
+) -> TextColors:
+    """
+    Gets the color operations of a default appearance and what they name.
+
+    Args:
+        default_appearance (object): The resolved `/DA` value, for the names.
+        text (str): The value, as `_decode` gives it.
+        operations (List[_Operation]): Its operations.
+
+    Returns:
+        TextColors: The color operations, as written, and their resources.
+    """
     colors = [
         text[
             (
@@ -935,12 +1015,8 @@ def read_drawing_style(default_appearance: object) -> Optional[DrawingStyle]:
         for each in operations
         if each.operator in _COLOR_OPERATORS
     ]
-    return DrawingStyle(
-        _get_name(default_appearance, font),
-        font,
-        _read_number(text[size.start : size.end]),
-        colors,
-        _get_color_resources(default_appearance, text, operations),
+    return TextColors(
+        colors, _get_color_resources(default_appearance, text, operations)
     )
 
 

@@ -555,10 +555,9 @@ def clear_variable_text(annot: DictionaryObject) -> None:
     gets an empty one after it if it draws only paths. The appearance is
     removed, as `remove_appearance` describes, when `empty_variable_text`
     can't empty it, such as a drawing without a section that can draw a
-    value or one with other marked content before its first section, when
-    its stream can't be decoded, and when the field has a format or
-    keystroke action, as `has_format_action` describes, since the value it
-    shows isn't known.
+    value, when its stream can't be decoded, and when the field has a format
+    or keystroke action, as `has_format_action` describes, since the value
+    it shows isn't known.
 
     Args:
         annot (DictionaryObject): The widget annotation.

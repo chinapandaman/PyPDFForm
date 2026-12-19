@@ -5,7 +5,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from decimal import Decimal
 from io import BytesIO
-from typing import Optional
+from typing import Optional, cast
 from warnings import catch_warnings, filterwarnings
 
 from fontTools.agl import toUnicode
@@ -52,12 +52,19 @@ from .constants import (
 )
 from .content_section import (
     empty_variable_text,
+    read_variable_text,
     replace_variable_text,
+    sets_fill_color,
     sets_text_state,
 )
-from .default_appearance import DrawingStyle, read_drawing_style
+from .default_appearance import DrawingStyle, read_drawing_style, read_text_colors
 from .errors import OutputError, UnsupportedFeatureError, translate
-from .variable_text import draw_multiline_text, get_border_width, read_text_font
+from .variable_text import (
+    draw_multiline_text,
+    get_border_width,
+    get_state_resets,
+    read_text_font,
+)
 
 
 # the types of a color space, which is a name or an array, and of a pattern,
@@ -154,9 +161,8 @@ def generate_appearances(
     as `_needs_drawing` describes, such as an appearance whose value
     `clear_variable_text` emptied. Other appearances are kept as they are.
     PyPDFForm draws the text of a multiline text field, as `_draw_text`
-    describes, and qpdf draws the others, after the value their appearance
-    already draws is emptied, as `_empty_drawn_value` describes. A dropdown
-    is drawn with the text it shows, instead of its value.
+    describes, and qpdf draws the others, as `_draw_spliced` describes. A
+    dropdown is drawn with the text it shows, instead of its value.
     `/NeedAppearances` is removed, as qpdf removes it after drawing.
 
     Args:
@@ -182,9 +188,8 @@ def generate_appearances(
                 field.field_type in (Tx, Ch)
                 and _needs_drawing(annot, text, acroform)
                 and not _draw_text(pdf, field, annot, text, acroform)
+                and _draw_spliced(pdf, field, annot, text, acroform)
             ):
-                _empty_drawn_value(pdf, annot)
-                _draw(field, Annotation(annot), text)
                 drawn.add(position)
         if isinstance(acroform, Dictionary) and "/NeedAppearances" in acroform:
             del acroform["/NeedAppearances"]
@@ -291,19 +296,13 @@ def _find_drawing_resources(
     """
     try:
         font_name = Name(style.font)
-        colors = [(category, Name(name)) for category, name in style.color_resources]
     except TypeError:  # pikepdf reads a name that isn't UTF-8 only from a PDF
         return None
     font = _find_font(normal, acroform, font_name)
-    if font is None:
+    colors = _find_color_resources(normal, acroform, style.color_resources)
+    if font is None or colors is None:
         return None
-    used: list[tuple[str, Name, object]] = [(Font, font_name, font)]
-    for category, name in colors:
-        value = _find_resource(normal, acroform, category, name, _COLOR_RESOURCES)
-        if value is None:
-            return None
-        used.append((category, name, value))
-    return font, used
+    return font, [(Font, font_name, font), *colors]
 
 
 def _get_box(
@@ -383,17 +382,183 @@ def _write_text(
     stream = pdf.make_stream(
         replaced if replaced is not None else b"/Tx BMC\n" + content + b"EMC\n"
     )
-    resources = None
     if normal is not None:
         for key, value in normal.stream_dict.items():
             if key not in (Length, Filter, DecodeParms):
                 stream[key] = value
-        resources = normal.stream_dict.get(Resources)
     else:
         stream[Type], stream[Subtype] = Name.XObject, Name.Form
     if _read_box(stream.get(BBox)) is None:
         stream[BBox] = Array(box)
+    _add_resources(stream, used)
+    appearance = annot.get(AP)
+    appearance = (
+        Dictionary(appearance) if isinstance(appearance, Dictionary) else Dictionary()
+    )
+    appearance[N] = stream
+    annot[AP] = appearance
 
+
+def _draw_spliced(
+    pdf: Pdf,
+    field: AcroFormField,
+    annot: Dictionary,
+    text: Optional[str],
+    acroform: object,
+) -> bool:
+    """
+    Draws a widget with qpdf, keeping the border and background of its appearance.
+
+    qpdf draws a value in place of the first marked content opened with
+    `BMC`, up to its first `EMC`, even one that ends marked content nested in
+    it, or after a drawing without one, even in a comment that ends it. So
+    qpdf draws in a copy of the widget's appearance, as `_copy_for_drawing`
+    describes. What it draws there then replaces the value in
+    the appearance's own sections, as `replace_variable_text` describes,
+    set apart with `q` and `Q` from the fill color and text state that the
+    rest of the drawing can leave set, as `get_state_resets` describes. The
+    copy keeps the appearance other widgets share.
+
+    qpdf draws a new appearance for a widget without one, or with one whose
+    value can't be told apart from the rest, as `empty_variable_text`
+    describes, which it replaces. The color spaces and patterns the default
+    appearance (`/DA`) names are added to the resources of what qpdf drew,
+    as `_find_color_resources` finds them.
+
+    Args:
+        pdf (Pdf): The PDF, for the copy.
+        field (AcroFormField): The field the widget belongs to.
+        annot (Dictionary): The widget annotation, whose appearance, if it
+            has one, `_needs_drawing` could read.
+        text (Optional[str]): The text the widget shows, or None.
+        acroform (object): The AcroForm dictionary, for its resources.
+
+    Returns:
+        bool: True if qpdf drew the widget, or False when a color space or
+            pattern the `/DA` names isn't found or its name isn't UTF-8, and
+            the widget's appearance is removed, so PDF viewers draw it.
+    """
+    normal = _get_normal_appearance(annot)
+    colors = read_text_colors(field.default_appearance)
+    used = _find_color_resources(normal, acroform, colors.resources if colors else [])
+    if used is None:
+        if AP in annot:
+            del annot[AP]
+        return False
+
+    data = None
+    if normal is not None:
+        # `_needs_drawing` read the stream, so it can be decoded
+        data = normal.read_bytes()
+        if empty_variable_text(data) is None:
+            del annot[AP]
+            data = None
+        else:
+            appearance = Dictionary(annot[AP])
+            appearance[N] = _copy_for_drawing(pdf, normal)
+            annot[AP] = appearance
+
+    _draw(field, Annotation(annot), text)
+    drawing = _get_normal_appearance(annot)
+    if drawing is None:
+        return True
+    content = read_variable_text(drawing.read_bytes()) if data is not None else None
+    if data is not None and content is not None:
+        resets = get_state_resets(
+            colors.operations if colors else [],
+            sets_text_state(data),
+            sets_fill_color(data),
+        )
+        if resets and content:
+            content = b"q\n" + b"\n".join(resets) + b"\n" + content + b"Q\n"
+        # `empty_variable_text` replaced the value, so the content can be too
+        drawing.write(cast(bytes, replace_variable_text(data, content)))
+    _add_resources(drawing, used)
+    return True
+
+
+def _copy_for_drawing(pdf: Pdf, normal: Stream) -> Stream:
+    """
+    Copies an appearance for qpdf to draw in, without its value and decoration.
+
+    The copy's data is only an empty variable text section, and it has the
+    stream's dictionary, so qpdf finds the same box and fonts. It has its own
+    resources dictionary, which qpdf names a font from `/DR` in only when
+    there is one, as in a new appearance, and changes in place when it is
+    direct, so the appearance's own resources, which other widgets can
+    share, aren't changed. qpdf copies an indirect one before changing it.
+
+    Args:
+        pdf (Pdf): The PDF, for the copy.
+        normal (Stream): The normal appearance.
+
+    Returns:
+        Stream: The copy.
+    """
+    copy = pdf.make_stream(b"/Tx BMC\nEMC\n")
+    for key, value in normal.stream_dict.items():
+        if key not in (Length, Filter, DecodeParms):
+            copy[key] = value
+    resources = copy.get(Resources)
+    if not isinstance(resources, Dictionary):
+        copy[Resources] = Dictionary()
+    elif not resources.is_indirect:
+        fonts = resources.get(Font)
+        resources = Dictionary(resources)
+        if isinstance(fonts, Dictionary) and not fonts.is_indirect:
+            resources[Font] = Dictionary(fonts)
+        copy[Resources] = resources
+    return copy
+
+
+def _find_color_resources(
+    normal: Optional[Stream], acroform: object, names: list[tuple[str, str]]
+) -> Optional[list[tuple[str, Name, object]]]:
+    """
+    Finds the color spaces and patterns that a default appearance names.
+
+    Each is found as `_find_resource` finds it.
+
+    Args:
+        normal (Optional[Stream]): The normal appearance, or None for a
+            widget without one.
+        acroform (object): The AcroForm dictionary.
+        names (list[tuple[str, str]]): Each resource's category and name, as
+            `TextColors` gives them.
+
+    Returns:
+        Optional[list[tuple[str, Name, object]]]: Each resource, as
+            `_add_resources` takes them, or None when a name isn't UTF-8 or a
+            resource isn't found.
+    """
+    try:
+        named = [(category, Name(name)) for category, name in names]
+    except TypeError:  # pikepdf reads a name that isn't UTF-8 only from a PDF
+        return None
+    used = []
+    for category, name in named:
+        value = _find_resource(normal, acroform, category, name, _COLOR_RESOURCES)
+        if value is None:
+            return None
+        used.append((category, name, value))
+    return used
+
+
+def _add_resources(stream: Stream, used: list[tuple[str, Name, object]]) -> None:
+    """
+    Names resources in a stream's own resources, keeping the ones it has.
+
+    The resources dictionary and each category in it are copied, since other
+    streams can share them.
+
+    Args:
+        stream (Stream): The stream.
+        used (list[tuple[str, Name, object]]): The resources, each as its
+            category, such as `/Font`, its name, and itself.
+    """
+    if not used:
+        return
+    resources = stream.get(Resources)
     resources = (
         Dictionary(resources) if isinstance(resources, Dictionary) else Dictionary()
     )
@@ -405,48 +570,6 @@ def _write_text(
         entries[name] = value
         resources[category] = entries
     stream[Resources] = resources
-    appearance = annot.get(AP)
-    appearance = (
-        Dictionary(appearance) if isinstance(appearance, Dictionary) else Dictionary()
-    )
-    appearance[N] = stream
-    annot[AP] = appearance
-
-
-def _empty_drawn_value(pdf: Pdf, annot: Dictionary) -> None:
-    """
-    Empties the value a widget's appearance draws, before qpdf draws it again.
-
-    qpdf draws the value in place of the appearance's first marked content
-    opened with `BMC`, up to its first `EMC`, even one that ends marked
-    content nested in it, and after an appearance without one, even in a
-    comment that ends it. So the widget gets a copy of its appearance that
-    `empty_variable_text` emptied, when that changes it, keeping the
-    stream's dictionary and the appearance other widgets share. An
-    appearance it can't empty is removed, as `clear_variable_text` removes
-    it.
-
-    Args:
-        pdf (Pdf): The PDF, for the copy.
-        annot (Dictionary): The widget annotation, whose appearance, if it
-            has one, `_needs_drawing` could read.
-    """
-    normal = _get_normal_appearance(annot)
-    if normal is None:
-        return
-    # `_needs_drawing` read the stream, so it can be decoded
-    data = normal.read_bytes()
-    emptied = empty_variable_text(data)
-    if emptied is None:
-        del annot[AP]
-    elif emptied != data:
-        copy = pdf.make_stream(emptied)
-        for key, value in normal.stream_dict.items():
-            if key not in (Length, Filter, DecodeParms):
-                copy[key] = value
-        appearance = Dictionary(annot[AP])
-        appearance[N] = copy
-        annot[AP] = appearance
 
 
 def _draw(field: AcroFormField, annotation: Annotation, text: Optional[str]) -> None:

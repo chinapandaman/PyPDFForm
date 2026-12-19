@@ -565,15 +565,8 @@ def test_generated_multiline_text_text_state(template_stream, content, reset, fi
     assert b"(Example) Tj" in drawn
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
-        b"/Artifact BMC 0 g 0 0 3 3 re f EMC /Tx BMC BT /Arial 9 Tf (old) Tj ET EMC",
-        b"BT /Arial 9 Tf (old) Tj ET",
-    ],
-    ids=["marked-content-before", "text-without-section"],
-)
-def test_generated_multiline_text_replaces_drawing(template_stream, content):
+def test_generated_multiline_text_replaces_drawing(template_stream):
+    content = b"BT /Arial 9 Tf (old) Tj ET"
     template = with_drawing(template_stream, "test", content, "old")
     template = with_multiline_text(template, "test")
 
@@ -584,6 +577,24 @@ def test_generated_multiline_text_replaces_drawing(template_stream, content):
     drawn = get_normal_appearance(output, "test")
     assert drawn is not None
     assert drawn.startswith(b"/Tx BMC\nq\n")
+    assert b"(old)" not in drawn
+    assert b"(new) Tj" in drawn
+
+
+def test_generated_multiline_text_keeps_other_marked_content(template_stream):
+    decoration = b"/Artifact BMC 0 g 0 0 3 3 re f EMC "
+    content = decoration + b"/Tx BMC BT /Arial 9 Tf (old) Tj ET EMC"
+    template = with_drawing(template_stream, "test", content, "old")
+    template = with_multiline_text(template, "test")
+
+    # marked content before the section is kept, and the text goes in the
+    # section
+    output = PdfWrapper(template, generate_appearance_streams=True)
+    output = output.fill({"test": "new"}).read()
+
+    drawn = get_normal_appearance(output, "test")
+    assert drawn is not None
+    assert drawn.startswith(decoration + b"/Tx BMC\nq\n")
     assert b"(old)" not in drawn
     assert b"(new) Tj" in drawn
 

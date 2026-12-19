@@ -332,6 +332,22 @@ def with_multiline_text(
     return edit_pdf(stream, change)
 
 
+def with_default_appearance(stream, name, default_appearance, resources=None):
+    # gives a field this default appearance, with the resources, such as from
+    # color_resources, added to the form's /DR
+    def change(pdf):
+        get_field(pdf, name).DA = pdf_value(default_appearance)
+        if resources is not None:
+            form_resources = pdf.Root.AcroForm.DR
+            for category, entries in resources(pdf).items():
+                merged = Dictionary(form_resources.get(category, Dictionary()))
+                for key, value in entries.items():
+                    merged[key] = value
+                form_resources[category] = merged
+
+    return edit_pdf(stream, change)
+
+
 def graphics_state_resources(pdf):
     # for with_drawing: resources with a graphics state that sets a font as
     # /GS1, and one that sets only an opacity as /GS2
