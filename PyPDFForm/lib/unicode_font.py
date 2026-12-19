@@ -21,7 +21,7 @@ from .constants import (
     TrueType,
     WinAnsiEncoding,
 )
-from .variable_text import TextFont, glyph_keys, measured_font
+from .variable_text import TextFont, glyph_keys, glyph_suffix, measured_font
 
 
 def _to_unicode(characters: list[str]) -> bytes:
@@ -144,11 +144,16 @@ def _read_glyphs(
     glyphs = [cmap.get(ord(c)) for c in characters]
     if any(g not in advances or g == ".notdef" for g in glyphs):
         return None
-    # Keep the normal and raised forms of a Thai mark under separate codes.
-    for pair in dict.fromkeys(key for key in glyph_keys(text) if len(key) == 2):
-        alternate = cmap[ord(pair[1])] + ".small"
-        if alternate in advances and advances[alternate][0] == 0:
-            characters.append(pair)
+    # Keep contextual forms under separate codes. Only bases have an advance.
+    for key in dict.fromkeys(k for k in glyph_keys(text) if len(k) > 1):
+        suffix = glyph_suffix(key)
+        alternate = cmap[ord(key[-1])] + suffix
+        if alternate in advances and (
+            advances[alternate][0] > 0
+            if suffix == ".less"
+            else advances[alternate][0] == 0
+        ):
+            characters.append(key)
             glyphs.append(alternate)
     if len(characters) > 65535 or not ttf["head"].unitsPerEm:
         return None

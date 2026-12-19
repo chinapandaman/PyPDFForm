@@ -101,17 +101,27 @@ def thai_font(font_samples):
 
 
 @pytest.mark.parametrize(
-    ("text", "raised"),
+    ("text", "variants"),
     [
-        ("ก่กี่", 4),
-        ("สมศักดิ์", -1),
-        ("สิทธิ์", -1),
-        ("น้ำ", -2),
-        ("ค่ำ", -2),
-        ("ต่ำ", -2),
+        ("ก่กี่", {4: ".small"}),
+        ("สมศักดิ์", {-1: ".small"}),
+        ("สิทธิ์", {-1: ".small"}),
+        ("น้ำ", {-2: ".small"}),
+        ("ค่ำ", {-2: ".small"}),
+        ("ต่ำ", {-2: ".small"}),
+        ("เป็น", {2: ".narrow"}),
+        ("ปี", {1: ".narrow"}),
+        ("เปิด", {2: ".narrow"}),
+        ("ป้าย", {1: ".narrow"}),
+        ("ฟ้า", {1: ".narrow"}),
+        ("ฝั่ง", {1: ".narrow", 2: ".small"}),
+        ("ปู่", {2: ".narrow"}),
+        ("กตัญญู", {4: ".less"}),
+        ("วิญญู", {3: ".less"}),
+        ("ฐุ", {0: ".less"}),
     ],
 )
-def test_thai_mark_forms(thai_font, text, raised):
+def test_thai_mark_forms(thai_font, text, variants):
     output = _unicode_form(thai_font, text).read()
     ttf = TTFont(thai_font)
     with pikepdf.Pdf.open(BytesIO(output)) as pdf:
@@ -131,16 +141,56 @@ def test_thai_mark_forms(thai_font, text, raised):
         cmap = ttf.getBestCmap()
         assert cmap is not None
         expected = [cmap[ord(c)] for c in text]
-        expected[raised] += ".small"
+        for index, suffix in variants.items():
+            expected[index] += suffix
+            assert (
+                font.ToUnicode.read_bytes().count(f"<{ord(text[index]):04x}>".encode())
+                == 2
+            )
         assert glyphs == expected
-        assert (
-            font.ToUnicode.read_bytes().count(f"<{ord(text[raised]):04x}>".encode())
-            == 2
-        )
     reopened = PdfWrapper(output, generate_appearance_streams=True).read()
     assert get_normal_appearance(reopened, "name") == get_normal_appearance(
         output, "name"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "width", "line_lengths"),
+    [
+        ("น้ำค่ำน้ำค่ำที่นี่น้ำ", 45, [9, 9, 3]),
+        # Four footless ญ fit in 43 points at 12 pt, four regular ญ do not.
+        ("ญู" * 5, 49, [8, 2]),
+    ],
+)
+def test_thai_multiline(thai_font, text, width, line_lengths):
+    form = PdfWrapper(BlankPage(), generate_appearance_streams=True)
+    form.register_font("custom", thai_font)
+    form.bulk_create_fields(
+        [
+            Fields.TextField(
+                "name",
+                1,
+                50,
+                100,
+                font="custom",
+                width=width,
+                border_width=1,
+                height=100,
+                font_size=12,
+                multiline=True,
+            )
+        ]
+    )
+    output = form.fill({"name": text}).read()
+    with pikepdf.Pdf.open(BytesIO(output)) as pdf:
+        normal = pdf.pages[0].Annots[0].AP.N
+        lines = [
+            bytes(args[0])
+            for args, op in pikepdf.parse_content_stream(normal)
+            if str(op) == "Tj"
+        ]
+        assert [len(line) // 2 for line in lines] == line_lengths
+        assert lines[-1] == lines[0][: len(lines[-1])]
 
 
 @pytest.mark.parametrize(

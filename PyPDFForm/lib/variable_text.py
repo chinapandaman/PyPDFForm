@@ -40,6 +40,10 @@ _MAX_AUTO_SIZE = Decimal(12)
 _MIN_AUTO_SIZE = Decimal(4)
 _SIZE_STEP = Decimal("0.5")
 _LINE_BREAKS = re.compile(r"\r\n|\r|\n")
+_THAI_UPPER = "\u0e31\u0e34\u0e35\u0e36\u0e37\u0e47\u0e4d"
+_THAI_LOWER = "\u0e38\u0e39"
+# Sara am has an advance but its circle sits on the preceding consonant.
+_WRAP_UNIT = re.compile(r".[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]*\u0e33?")
 _SIMPLE_FONTS = {"/Type1", "/MMType1", TrueType}
 # the space between a border and the clipped area, and between that and the text
 _PADDING = Decimal(1)
@@ -293,7 +297,7 @@ def _fit(
         Decimal: The largest size, up to 12 points, at which the wrapped lines
             fit in the height, and each of them in the width, in steps of half
             a point, or 4 points when they fit at no larger size. A line is
-            wider than the width only when it is a character that is.
+            wider only if a single character or Thai cluster exceeds the width.
     """
     size = _MAX_AUTO_SIZE
     while size > _MIN_AUTO_SIZE:
@@ -321,7 +325,7 @@ def _wrap(
     Returns:
         list[str]: The lines. A line wraps at the last space before it gets
             wider than the width, which is left out, and a word wider than
-            the width is broken after its last character that fits, or its
+            the width is broken after its last fitting character or Thai cluster, or its
             first, as `_break_word` describes.
     """
     lines = []
@@ -350,9 +354,8 @@ def _break_word(
     """
     Breaks a word that is wider than a width into lines that fit in it.
 
-    The widths of its characters are added up from the start of each line,
-    and a line ends before the character that would make it wider than the
-    width, so a word takes time in proportion to its length.
+    Add widths from the start of each line, keeping Thai marks and sara am
+    with their base even when that group alone exceeds the line width.
 
     Args:
         font (TextFont): The font's codes and metrics.
@@ -367,12 +370,13 @@ def _break_word(
             width.
     """
     pieces, start, units = [], 0, Decimal(0)
-    for index, character in enumerate(word):
-        glyph = font.widths[character]
-        if index > start and (units + glyph) * size / 1000 > width:
+    for match in _WRAP_UNIT.finditer(word):
+        index = match.start()
+        advance = _units(font, match.group())
+        if index > start and (units + advance) * size / 1000 > width:
             pieces.append(word[start:index])
             start, units = index, Decimal(0)
-        units += glyph
+        units += advance
     return pieces, word[start:], units
 
 
@@ -402,6 +406,11 @@ def _units(font: TextFont, text: str) -> Decimal:
     Returns:
         Decimal: The width, in thousandths of the font size.
     """
+    if font.composite:
+        return sum(
+            (font.widths.get(key, font.widths[key[-1]]) for key in glyph_keys(text)),
+            Decimal(0),
+        )
     return sum((font.widths[each] for each in text), Decimal(0))
 
 
@@ -442,23 +451,37 @@ def _join(*operands: object) -> bytes:
 
 
 def glyph_keys(text: str) -> Iterator[str]:
-    """Prefix a Thai mark with the vowel that selects its raised glyph.
+    """Prefix a Thai character with the character selecting its variant.
 
     An upper vowel precedes its mark. Sara am follows its tone mark but
     includes a circle above the consonant, so the tone must clear it too.
     The last character of each key is always the one to extract.
     """
     for i, char in enumerate(text):
-        if "\u0e48" <= char <= "\u0e4b" and text[i + 1 : i + 2] == "\u0e33":
-            yield "\u0e33" + char
-        elif (
-            i
-            and "\u0e48" <= char <= "\u0e4c"
-            and text[i - 1] in "\u0e31\u0e34\u0e35\u0e36\u0e37\u0e47\u0e4d"
+        previous = text[i - 1] if i else "\0"
+        following = text[i + 1] if i + 1 < len(text) else "\0"
+        mark = "\u0e48" <= char <= "\u0e4c"
+        if (
+            char in "ญฐ"
+            and following in _THAI_LOWER
+            or "\u0e48" <= char <= "\u0e4b"
+            and following == "\u0e33"
         ):
-            yield text[i - 1 : i + 1]
+            yield following + char
+        elif mark and previous in _THAI_UPPER:
+            yield previous + char
+        elif mark or char in _THAI_UPPER:
+            base = text[i - 2] if i >= 2 and previous in _THAI_LOWER else previous
+            yield base + char if base in "ปฝฟ" else char
         else:
             yield char
+
+
+def glyph_suffix(key: str) -> str:
+    """Select the Noto Sans Thai variant for a contextual pair."""
+    if key[0] in _THAI_LOWER:
+        return ".less"
+    return ".narrow" if key[0] in "ปฝฟ" else ".small"
 
 
 def _encode(font: TextFont, text: str) -> bytes:
