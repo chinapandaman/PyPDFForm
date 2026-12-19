@@ -735,13 +735,16 @@ Only E6-01 and E6-02 are under investigation. The [appearance generation plan](2
   - [PR #2288](https://github.com/chinapandaman/PyPDFForm/pull/2288) (`80dc127c`) draws only the text fields and dropdowns that changed or don't show their value, one widget at a time. It draws a dropdown with its selected label.
   - [PR #2289](https://github.com/chinapandaman/PyPDFForm/pull/2289) (`1caf85c3`) has PyPDFForm draw multiline text fields, as E6-02 records.
   - [PR #2290](https://github.com/chinapandaman/PyPDFForm/pull/2290) (`8663dddb`) has qpdf draw in a separate copy, and splices qpdf's text into the field's appearance. This keeps the field's border and background.
-    - Over a kept drawing, qpdf's text is black and its text state is reset, and the color spaces and patterns that `/DA` names are added to the drawing's resources.
+    - Before qpdf's text, it resets what the kept drawing sets before the `/Tx` section:
+      - the text state, when the drawing sets it;
+      - the fill color, to black, when the drawing sets a fill color and `/DA` doesn't set a fill color space with `g`, `rg`, `k` or `cs`. So `/DA` colors are kept: with `/CS1 cs 1 1 0 sc`, #2290's text is yellow over a blue background.
+    - The color spaces and patterns that `/DA` names are added to the drawing's resources.
     - A widget whose normal appearance is a dictionary of states is filled and drawn in the state that `/AS` selects.
   - The [User Guide](../docs/basic.md#handling-appearance-streams) and the [renderer differences](../docs/viewers.md#differences-between-renderers) describe the result.
 - **Validation.** The checks ran on Linux x86-64 with CPython 3.14.4, standard zlib 1.3.1, pypdf 7.4.0, pikepdf 10.18.4 with qpdf 12.4.2, and ReportLab 5.1.3. The renderers were Poppler 26.12.0, PDFium 159.0.8149.0 and MuPDF 1.28.2.
   - **Dropdown label:** MuPDF shows `Grape` rather than the export value `G`, as do Poppler and PDFium on screen and in print. The label survives reopening.
-  - **Untouched fields:** after #2288 and after #2289, generated mode on the 43-sample corpus changes 6 untouched annotations in 4 samples. Before #2288 it changed 125. All 6 are repairs or a 3e-7 `Rect` rounding. #2288's probes keep 8 of 8 barcodes in `1087.pdf` and 95 of 95 centred fields in `PPF-1349.pdf`. In #2290, only drawings of filled fields change: 17 gain the `/Resources` that name their font.
-  - **Other modes:** default and `need_appearances=True` output stay byte-identical to the previous `master` in each PR.
+  - **Untouched fields:** after #2288 and after #2289, generated mode on the 43-sample corpus changes 6 untouched annotations in 4 samples. Before #2288 it changed 125. All 6 are repairs or a 3e-7 `Rect` rounding. #2288's probes keep 8 of 8 barcodes in `1087.pdf` and 95 of 95 centred fields in `PPF-1349.pdf`. In #2290, only drawings of filled fields change: 17 gain `/Resources`, and in 16 of them it names their font. The 17th, in `dropdown_alignment.pdf`, gets an empty `/Font` dictionary, since that form has no `/DR`.
+  - **Other modes:** in each PR, default and `need_appearances=True` output for the 43 corpus samples stays byte-identical to the previous `master`. `encrypted.pdf` is compared after decrypting, since its saved bytes change on every write.
   - **Retry:** a failure injected into a per-widget call keeps the staged state, and the retry equals a clean run.
   - **Suite:** at `8663dddb`, 3,335 tests passed with 100% statement coverage. With the lowest supported dependency versions, 3,332 passed and 3 were skipped. `make linting` passed.
   - **Benchmarks:** `make compare-benchmarks` met every budget against `master` in each PR. These benchmarks don't generate appearances.
@@ -773,7 +776,7 @@ Only E6-01 and E6-02 are under investigation. The [appearance generation plan](2
   - It measures fonts with `/Widths`, or with ReportLab's metrics for a standard 14 font without them. It keeps the drawing outside the `/Tx` section.
   - A font, encoding or rotation it can't handle goes to qpdf, and then to the viewer.
 
-  [PR #2290](https://github.com/chinapandaman/PyPDFForm/pull/2290) shares its text-state resets with qpdf's single-line drawings, and draws in the state that `/AS` selects.
+  [PR #2290](https://github.com/chinapandaman/PyPDFForm/pull/2290) reuses the module's conditional state resets for qpdf's single-line drawings, as E6-01 records. It also draws multiline text in the state that `/AS` selects.
 - **Validation.** In E6-01's environment:
   - **Required case:** MuPDF, Poppler and PDFium show both lines on screen, and Poppler and PDFium also in print.
   - **Corpus:** the 17 corpus fields that PyPDFForm draws look the same in all five paths.
@@ -782,7 +785,13 @@ Only E6-01 and E6-02 are under investigation. The [appearance generation plan](2
   - **Timing:** in generated mode, the first read of the Sejda form with 6 multiline fields took a median 0.146 s both on `master` and with #2289.
 - **Rollback.** `_draw_text` in `lib/pikepdf_adapter.py` is the only route to PyPDFForm's drawing. qpdf draws every field that it declines.
 - **Pending.** #2289's check 4: someone other than the author repeats the multiline case and edits the field in a MuPDF window. The maintainer will run it before the next release. E6-02 stays unchecked until it passes.
-- **Remaining limitations.** Comb fields, non-Latin or right-to-left text, and fonts other than simple WinAnsi or MacRoman fonts are still left to viewers. Auto-sized multiline text is at most 12 pt, where Poppler's own redraw is larger.
+- **Remaining limitations.**
+  - **Comb fields** are still left to viewers.
+  - **Fallback:** a multiline field also goes to qpdf, and since qpdf can't draw it, to the viewer, in two cases:
+    - its font is unsupported: one that isn't a Type 1 or TrueType font, such as a composite font, or one missing its widths, ascent or descent, with no standard 14 metrics to use instead;
+    - the text has characters the font can't encode, such as Korean.
+  - **Fonts covered:** besides WinAnsi and MacRoman, the drawing reads the built-in standard encoding of a standard 14 Type 1 font, and codes that `/Differences` remaps. For another font's built-in encoding, only printable ASCII is known.
+  - **Size:** auto-sized multiline text is at most 12 pt, where Poppler's own redraw is larger.
 
 ### E6-03 — Design a major-version public API around explicit documents and operations
 
