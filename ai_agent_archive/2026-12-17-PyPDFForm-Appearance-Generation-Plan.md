@@ -2,6 +2,15 @@
 
 **December 17, 2026 · [Tracking issue #2286][issue] · PyPDFForm 7.2.0 at `b5cd97e8`**
 
+**Outcome, December 19, 2026:** the investigation is complete.
+
+- **Decisions:** on December 17, the maintainer decided to proceed with E6-01 for multiline text at automatic size and for dropdown labels. Under E6-02, qpdf is replaced only for multiline, non-comb text fields, with no engine or new dependency.
+- **Implementation:** [PR #2288](https://github.com/chinapandaman/PyPDFForm/pull/2288), [PR #2289](https://github.com/chinapandaman/PyPDFForm/pull/2289) and [PR #2290](https://github.com/chinapandaman/PyPDFForm/pull/2290) implemented the decisions.
+- **Record:** the [action plan][group] records the decisions, validation and remaining limitations. The [Task D handoff](https://github.com/chinapandaman/PyPDFForm/issues/2286#issuecomment-7831428388) has the full reasoning.
+- **Still open:** two independent MuPDF repeats remain before the release.
+
+The tasks below record how the investigation was run.
+
 The [action plan][group] asks which additional fields PyPDFForm should draw itself (E6-01) and whether doing so requires replacing the appearance generator (E6-02). A focused repair could expand support while keeping qpdf. Other PDF operations, an API redesign and a core rewrite are outside this investigation.
 
 Start with [Task A](#a-confirm-the-use-case-and-baseline) or resume from the latest findings in [#2286][issue]. Use the [handoff format](#handoff) after each task. No engine, new dependency, public behavior change or release has been approved.
