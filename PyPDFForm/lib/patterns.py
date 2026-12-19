@@ -11,6 +11,7 @@ for updating these widgets, and resolves the entries that a field inherits from
 its ancestors and the AcroForm, such as its default appearance and flags.
 """
 
+from contextlib import suppress
 from typing import (
     Any,
     List,
@@ -23,8 +24,8 @@ from typing import (
     overload,
 )
 
-from pypdf.errors import DependencyError, PdfReadError
 from pypdf import PdfWriter
+from pypdf.errors import DependencyError, PdfReadError
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
@@ -43,7 +44,6 @@ from .constants import (
     AS,
     DA,
     DV,
-    DecodeParms,
     FT,
     HIDDEN,
     IMAGE_IMPORT_JAVASCRIPT,
@@ -54,6 +54,7 @@ from .constants import (
     A,
     Btn,
     Ch,
+    DecodeParms,
     F,
     Ff,
     Filter,
@@ -566,19 +567,12 @@ def clear_variable_text(annot: DictionaryObject) -> None:
     Args:
         annot (DictionaryObject): The widget annotation.
     """
-    appearance = get_dictionary(annot, AP)
-    states, reference = (
-        _find_shown_appearance(annot, appearance)
-        if appearance is not None
-        else (None, None)
-    )
+    states, reference = _find_shown_appearance(annot)
     normal = reference.get_object() if isinstance(reference, IndirectObject) else None
     data = None
     if isinstance(normal, StreamObject) and not has_format_action(annot):
-        try:
+        with suppress(DependencyError, NotImplementedError, PdfReadError, ValueError):
             data = empty_variable_text(normal.get_data())
-        except (DependencyError, NotImplementedError, PdfReadError, ValueError):
-            data = None
     if data is None:
         remove_appearance(annot)
         return
@@ -589,7 +583,7 @@ def clear_variable_text(annot: DictionaryObject) -> None:
             stream[NameObject(key)] = value
     stream.set_data(data)
     added = add_object(cast(PdfWriter, cast(IndirectObject, reference).pdf), stream)
-    copy = DictionaryObject(cast(DictionaryObject, appearance))
+    copy = DictionaryObject(cast(DictionaryObject, get_dictionary(annot, AP)))
     if states is not None:
         states = DictionaryObject(states)
         states[NameObject(cast(NameObject, get_entry(annot, AS)))] = added
@@ -612,19 +606,16 @@ def get_shown_appearance(annot: DictionaryObject) -> Optional[StreamObject]:
         Optional[StreamObject]: The stream, or None when the widget shows
             none.
     """
-    appearance = get_dictionary(annot, AP)
-    reference = (
-        _find_shown_appearance(annot, appearance)[1] if appearance is not None else None
-    )
+    _, reference = _find_shown_appearance(annot)
     normal = reference.get_object() if reference is not None else None
     return normal if isinstance(normal, StreamObject) else None
 
 
 def _find_shown_appearance(
-    annot: DictionaryObject, appearance: DictionaryObject
+    annot: DictionaryObject,
 ) -> tuple[Optional[DictionaryObject], Optional[PdfObject]]:
     """
-    Finds the entry of the stream a widget shows in its appearance dictionary.
+    Finds the entry of the stream a widget shows in its appearance (`/AP`).
 
     That is its normal appearance (`/N`), or, when `/N` is a dictionary of
     states, the state that its appearance state (`/AS`) names, which the
@@ -632,21 +623,17 @@ def _find_shown_appearance(
 
     Args:
         annot (DictionaryObject): The widget annotation.
-        appearance (DictionaryObject): Its appearance dictionary (`/AP`).
 
     Returns:
         tuple[Optional[DictionaryObject], Optional[PdfObject]]: The
             dictionary of states, or None when `/N` isn't one, and the
             entry, unresolved, or None when there is none.
     """
-    reference = dict.get(appearance, N)
+    appearance = get_dictionary(annot, AP)
+    reference = dict.get(appearance, N) if appearance is not None else None
     normal = reference.get_object() if reference is not None else None
     state = get_entry(annot, AS)
-    if (
-        isinstance(normal, DictionaryObject)
-        and not isinstance(normal, StreamObject)
-        and isinstance(state, NameObject)
-    ):
+    if is_appearance_dictionary(normal) and isinstance(state, NameObject):
         return normal, dict.get(normal, state)
     return None, reference
 
@@ -666,14 +653,14 @@ def has_format_action(annot: DictionaryObject) -> bool:
             format (`/F`) or keystroke (`/K`) action in its additional
             actions (`/AA`).
     """
-    node: object = annot
+    node: Optional[DictionaryObject] = annot
     seen: set[int] = set()
-    while isinstance(node, DictionaryObject) and id(node) not in seen:
+    while node is not None and id(node) not in seen:
         seen.add(id(node))
         actions = get_dictionary(node, AA)
         if actions is not None and (F in actions or K in actions):
             return True
-        node = get_entry(node, Parent)
+        node = get_dictionary(node, Parent)
     return False
 
 

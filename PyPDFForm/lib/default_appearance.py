@@ -38,6 +38,7 @@ from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from pypdf.generic import NameObject, encode_pdfdocencoding
 
+from .constants import ColorSpace, Pattern
 from .errors import InvalidInputValueError, UnsupportedFeatureValueError
 
 # PDF whitespace, a comment, a name, a run of other characters that aren't
@@ -82,12 +83,16 @@ _COLOR_OPERAND_COUNTS = {"g": 1, _RGB_OPERATOR: 3, "k": 4}
 # every operator that changes the fill color, including through a color space
 _FILL_COLOR_OPERATORS = frozenset({"cs", "sc", "scn", *_COLOR_OPERAND_COUNTS})
 _COLOR_OPERATORS = _FILL_COLOR_OPERATORS | {"CS", "SC", "SCN", "G", "RG", "K"}
-# the resources that the names of color operations refer to: a color space
-# that isn't one of these, or a pattern
-_COLOR_RESOURCES = {"cs": "/ColorSpace", "CS": "/ColorSpace"}
 # the color operators that set the fill color space, as well as the color
-_FILL_SPACE_OPERATORS = frozenset({"g", "rg", "k", "cs"})
-_PATTERN_OPERATORS = frozenset({"scn", "SCN"})
+_FILL_SPACE_OPERATORS = frozenset({"cs", *_COLOR_OPERAND_COUNTS})
+# the category of the resource that a color operator's name operand names; `cs`
+# and `CS` can also name a color space family, which isn't a resource
+_COLOR_RESOURCES = {
+    "cs": ColorSpace,
+    "CS": ColorSpace,
+    "scn": Pattern,
+    "SCN": Pattern,
+}
 _COLOR_SPACE_FAMILIES = frozenset(
     {"/DeviceGray", "/DeviceRGB", "/DeviceCMYK", "/Pattern"}
 )
@@ -468,6 +473,29 @@ def _decode(default_appearance: object) -> str | None:
     return None
 
 
+def _read_operations(
+    default_appearance: object, relaxed: bool = False
+) -> Tuple[str, List[_Operation]]:
+    """
+    Reads a resolved `/DA` value and its operations, without raising.
+
+    Args:
+        default_appearance (object): The resolved `/DA` value, or None.
+        relaxed (bool): Whether to read the string the way the module
+            docstring describes. Defaults to False.
+
+    Returns:
+        Tuple[str, List[_Operation]]: The value, as `_decode` gives it, and
+            its operations in order, both empty when the value isn't a string
+            or can't be read.
+    """
+    text = _decode(default_appearance)
+    if text is not None:
+        with suppress(ValueError):
+            return text, _parse(text, "default appearance", relaxed)
+    return "", []
+
+
 def _rewrite(
     default_appearance: object,
     change: str,
@@ -836,13 +864,7 @@ def read_default_appearance(default_appearance: object) -> TextStyle:
             `/DA` doesn't set it.
     """
     font = font_size = font_color = None
-    text = _decode(default_appearance)
-    if text is None:
-        return TextStyle(font, font_size, font_color)
-
-    operations = []
-    with suppress(ValueError):
-        operations = _parse(text, "default appearance")
+    text, operations = _read_operations(default_appearance)
 
     fonts = [each for each in operations if each.operator == _FONT_OPERATOR]
     if fonts and _has_font_and_size(fonts[-1]):
@@ -861,6 +883,23 @@ def read_default_appearance(default_appearance: object) -> TextStyle:
     return TextStyle(font, font_size, font_color)
 
 
+class TextColors(NamedTuple):
+    """
+    The color operations of a default appearance.
+
+    Attributes:
+        operations (List[str]): The color operations, as the `/DA` writes
+            them.
+        resources (List[Tuple[str, str]]): The resources they name, each as
+            its category, `/ColorSpace` or `/Pattern`, and its name, as
+            `_get_name` gives it. A device color space, such as `/DeviceRGB`,
+            isn't a resource.
+    """
+
+    operations: List[str]
+    resources: List[Tuple[str, str]]
+
+
 class DrawingStyle(NamedTuple):
     """
     The font, font size, and colors that a default appearance draws text with.
@@ -870,18 +909,13 @@ class DrawingStyle(NamedTuple):
             `/F1` for `/F#31`.
         font_operand (str): The font operand, as the `/DA` writes it.
         font_size (float): The font size, where 0 sizes the text to fit.
-        colors (List[str]): The color operations, as the `/DA` writes them.
-        color_resources (List[Tuple[str, str]]): The resources the color
-            operations name, each as its category, `/ColorSpace` or
-            `/Pattern`, and its name, as `_get_name` gives it. A device
-            color space, such as `/DeviceRGB`, isn't a resource.
+        colors (TextColors): The color operations and the resources they name.
     """
 
     font: str
     font_operand: str
     font_size: float
-    colors: List[str]
-    color_resources: List[Tuple[str, str]]
+    colors: TextColors
 
 
 def read_drawing_style(default_appearance: object) -> Optional[DrawingStyle]:
@@ -903,15 +937,7 @@ def read_drawing_style(default_appearance: object) -> Optional[DrawingStyle]:
             such as character spacing (`Tc`), which changes how wide the
             text is.
     """
-    text = _decode(default_appearance)
-    if text is None:
-        return None
-
-    try:
-        operations = _parse(text, "default appearance")
-    except ValueError:
-        return None
-
+    text, operations = _read_operations(default_appearance)
     fonts = [each for each in operations if each.operator == _FONT_OPERATOR]
     if (
         not fonts
@@ -926,32 +952,15 @@ def read_drawing_style(default_appearance: object) -> Optional[DrawingStyle]:
 
     name, size = fonts[-1].operands
     font = text[name.start : name.end]
-    colors = _get_colors(default_appearance, text, operations)
     return DrawingStyle(
         _get_name(default_appearance, font),
         font,
         _read_number(text[size.start : size.end]),
-        colors.operations,
-        colors.resources,
+        _get_colors(default_appearance, text, operations),
     )
 
 
-class TextColors(NamedTuple):
-    """
-    The color operations of a default appearance.
-
-    Attributes:
-        operations (List[str]): The color operations, as the `/DA` writes
-            them.
-        resources (List[Tuple[str, str]]): The resources they name, as
-            `DrawingStyle` describes.
-    """
-
-    operations: List[str]
-    resources: List[Tuple[str, str]]
-
-
-def read_text_colors(default_appearance: object) -> Optional[TextColors]:
+def read_text_colors(default_appearance: object) -> TextColors:
     """
     Reads the color operations of a default appearance, whatever else it sets.
 
@@ -959,17 +968,11 @@ def read_text_colors(default_appearance: object) -> Optional[TextColors]:
         default_appearance (object): The resolved `/DA` value, or None.
 
     Returns:
-        Optional[TextColors]: The color operations, with the color spaces and
-            patterns they name, or None when the value isn't a string or
-            can't be read.
+        TextColors: The color operations, with the color spaces and patterns
+            they name, both empty when the value isn't a string or can't be
+            read.
     """
-    text = _decode(default_appearance)
-    if text is None:
-        return None
-    try:
-        operations = _parse(text, "default appearance")
-    except ValueError:
-        return None
+    text, operations = _read_operations(default_appearance)
     return _get_colors(default_appearance, text, operations)
 
 
@@ -1033,19 +1036,16 @@ def _get_color_resources(
 
     Returns:
         List[Tuple[str, str]]: Each resource's category and name, as
-            `DrawingStyle` describes, in order.
+            `TextColors` describes, in order.
     """
     resources = []
     for each in operations:
-        if each.operator in _PATTERN_OPERATORS:
-            category = "/Pattern"
-        else:
-            category = _COLOR_RESOURCES.get(each.operator, "")
+        category = _COLOR_RESOURCES.get(each.operator)
         for operand in each.operands:
-            if not category or operand.kind != "name":
+            if category is None or operand.kind != "name":
                 continue
             name = _get_name(default_appearance, text[operand.start : operand.end])
-            if category == "/Pattern" or name not in _COLOR_SPACE_FAMILIES:
+            if category == Pattern or name not in _COLOR_SPACE_FAMILIES:
                 resources.append((category, name))
     return resources
 
@@ -1067,15 +1067,7 @@ def read_font_names(default_appearance: object) -> List[str]:
             as `/F1` for `/F#31`. It is empty when there is none, or the value
             can't be read.
     """
-    text = _decode(default_appearance)
-    if text is None:
-        return []
-
-    try:
-        operations = _parse(text, "font", relaxed=True)
-    except ValueError:
-        return []
-
+    text, operations = _read_operations(default_appearance, relaxed=True)
     fonts = _get_named_fonts(default_appearance, text, operations)
     return list(dict.fromkeys(name for _, name in fonts))
 

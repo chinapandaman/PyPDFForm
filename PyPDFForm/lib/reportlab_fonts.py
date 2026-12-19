@@ -17,7 +17,8 @@ from reportlab.pdfbase.ttfonts import TTFError, TTFont
 
 from .cache import cached
 
-_STANDARD_FONTS = frozenset(standardFonts)
+# the PostScript names of the standard 14 fonts
+STANDARD_FONTS = frozenset(standardFonts)
 
 
 class GlyphMetrics(NamedTuple):
@@ -51,7 +52,7 @@ def get_standard_metrics(font: str) -> Optional[GlyphMetrics]:
         Optional[GlyphMetrics]: Its metrics, or None when it isn't one of the
             standard 14 fonts.
     """
-    if font not in _STANDARD_FONTS:
+    if font not in STANDARD_FONTS:
         return None
     face = getTypeFace(font)
     return GlyphMetrics(face.glyphWidths, face.ascent, face.descent)

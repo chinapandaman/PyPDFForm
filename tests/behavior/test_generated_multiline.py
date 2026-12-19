@@ -6,48 +6,32 @@ from decimal import Decimal
 from io import BytesIO
 
 import pytest
-from pikepdf import Array, Dictionary, Name, Pdf, String
+from pikepdf import Array, Dictionary, Name, Pdf
 
 from PyPDFForm import PdfWrapper
 from PyPDFForm.lib import pikepdf_adapter
-from PyPDFForm.lib.content_section import replace_variable_text
 from tests.support.builders import (
     color_resources,
     edit_pdf,
     font_resources,
     get_field,
+    set_default_appearance,
+    with_appearance_states,
     with_decorated_text_field,
     with_drawing,
     with_field_action,
-    with_appearance_states,
-    with_default_appearance,
     with_multiline_text,
+    with_shared_appearance,
 )
-from tests.support.checks import find_widget, get_normal_appearance
+from tests.support.checks import (
+    check_drawn_appearance_state,
+    find_widget,
+    get_normal_appearance,
+)
 
 # the width of the "test" field of sample_template.pdf, whose /Arial font has
 # an ascent of 1040 and a descent of -325
 WIDTH = Decimal("232.4235")
-
-
-@pytest.mark.parametrize(
-    ("data", "content", "expected"),
-    [
-        (b"q Q /Tx BMC (old) Tj EMC", b"(new) Tj\n", b"q Q /Tx BMC\n(new) Tj\nEMC"),
-        (
-            b"/Tx BMC (a) Tj EMC /Tx BMC (b) Tj EMC",
-            b"(new) Tj\n",
-            b"/Tx BMC\n(new) Tj\nEMC /Tx BMC\nEMC",
-        ),
-        (b"0 0 9 9 re f", b"(new) Tj\n", b"0 0 9 9 re f\n/Tx BMC\n(new) Tj\nEMC\n"),
-        (b"BT (old) Tj ET", b"(new) Tj\n", None),
-    ],
-    ids=["section", "two-sections", "without-section", "text-without-section"],
-)
-def test_replace_variable_text(data, content, expected):
-    # the content goes in the first section, and the bytes outside the
-    # sections are kept as written
-    assert replace_variable_text(data, content) == expected
 
 
 def test_generated_multiline_text_draws_every_line(
@@ -66,7 +50,7 @@ def test_generated_multiline_text_draws_every_line(
     assert b"(First line) Tj" in drawn
     assert b"(Second line) Tj" in drawn
     with Pdf.open(BytesIO(output)) as pdf:
-        normal = next(a for a in pdf.pages[0].Annots if a.get("/T") == "test").AP.N
+        normal = get_field(pdf, "test").AP.N
         top = Decimal(str(normal.BBox[3]))
         assert "/Arial" in normal.Resources.Font
     baselines = [
@@ -314,7 +298,7 @@ def test_generated_multiline_text_wraps(template_stream, value, lines):
         "\n", ""
     ).encode("latin-1")
     for each in shown:
-        assert not each.startswith(b" ") or value.startswith(" ")
+        assert not each.startswith(b" ")
 
 
 def test_generated_multiline_text_wraps_in_linear_time(monkeypatch, template_stream):
@@ -394,8 +378,7 @@ def test_generated_multiline_text_without_appearance(template_stream):
     output = output.fill({"test": "new"}).read()
 
     with Pdf.open(BytesIO(output)) as pdf:
-        widget = next(a for a in pdf.pages[0].Annots if a.get("/T") == "test")
-        normal = widget.AP.N
+        normal = get_field(pdf, "test").AP.N
         assert normal.Type == Name.XObject
         assert normal.Subtype == Name.Form
         assert [Decimal(str(each)) for each in normal.BBox] == [
@@ -419,8 +402,7 @@ def test_generated_multiline_text_bounding_box(template_stream, box, start):
     template = with_multiline_text(template, "test")
 
     def move(pdf):
-        widget = next(a for a in pdf.pages[0].Annots if a.get("/T") == "test")
-        widget.AP.N.BBox = Array(box)
+        get_field(pdf, "test").AP.N.BBox = Array(box)
 
     template = edit_pdf(template, move)
 
@@ -431,8 +413,8 @@ def test_generated_multiline_text_bounding_box(template_stream, box, start):
 
     assert start in get_normal_appearance(output, "test")
     with Pdf.open(BytesIO(output)) as pdf:
-        widget = next(a for a in pdf.pages[0].Annots if a.get("/T") == "test")
-        assert all(isinstance(each, (int, Decimal)) for each in widget.AP.N.BBox)
+        box = get_field(pdf, "test").AP.N.BBox
+        assert all(isinstance(each, (int, Decimal)) for each in box)
 
 
 def test_generated_multiline_text_keeps_decoration(template_stream):
@@ -496,17 +478,17 @@ def test_generated_multiline_text_default_color(
 def test_generated_multiline_text_color_resources(
     template_stream, default_appearance, category, name, owner
 ):
-    def add_to_form(pdf):
-        for key, value in color_resources(pdf).items():
-            pdf.Root.AcroForm.DR[key] = value
-
-    if owner == "form":
-        template = edit_pdf(template_stream, add_to_form)
-    else:
+    template = template_stream
+    if owner == "appearance":
         template = with_drawing(
-            template_stream, "test", b"/Tx BMC EMC", "old", color_resources
+            template, "test", b"/Tx BMC EMC", "old", color_resources
         )
-    template = with_multiline_text(template, "test", default_appearance)
+    template = with_multiline_text(
+        template,
+        "test",
+        default_appearance,
+        color_resources if owner == "form" else None,
+    )
 
     # the color space or pattern the default appearance names is found as
     # its font is, and the drawing's resources name it
@@ -514,9 +496,9 @@ def test_generated_multiline_text_color_resources(
     output = output.fill({"test": "colored"}).read()
 
     with Pdf.open(BytesIO(output)) as pdf:
-        widget = next(a for a in pdf.pages[0].Annots if a.get("/T") == "test")
-        resources = widget.AP.N.Resources
-        assert b"(colored) Tj" in widget.AP.N.read_bytes()
+        drawing = get_field(pdf, "test").AP.N
+        resources = drawing.Resources
+        assert b"(colored) Tj" in drawing.read_bytes()
         assert list(resources[category].keys()) == [name]
         if category == "/ColorSpace":
             assert resources[category][name] == Name.DeviceRGB
@@ -602,14 +584,9 @@ def test_generated_multiline_text_keeps_other_marked_content(template_stream):
 
 
 def test_generated_multiline_text_shared_with_another(template_filled_stream):
-    def share(pdf):
-        first, second = get_field(pdf, "test"), get_field(pdf, "test_2")
-        second.AP = Dictionary(N=first.AP.N)
-        second.V = String("test")
-
     content = b"/Tx BMC BT /Arial 9 Tf (test) Tj ET EMC"
     template = with_drawing(template_filled_stream, "test", content, "test")
-    template = edit_pdf(template, share)
+    template = with_shared_appearance(template, "test", "test_2", "test")
     template = with_multiline_text(template, "test")
 
     # the field gets its own copy, so the other keeps the drawing
@@ -654,7 +631,7 @@ def test_generated_multiline_text_of_appearance_state(
     )
     template = with_multiline_text(template, "test")
     if owner is not None:
-        template = with_default_appearance(
+        template = set_default_appearance(
             template,
             "test",
             "/Helv 0 Tf /CS1 cs 1 0 0 sc",
@@ -671,23 +648,9 @@ def test_generated_multiline_text_of_appearance_state(
         form.fill({"test": "first\nsecond"})
     output = form.read()
 
-    with Pdf.open(BytesIO(output)) as pdf:
-        appearance = get_field(pdf, "test").AP
-        states = appearance.N
-        assert isinstance(states, Dictionary)
-        assert sorted(str(key) for key in states) == ["/Off", "/On"]
-        assert states.Off.read_bytes() == b"0 0 9 9 re S"
-        drawn = states.On.read_bytes()
-        assert drawn.startswith(b"1 g 0 0 9 9 re f /Tx BMC\n")
-        assert b"(first) Tj" in drawn
-        assert b"(second) Tj" in drawn
-        assert b"(old)" not in drawn
-        shared = appearance.D.On
-        assert shared.read_bytes() == content
-        if owner is not None:
-            assert states.On.Resources.ColorSpace["/CS1"] == Name.DeviceRGB
-        if owner == "state":
-            assert "/Font" not in shared.Resources
+    check_drawn_appearance_state(
+        output, "test", content, [b"(first) Tj", b"(second) Tj"], owner
+    )
 
 
 def test_generated_multiline_text_replaces_unusual_appearance_state(

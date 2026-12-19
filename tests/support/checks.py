@@ -20,7 +20,7 @@ from PyPDFForm.lib.field_tree import share_inline_objects
 from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.patterns import get_widget_field, get_widget_key
 from PyPDFForm.lib.utils import PageSplitter
-from tests.support.builders import with_actions
+from tests.support.builders import get_field, with_actions
 
 
 def field_graph(form: PdfWrapper):
@@ -520,6 +520,31 @@ def get_normal_appearance(stream, name):
         return None
 
     return appearance.get_object()["/N"].get_object().get_data()
+
+
+def check_drawn_appearance_state(stream, name, content, shown, owner):
+    # the widget of a field that with_appearance_states gave its states has
+    # the shown operations in its /On state, in place of (old), and keeps its
+    # background, its /Off state, and the stream that its /On state shared;
+    # its default appearance uses the color space /CS1 of the "owner", the
+    # "state" or the "form", unless that is None
+    with Pdf.open(BytesIO(stream)) as pdf:
+        appearance = get_field(pdf, name).AP
+        states = appearance.N
+        assert isinstance(states, Dictionary)
+        assert sorted(str(key) for key in states) == ["/Off", "/On"]
+        assert states.Off.read_bytes() == b"0 0 9 9 re S"
+        drawn = states.On.read_bytes()
+        assert drawn.startswith(content.split(b"/Tx BMC")[0] + b"/Tx BMC\n")
+        for each in shown:
+            assert each in drawn
+        assert b"(old)" not in drawn
+        shared = appearance.D.On
+        assert shared.read_bytes() == content
+        if owner is not None:
+            assert states.On.Resources.ColorSpace["/CS1"] == Name.DeviceRGB
+        if owner == "state":
+            assert "/Font" not in shared.Resources
 
 
 def get_nested_entries(stream, entry="/DA"):

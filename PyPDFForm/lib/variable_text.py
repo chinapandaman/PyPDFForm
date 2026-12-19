@@ -18,18 +18,28 @@ from typing import Mapping, Optional
 from fontTools.agl import UV2AGL
 from pikepdf import Array, Dictionary
 
-from .constants import BS, MK, BaseFont, FontDescriptor, Subtype
-from .default_appearance import DrawingStyle, sets_fill_color_space
+from .constants import (
+    BC,
+    BS,
+    MK,
+    BaseFont,
+    FirstChar,
+    FontDescriptor,
+    MissingWidth,
+    Subtype,
+    TrueType,
+    W,
+    Widths,
+)
+from .content_section import get_state_resets
+from .default_appearance import DrawingStyle
 from .reportlab_fonts import get_standard_metrics
 
 _MAX_AUTO_SIZE = Decimal(12)
 _MIN_AUTO_SIZE = Decimal(4)
 _SIZE_STEP = Decimal("0.5")
 _LINE_BREAKS = re.compile(r"\r\n|\r|\n")
-# character and word spacing, horizontal scaling, text rise and rendering
-# mode, at their initial values
-_TEXT_STATE_RESETS = (b"0 Tc", b"0 Tw", b"100 Tz", b"0 Ts", b"0 Tr")
-_SIMPLE_FONTS = {"/Type1", "/MMType1", "/TrueType"}
+_SIMPLE_FONTS = {"/Type1", "/MMType1", TrueType}
 # the space between a border and the clipped area, and between that and the text
 _PADDING = Decimal(1)
 _ROUNDING = Decimal("0.001")
@@ -84,9 +94,9 @@ def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont
     descriptor = font.get(FontDescriptor)
     descriptor = descriptor if isinstance(descriptor, Dictionary) else Dictionary()
     standard = get_standard_metrics(str(font.get(BaseFont))[1:])
-    widths, first = font.get("/Widths"), font.get("/FirstChar")
+    widths, first = font.get(Widths), font.get(FirstChar)
     if isinstance(widths, Array) and isinstance(first, int):
-        missing = descriptor.get("/MissingWidth", 0)
+        missing = descriptor.get(MissingWidth, 0)
         by_code = [
             widths[code - int(first)]
             if 0 <= code - int(first) < len(widths)
@@ -108,7 +118,8 @@ def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont
         if (
             len(character) == 1
             and character.isprintable()
-            and character not in (*codes, "�")
+            and character != "�"
+            and character not in codes
             and width is not None
         ):
             codes[character], measured[character] = code, width
@@ -149,44 +160,13 @@ def get_border_width(annot: Dictionary) -> Decimal:
             border color and no such width, or 0.
     """
     style = annot.get(BS)
-    width = _get_number(style.get("/W")) if isinstance(style, Dictionary) else None
+    width = _get_number(style.get(W)) if isinstance(style, Dictionary) else None
     if width is not None:
         return max(width, Decimal(0))
     characteristics = annot.get(MK)
-    if isinstance(characteristics, Dictionary) and "/BC" in characteristics:
+    if isinstance(characteristics, Dictionary) and BC in characteristics:
         return Decimal(1)
     return Decimal(0)
-
-
-def get_state_resets(
-    colors: list[str], reset_text_state: bool, reset_fill_color: bool
-) -> list[bytes]:
-    """
-    Writes the operations that set back what a kept border and background set.
-
-    An appearance's border and background can leave a fill color and text
-    state set before its variable text section, and neither `q` nor `BT`
-    resets them.
-
-    Args:
-        colors (list[str]): The color operations the text is drawn with, as
-            `TextColors` gives them.
-        reset_text_state (bool): Whether to set character and word spacing,
-            horizontal scaling, text rise and the text rendering mode back to
-            their initial values, for an appearance whose border and
-            background set them, as `sets_text_state` tells.
-        reset_fill_color (bool): Whether to draw the text in black unless its
-            own color operations set the fill color space, as
-            `sets_fill_color_space` describes, for an appearance whose border
-            and background can set another fill color.
-
-    Returns:
-        list[bytes]: The operations, each without a line break.
-    """
-    resets: list[bytes] = list(_TEXT_STATE_RESETS) if reset_text_state else []
-    if reset_fill_color and not sets_fill_color_space(colors):
-        resets.append(b"0 g")
-    return resets
 
 
 def draw_multiline_text(
@@ -249,8 +229,8 @@ def draw_multiline_text(
         b"W",
         b"n",
         b"BT",
-        *get_state_resets(style.colors, reset_text_state, True),
-        *(each.encode("latin-1") for each in style.colors),
+        *get_state_resets(style.colors.operations, reset_text_state, True),
+        *(each.encode("latin-1") for each in style.colors.operations),
         style.font_operand.encode("latin-1") + b" " + _join(size, b"Tf"),
     ]
     baseline = top - inset - font.ascent * size / 1000

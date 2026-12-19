@@ -163,6 +163,9 @@ FlateDecode = "/FlateDecode"
 Encoding = "/Encoding"
 WinAnsiEncoding = "/WinAnsiEncoding"
 MacRomanEncoding = "/MacRomanEncoding"
+# the Python codec of each simple font encoding that generated appearances
+# are read and drawn in
+ENCODING_CODECS = {WinAnsiEncoding: "cp1252", MacRomanEncoding: "mac_roman"}
 Widths = "/Widths"
 FirstChar = "/FirstChar"
 LastChar = "/LastChar"

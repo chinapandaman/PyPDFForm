@@ -28,9 +28,20 @@ Keep decisions about fields, page selection and rollback in the operation that o
 
 * `lib/reportlab_drawing.py` takes page dimensions and drawing instructions or field parameters. It owns the canvas, image decoding, colors and AcroForm defaults. It returns one page as bytes. Group instructions by page before calling it. Use `field_page` with no fields for an empty page. Keep font lookup, measurement and registration in `lib/reportlab_fonts.py`.
 * `lib/pypdf_adapter.py` opens readers, clones inputs, resolves entries, compares stored content and writes bytes. Use `field_writer` when the source can close as soon as cloning finishes. Use the public `root_object` for the catalog and `add_object` for a new object owned by the destination writer. For cross-document references follow the [copying rules](#copying-between-documents). Keep overlay merging and grid parsing limits in `lib/pypdf_drawing.py`. Keep pypdf's encryption internals in `lib/encryption.py`.
-* `lib/pikepdf_adapter.py` opens and saves qpdf documents, decrypts input and generates appearances. Keep every object inside its document's context. Save before leaving it and return bytes. The resource adapters in `lib/pikepdf_fonts.py` and `lib/resource_names.py` handle names that pypdf would rewrite.
+* `lib/pikepdf_adapter.py` opens and saves qpdf documents, decrypts input and [generates appearances](#generated-appearances). Keep every object inside its document's context. Save before leaving it and return bytes. The resource adapters in `lib/pikepdf_fonts.py` and `lib/resource_names.py` handle names that pypdf would rewrite.
 
 Catch only known backend errors at the operation that can classify them. Include lazy parsing inside `reading_pdf` when loading a form or inspecting its widgets. Preserve the original type with `errors.translate` and raise from the original exception. Keep a save failure classified as `OutputError` when it crosses a read boundary. Test both catch paths, the cause, retry behavior and the CLI diagnostic. Run the same contracts with the [lowest dependency versions](dev_test.md#lowest-dependency-versions) and current versions. Reopen output to check references, appearance states and encryption.
+
+### Generated appearances
+
+With `generate_appearance_streams=True`, filling and widget hooks empty the old value of a text field or dropdown with `patterns.clear_variable_text`, or remove the appearance when that isn't possible. `appearance_streams_handler` in `lib/egress.py` then reads the text each of these widgets shows and passes it to `generate_appearances` in `lib/pikepdf_adapter.py` by page and annotation index. A widget is drawn only when its appearance is missing or shows other text. The text of a field with a format or keystroke action isn't known, so the appearance it has is kept.
+
+* `lib/variable_text.py` lays out and draws multiline text. qpdf draws the rest, including the multiline fields that `_draw_text` declines.
+* `generate_appearances` returns the positions of the widgets qpdf drew. `lib/egress.py` removes the appearances among them that qpdf can't draw correctly, so PDF viewers draw those fields. The ones PyPDFForm drew skip this check, so `_draw_text` must decline whatever it can't draw.
+* `lib/content_section.py` replaces the value in a stream's bytes, which keeps the border and background as written. It also writes the operations that reset the text state and fill color they leave set. When adding a text state operator, add its reset too.
+* Widgets can share an appearance dictionary, its states, a stream and its resources. Copy each one before changing it.
+
+Test filled and untouched fields, and check that reading the output again keeps what was drawn.
 
 ## Custom fonts
 

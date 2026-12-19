@@ -5,14 +5,18 @@ Finds the variable text sections of an appearance stream in its bytes.
 A text field or dropdown's appearance draws its value in a section marked
 `/Tx BMC … EMC`. The bytes outside the section, such as a border and
 background, are kept as they are, since parsing a content stream and writing
-it again can change how its numbers are written.
+it again can change how its numbers are written. What they leave set, such as
+a fill color, can be set back before a new value is drawn in the section.
 """
 
 from collections.abc import Iterator
 from typing import Optional
 
+from .default_appearance import sets_fill_color_space
+
 _WHITESPACE = b"\x00\t\n\x0c\r "
-_DELIMITERS = b"()<>[]{}/%"
+# the bytes that end a name, number or operator
+_TOKEN_ENDS = _WHITESPACE + b"()<>[]{}/%"
 # operators that can draw a field's value
 _VALUE_OPERATORS = {b"BT", b"Tj", b"TJ", b"'", b'"', b"Do", b"sh", b"BI"}
 # yielded for a string without an end, which takes in any text after it
@@ -20,6 +24,8 @@ _OPEN_STRING = b"("
 # operators that set character or word spacing, horizontal scaling, text rise
 # or the text rendering mode, which `"` sets with word and character spacing
 _TEXT_STATE_OPERATORS = {b"Tc", b"Tw", b"Tz", b"Ts", b"Tr", b'"'}
+# the operations that set each of them back to its initial value
+_TEXT_STATE_RESETS = (b"0 Tc", b"0 Tw", b"100 Tz", b"0 Ts", b"0 Tr")
 _FILL_COLOR_OPERATORS = {b"g", b"rg", b"k", b"cs", b"sc", b"scn"}
 
 
@@ -59,7 +65,7 @@ def _tokens(data: bytes) -> Iterator[tuple[bytes, int, int]]:
             end = index + 1
         else:
             end = index + 1
-            while end < size and data[end] not in _WHITESPACE + _DELIMITERS:
+            while end < size and data[end] not in _TOKEN_ENDS:
                 end += 1
         if end is None:
             yield _OPEN_STRING, start, size
@@ -212,6 +218,37 @@ def _sets_before_section(data: bytes, operators: set[bytes]) -> bool:
             return True
         previous = token
     return False
+
+
+def get_state_resets(
+    colors: list[str], reset_text_state: bool, reset_fill_color: bool
+) -> list[bytes]:
+    """
+    Writes the operations that set back what a kept border and background set.
+
+    An appearance's border and background can leave a fill color and text
+    state set before its variable text section, and neither `q` nor `BT`
+    resets them.
+
+    Args:
+        colors (list[str]): The color operations the text is drawn with, as
+            `TextColors` gives them.
+        reset_text_state (bool): Whether to set character and word spacing,
+            horizontal scaling, text rise and the text rendering mode back to
+            their initial values, for an appearance whose border and
+            background set them, as `sets_text_state` tells.
+        reset_fill_color (bool): Whether to draw the text in black unless its
+            own color operations set the fill color space, as
+            `sets_fill_color_space` describes, for an appearance whose border
+            and background can set another fill color.
+
+    Returns:
+        list[bytes]: The operations, each without a line break.
+    """
+    resets: list[bytes] = list(_TEXT_STATE_RESETS) if reset_text_state else []
+    if reset_fill_color and not sets_fill_color_space(colors):
+        resets.append(b"0 g")
+    return resets
 
 
 def read_variable_text(data: bytes) -> Optional[bytes]:
