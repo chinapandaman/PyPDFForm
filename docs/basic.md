@@ -128,7 +128,9 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
 
 To display text such as Thai, [register a TrueType font](font.md) that covers every character, set it on the text field and enable appearance generation. For text outside the Windows Western European encoding (WinAnsi), PyPDFForm reduces the displayed font size if needed to fit a single-line field. The field stays editable, and a viewer may redraw it differently during editing.
 
-PyPDFForm leaves right-to-left text and scripts such as Devanagari to the viewer. It uses raised Thai tone marks after upper vowels when the font provides the variants used by Noto Sans Thai. Other fonts may show overlapping marks. PyPDFForm does not perform full text shaping.
+PyPDFForm leaves right-to-left text, scripts such as Devanagari and decomposed Hangul syllables to the viewer. Precomposed Hangul syllables can be drawn directly.
+
+With Noto Sans Thai, PyPDFForm raises marks above upper vowels in words such as `สิทธิ์` and raises tone marks before `ำ` in words such as `น้ำ`. PyPDFForm does not perform full text shaping. Marks may still overlap in other combinations or fonts.
 
 === "Library"
     Appearance stream handling options are set with keyword arguments when instantiating `PdfWrapper`.

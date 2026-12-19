@@ -21,7 +21,7 @@ from .constants import (
     TrueType,
     WinAnsiEncoding,
 )
-from .variable_text import TextFont, measured_font
+from .variable_text import TextFont, glyph_keys, measured_font
 
 
 def _to_unicode(characters: list[str]) -> bytes:
@@ -80,6 +80,8 @@ def generated_characters(font: object) -> dict[int, str] | None:
 
 # Leave bidirectional layout and scripts that need more shaping to the viewer.
 _SUPPORTED = {"Zyyy", "Latn", "Grek", "Cyrl", "Thai", "Hani", "Hira", "Kana", "Hang"}
+# Conjoining Hangul jamo, including extensions A and B, need syllable shaping.
+_JAMO = re.compile(r"[\u1100-\u11ff\ua960-\ua97f\ud7b0-\ud7ff]")
 
 
 class EmbeddedFonts:
@@ -95,7 +97,7 @@ class EmbeddedFonts:
         """Use full WinAnsi TrueType form resources, including merged and reopened ones."""
         if font is None or (not multiline and ("\r" in text or "\n" in text)):
             return None
-        if any(
+        if _JAMO.search(text) or any(
             bidirectional(c) in ("R", "AL", "AN") or script(c) not in _SUPPORTED
             for c in text
         ):
@@ -115,8 +117,9 @@ class EmbeddedFonts:
         try:
             if file.objgen not in self._fonts:
                 self._fonts[file.objgen] = TTFont(BytesIO(file.read_bytes()))
-            return _composite(pdf, font, text, self._fonts[file.objgen])
+            glyphs = _read_glyphs(text, self._fonts[file.objgen])
         except (
+            AssertionError,
             TTLibError,
             PikepdfError,
             KeyError,
@@ -124,25 +127,25 @@ class EmbeddedFonts:
             IndexError,
             ValueError,
         ):
-            # Embedded files can be damaged, including tables read lazily by fontTools.
+            # fontTools also uses assertions to validate lazy cmap and head reads.
+            glyphs = None
+        if glyphs is None:
             return None
+        return _composite(pdf, font, *glyphs)
 
 
-def _composite(
-    pdf: Pdf, font: Dictionary, text: str, ttf: TTFont
-) -> tuple[TextFont, Dictionary] | None:
-    """Use local codes for distinct characters, even when they share a glyph."""
+def _read_glyphs(
+    text: str, ttf: TTFont
+) -> tuple[list[str], list[Decimal], bytes] | None:
+    """Read the keys, widths and glyph IDs while checking the embedded tables."""
     cmap = ttf.getBestCmap() or {}
     advances = ttf["hmtx"].metrics
     characters = list(dict.fromkeys(text.replace("\r", "").replace("\n", "")))
     glyphs = [cmap.get(ord(c)) for c in characters]
     if any(g not in advances or g == ".notdef" for g in glyphs):
         return None
-    # Noto Sans Thai has a raised, zero-width form for a tone above a vowel.
-    # Keep a separate code for the same tone directly above a consonant.
-    for pair in dict.fromkeys(
-        re.findall(r"[\u0e31\u0e34-\u0e37\u0e47\u0e4d][\u0e48-\u0e4b]", text)
-    ):
+    # Keep the normal and raised forms of a Thai mark under separate codes.
+    for pair in dict.fromkeys(key for key in glyph_keys(text) if len(key) == 2):
         alternate = cmap[ord(pair[1])] + ".small"
         if alternate in advances and advances[alternate][0] == 0:
             characters.append(pair)
@@ -151,6 +154,14 @@ def _composite(
         return None
     scale = Decimal(1000) / ttf["head"].unitsPerEm
     widths = [round(advances[g][0] * scale, 3) for g in glyphs]
+    ids = b"\0\0" + b"".join(ttf.getGlyphID(g).to_bytes(2, "big") for g in glyphs)
+    return characters, widths, ids
+
+
+def _composite(
+    pdf: Pdf, font: Dictionary, characters: list[str], widths: list[Decimal], ids: bytes
+) -> tuple[TextFont, Dictionary] | None:
+    """Use local codes for distinct characters, even when they share a glyph."""
     descriptor = font.FontDescriptor
     metrics = measured_font(
         {c: i for i, c in enumerate(characters, 1)},
@@ -160,7 +171,6 @@ def _composite(
     )
     if metrics is None:
         return None
-    ids = b"\0\0" + b"".join(ttf.getGlyphID(g).to_bytes(2, "big") for g in glyphs)
     descendant = Dictionary(
         Type=Name.Font,
         Subtype=Name.CIDFontType2,

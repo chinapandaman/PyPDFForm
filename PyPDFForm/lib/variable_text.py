@@ -11,6 +11,7 @@ point apart down to 4 points. Text that doesn't fit is clipped to the field.
 """
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Mapping, Optional
@@ -440,6 +441,26 @@ def _join(*operands: object) -> bytes:
     return b" ".join(parts)
 
 
+def glyph_keys(text: str) -> Iterator[str]:
+    """Prefix a Thai mark with the vowel that selects its raised glyph.
+
+    An upper vowel precedes its mark. Sara am follows its tone mark but
+    includes a circle above the consonant, so the tone must clear it too.
+    The last character of each key is always the one to extract.
+    """
+    for i, char in enumerate(text):
+        if "\u0e48" <= char <= "\u0e4b" and text[i + 1 : i + 2] == "\u0e33":
+            yield "\u0e33" + char
+        elif (
+            i
+            and "\u0e48" <= char <= "\u0e4c"
+            and text[i - 1] in "\u0e31\u0e34\u0e35\u0e36\u0e37\u0e47\u0e4d"
+        ):
+            yield text[i - 1 : i + 1]
+        else:
+            yield char
+
+
 def _encode(font: TextFont, text: str) -> bytes:
     """
     Writes composite codes as a hex string and simple codes as a literal string.
@@ -453,11 +474,7 @@ def _encode(font: TextFont, text: str) -> bytes:
             printable ASCII written in octal.
     """
     if font.composite:
-        # A pair can select a contextual glyph for the second character.
-        codes = (
-            font.codes.get(text[i - 1 : i + 1], font.codes[c])
-            for i, c in enumerate(text)
-        )
+        codes = (font.codes.get(key, font.codes[key[-1]]) for key in glyph_keys(text))
         return b"<" + b"".join(b"%04X" % code for code in codes) + b">"
     escaped = []
     for code in bytes(font.codes[each] for each in text):

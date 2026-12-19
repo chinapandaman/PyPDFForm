@@ -2,6 +2,7 @@
 
 import os
 from io import BytesIO
+from unicodedata import normalize
 
 import pikepdf
 import pytest
@@ -14,7 +15,7 @@ from tests.support.checks import find_widget, get_normal_appearance
 
 @pytest.mark.parametrize("multiline", [True, False])
 def test_registered_unicode_appearance(sample_font_stream, multiline):
-    # Exercise Thai code points without redistributing the reporter's font.
+    # Two characters can share a glyph but need separate extraction codes.
     ttf = TTFont(BytesIO(sample_font_stream))
     for table in ttf["cmap"].tables:
         if table.isUnicode():
@@ -99,8 +100,19 @@ def thai_font(font_samples):
     return os.path.join(font_samples, "NotoSansThai-Regular.ttf")
 
 
-def test_thai_mark_forms(thai_font):
-    output = _unicode_form(thai_font, "ก่กี่").read()
+@pytest.mark.parametrize(
+    ("text", "raised"),
+    [
+        ("ก่กี่", 4),
+        ("สมศักดิ์", -1),
+        ("สิทธิ์", -1),
+        ("น้ำ", -2),
+        ("ค่ำ", -2),
+        ("ต่ำ", -2),
+    ],
+)
+def test_thai_mark_forms(thai_font, text, raised):
+    output = _unicode_form(thai_font, text).read()
     ttf = TTFont(thai_font)
     with pikepdf.Pdf.open(BytesIO(output)) as pdf:
         normal = pdf.pages[0].Annots[0].AP.N
@@ -116,12 +128,35 @@ def test_thai_mark_forms(thai_font):
             ttf.getGlyphName(int.from_bytes(mapping[2 * c : 2 * c + 2], "big"))
             for c in codes
         ]
-        assert glyphs == ["uni0E01", "uni0E48", "uni0E01", "uni0E35", "uni0E48.small"]
-        assert font.ToUnicode.read_bytes().count(b"<0e48>") == 2
+        cmap = ttf.getBestCmap()
+        assert cmap is not None
+        expected = [cmap[ord(c)] for c in text]
+        expected[raised] += ".small"
+        assert glyphs == expected
+        assert (
+            font.ToUnicode.read_bytes().count(f"<{ord(text[raised]):04x}>".encode())
+            == 2
+        )
+    reopened = PdfWrapper(output, generate_appearance_streams=True).read()
+    assert get_normal_appearance(reopened, "name") == get_normal_appearance(
+        output, "name"
+    )
 
 
-@pytest.mark.parametrize("text", ["שלום", "ا", "١", "कि"])
-def test_unsupported_layout_with_available_glyphs(sample_font_stream, text):
+@pytest.mark.parametrize(
+    ("text", "generated"),
+    [
+        ("שלום", False),
+        ("ا", False),
+        ("١", False),
+        ("कि", False),
+        ("한글", True),
+        (normalize("NFD", "한글"), False),
+        ("\ua960", False),
+        ("\ud7b0", False),
+    ],
+)
+def test_layout_with_available_glyphs(sample_font_stream, text, generated):
     font = TTFont(BytesIO(sample_font_stream))
     for table in font["cmap"].tables:
         if table.isUnicode():
@@ -130,7 +165,7 @@ def test_unsupported_layout_with_available_glyphs(sample_font_stream, text):
     font.save(data)
     widget = find_widget(_unicode_form(data.getvalue(), text).read(), "name")
     assert widget["/V"] == text
-    assert "/AP" not in widget
+    assert ("/AP" in widget) is generated
 
 
 @pytest.mark.parametrize("first_font", [False, True])
@@ -214,7 +249,9 @@ def test_missing_glyph_metrics(thai_font):
     assert "/AP" not in find_widget(_unicode_form(data.getvalue(), "ก").read(), "name")
 
 
-@pytest.mark.parametrize("damage", ["subset", "missing", "invalid", "units"])
+@pytest.mark.parametrize(
+    "damage", ["subset", "missing", "invalid", "units", "cmap", "head"]
+)
 def test_unusable_embedded_font(thai_font, damage):
     with pikepdf.Pdf.open(BytesIO(_unicode_form(thai_font, "ก").read())) as pdf:
         widget = pdf.pages[0].Annots[0]
@@ -227,6 +264,18 @@ def test_unusable_embedded_font(thai_font, damage):
             del descriptor.FontFile2
         elif damage == "invalid":
             descriptor.FontFile2.write(b"broken")
+        elif damage in ("head", "cmap"):
+            data = bytearray(descriptor.FontFile2.read_bytes())
+            if damage == "head":
+                # Increase the head table's declared length by four bytes.
+                data[data.index(b"head") + 15] += 4
+            else:
+                reader = TTFont(BytesIO(data)).reader
+                assert reader is not None
+                offset = reader.tables["cmap"].offset
+                first = int.from_bytes(data[offset + 8 : offset + 12], "big")
+                data[offset + first : offset + first + 2] = b"\0\0"
+            descriptor.FontFile2.write(bytes(data))
         else:
             ttf = TTFont(thai_font)
             ttf["head"].unitsPerEm = 0
