@@ -94,6 +94,28 @@ def test_generated_appearance_shared_with_another_field(template_filled_stream):
     )
 
 
+@pytest.mark.parametrize("has_value", [False, True], ids=["absent", "empty-string"])
+def test_generated_appearance_keeps_empty_border_without_font(
+    template_stream, has_value
+):
+    border = b"0 0 100 20 re S"
+    content = border + b" /Tx BMC BT /Helv 12 Tf (old) Tj ET EMC"
+    template = with_drawing(template_stream, "test", content, "")
+    with Pdf.open(BytesIO(template)) as pdf:
+        field = get_field(pdf, "test")
+        field.DA = "/Nope 12 Tf 0 g"
+        del field.MK
+        if not has_value:
+            del field.V
+        template = save(pdf)
+
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+    appearance = get_normal_appearance(output, "test")
+    assert border in appearance
+    assert b"old" not in appearance
+    assert b"/Nope" not in appearance
+
+
 @pytest.mark.parametrize("trigger", [None, "/F"], ids=["plain", "format"])
 def test_generated_appearance_leaves_empty_field_to_viewers(template_stream, trigger):
     with Pdf.open(BytesIO(template_stream)) as pdf:

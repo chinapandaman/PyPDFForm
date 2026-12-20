@@ -487,9 +487,9 @@ def _draw_spliced(
         acroform (object): The AcroForm dictionary, for its resources.
 
     Returns:
-        bool: True if qpdf drew the widget, or False when a color space or
-            pattern the `/DA` names isn't found or its name isn't UTF-8, and
-            the widget's appearance is removed, so PDF viewers draw it.
+        bool: True if qpdf drew the widget. False if the old text was
+            cleared without drawing, or the appearance was removed because
+            a color space or pattern was missing or its name wasn't UTF-8.
     """
     normal = _get_shown_appearance(annot)
     colors = read_text_colors(field.default_appearance)
@@ -503,9 +503,14 @@ def _draw_spliced(
     if normal is not None:
         # `_needs_drawing` read the stream, so it can be decoded
         data = normal.read_bytes()
-        if empty_variable_text(data) is None:
+        cleared = empty_variable_text(data)
+        if cleared is None:
             del annot[AP]
             data = None
+        elif text == "":
+            # qpdf would still name a possibly missing font for an empty string.
+            _set_shown_appearance(annot, _copy_stream(pdf, normal, cleared))
+            return False
         else:
             # the copy has no other reference, so qpdf draws in it
             _set_shown_appearance(annot, _copy_for_drawing(pdf, normal))
