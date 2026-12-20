@@ -20,6 +20,7 @@ from PyPDFForm.lib.constants import (
 )
 from tests.support.builders import (
     get_field,
+    page_annotations,
     save,
     text_fields,
     with_catalog_extras,
@@ -40,7 +41,7 @@ def test_cli_font_size_of_acroform_default_appearance(template_stream, tmp_path)
     writer = PdfWriter(BytesIO(template_stream))
     field = next(
         annot.get_object()
-        for annot in writer.pages[0]["/Annots"]
+        for annot in page_annotations(writer.pages[0])
         if annot.get_object().get(T) == "test"
     )
     writer.root_object[AcroForm][NameObject(DA)] = field[DA]
@@ -57,7 +58,7 @@ def test_cli_font_size_of_acroform_default_appearance(template_stream, tmp_path)
     reader = PdfReader(path)
     widget = next(
         annot.get_object()
-        for annot in reader.pages[0]["/Annots"]
+        for annot in page_annotations(reader.pages[0])
         if annot.get_object().get(T) == "test"
     )
     assert widget[DA] == "/Arial 14 Tf 0 g"

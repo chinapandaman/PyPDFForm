@@ -5,7 +5,7 @@ directly onto a PDF page at specified coordinates and radius.
 """
 
 from ..constants import DEFAULT_FONT_COLOR
-from ..middleware.rules import Arguments, Color, Integer, Number
+from ..middleware.rules import SHAPE_COLORS, Arguments, Integer, Number
 
 
 class RawCircle(Arguments):
@@ -22,8 +22,7 @@ class RawCircle(Arguments):
         "center_x": Number(),
         "center_y": Number(),
         "radius": Number(minimum=0),
-        "color": Color(),
-        "fill_color": Color(),
+        **SHAPE_COLORS,
     }
     NULLABLE_ARGUMENTS = frozenset({"fill_color"})
 

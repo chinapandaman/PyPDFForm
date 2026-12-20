@@ -20,6 +20,7 @@ from tests.support.checks import (
     assert_error_category,
     find_widget,
     get_normal_appearance,
+    require_normal_appearance,
 )
 
 
@@ -386,7 +387,7 @@ def test_restyle_with_generated_appearances(
     # the generator draws in the appearance, keeping its background, unless
     # the widget's size changed
     assert_valid_appearances(output)
-    appearance = get_normal_appearance(output, "new")
+    appearance = require_normal_appearance(output, "new")
     assert b"(value) Tj" in appearance
     assert (b".8 .9 1 rg" in appearance) is decorated
     widget = find_widget(output, "new")

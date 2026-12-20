@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pylint: disable=R0801
 """
 Contains the RawImage class, which represents an image that can be drawn
 directly onto a PDF page at a specified position and size.
@@ -11,7 +10,7 @@ from typing import Any, BinaryIO
 from ..adapter import fp_or_f_obj_or_stream_to_stream
 from ..errors import InvalidInputError, InvalidInputTypeError, translating
 from ..image import get_image_dimensions, rotate_image
-from ..middleware.rules import Arguments, BinarySource, Integer, Number
+from ..middleware.rules import BOX_ARGUMENTS, Arguments, BinarySource, Number
 
 
 class RawImage(Arguments):
@@ -25,11 +24,7 @@ class RawImage(Arguments):
 
     ARGUMENT_RULES = {
         "image": BinarySource(),
-        "page_number": Integer(minimum=1),
-        "x": Number(),
-        "y": Number(),
-        "width": Number(minimum=0),
-        "height": Number(minimum=0),
+        **BOX_ARGUMENTS,
         "rotation": Number(),
     }
 

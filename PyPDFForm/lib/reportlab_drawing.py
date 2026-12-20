@@ -11,7 +11,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 from .cache import cached
-from .constants import fieldFlags, required
+from .constants import FIELD_FLAGS, required
 
 
 def draw_page(
@@ -53,7 +53,7 @@ def _get_default_field_flags(acro_form_class: type, acro_form_func: str) -> tupl
         tuple: The default field flags split into individual flag names.
     """
     default_flags = signature(getattr(acro_form_class, acro_form_func)).parameters.get(
-        fieldFlags
+        FIELD_FLAGS
     )
     return (
         tuple(default_flags.default.split(" "))
@@ -75,7 +75,7 @@ def field_page(
                 flags.add(required)
             else:
                 flags.discard(required)
-            options[fieldFlags] = " ".join(flags)
+            options[FIELD_FLAGS] = " ".join(flags)
             getattr(canvas.acroForm, method)(**options)
         canvas.showPage()
         canvas.save()

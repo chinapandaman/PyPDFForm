@@ -123,10 +123,11 @@ def test_pages_read_each_index_once():
             return self.reads - 1
 
     pages = PdfWrapper(build_numbered_form(3)).pages
+    assert isinstance(pages, PdfArray)
 
     # like a list, which reads it once: [0, 1][Shifting()] is 0
-    assert pages[Shifting()].widgets.keys() == {"field_1"}  # type: ignore
-    assert pages[Shifting() : 1].widgets.keys() == {"field_1"}  # type: ignore
+    assert pages[Shifting()].widgets.keys() == {"field_1"}
+    assert pages[Shifting() : 1].widgets.keys() == {"field_1"}
 
 
 def test_pages_loop_reaches_items_added_while_looping():
@@ -231,8 +232,12 @@ def test_pages_work_as_list():
         page.widgets.keys() for page in built
     ]
     assert len([*pdf.pages, *pdf.pages]) == 6
-    assert len([None] + pdf.pages) == 4
-    assert len(pdf.pages * 2) == 6
+    fresh = pdf.pages
+    assert isinstance(fresh, PdfArray)
+    assert len([None] + fresh) == 4
+    fresh = pdf.pages
+    assert isinstance(fresh, PdfArray)
+    assert len(fresh * 2) == 6
     assert pages == list(pages)
     assert pages.index(pages[1]) == 1
     assert pages.count(pages[2]) == 1
@@ -250,13 +255,14 @@ def test_pages_work_as_list():
 
 def test_pages_raise_list_errors():
     pages = PdfWrapper(build_numbered_form(2)).pages
+    assert isinstance(pages, PdfArray)
 
     with pytest.raises(IndexError, match="^list index out of range$"):
-        pages[2]  # noqa: B018 # pylint: disable=W0104
+        _ = pages[2]
     with pytest.raises(IndexError, match="^list index out of range$"):
-        pages[-3]  # noqa: B018 # pylint: disable=W0104
+        _ = pages[-3]
     with pytest.raises(TypeError, match="^list indices must be integers or slices"):
-        pages["0"]  # type: ignore # noqa: B018 # pylint: disable=W0104
+        _ = pages["0"]
     assert pages[True].widgets.keys() == {"field_2"}
     assert pages[2:] is None
 
@@ -272,11 +278,11 @@ def test_pages_free_pdf_once_built(monkeypatch):
     monkeypatch.setattr(PageSplitter, "__init__", record)
     pages = PdfWrapper(build_numbered_form(2)).pages
 
-    pages[0]  # noqa: B018 # pylint: disable=W0104
+    _ = pages[0]
     gc.collect()
     assert splitters[0]() is not None
 
-    pages[1]  # noqa: B018 # pylint: disable=W0104
+    _ = pages[1]
     gc.collect()
     assert splitters[0]() is None
 
@@ -384,7 +390,7 @@ def test_pages_missing_attribute():
     with pytest.raises(
         AttributeError, match="^'PdfWrapper' object has no attribute 'missing'$"
     ):
-        PdfWrapper().missing  # type: ignore # noqa: B018 # pylint: disable=E1101,W0104
+        _ = PdfWrapper().missing
     assert getattr(PdfWrapper(build_numbered_form(1)).pages[0], "missing", 1) == 1
 
 
@@ -401,10 +407,11 @@ def test_pages_slice_uses_length_after_reading_bounds():
 
     items = [0, 1, 2]
     pages = PdfWrapper(build_numbered_form(3)).pages
+    assert isinstance(pages, PdfArray)
 
     # like a list, which reads the bounds before the length
     assert items[Shrinking(items) : 3] == [0, 1]
-    merged = pages[Shrinking(pages) : 3]  # type: ignore
+    merged = pages[Shrinking(pages) : 3]
     assert merged.widgets.keys() == {"field_1", "field_2"}
 
 
@@ -413,7 +420,7 @@ def test_pages_read_while_built_waits_for_whole_page(monkeypatch):
     page = list.copy(pages)[0]
     started = threading.Event()
     release = threading.Event()
-    init_helper = PdfWrapper._init_helper  # type: ignore # noqa: SLF001
+    init_helper = PdfWrapper._init_helper  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
 
     def paused(self, *args, **kwargs):
         started.set()
@@ -509,7 +516,7 @@ def test_missing_attribute_keeps_subclass_property():
 
     # the property raises its own error, so the stored value isn't read past it
     with pytest.raises(AttributeError, match="^label is off$"):
-        pdf.label  # noqa: B018 # pylint: disable=W0104
+        _ = pdf.label
     assert getattr(pdf, "label", None) is None
     vars(pdf)["label_on"] = True
     assert pdf.label == "stored"
@@ -523,7 +530,7 @@ def test_missing_attribute_keeps_subclass_lookup():
             return super().__getattribute__(name)
 
     pdf = Hidden(build_numbered_form(1))
-    pdf.secret = 1  # type: ignore # pylint: disable=W0201
+    pdf.secret = 1
 
     assert getattr(pdf, "secret", None) is None
 
@@ -542,14 +549,14 @@ def test_missing_attribute_of_page_keeps_property(monkeypatch):
         PdfWrapper, "label", property(get_label, set_label), raising=False
     )
     page = list.copy(PdfWrapper(build_numbered_form(1)).pages)[0]
-    page.label = "stored"  # type: ignore
+    page.label = "stored"
 
     # the property raises its own error, so the stored value isn't read past it
     with pytest.raises(AttributeError, match="^label is off$"):
-        page.label  # type: ignore # noqa: B018 # pylint: disable=W0104
+        _ = page.label
     assert getattr(page, "label", None) is None
     vars(page)["label_on"] = True
-    assert page.label == "stored"  # type: ignore
+    assert page.label == "stored"
 
 
 def test_pending_pages_respect_cache_controls(monkeypatch):

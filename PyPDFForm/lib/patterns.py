@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-# pyright: reportIndexIssue=error, reportOperatorIssue=error
-# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
+# pyright: reportIndexIssue=error
+# pyright: reportAttributeAccessIssue=error
 """
 This module defines patterns and utility functions for interacting with PDF form fields.
 
@@ -13,6 +13,7 @@ its ancestors and the AcroForm, such as its default appearance and flags.
 
 from contextlib import suppress
 from typing import (
+    TYPE_CHECKING,
     Any,
     List,
     Literal,
@@ -24,7 +25,6 @@ from typing import (
     overload,
 )
 
-from pypdf import PdfWriter
 from pypdf.errors import DependencyError, PdfReadError
 from pypdf.generic import (
     ArrayObject,
@@ -48,6 +48,7 @@ from .constants import (
     HIDDEN,
     IMAGE_IMPORT_JAVASCRIPT,
     JS,
+    KEY_I,
     PASSWORD,
     PUSHBUTTON,
     RADIO,
@@ -59,7 +60,6 @@ from .constants import (
     F,
     Ff,
     Filter,
-    I,
     K,
     Kids,
     Length,
@@ -90,6 +90,9 @@ from .middleware.signature import Signature
 from .middleware.text import Text
 from .pypdf_adapter import add_object, get_array, get_dictionary, get_entry
 from .utils import find_pattern_match, has_name, is_appearance_dictionary
+
+if TYPE_CHECKING:
+    from pypdf import PdfWriter
 
 # an image field is a pushbutton, so it is found by the action that imports
 # its image before its field type is read
@@ -431,11 +434,11 @@ def update_dropdown_value(
             selected option's displayed text in.
     """
     # update_widget only writes fields with a value.
-    index = cast(int, widget.value)
+    index = cast("int", widget.value)
     option = widget.options[index]
     field = get_widget_field(annot)
     field[NameObject(V)] = TextStringObject(option.export)
-    field[NameObject(I)] = ArrayObject([NumberObject(index)])
+    field[NameObject(KEY_I)] = ArrayObject([NumberObject(index)])
     if generate_appearance_streams:
         clear_variable_text(annot)
     else:
@@ -463,7 +466,7 @@ def get_dropdown_value(annot: DictionaryObject, widget: Dropdown) -> None:
     """
     field = get_widget_field(annot)
     value = get_field_value(field)
-    indices = get_entry(field, I)
+    indices = get_entry(field, KEY_I)
     index = widget.get_selected_index(value, indices)
     if index is not None:
         widget.read_value(index)
@@ -583,15 +586,15 @@ def clear_variable_text(annot: DictionaryObject) -> None:
         return
 
     stream = StreamObject()
-    for key, value in cast(StreamObject, normal).items():
+    for key, value in cast("StreamObject", normal).items():
         if key not in (Length, Filter, DecodeParms):
             stream[NameObject(key)] = value
     stream.set_data(data)
-    added = add_object(cast(PdfWriter, cast(IndirectObject, reference).pdf), stream)
-    copy = DictionaryObject(cast(DictionaryObject, get_dictionary(annot, AP)))
+    added = add_object(cast("PdfWriter", cast("IndirectObject", reference).pdf), stream)
+    copy = DictionaryObject(cast("DictionaryObject", get_dictionary(annot, AP)))
     if states is not None:
         states = DictionaryObject(states)
-        states[NameObject(cast(NameObject, get_entry(annot, AS)))] = added
+        states[NameObject(cast("NameObject", get_entry(annot, AS)))] = added
         copy[NameObject(N)] = states
     else:
         copy[NameObject(N)] = added
@@ -942,7 +945,7 @@ def get_dropdown_choices(widget: dict) -> tuple[Choice, ...]:
         tuple[Choice, ...]: The dropdown choices, or an empty
             tuple when none exist.
     """
-    choices = _get_inherited_value(cast(DictionaryObject, widget), Opt)
+    choices = _get_inherited_value(cast("DictionaryObject", widget), Opt)
     if not isinstance(choices, ArrayObject):
         return ()
 
@@ -965,7 +968,7 @@ def get_field_tooltip(widget: dict) -> str | None:
     Returns:
         str | None: The tooltip, or None when neither sets one.
     """
-    annot = cast(DictionaryObject, widget)
+    annot = cast("DictionaryObject", widget)
     for node in (annot, get_widget_field(annot)):
         value = get_entry(node, TU)
         if value:

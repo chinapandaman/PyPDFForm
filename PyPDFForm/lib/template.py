@@ -399,7 +399,7 @@ def _process_widget(
         if isinstance(_widget, Text):
             _populate_text_properties(widget, _widget)
 
-        if type(_widget) is Checkbox:
+        if isinstance(_widget, Checkbox) and not isinstance(_widget, Radio):
             _widget.read_value(get_checkbox_value(widget))
 
         if isinstance(_widget, Dropdown):
@@ -684,7 +684,9 @@ def create_annotations(
 
         page_annotations = ArrayObject(annotations_by_page[page_num])
         if Annots in page:
-            page[NameObject(Annots)] += page_annotations
+            existing = cast("ArrayObject", page[Annots])
+            existing += page_annotations
+            page[NameObject(Annots)] = existing
         else:
             page[NameObject(Annots)] = page_annotations
 
@@ -876,7 +878,7 @@ def _apply_widget_key_updates(
 
     for page in writer.pages:
         for annot in page.get(Annots, []):
-            annot = cast(DictionaryObject, annot.get_object())
+            annot = cast("DictionaryObject", annot.get_object())
             key = get_widget_key(annot, False)
             if key not in lookup:
                 continue
@@ -892,7 +894,7 @@ def _apply_widget_key_updates(
                 index = trackers[key]
                 if isinstance(widget, Radio):
                     # only the group's options, not a field of another type
-                    if kind is not type(widget):
+                    if kind is not Radio:
                         continue
                     index = None
                 elif index not in lookup[key]:

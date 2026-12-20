@@ -37,7 +37,6 @@ from ..constants import (
     FT,
     MK,
     Annot,
-    Annots,
     BBox,
     F,
     Form,
@@ -166,9 +165,7 @@ class SignatureWidget:
             size = drawing_size(page)
             out = edit_pdf(field_page(size))
             annotations = [annotation_builder(out, widget) for widget in page_widgets]
-            out.pages[0][NameObject(Annots)] = ArrayObject(  # pylint: disable=E1137
-                annotations
-            )
+            out.pages[0].annotations = ArrayObject(annotations)
 
             result[page_num - 1] = write_pdf(out)
 

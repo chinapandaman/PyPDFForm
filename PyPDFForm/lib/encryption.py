@@ -124,7 +124,7 @@ def _use_encryption(writer: PdfWriter, reader: PdfReader) -> None:
         reader (PdfReader): The encrypted PDF, opened with the empty password.
     """
     # pylint: disable=W0212
-    source = cast(DictionaryObject, reader.trailer[Encrypt].get_object())
+    source = cast("DictionaryObject", reader.trailer[Encrypt].get_object())
     entry = DictionaryObject(
         {key: value.clone(writer) for key, value in source.items()}
     )
@@ -132,11 +132,11 @@ def _use_encryption(writer: PdfWriter, reader: PdfReader) -> None:
     encrypts_metadata = source.get(EncryptMetadata) != BooleanObject(False)
 
     add_object(writer, entry)
-    writer._encryption = _KeepUnencryptedParts(  # type: ignore # noqa: SLF001
-        reader._encryption,  # type: ignore # noqa: SLF001
+    writer._encryption = _KeepUnencryptedParts(  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+        reader._encryption,  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
         encrypts_metadata,
     )
-    writer._encrypt_entry = entry  # type: ignore # noqa: SLF001
+    writer._encrypt_entry = entry  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
 
     ids = reader.trailer.get(ID)
     ids = None if ids is None else ids.get_object().clone(writer)

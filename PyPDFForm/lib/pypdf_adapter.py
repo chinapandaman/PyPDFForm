@@ -62,12 +62,12 @@ def field_writer(stream: bytes) -> PdfWriter:
 
 def stored_bytes(stream: StreamObject) -> bytes:
     """Read the original encoded payload without decompressing the stream."""
-    return stream._data  # type: ignore[attr-defined] # noqa: SLF001 # pylint: disable=W0212
+    return stream._data  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 # pylint: disable=W0212
 
 
 def add_object(writer: PdfWriter, obj: PdfObject) -> IndirectObject:
     """Register a destination object and return its writer-owned reference."""
-    return writer._add_object(obj)  # type: ignore[attr-defined] # noqa: SLF001 # pylint: disable=W0212
+    return writer._add_object(obj)  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 # pylint: disable=W0212
 
 
 def write_pdf(writer: PdfWriter) -> bytes:

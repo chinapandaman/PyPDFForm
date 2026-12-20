@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
-# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
+# pyright: reportArgumentType=error, reportIndexIssue=error
+# pyright: reportAttributeAccessIssue=error
 """
 Module containing functions to fill PDF forms.
 
@@ -86,7 +86,7 @@ def signature_image_handler(
     # the image is decoded even when its size isn't used, so data that isn't
     # an image fails here, naming the field, rather than when it is drawn
     with translating(InvalidInputError, field_label(middleware.name, middleware)):
-        stream = cast(bytes, middleware.stream)  # the widget has a value
+        stream = cast("bytes", middleware.stream)  # the widget has a value
         image_width, image_height = get_image_dimensions(stream)
     if not middleware.preserve_aspect_ratio:
         image_width, image_height = 0, 0
@@ -177,10 +177,10 @@ def update_widget(
     if isinstance(widget, (Signature, Image)):
         signature_image_handler(annot, widget, images_to_draw_page)
         any_image_to_draw = True
-    elif type(widget) is Checkbox:
-        update_checkbox_value(annot, widget.value)
     elif isinstance(widget, Radio):
         radio_options.setdefault(key, []).append(occurrence)
+    elif isinstance(widget, Checkbox):
+        update_checkbox_value(annot, widget.value)
     elif isinstance(widget, Dropdown):
         update_dropdown_value(annot, widget, generate_appearance_streams)
     elif isinstance(widget, Text):
@@ -303,7 +303,7 @@ def fill(
     # other widgets of their fields, are cleared on any page
     for key, options in radio_options.items():
         widget = widgets[key]
-        index = cast(int, widget.value)
+        index = cast("int", widget.value)
         if index < len(options):
             selected = options[index].widget.obj
             state = get_on_state(selected)

@@ -28,7 +28,7 @@ def test_create_need_appearances_wrapper(static_pdfs):
         os.path.join(static_pdfs, "sample_template.pdf"), need_appearances=True
     )
 
-    assert getattr(pdf, "need_appearances")
+    assert pdf.need_appearances
     assert (
         pdf.read()
         != PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf")).read()
@@ -41,8 +41,8 @@ def test_create_generate_appearance_streams_wrapper(static_pdfs):
         generate_appearance_streams=True,
     )
 
-    assert getattr(pdf, "generate_appearance_streams")
-    assert getattr(pdf, "need_appearances")
+    assert pdf.generate_appearance_streams
+    assert pdf.need_appearances
     assert (
         pdf.read()
         != PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf")).read()
@@ -55,7 +55,7 @@ def test_use_full_widget_name(static_pdfs):
         use_full_widget_name=True,
     )
 
-    assert getattr(pdf, "use_full_widget_name")
+    assert pdf.use_full_widget_name
     assert "Gain de 2 classes.0" in pdf.widgets
     assert "0" not in pdf.widgets
 

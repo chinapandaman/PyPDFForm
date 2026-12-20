@@ -21,6 +21,7 @@ from tests.support.builders import (
     get_field,
     name_checkbox_like_radio_group,
     nest_fields,
+    page_annotations,
     save,
     set_on_state,
     under_parents,
@@ -435,7 +436,7 @@ def test_unnamed_pushbutton_with_empty_parent(template_stream, use_full_widget_n
             del check["/V"]
         stream = save(pdf)
     writer = PdfWriter(BytesIO(stream))
-    for annot in writer.pages[0]["/Annots"]:
+    for annot in page_annotations(writer.pages[0]):
         annot = annot.get_object()
         if annot.get("/T") == "null":
             annot[NameObject("/T")] = NullObject()
@@ -449,9 +450,9 @@ def test_unnamed_pushbutton_with_empty_parent(template_stream, use_full_widget_n
     # filling leaves it unchanged
     pushbutton = next(
         annot.get_object()
-        for annot in PdfReader(BytesIO(obj.fill(obj.sample_data).read())).pages[0][
-            "/Annots"
-        ]
+        for annot in page_annotations(
+            PdfReader(BytesIO(obj.fill(obj.sample_data).read())).pages[0]
+        )
         if annot.get_object().get("/Ff") == PUSHBUTTON
     )
     assert pushbutton["/AS"] == "/Off"

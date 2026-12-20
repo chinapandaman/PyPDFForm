@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
-# pyright: reportGeneralTypeIssues=error
+# pyright: reportArgumentType=error, reportIndexIssue=error
 """
 A module for wrapping PDF form operations, providing a high-level interface
 for filling, creating, and manipulating PDF forms.
@@ -68,7 +67,6 @@ from .constants import (
     FULL_NAME_RENAME_MESSAGE,
     JAVASCRIPT_HOOKS,
     PDF_VERSIONS,
-    ScriptHook,
 )
 from .coordinate import check_coordinate_grid, generate_coordinate_grid
 from .deprecation import reject_unsupported_kwargs
@@ -171,6 +169,7 @@ if TYPE_CHECKING:
     from pypdf import PdfWriter
 
     from .assets.blank import BlankPage
+    from .constants import ScriptHook
 
 _PENDING_WRITE: ContextVar[tuple[PdfWrapper, ExitStack] | None] = ContextVar(
     "_PENDING_WRITE", default=None
@@ -226,6 +225,9 @@ class PdfWrapper:
 
     """
 
+    use_full_widget_name: bool
+    need_appearances: bool
+    generate_appearance_streams: bool
     _last_output: CachedOutput | None = None
 
     USER_PARAMS = [
@@ -332,7 +334,7 @@ class PdfWrapper:
         for attr, default in self.USER_PARAMS:
             setattr(self, attr, kwargs.get(attr, default))
 
-        if getattr(self, "generate_appearance_streams") is True:
+        if self.generate_appearance_streams is True:
             self.need_appearances = True
 
         self._init_helper()
@@ -507,7 +509,7 @@ class PdfWrapper:
             kept_versions = get_kept_versions(
                 self._egress(self._stream),
                 streams,
-                getattr(self, "need_appearances"),
+                self.need_appearances,
             )
             versions = []
             baselines = []
@@ -656,7 +658,7 @@ class PdfWrapper:
                         if id(value) not in positions:
                             positions[id(value)] = (value, get_position(value))
                         text = fp_or_f_obj_or_f_content_to_content(
-                            cast(Readable[object], value)
+                            cast("Readable[object]", value)
                         )
                         result.append((key, index, text))
         finally:
@@ -669,7 +671,7 @@ class PdfWrapper:
                 hooks = self.widgets[key].hooks_to_trigger
                 hook, value = hooks[index]
                 if id(value) not in kept:
-                    hooks[index] = (cast(ScriptHook, hook), StringIO(text))
+                    hooks[index] = (cast("ScriptHook", hook), StringIO(text))
 
         return result
 
@@ -682,7 +684,7 @@ class PdfWrapper:
                 widget.hooks_to_trigger = list(widget.hooks_to_trigger)
                 copied.add(key)
             hook, _ = widget.hooks_to_trigger[index]
-            widget.hooks_to_trigger[index] = (cast(ScriptHook, hook), StringIO(text))
+            widget.hooks_to_trigger[index] = (cast("ScriptHook", hook), StringIO(text))
 
     def _init_helper(self, repointed: Collection[str | None] = ()) -> None:
         """
@@ -707,7 +709,7 @@ class PdfWrapper:
 
         self._available_fonts_loaded = False
         stream = self._read()
-        full_widget_keys = getattr(self, "use_full_widget_name")
+        full_widget_keys = self.use_full_widget_name
         new_widgets = build_widgets(stream, full_widget_keys) if stream else {}
         for k, v in new_widgets.items():
             if k in self.widgets and k not in repointed:
@@ -734,10 +736,7 @@ class PdfWrapper:
         Returns:
             bool: True if appearance streams are generated.
         """
-        return bool(
-            getattr(self, "need_appearances")
-            and getattr(self, "generate_appearance_streams")
-        )
+        return bool(self.need_appearances and self.generate_appearance_streams)
 
     @contextmanager
     def _restore_on_failure(
@@ -1031,7 +1030,7 @@ class PdfWrapper:
         # it is read
         own_title = page_class.title is PdfWrapper.title
         params = cast(
-            _WrapperArguments,
+            "_WrapperArguments",
             {
                 param: (
                     read_title(splitter.reader)
@@ -1284,8 +1283,8 @@ class PdfWrapper:
         return (
             self._version,
             self._baseline_version,
-            getattr(self, "need_appearances"),
-            getattr(self, "generate_appearance_streams"),
+            self.need_appearances,
+            self.generate_appearance_streams,
             tuple(self._fonts_without_metrics.items()),
         )
 
@@ -1360,7 +1359,7 @@ class PdfWrapper:
         """
 
         result = stream
-        if getattr(self, "need_appearances") and result:
+        if self.need_appearances and result:
             if self._fonts_without_metrics:
                 result = add_font_metrics(
                     result, tuple(self._fonts_without_metrics.items())
@@ -1368,7 +1367,7 @@ class PdfWrapper:
             if self._generates_appearances:
                 result = sync_acroform_fields(result)
             result = appearance_streams_handler(
-                result, getattr(self, "generate_appearance_streams")
+                result, self.generate_appearance_streams
             )
 
         if not result:
@@ -1451,9 +1450,7 @@ class PdfWrapper:
             return stream
 
         try:
-            return trigger_widget_hooks(
-                stream, pending, getattr(self, "use_full_widget_name")
-            )
+            return trigger_widget_hooks(stream, pending, self.use_full_widget_name)
         # any error a hook raises is left for read(), which reverts the queue
         except Exception:  # noqa: BLE001 # pylint: disable=W0718
             return stream
@@ -1517,7 +1514,7 @@ class PdfWrapper:
             # the changed PDF and what is read back from it are committed
             # only when both succeed
             try:
-                full_names = getattr(self, "use_full_widget_name")
+                full_names = self.use_full_widget_name
                 if for_fill and all(
                     hook in DEFAULT_APPEARANCE_HOOKS
                     for widget in widgets_with_hooks
@@ -1687,7 +1684,7 @@ class PdfWrapper:
         if not font_widgets and not chosen:
             return {}
 
-        written = build_widgets(stream, getattr(self, "use_full_widget_name"))
+        written = build_widgets(stream, self.use_full_widget_name)
         result = {}
         for key, widget in self.widgets.items():
             # a key the PDF no longer has keeps the widget's attributes
@@ -1960,7 +1957,7 @@ class PdfWrapper:
                 self._read() if writer is None else writer,
                 self.widgets,
                 generate_appearance_streams=self._generates_appearances,
-                use_full_widget_name=getattr(self, "use_full_widget_name"),
+                use_full_widget_name=self.use_full_widget_name,
                 supplied=set(data) | replaced,
                 readonly=readonly,
             )
@@ -2129,9 +2126,7 @@ class PdfWrapper:
         for i, field in enumerate(fields):
             if types is None:
                 # a field to create is on a page, so the PDF isn't empty
-                types = get_key_types(
-                    self._stream, getattr(self, "use_full_widget_name")
-                )
+                types = get_key_types(self._stream, self.use_full_widget_name)
             kinds = types.setdefault(field.name, {})
             other = next((each for each in kinds if each is not field.MIDDLEWARE), None)
             if other is not None:
@@ -2201,10 +2196,9 @@ class PdfWrapper:
         """
 
         widgets = []
-        widget_class = None
         for field in fields:
             field_dict = asdict(field)
-            widget_class = getattr(field, "_widget_class")
+            widget_class = field_dict["_widget_class"]
             name = field_dict.pop("name")
             page_number = field_dict.pop("page_number")
             x = field_dict.pop("x")
@@ -2219,7 +2213,7 @@ class PdfWrapper:
                 )
             )
 
-        watermarks = getattr(widget_class, "bulk_watermarks")(widgets, self._read())
+        watermarks = widgets[-1].bulk_watermarks(widgets, self._read())
         # Case: List of watermark PDFs, each corresponding to an output page.
         self._stream = copy_watermark_widgets(
             self._read(),
@@ -2232,7 +2226,7 @@ class PdfWrapper:
 
         for widget in widgets:
             for k, v in widget.hook_params:
-                self.widgets[widget.name].__setattr__(k, v)
+                setattr(self.widgets[widget.name], k, v)
 
         return self
 
@@ -2269,7 +2263,7 @@ class PdfWrapper:
         keys = _check_keys(keys, "remove_fields argument 'keys'")
         with self._restore_on_failure(defer=True):
             self._stream = remove_widgets_by_keys(
-                self._stream, keys, getattr(self, "use_full_widget_name")
+                self._stream, keys, self.use_full_widget_name
             )
             self._init_helper()
 
@@ -2306,7 +2300,7 @@ class PdfWrapper:
                 lookup. It is also a `NotImplementedError`.
         """
 
-        if getattr(self, "use_full_widget_name"):
+        if self.use_full_widget_name:
             raise InvalidOperationNotImplementedError(FULL_NAME_RENAME_MESSAGE)
 
         if old_key is not None:
@@ -2351,7 +2345,7 @@ class PdfWrapper:
                 lookup. It is also a `NotImplementedError`.
         """
 
-        if getattr(self, "use_full_widget_name"):
+        if self.use_full_widget_name:
             raise InvalidOperationNotImplementedError(FULL_NAME_RENAME_MESSAGE)
 
         with self._restore_on_failure():
@@ -2559,9 +2553,9 @@ class PdfWrapper:
                 new_font_name = replay_name or self._font_resources.get(registration)
                 if new_font_name is None:
                     self._stream, new_font_name = register_font_acroform(
-                        self._stream, ttf_file, getattr(self, "need_appearances")
+                        self._stream, ttf_file, self.need_appearances
                     )
-                    if not getattr(self, "need_appearances"):
+                    if not self.need_appearances:
                         self._fonts_without_metrics[new_font_name] = ttf_file
                 self._available_fonts[font_name] = new_font_name
                 events = self._font_register_events
@@ -2955,9 +2949,9 @@ class PdfArray(list):
         # pylint: disable=W0212
         filled = [i for i, each in enumerate(self) if each._stream]  # noqa: SLF001
         first = self[filled[0]] if filled else self[0]
-        use_full_widget_name = getattr(first, "use_full_widget_name")
+        use_full_widget_name = first.use_full_widget_name
         for i in filled:
-            if getattr(self[i], "use_full_widget_name") != use_full_widget_name:
+            if self[i].use_full_widget_name != use_full_widget_name:
                 msg = (
                     f"PdfArray.merge needs one use_full_widget_name, but "
                     f"item {filled[0]} has {use_full_widget_name} and item {i} "

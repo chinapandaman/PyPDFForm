@@ -40,7 +40,7 @@ def test_pages_inherit_attributes(template_stream):
     )
 
     for page in obj.pages:
-        assert getattr(page, "use_full_widget_name")
+        assert page.use_full_widget_name
 
 
 def test_pages_share_split_between_key_modes(template_stream, monkeypatch):
@@ -66,7 +66,7 @@ def test_pages_split_once_when_raising(monkeypatch, use_full_widget_name):
     with pytest.raises(
         ValueError, match=r"^Cannot copy page 1: /Annots\[7\]/A/Fields\[0\] refers"
     ) as error:
-        form.pages[0]  # noqa: B018 # pylint: disable=W0104
+        _ = form.pages[0]
 
     # the error has no field to name, and it is raised once
     assert builds == [0]
@@ -248,7 +248,7 @@ def test_pages_reject_other_cross_page_references(
         match=rf"Cannot copy page 1: /Annots\[7\]{re.escape(path)} refers to content "
         "that is not being copied",
     ):
-        form.pages[0]  # noqa: B018 # pylint: disable=W0104
+        _ = form.pages[0]
 
     assert_page_ownership(form.draw([RawElements.RawText("drawn", 1, 100, 100)]).read())
 
@@ -273,7 +273,7 @@ def test_pages_check_targets_sharing_pruned_kids(targets):
             match=r"Cannot copy page 1: /Annots\[7\]/A/Fields\[1\] refers to "
             "content that is not being copied",
         ):
-            form.pages[0]  # noqa: B018 # pylint: disable=W0104
+            _ = form.pages[0]
         return
 
     with Pdf.open(BytesIO(form.pages[0].read())) as pdf:
@@ -307,7 +307,7 @@ def test_pages_reject_target_below_field_with_null_name():
         match=r"Cannot copy page 1: /Annots\[7\]/A/T refers to content that is "
         "not being copied",
     ):
-        form.pages[0]  # noqa: B018 # pylint: disable=W0104
+        _ = form.pages[0]
 
 
 def test_pages_split_radio_field_with_null_options():
@@ -610,8 +610,6 @@ def test_clone_paths_keep_page_ownership(
         (lambda: BlankPage(width="a"), TypeError, "BlankPage argument 'width' must be an integer or float, not str."),
         (lambda: BlankPage(height=-1), ValueError, "BlankPage argument 'height' must be at least 0, not -1."),
         (lambda: BlankPage(width=float("inf")), ValueError, "BlankPage argument 'width' must be finite, not inf."),
-        (lambda: BlankPage() * 0, ValueError, "BlankPage * argument 'count' must be at least 1, not 0."),
-        (lambda: BlankPage() * 1.5, TypeError, "BlankPage * argument 'count' must be an integer, not float."),
     ],
 )  # fmt: skip
 def test_reject_blank_page_arguments(create, builtin, message):
@@ -620,6 +618,21 @@ def test_reject_blank_page_arguments(create, builtin, message):
 
     assert_error_category(error.value, InvalidInputError, builtin)
     assert str(error.value) == message
+
+
+@pytest.mark.parametrize(
+    ("count", "builtin", "message"),
+    [
+        (0, ValueError, "must be at least 1, not 0."),
+        (1.5, TypeError, "must be an integer, not float."),
+    ],
+)
+def test_reject_blank_page_count(count, builtin, message):
+    with pytest.raises(InvalidInputError) as error:
+        _ = BlankPage() * count
+
+    assert_error_category(error.value, InvalidInputError, builtin)
+    assert str(error.value) == f"BlankPage * argument 'count' {message}"
 
 
 def test_pages_keep_encryption():
@@ -656,4 +669,4 @@ def test_pages_reject_extension_reaching_excluded_page():
         stream = BytesIO()
         pdf.save(stream)
     with pytest.raises(ValueError, match="/Extensions/Custom/Page"):
-        PdfWrapper(stream.getvalue()).pages[0]  # noqa: B018 # pylint: disable=W0104
+        _ = PdfWrapper(stream.getvalue()).pages[0]

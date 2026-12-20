@@ -28,6 +28,7 @@ from tests.support.checks import (
     check_drawn_appearance_state,
     find_widget,
     get_normal_appearance,
+    require_normal_appearance,
 )
 
 TEXT = b"/Tx BMC BT /Helv 9 Tf 2 4 Td (test) Tj ET EMC"
@@ -40,7 +41,7 @@ def test_untouched_appearances_are_kept(
     output = output.fill({"test": "new"}).read()
 
     assert_annotations_preserved(template_filled_stream, output, ["test"])
-    assert b"(new) Tj" in get_normal_appearance(output, "test")
+    assert b"(new) Tj" in require_normal_appearance(output, "test")
 
 
 @pytest.mark.parametrize("change", ["fill", "font_size"])
@@ -89,7 +90,7 @@ def test_generated_appearance_shared_with_another_field(template_filled_stream):
     output = output.fill({"test": "new"}).read()
 
     # the other field still shows its value in the stream they shared
-    assert b"(new) Tj" in get_normal_appearance(output, "test")
+    assert b"(new) Tj" in require_normal_appearance(output, "test")
     assert get_normal_appearance(output, "test_2") == get_normal_appearance(
         template, "test_2"
     )
@@ -116,7 +117,7 @@ def test_generated_appearance_keeps_empty_border_without_font(
         template = save(pdf)
 
     output = PdfWrapper(template, generate_appearance_streams=True).read()
-    appearance = get_normal_appearance(output, "test")
+    appearance = require_normal_appearance(output, "test")
     assert border in appearance
     assert b"old" not in appearance
     assert b"/Nope" not in appearance
@@ -245,7 +246,7 @@ def test_generated_appearance_of_untouched_field(
     # keeps it, and one that shows other text is drawn again without it
     output = PdfWrapper(template, generate_appearance_streams=True).read()
 
-    drawn = get_normal_appearance(output, "test")
+    drawn = require_normal_appearance(output, "test")
     assert (drawn == content) is kept
     if not kept:
         assert b"(test) Tj" in drawn
@@ -408,7 +409,7 @@ def test_generated_appearance_of_filled_field_with_format_action(
     output = PdfWrapper(template, generate_appearance_streams=True)
     output = output.fill({"test": "42"}).read()
 
-    drawn = get_normal_appearance(output, "test")
+    drawn = require_normal_appearance(output, "test")
     assert b"(42) Tj" in drawn
     assert b"0 0 1 rg" not in drawn
 
@@ -531,7 +532,7 @@ def test_generated_appearance_of_untouched_field_shared_with_another(
     output = PdfWrapper(template, generate_appearance_streams=True).read()
 
     assert get_normal_appearance(output, "test") == content
-    assert b"(other) Tj" in get_normal_appearance(output, "test_2")
+    assert b"(other) Tj" in require_normal_appearance(output, "test_2")
     with Pdf.open(BytesIO(output)) as pdf:
         shared = get_field(pdf, "test").AP.N.Resources.Font
         copy = get_field(pdf, "test_2").AP.N.Resources.Font
@@ -667,7 +668,7 @@ def test_generated_appearance_unselected_list_box(template_stream, flags, font):
     if font == "/Missing":
         assert "/AP" not in find_widget(output, "test")
     else:
-        appearance = get_normal_appearance(output, "test")
+        appearance = require_normal_appearance(output, "test")
         assert border in appearance
         for option in (b"one", b"two", b"three"):
             assert option in appearance
@@ -733,7 +734,7 @@ def test_generated_appearance_with_escaped_font(template_stream, operand, name, 
     output = PdfWrapper(template, generate_appearance_streams=True).fill(
         {"test": "abc"}
     )
-    appearance = get_normal_appearance(output.read(), "test")
+    appearance = require_normal_appearance(output.read(), "test")
     assert border in appearance
     assert b"(abc) Tj" in appearance
 
@@ -986,4 +987,4 @@ def test_generated_appearance_left_to_viewers_without_color_resource(
 
     assert "/AP" not in find_widget(output, "test")
     assert PdfWrapper(output).data["test"] == "colored"
-    assert b"(other) Tj" in get_normal_appearance(output, "test_2")
+    assert b"(other) Tj" in require_normal_appearance(output, "test_2")

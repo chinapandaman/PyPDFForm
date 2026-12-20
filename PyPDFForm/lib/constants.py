@@ -97,7 +97,7 @@ F = "/F"
 Tx = "/Tx"
 V = "/V"
 AP = "/AP"
-I = "/I"  # noqa: E741
+KEY_I = "/I"
 N = "/N"
 R = "/R"
 Sig = "/Sig"
@@ -328,7 +328,7 @@ NEWEST_FEATURE_VERSION = max(
 )
 
 # reportlab acroform func
-fieldFlags = "fieldFlags"
+FIELD_FLAGS = "fieldFlags"
 required = "required"
 
 DEFAULT_FONT = "Helvetica"

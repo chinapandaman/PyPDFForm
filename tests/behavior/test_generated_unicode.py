@@ -10,7 +10,11 @@ from fontTools.ttLib import TTFont
 
 from PyPDFForm import BlankPage, Fields, PdfArray, PdfWrapper
 from tests.support.builders import save
-from tests.support.checks import find_widget, get_normal_appearance
+from tests.support.checks import (
+    find_widget,
+    get_normal_appearance,
+    require_normal_appearance,
+)
 
 
 @pytest.mark.parametrize("multiline", [True, False])
@@ -265,7 +269,7 @@ def test_redraw_stale_unicode_appearance(thai_font):
         pdf.pages[0].Annots[0].V = "changed"
         stale = save(pdf)
     output = PdfWrapper(stale, generate_appearance_streams=True).read()
-    assert b"(changed) Tj" in get_normal_appearance(output, "name")
+    assert b"(changed) Tj" in require_normal_appearance(output, "name")
     assert (
         "/Uni1" not in find_widget(output, "name")["/AP"]["/N"]["/Resources"]["/Font"]
     )

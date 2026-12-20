@@ -23,7 +23,7 @@ from PyPDFForm import (
     PdfWrapper,
     RawElements,
 )
-from PyPDFForm.lib import hooks
+from PyPDFForm.lib import hooks, pypdf_adapter
 from PyPDFForm.lib.constants import FEATURE_HOOKS, PdfVersion
 from PyPDFForm.lib.middleware.text import Text
 from PyPDFForm.lib.utils import (
@@ -148,15 +148,15 @@ def test_change_version_after_rewrite(template_stream):
 def test_required_version(entries, expected):
     writer = PdfWriter()
     writer.add_blank_page(width=360, height=360)
-    add_object = writer._add_object  # type: ignore # noqa: SLF001
     test_dict = DictionaryObject(
         {NameObject(key): value for key, value in entries.items()}
     )
-    reference = add_object(test_dict)
+    reference = pypdf_adapter.add_object(writer, test_dict)
     # an indirect value, and a cycle back to the dictionary
     test_dict[NameObject("/Self")] = reference
-    writer.root_object[NameObject("/Test")] = add_object(
-        ArrayObject([reference, add_object(DictionaryObject())])
+    writer.root_object[NameObject("/Test")] = pypdf_adapter.add_object(
+        writer,
+        ArrayObject([reference, pypdf_adapter.add_object(writer, DictionaryObject())]),
     )
     with BytesIO() as f:
         writer.write(f)

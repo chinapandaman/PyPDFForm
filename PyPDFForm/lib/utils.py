@@ -136,8 +136,8 @@ def map_page_references(
             numbers of their source pages.
     """
     return {
-        cast(IndirectObject, source.indirect_reference).idnum: cast(
-            IndirectObject, target.indirect_reference
+        cast("IndirectObject", source.indirect_reference).idnum: cast(
+            "IndirectObject", target.indirect_reference
         )
         for source, target in zip(source_pages, writer_pages, strict=False)
     }
@@ -236,7 +236,7 @@ class PageSplitter:
         writer = PdfWriter()
         source = SourceCopies(self.reader)
         page = source.copy_page(index)
-        reference = cast(IndirectObject, page.indirect_reference)
+        reference = cast("IndirectObject", page.indirect_reference)
         plan = ClonePlan(
             source,
             writer,
@@ -319,7 +319,7 @@ def _guard_fonts(
     for name, font in get_form_fonts(source).items():
         if names is None or name in names:
             path = f"{AcroForm}{DR}{Font}{name}"
-            plan.guard(cast(DictionaryObject, font.get_object()), path, page_number)
+            plan.guard(cast("DictionaryObject", font.get_object()), path, page_number)
 
 
 def _guard_extensions(
@@ -822,17 +822,17 @@ def get_kept_versions(
             among the features found, or None when there are none.
     """
     reader = read_pdf(merged)
-    stop = [cast(IndirectObject, reader.trailer.raw_get(Root))]
+    stop = [cast("IndirectObject", reader.trailer.raw_get(Root))]
     for owner, key in ((reader.root_object, AcroForm), (reader.trailer, Info)):
         value = owner.get(key)
         if isinstance(value, IndirectObject):
             stop.append(value)
     for page in reader.pages:
-        stop.append(cast(IndirectObject, page.indirect_reference))
+        stop.append(cast("IndirectObject", page.indirect_reference))
         parent = page.get(Parent)
         while isinstance(parent, IndirectObject) and parent not in stop:
             stop.append(parent)
-            parent = cast(DictionaryObject, parent.get_object()).get(Parent)
+            parent = cast("DictionaryObject", parent.get_object()).get(Parent)
 
     result = []
     offset = 0

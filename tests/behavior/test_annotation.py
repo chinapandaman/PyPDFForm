@@ -125,7 +125,7 @@ def test_invalid_link_page(template_stream):
             ),
         ),
         (
-            Annotations.TextAnnotation(1, "100", 100),  # type: ignore
+            Annotations.TextAnnotation(1, "100", 100),
             TypeError,
             (
                 "TextAnnotation at index 1 argument 'x' must be an integer or float, "
@@ -133,12 +133,12 @@ def test_invalid_link_page(template_stream):
             ),
         ),
         (
-            Annotations.TextAnnotation(1, 100, 100, contents=None),  # type: ignore
+            Annotations.TextAnnotation(1, 100, 100, contents=None),
             TypeError,
             "TextAnnotation at index 1 argument 'contents' cannot be None",
         ),
         (
-            Annotations.TextAnnotation(1, 100, 100, title=5),  # type: ignore
+            Annotations.TextAnnotation(1, 100, 100, title=5),
             TypeError,
             "TextAnnotation at index 1 argument 'title' must be a string, not int",
         ),
@@ -186,7 +186,7 @@ def test_invalid_link_page(template_stream):
             ),
         ),
         (
-            Annotations.LinkAnnotation(1, 100, 100, page=2.0),  # type: ignore
+            Annotations.LinkAnnotation(1, 100, 100, page=2.0),
             TypeError,
             "LinkAnnotation at index 1 argument 'page' must be an integer, not float",
         ),

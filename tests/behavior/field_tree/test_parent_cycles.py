@@ -321,7 +321,7 @@ def test_pages_in_parent_cycle(template_stream, shape, names, use_full_widget_na
             match=f"^Field '{re.escape(name)}': Cannot copy page 1: the /Parent "
             "chain of the field has a cycle",
         ) as error:
-            obj.pages[0]  # noqa: B018 # pylint: disable=W0104
+            _ = obj.pages[0]
 
         # the error is named in place, not raised again while handling another
         assert error.value.__context__ is None
@@ -337,7 +337,7 @@ def test_pages_in_parent_cycle(template_stream, shape, names, use_full_widget_na
         match=f"^Field '{re.escape(name)}': Cannot copy page 1: the /Parent chain "
         "of the field has a cycle",
     ):
-        obj.pages[0]  # noqa: B018 # pylint: disable=W0104
+        _ = obj.pages[0]
 
 
 @pytest.mark.parametrize(
@@ -379,7 +379,7 @@ def test_pages_with_radio_group_in_parent_cycle(
             match=f"^Field '{re.escape(name)}': Cannot copy page 1: the /Parent "
             "chain of the field has a cycle",
         ):
-            obj.pages[0]  # noqa: B018 # pylint: disable=W0104
+            _ = obj.pages[0]
         assert obj.read() == original
         return
 

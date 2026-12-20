@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
-# pylint: disable=R0801
 """
 Contains the RawRectangle class, which represents a rectangle that can be drawn
 directly onto a PDF page at specified coordinates and dimensions.
 """
 
 from ..constants import DEFAULT_FONT_COLOR
-from ..middleware.rules import Arguments, Color, Integer, Number
+from ..middleware.rules import BOX_ARGUMENTS, SHAPE_COLORS, Arguments
 
 
 class RawRectangle(Arguments):
@@ -19,13 +18,8 @@ class RawRectangle(Arguments):
     """
 
     ARGUMENT_RULES = {
-        "page_number": Integer(minimum=1),
-        "x": Number(),
-        "y": Number(),
-        "width": Number(minimum=0),
-        "height": Number(minimum=0),
-        "color": Color(),
-        "fill_color": Color(),
+        **BOX_ARGUMENTS,
+        **SHAPE_COLORS,
     }
     NULLABLE_ARGUMENTS = frozenset({"fill_color"})
 
@@ -54,10 +48,8 @@ class RawRectangle(Arguments):
         super().__init__()
 
         self.page_number = page_number
-        self.x = x
-        self.y = y
-        self.width = width
-        self.height = height
+        self.x, self.y = x, y
+        self.width, self.height = width, height
         self.color = color
         self.fill_color = fill_color
 

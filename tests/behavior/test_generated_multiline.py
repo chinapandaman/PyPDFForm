@@ -27,6 +27,7 @@ from tests.support.checks import (
     check_drawn_appearance_state,
     find_widget,
     get_normal_appearance,
+    require_normal_appearance,
 )
 
 # the width of the "test" field of sample_template.pdf, whose /Arial font has
@@ -259,7 +260,7 @@ def test_generated_multiline_text_left_to_viewers(
 
     assert "/AP" not in find_widget(output, "test")
     assert PdfWrapper(output).data["test"] == value
-    assert b"(other) Tj" in get_normal_appearance(output, "test_2")
+    assert b"(other) Tj" in require_normal_appearance(output, "test_2")
 
 
 def test_generated_multiline_text_with_format_action(template_stream):
@@ -597,7 +598,7 @@ def test_generated_multiline_text_shared_with_another(template_filled_stream):
     output = PdfWrapper(template, generate_appearance_streams=True)
     output = output.fill({"test": "new"}).read()
 
-    assert b"(new) Tj" in get_normal_appearance(output, "test")
+    assert b"(new) Tj" in require_normal_appearance(output, "test")
     assert get_normal_appearance(output, "test_2") == content
 
 

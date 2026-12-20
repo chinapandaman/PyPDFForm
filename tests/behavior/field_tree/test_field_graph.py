@@ -8,7 +8,7 @@ from io import BytesIO
 import pytest
 from pikepdf import Pdf
 from pypdf import PdfReader
-from pypdf.generic import NameObject, StreamObject
+from pypdf.generic import DictionaryObject, NameObject, StreamObject
 
 from PyPDFForm import CacheControl, PdfWrapper
 from PyPDFForm.lib.field_graph import FieldGraph
@@ -204,7 +204,9 @@ def test_malformed_appearance_preserves_inherited_value(
 
     check = next(w for w in graph.widgets if w.widget.short_key == "check")
     assert isinstance(check.appearance, StreamObject)
-    assert "/Yes" in check.appearance["/N"]
+    states = check.appearance["/N"]
+    assert isinstance(states, DictionaryObject)
+    assert "/Yes" in states
     assert check.state == "/Yes"
     entry = graph.inherited(check.widget, "/V")
     assert entry.source is check.field.obj

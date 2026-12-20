@@ -36,4 +36,4 @@ def main() -> None:
             raise SystemExit(1) from None
         raise
 
-    getattr(cli_module, "cli_app")()
+    cli_module.cli_app()

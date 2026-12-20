@@ -9,7 +9,8 @@ Classes:
     - `Annotation`: A dataclass representing the common properties of a PDF annotation.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from pypdf.generic import (
     ArrayObject,
@@ -20,7 +21,7 @@ from pypdf.generic import (
 )
 
 from ..constants import Annot, Contents, Rect, Subtype, Type
-from ..middleware.rules import Arguments, Integer, Number, String
+from ..middleware.rules import BOX_ARGUMENTS, Arguments, String
 
 
 @dataclass
@@ -42,11 +43,7 @@ class Annotation(Arguments):
     """
 
     ARGUMENT_RULES = {
-        "page_number": Integer(minimum=1),
-        "x": Number(),
-        "y": Number(),
-        "width": Number(minimum=0),
-        "height": Number(minimum=0),
+        **BOX_ARGUMENTS,
         "contents": String(),
     }
 
@@ -56,6 +53,9 @@ class Annotation(Arguments):
     width: float = 20
     height: float = 20
     contents: str = ""
+
+    if TYPE_CHECKING:
+        _annotation_type: str = field(init=False)
 
     def get_specific_properties(self) -> dict:
         """
@@ -72,7 +72,7 @@ class Annotation(Arguments):
         return DictionaryObject(
             {
                 NameObject(Type): NameObject(Annot),
-                NameObject(Subtype): NameObject(getattr(self, "_annotation_type")),
+                NameObject(Subtype): NameObject(self._annotation_type),
                 NameObject(Rect): ArrayObject(
                     [
                         FloatObject(self.x),

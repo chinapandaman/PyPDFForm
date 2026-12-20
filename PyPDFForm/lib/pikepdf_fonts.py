@@ -336,7 +336,9 @@ def _get(obj: Dictionary, key: str) -> object:
     Returns:
         object: The entry's value, or None when the key is missing.
     """
-    return obj[key] if key in obj else None  # noqa: SIM401
+    if key not in obj:
+        return None
+    return obj[key]
 
 
 def _is_new(node: object, seen: Set[Tuple[int, int]]) -> bool:
