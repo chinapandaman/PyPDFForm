@@ -35,7 +35,6 @@ from .constants import (
     AP,
     AS,
     COMB,
-    DA,
     DR,
     ENCODING_CODECS,
     MULTILINE,
@@ -59,7 +58,6 @@ from .constants import (
     V,
     XObject,
 )
-from .default_appearance import read_default_font_name
 from .encryption import use_encryption
 from .errors import OutputOSError
 from .field_graph import FieldGraph
@@ -74,6 +72,7 @@ from .patterns import (
     get_field_rect,
     get_selected_option,
     get_shown_appearance,
+    get_text_field_style,
     get_widget_field,
     get_widget_type,
     has_format_action,
@@ -343,6 +342,9 @@ def _can_generator_draw_value(
             doesn't have, or a dropdown whose selected option has another
             displayed text than the drawn text, and True otherwise.
     """
+    encoding = _get_generator_encoding(widget, acroform)
+    if encoding is None:
+        return False
     value = _resolve_entry(widget, V, None)
     if _type is Text and isinstance(value, StreamObject):
         value = decode_text_stream(value)
@@ -354,9 +356,6 @@ def _can_generator_draw_value(
         option = get_selected_option(widget)
         if option is not None and option.display != value:
             return False
-    encoding = _get_generator_encoding(widget, acroform)
-    if encoding is None:
-        return False
     try:
         value.encode(encoding)
     except UnicodeEncodeError:
@@ -386,11 +385,15 @@ def _get_generator_encoding(
             `/WinAnsiEncoding`, `mac_roman` for `/MacRomanEncoding`, and
             `ascii` otherwise.
     """
-    font_name = read_default_font_name(_resolve_entry(widget, DA, acroform))
-    if font_name is None:
+    operand = get_text_field_style(widget, acroform).font
+    if operand is None:
         # Keep the ASCII fallback when /DA is absent or unreadable, has no
         # usable Tf, or can't be resolved because of a parent cycle.
         return "ascii"
+    # qpdf converts the /DA string to UTF-8 before decoding PDF name escapes.
+    font_name = NameObject.unnumber(operand.encode("utf-8")).decode(
+        "utf-8", "surrogateescape"
+    )
     stream = get_shown_appearance(widget)
     for owner, key in ((stream, Resources), (acroform, DR)):
         resources = get_dictionary(owner, key) if owner is not None else None

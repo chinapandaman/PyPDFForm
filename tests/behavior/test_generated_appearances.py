@@ -614,6 +614,45 @@ def test_generated_appearance_keeps_appearance_state(
         assert states.On.read_raw_bytes() == kept.read_raw_bytes()
 
 
+@pytest.mark.parametrize("flags", [1 << 21, 1 << 17], ids=["multi-select", "dropdown"])
+def test_generated_appearance_missing_font_with_array_value(template_stream, flags):
+    with Pdf.open(BytesIO(template_stream)) as pdf:
+        field = get_field(pdf, "test")
+        field.FT = Name.Ch
+        field.Ff = flags
+        field.Opt = Array(["one", "two"])
+        field.V = Array(["two"])
+        field.DA = "/Nope 12 Tf 0 g"
+        del pdf.Root.AcroForm.DR
+        template = save(pdf)
+
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+    with Pdf.open(BytesIO(output)) as pdf:
+        field = get_field(pdf, "test")
+        assert list(field.V) == ["two"]
+        assert "/AP" not in field
+
+
+@pytest.mark.parametrize(
+    ("operand", "kept"),
+    [(b"/F\xe9", True), (b"/F\xc3\xa9", False), (b"/F#c3#a9", True)],
+)
+def test_generated_appearance_raw_font_name(template_stream, operand, kept):
+    with Pdf.open(BytesIO(template_stream)) as pdf:
+        field = get_field(pdf, "test")
+        field.DA = String(operand + b" 12 Tf 0 g")
+        pdf.Root.AcroForm.DR.Font["/Fé"] = font_resources()(pdf).Font.F1
+        template = save(pdf)
+
+    form = PdfWrapper(template, generate_appearance_streams=True).fill({"test": "abc"})
+    with Pdf.open(BytesIO(form.read())) as pdf:
+        field = get_field(pdf, "test")
+        assert ("/AP" in field) is kept
+        if kept:
+            assert "/Fé" in field.AP.N.Resources.Font
+            assert b"(abc) Tj" in field.AP.N.read_bytes()
+
+
 @pytest.mark.parametrize(
     ("operand", "name"),
     [("/Arial#2CBold", "/Arial,Bold"), ("/F#31", "/F1"), ("/My#5bF", "/My[F")],
