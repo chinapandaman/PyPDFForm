@@ -28,6 +28,7 @@ from PyPDFForm import (
     PdfArray,
     PdfWrapper,
     RawElements,
+    UnsupportedFeatureError,
 )
 from PyPDFForm.lib import reportlab_fonts
 from PyPDFForm.lib.constants import TU, Parent, V
@@ -3064,3 +3065,40 @@ def test_ppf_2278_registering_earlier_font_again_selects_it(
         each.widgets["test"].font = "body"
         reader = PdfReader(BytesIO(each.read()))
         assert font_of_widget(reader, "test")["/BaseFont"] == "/LiberationSerif-Regular"
+
+
+@pytest.mark.parametrize(
+    "rect",
+    [
+        None,
+        pikepdf.Name.Invalid,
+        [],
+        [0, 0, 100],
+        [0, 0, True, 20],
+        ["0", 0, 100, 20],
+        [0, pikepdf.Name.Invalid, 100, 20],
+        [0, 0, 100, None],
+    ],
+)
+def test_ppf_2304_invalid_field_rect(template_stream, rect):
+    with pikepdf.open(BytesIO(template_stream)) as pdf:
+        field = get_field(pdf, "test")
+        if rect is None:
+            del field.Rect
+        else:
+            field.Rect = rect
+        stream = save(pdf)
+
+    with pytest.raises(UnsupportedFeatureError, match="Field 'test': .*/Rect"):
+        PdfWrapper(stream)
+
+
+def test_ppf_2304_indirect_rect_with_extra_entry(template_stream):
+    with pikepdf.open(BytesIO(template_stream)) as pdf:
+        get_field(pdf, "test").Rect = pdf.make_indirect(
+            pikepdf.Array([10.5, 20, -5, 0, None])
+        )
+        stream = save(pdf)
+
+    widget = PdfWrapper(stream).widgets["test"]
+    assert (widget.x, widget.y, widget.width, widget.height) == (10.5, 20, 15.5, 20)
