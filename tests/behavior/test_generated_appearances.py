@@ -614,6 +614,32 @@ def test_generated_appearance_keeps_appearance_state(
         assert states.On.read_raw_bytes() == kept.read_raw_bytes()
 
 
+@pytest.mark.parametrize(
+    ("operand", "name"),
+    [("/Arial#2CBold", "/Arial,Bold"), ("/F#31", "/F1"), ("/My#5bF", "/My[F")],
+)
+@pytest.mark.parametrize("owner", ["appearance", "form"])
+def test_generated_appearance_with_escaped_font(template_stream, operand, name, owner):
+    border = b"0 0 100 20 re S"
+    template = with_drawing(template_stream, "test", border + b" /Tx BMC EMC", "")
+    with Pdf.open(BytesIO(template)) as pdf:
+        field = get_field(pdf, "test")
+        field.DA = f"{operand} 12 Tf 0 g"
+        font = font_resources()(pdf).Font.F1
+        if owner == "appearance":
+            field.AP.N.Resources = Dictionary(Font=Dictionary({name: font}))
+        else:
+            pdf.Root.AcroForm.DR.Font[name] = font
+        template = save(pdf)
+
+    output = PdfWrapper(template, generate_appearance_streams=True).fill(
+        {"test": "abc"}
+    )
+    appearance = get_normal_appearance(output.read(), "test")
+    assert border in appearance
+    assert b"(abc) Tj" in appearance
+
+
 def test_generated_appearance_of_appearance_state_with_own_font(
     template_filled_stream,
 ):

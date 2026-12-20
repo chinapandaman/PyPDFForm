@@ -107,9 +107,12 @@ def test_generated_dropdown_appearance(template_stream, options, index, value, s
         assert shown in get_normal_appearance(output, "new")
 
 
-@pytest.mark.parametrize("value", ["plain text", "café"])
-def test_generated_appearance_fallback_without_font(template_stream, value):
-    template = set_default_appearance(template_stream, "test", "/Missing 0 Tf 0 g")
+@pytest.mark.parametrize(
+    ("font", "value"),
+    [("/Missing", "plain text"), ("/Missing", "café"), ("F1", "plain text")],
+)
+def test_generated_appearance_fallback_without_font(template_stream, font, value):
+    template = set_default_appearance(template_stream, "test", f"{font} 12 Tf 0 g")
     output = PdfWrapper(template, generate_appearance_streams=True).fill(
         {"test": value}
     )

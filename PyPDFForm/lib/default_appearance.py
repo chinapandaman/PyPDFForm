@@ -838,6 +838,12 @@ class TextStyle(NamedTuple):
     font_color: Optional[tuple]
 
 
+def read_default_font_name(default_appearance: object) -> Optional[str]:
+    """Decode the last Tf font name for lookup in a resource dictionary."""
+    font = read_default_appearance(default_appearance).font
+    return _get_name(default_appearance, font) if font is not None else None
+
+
 def read_default_appearance(default_appearance: object) -> TextStyle:
     """
     Reads the font, font size, and font color of a default appearance.

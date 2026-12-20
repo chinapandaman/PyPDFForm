@@ -35,6 +35,7 @@ from .constants import (
     AP,
     AS,
     COMB,
+    DA,
     DR,
     ENCODING_CODECS,
     MULTILINE,
@@ -58,6 +59,7 @@ from .constants import (
     V,
     XObject,
 )
+from .default_appearance import read_default_font_name
 from .encryption import use_encryption
 from .errors import OutputOSError
 from .field_graph import FieldGraph
@@ -72,7 +74,6 @@ from .patterns import (
     get_field_rect,
     get_selected_option,
     get_shown_appearance,
-    get_text_field_style,
     get_widget_field,
     get_widget_type,
     has_format_action,
@@ -385,20 +386,18 @@ def _get_generator_encoding(
             `/WinAnsiEncoding`, `mac_roman` for `/MacRomanEncoding`, and
             `ascii` otherwise.
     """
-    font_name = get_text_field_style(widget, acroform).font
+    font_name = read_default_font_name(_resolve_entry(widget, DA, acroform))
     if font_name is None:
-        # A parent cycle can hide the default appearance qpdf used.
+        # Keep the ASCII fallback when /DA is absent or unreadable, has no
+        # usable Tf, or can't be resolved because of a parent cycle.
         return "ascii"
     stream = get_shown_appearance(widget)
     for owner, key in ((stream, Resources), (acroform, DR)):
         resources = get_dictionary(owner, key) if owner is not None else None
         fonts = get_dictionary(resources, Font) if resources is not None else None
-        for name, font in (fonts or {}).items():
-            # pypdf decodes escapes in names, which the /DA keeps
-            if NameObject(name).renumber().decode() == font_name:
-                font = font.get_object()
-                if isinstance(font, DictionaryObject):
-                    return ENCODING_CODECS.get(str(get_entry(font, Encoding)), "ascii")
+        font = get_dictionary(fonts, font_name) if fonts is not None else None
+        if font is not None:
+            return ENCODING_CODECS.get(str(get_entry(font, Encoding)), "ascii")
 
     return None
 
