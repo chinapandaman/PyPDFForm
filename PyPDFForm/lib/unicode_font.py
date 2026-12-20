@@ -150,7 +150,7 @@ def _read_glyphs(
         alternate = cmap[ord(key[-1])] + suffix
         if alternate in advances and (
             advances[alternate][0] > 0
-            if suffix == ".less"
+            if suffix in (".less", ".short")
             else advances[alternate][0] == 0
         ):
             characters.append(key)

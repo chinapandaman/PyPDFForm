@@ -130,7 +130,7 @@ To display text such as Thai, [register a TrueType font](font.md) that covers ev
 
 PyPDFForm leaves right-to-left text, scripts such as Devanagari and decomposed Hangul syllables to the viewer. Precomposed Hangul syllables can be drawn directly.
 
-With Noto Sans Thai, PyPDFForm raises marks above upper vowels in words such as `สิทธิ์` and raises tone marks before `ำ` in words such as `น้ำ`. It also uses narrower marks above `ป`, `ฝ` and `ฟ` and removes the foot of `ญ` and `ฐ` before lower vowels. When wrapping Thai text, it keeps `ำ` with its consonant. PyPDFForm does not perform full text shaping. Marks may still overlap in other combinations or fonts.
+With Noto Sans Thai, PyPDFForm raises marks above upper vowels in words such as `สิทธิ์` and raises tone marks before `ำ` in words such as `น้ำ`. It also shortens `ฬ` under upper marks as in `นาฬิกา`, uses narrower marks above `ป`, `ฝ` and `ฟ`, and removes the foot of `ญ` and `ฐ` before lower vowels. When wrapping Thai text, it keeps `ำ` with its consonant. PyPDFForm does not perform full text shaping. Marks may still overlap in other combinations or fonts.
 
 === "Library"
     Appearance stream handling options are set with keyword arguments when instantiating `PdfWrapper`.

@@ -42,6 +42,7 @@ _SIZE_STEP = Decimal("0.5")
 _LINE_BREAKS = re.compile(r"\r\n|\r|\n")
 _THAI_UPPER = "\u0e31\u0e34\u0e35\u0e36\u0e37\u0e47\u0e4d"
 _THAI_LOWER = "\u0e38\u0e39"
+_THAI_ABOVE = _THAI_UPPER + "\u0e48\u0e49\u0e4a\u0e4b\u0e4c\u0e4e"
 # Sara am has an advance but its circle sits on the preceding consonant.
 _WRAP_UNIT = re.compile(r".[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]*\u0e33?")
 _SIMPLE_FONTS = {"/Type1", "/MMType1", TrueType}
@@ -461,11 +462,11 @@ def glyph_keys(text: str) -> Iterator[str]:
         previous = text[i - 1] if i else "\0"
         following = text[i + 1] if i + 1 < len(text) else "\0"
         mark = "\u0e48" <= char <= "\u0e4c"
+        tone_before_sara_am = "\u0e48" <= char <= "\u0e4b" and following == "\u0e33"
         if (
-            char in "ญฐ"
-            and following in _THAI_LOWER
-            or "\u0e48" <= char <= "\u0e4b"
-            and following == "\u0e33"
+            (char in "ญฐ" and following in _THAI_LOWER)
+            or (char == "ฬ" and following in _THAI_ABOVE)
+            or tone_before_sara_am
         ):
             yield following + char
         elif mark and previous in _THAI_UPPER:
@@ -479,7 +480,9 @@ def glyph_keys(text: str) -> Iterator[str]:
 
 def glyph_suffix(key: str) -> str:
     """Select the Noto Sans Thai variant for a contextual pair."""
-    if key[0] in _THAI_LOWER:
+    if key[1] == "ฬ":
+        return ".short"
+    if key[1] in "ญฐ":
         return ".less"
     return ".narrow" if key[0] in "ปฝฟ" else ".small"
 

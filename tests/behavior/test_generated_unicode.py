@@ -119,6 +119,11 @@ def thai_font(font_samples):
         ("กตัญญู", {4: ".less"}),
         ("วิญญู", {3: ".less"}),
         ("ฐุ", {0: ".less"}),
+        ("10.00 นาฬิกา", {8: ".short"}),
+        ("ฬี", {0: ".short"}),
+        ("ฬั", {0: ".short"}),
+        ("ฬ้", {0: ".short"}),
+        ("ฬา", {}),
     ],
 )
 def test_thai_mark_forms(thai_font, text, variants):
