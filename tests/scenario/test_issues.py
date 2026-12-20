@@ -3146,3 +3146,36 @@ def test_ppf_2304_indirect_rect_with_extra_entry(template_stream):
 
     widget = PdfWrapper(stream).widgets["test"]
     assert (widget.x, widget.y, widget.width, widget.height) == (10.5, 20, 15.5, 20)
+
+
+@pytest.mark.parametrize("resize_first", [False, True])
+def test_ppf_2306_resize_without_form_fonts(resize_first, assert_valid_appearances):
+    form = PdfWrapper(BlankPage(), generate_appearance_streams=True)
+    form.bulk_create_fields(
+        [
+            Fields.TextField("text", 1, 50, 700, width=200, height=30),
+            Fields.DropdownField("choice", 1, 50, 600, options=["one", "two"]),
+            Fields.TextField("other", 1, 50, 500),
+        ]
+    )
+    data = {"text": "abc", "choice": 1, "other": "kept"}
+    if not resize_first:
+        form.fill(data)
+    form.widgets["text"].width = 150
+    form.widgets["choice"].height = 40
+    if resize_first:
+        form.fill(data)
+
+    output = form.read()
+    for stream in (output, PdfWrapper(output, generate_appearance_streams=True).read()):
+        assert_valid_appearances(stream)
+        with pikepdf.open(BytesIO(stream)) as pdf:
+            text = get_field(pdf, "text")
+            choice = get_field(pdf, "choice")
+            other = get_field(pdf, "other")
+            assert text.V == "abc"
+            assert "/AP" not in text
+            assert choice.V == "two"
+            assert "/AP" not in choice
+            assert b"(kept) Tj" in other.AP.N.read_bytes()
+            assert "/Helv" in other.AP.N.Resources.Font

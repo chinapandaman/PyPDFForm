@@ -8,7 +8,7 @@ import pytest
 from pypdf import PdfReader
 from pypdf.generic import ArrayObject, StreamObject
 
-from PyPDFForm import BlankPage, Fields, PdfWrapper
+from PyPDFForm import Fields, PdfWrapper
 from tests.support.builders import (
     build_button_group,
     change_widgets,
@@ -107,24 +107,14 @@ def test_generated_dropdown_appearance(template_stream, options, index, value, s
         assert shown in get_normal_appearance(output, "new")
 
 
-@pytest.mark.parametrize(
-    ("default_appearance", "value", "generated"),
-    [
-        ("/Missing 0 Tf 0 g", "plain text", True),
-        ("/Missing 0 Tf 0 g", "café", False),
-    ],
-    ids=["ascii", "not-ascii"],
-)
-def test_generated_appearance_fallback_without_font(
-    template_stream, default_appearance, value, generated
-):
-    # a font that isn't in the resources is drawn in ASCII
-    template = set_default_appearance(template_stream, "test", default_appearance)
+@pytest.mark.parametrize("value", ["plain text", "café"])
+def test_generated_appearance_fallback_without_font(template_stream, value):
+    template = set_default_appearance(template_stream, "test", "/Missing 0 Tf 0 g")
+    output = PdfWrapper(template, generate_appearance_streams=True).fill(
+        {"test": value}
+    )
 
-    output = PdfWrapper(template, generate_appearance_streams=True)
-    output = output.fill({"test": value}).read()
-
-    assert ("/AP" in find_widget(output, "test")) is generated
+    assert "/AP" not in find_widget(output.read(), "test")
 
 
 def test_generated_appearance_fallback_with_form_alignment(template_stream):
@@ -154,8 +144,9 @@ def test_generated_appearance_fallback_with_parent_cycle(
 
 
 @pytest.mark.parametrize("width", [None, 200], ids=["created", "resized"])
-def test_generated_appearance_of_created_field(width):
-    form = PdfWrapper(BlankPage(), generate_appearance_streams=True)
+def test_generated_appearance_of_created_field(template_stream, width):
+    # The form supplies /Helv even after resizing removes the old appearance.
+    form = PdfWrapper(template_stream, generate_appearance_streams=True)
     form.bulk_create_fields(
         [Fields.TextField(name="new", page_number=1, x=100, y=600, width=120)]
     )

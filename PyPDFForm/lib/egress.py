@@ -262,11 +262,11 @@ def _remove_unsupported_appearances(pdf: bytes, drawn: frozenset[Position]) -> b
     `/MacRomanEncoding`, or else as ASCII, writing `?` for a character the
     encoding doesn't have. So a text field or dropdown loses its appearance
     when it is centered or right aligned, including by the AcroForm's
-    default, when it is a multiline or comb text field, when its value has
-    such a character, or when it is a dropdown whose selected option, as
-    `get_selected_option` reads it, has another displayed text than the
-    text qpdf drew. qpdf draws a dropdown's displayed text, as
-    `_get_shown_text` reads it, or its value when that text isn't known.
+    default, when it is a multiline or comb text field, when the font is
+    missing, when its value has such a character, or when it is a dropdown
+    whose selected option, as `get_selected_option` reads it, has another
+    displayed text than the text qpdf drew. qpdf draws the displayed text
+    from `_get_shown_text`, or the value when that text is unknown.
     PDF viewers then draw it from its value, as after a fill without
     generated appearances. Only the widgets qpdf drew are checked, so other
     appearances are kept.
@@ -338,7 +338,7 @@ def _can_generator_draw_value(
         acroform (Optional[DictionaryObject]): The AcroForm dictionary, or None.
 
     Returns:
-        bool: False for a drawn text with a character the font's encoding
+        bool: False for a missing font, a character the font's encoding
             doesn't have, or a dropdown whose selected option has another
             displayed text than the drawn text, and True otherwise.
     """
@@ -353,8 +353,11 @@ def _can_generator_draw_value(
         option = get_selected_option(widget)
         if option is not None and option.display != value:
             return False
+    encoding = _get_generator_encoding(widget, acroform)
+    if encoding is None:
+        return False
     try:
-        value.encode(_get_generator_encoding(widget, acroform))
+        value.encode(encoding)
     except UnicodeEncodeError:
         return False
 
@@ -363,7 +366,7 @@ def _can_generator_draw_value(
 
 def _get_generator_encoding(
     widget: DictionaryObject, acroform: Optional[DictionaryObject]
-) -> str:
+) -> Optional[str]:
     """
     Gets the Python codec of the encoding qpdf drew a widget's value in.
 
@@ -378,10 +381,14 @@ def _get_generator_encoding(
         acroform (Optional[DictionaryObject]): The AcroForm dictionary, or None.
 
     Returns:
-        str: `cp1252` for `/WinAnsiEncoding`, `mac_roman` for
-            `/MacRomanEncoding`, and `ascii` otherwise.
+        Optional[str]: None if the named font is missing, `cp1252` for
+            `/WinAnsiEncoding`, `mac_roman` for `/MacRomanEncoding`, and
+            `ascii` otherwise.
     """
     font_name = get_text_field_style(widget, acroform).font
+    if font_name is None:
+        # A parent cycle can hide the default appearance qpdf used.
+        return "ascii"
     stream = get_shown_appearance(widget)
     for owner, key in ((stream, Resources), (acroform, DR)):
         resources = get_dictionary(owner, key) if owner is not None else None
@@ -390,14 +397,10 @@ def _get_generator_encoding(
             # pypdf decodes escapes in names, which the /DA keeps
             if NameObject(name).renumber().decode() == font_name:
                 font = font.get_object()
-                encoding = (
-                    get_entry(font, Encoding)
-                    if isinstance(font, DictionaryObject)
-                    else None
-                )
-                return ENCODING_CODECS.get(str(encoding), "ascii")
+                if isinstance(font, DictionaryObject):
+                    return ENCODING_CODECS.get(str(get_entry(font, Encoding)), "ascii")
 
-    return "ascii"
+    return None
 
 
 def _resolve_entry(
