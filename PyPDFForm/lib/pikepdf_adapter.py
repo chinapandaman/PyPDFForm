@@ -391,7 +391,11 @@ def _read_box(value: object) -> Optional[tuple[Decimal, Decimal, Decimal, Decima
     """
     if not isinstance(value, Array) or len(value) != 4:
         return None
-    numbers = [Decimal(str(each)) for each in value if isinstance(each, (int, Decimal))]
+    numbers = [
+        Decimal(str(each))
+        for each in value
+        if not isinstance(each, bool) and isinstance(each, (int, Decimal))
+    ]
     if len(numbers) != 4:
         return None
     x1, y1, x2, y2 = numbers
