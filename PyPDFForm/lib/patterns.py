@@ -48,6 +48,7 @@ from .constants import (
     HIDDEN,
     IMAGE_IMPORT_JAVASCRIPT,
     JS,
+    PASSWORD,
     PUSHBUTTON,
     RADIO,
     TU,
@@ -562,11 +563,15 @@ def clear_variable_text(annot: DictionaryObject) -> None:
     can't empty it, such as a drawing without a section that can draw a
     value, when its stream can't be decoded, and when the field has a format
     or keystroke action, as `has_format_action` describes, since the value
-    it shows isn't known.
+    it shows isn't known. Password fields lose their appearance so the
+    viewer can draw the mask.
 
     Args:
         annot (DictionaryObject): The widget annotation.
     """
+    if get_widget_type(annot) is Text and check_field_flag(annot, PASSWORD):
+        remove_appearance(annot)
+        return
     states, reference = _find_shown_appearance(annot)
     normal = reference.get_object() if isinstance(reference, IndirectObject) else None
     data = None

@@ -158,6 +158,7 @@ With Noto Sans Thai, PyPDFForm adjusts common vowel and tone marks and keeps `à¸
 
             * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
             * **Comb text fields.**
+            * **Password fields.** PyPDFForm keeps an unchanged fieldâ€™s existing appearance, including any mask. The PDF still stores the unmasked value.
             * **Center or right alignment**, except in multiline text fields or when drawing supported text outside WinAnsi with an embedded TrueType font.
 
             PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
@@ -178,6 +179,7 @@ With Noto Sans Thai, PyPDFForm adjusts common vowel and tone marks and keeps `à¸
 
             * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
             * **Comb text fields.**
+            * **Password fields.** PyPDFForm keeps an unchanged fieldâ€™s existing appearance, including any mask. The PDF still stores the unmasked value.
             * **Center or right alignment**, except in multiline text fields or when drawing supported text outside WinAnsi with an embedded TrueType font.
 
             PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
