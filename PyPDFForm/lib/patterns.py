@@ -1001,15 +1001,25 @@ def get_field_rect(annot: DictionaryObject) -> Tuple[float, float, float, float]
 
     Returns:
         tuple: A tuple (x, y, width, height) representing the field's bounding box.
-    """
-    rect = cast(ArrayObject, annot[Rect])
 
-    return (
-        float(rect[0].get_object()),
-        float(rect[1].get_object()),
-        float(abs(rect[2].get_object() - rect[0].get_object())),
-        float(abs(rect[3].get_object() - rect[1].get_object())),
-    )
+    Raises:
+        UnsupportedFeatureValueError: If /Rect lacks four numeric coordinates.
+    """
+    rect = get_array(annot, Rect)
+    if len(rect) < 4:
+        msg = "Cannot read the field rectangle: /Rect must be an array of at least four numbers."
+        raise UnsupportedFeatureValueError(msg)
+
+    def coordinate(index: int) -> int | float:
+        value = rect[index].get_object()
+        if not isinstance(value, (int, float)):
+            msg = f"Cannot read the field rectangle: /Rect[{index}] is not a number."
+            raise UnsupportedFeatureValueError(msg)
+        return value
+
+    x, y = coordinate(0), coordinate(1)
+    right, top = coordinate(2), coordinate(3)
+    return float(x), float(y), float(abs(right - x)), float(abs(top - y))
 
 
 def get_field_hidden(annot: DictionaryObject) -> bool:

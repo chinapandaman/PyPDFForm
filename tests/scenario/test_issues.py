@@ -28,6 +28,7 @@ from PyPDFForm import (
     PdfArray,
     PdfWrapper,
     RawElements,
+    UnsupportedFeatureError,
 )
 from PyPDFForm.lib import reportlab_fonts
 from PyPDFForm.lib.constants import TU, Parent, V
@@ -3105,3 +3106,43 @@ def test_ppf_2302_password_appearances(multiline, changed, assert_valid_appearan
             else:
                 assert pin.V == "secret"
                 assert pin.AP.N.read_bytes() == masked
+
+
+@pytest.mark.parametrize(
+    ("rect", "message"),
+    [
+        (None, "/Rect must be an array of at least four numbers"),
+        (pikepdf.Name.Invalid, "/Rect must be an array of at least four numbers"),
+        ([], "/Rect must be an array of at least four numbers"),
+        ([0, 0, 100], "/Rect must be an array of at least four numbers"),
+        ([0, 0, True, 20], "/Rect[2] is not a number"),
+        (["0", 0, 100, 20], "/Rect[0] is not a number"),
+        ([0, pikepdf.Name.Invalid, 100, 20], "/Rect[1] is not a number"),
+        ([0, 0, 100, None], "/Rect[3] is not a number"),
+    ],
+)
+def test_ppf_2304_invalid_field_rect(template_stream, rect, message):
+    with pikepdf.open(BytesIO(template_stream)) as pdf:
+        field = get_field(pdf, "test")
+        if rect is None:
+            del field.Rect
+        else:
+            field.Rect = rect
+        stream = save(pdf)
+
+    with pytest.raises(UnsupportedFeatureError) as error:
+        PdfWrapper(stream)
+    assert (
+        str(error.value) == f"Field 'test': Cannot read the field rectangle: {message}."
+    )
+
+
+def test_ppf_2304_indirect_rect_with_extra_entry(template_stream):
+    with pikepdf.open(BytesIO(template_stream)) as pdf:
+        get_field(pdf, "test").Rect = pdf.make_indirect(
+            pikepdf.Array([10.5, 20, -5, 0, None])
+        )
+        stream = save(pdf)
+
+    widget = PdfWrapper(stream).widgets["test"]
+    assert (widget.x, widget.y, widget.width, widget.height) == (10.5, 20, 15.5, 20)
