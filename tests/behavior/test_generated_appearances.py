@@ -6,6 +6,7 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, Stream, String, parse_content_stream
 
 from PyPDFForm import Fields, PdfWrapper
+from PyPDFForm.lib.constants import COMBO
 from tests.support.builders import (
     color_resources,
     edit_pdf,
@@ -108,7 +109,7 @@ def test_generated_appearance_keeps_empty_border_without_font(
         del field.MK
         if combo:
             field.FT = Name.Ch
-            field.Ff = 1 << 17
+            field.Ff = COMBO
             field.Opt = Array(["one", "two"])
         if not has_value:
             del field.V
@@ -672,7 +673,7 @@ def test_generated_appearance_unselected_list_box(template_stream, flags, font):
             assert option in appearance
 
 
-@pytest.mark.parametrize("flags", [1 << 21, 1 << 17], ids=["multi-select", "dropdown"])
+@pytest.mark.parametrize("flags", [1 << 21, COMBO], ids=["multi-select", "dropdown"])
 def test_generated_appearance_missing_font_with_array_value(template_stream, flags):
     with Pdf.open(BytesIO(template_stream)) as pdf:
         field = get_field(pdf, "test")
