@@ -5,7 +5,7 @@ from io import BytesIO
 import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, Stream, String, parse_content_stream
 
-from PyPDFForm import Fields, PdfWrapper
+from PyPDFForm import BlankPage, Fields, PdfWrapper
 from tests.support.builders import (
     color_resources,
     edit_pdf,
@@ -863,3 +863,19 @@ def test_generated_appearance_left_to_viewers_without_color_resource(
     assert "/AP" not in find_widget(output, "test")
     assert PdfWrapper(output).data["test"] == "colored"
     assert b"(other) Tj" in get_normal_appearance(output, "test_2")
+
+
+def test_generated_appearance_defines_helvetica_when_missing_from_resources():
+    form = PdfWrapper(BlankPage(), generate_appearance_streams=True)
+    form.bulk_create_fields(
+        [Fields.TextField("test", 1, 50, 700, width=200, height=30)]
+    )
+    form.fill({"test": "abc"})
+    form.widgets["test"].width = 150
+    output = form.read()
+
+    with Pdf.open(BytesIO(output)) as pdf:
+        drawing = get_field(pdf, "test").AP.N
+        assert "/Helv" in drawing.Resources.Font
+        assert b"(abc) Tj" in drawing.read_bytes()
+    assert PdfWrapper(output).data["test"] == "abc"

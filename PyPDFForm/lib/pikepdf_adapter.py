@@ -526,6 +526,24 @@ def _draw_spliced(
             content = b"q\n" + b"\n".join(resets) + b"\n" + content + b"Q\n"
         # `empty_variable_text` replaced the value, so the content can be too
         drawing.write(cast(bytes, replace_variable_text(data, content)))
+    style = read_drawing_style(field.default_appearance)
+    if (
+        style is not None
+        and style.font == "/Helv"
+        and _find_font(drawing, acroform, Name("/Helv")) is None
+    ):
+        used.append(
+            (
+                Font,
+                Name("/Helv"),
+                Dictionary(
+                    Type=Name.Font,
+                    Subtype=Name.Type1,
+                    BaseFont=Name.Helvetica,
+                    Encoding=Name.WinAnsiEncoding,
+                ),
+            )
+        )
     _add_resources(drawing, used)
     return True
 
