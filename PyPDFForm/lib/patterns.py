@@ -996,14 +996,33 @@ def get_field_rect(annot: DictionaryObject) -> Tuple[float, float, float, float]
 
     Returns:
         tuple: A tuple (x, y, width, height) representing the field's bounding box.
+
+    Raises:
+        UnsupportedFeatureValueError: If `/Rect` is missing or not an array of
+            at least four numbers. It is also a `ValueError`.
     """
-    rect = cast(ArrayObject, annot[Rect])
+    rect = get_entry(annot, Rect)
+    if rect is None:
+        msg = "Cannot read the field rectangle: /Rect is missing."
+        raise UnsupportedFeatureValueError(msg)
+    if not isinstance(rect, ArrayObject) or len(rect) < 4:
+        msg = f"Cannot read the field rectangle: /Rect {rect!r} is not an array of four numbers."
+        raise UnsupportedFeatureValueError(msg)
+
+    coords: List[float] = []
+    for entry in rect[:4]:
+        value = entry.get_object()
+        # a PDF boolean is a BooleanObject, which isn't an int
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            msg = f"Cannot read the field rectangle: /Rect {rect!r} is not an array of four numbers."
+            raise UnsupportedFeatureValueError(msg)
+        coords.append(float(value))
 
     return (
-        float(rect[0].get_object()),
-        float(rect[1].get_object()),
-        float(abs(rect[2].get_object() - rect[0].get_object())),
-        float(abs(rect[3].get_object() - rect[1].get_object())),
+        coords[0],
+        coords[1],
+        abs(coords[2] - coords[0]),
+        abs(coords[3] - coords[1]),
     )
 
 

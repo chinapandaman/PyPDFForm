@@ -8,7 +8,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from pikepdf import AcroFormField, Pdf, PdfError, String
+from pikepdf import AcroFormField, Array, Name, Pdf, PdfError, String
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import FileNotDecryptedError, PdfReadError, PdfStreamError, PyPdfError
 from typer.testing import CliRunner
@@ -446,6 +446,37 @@ def test_unsupported_feature_error_on_open_names_field(
     assert str(error.value) == (
         f"Field '{key}': Cannot read the field flags: /Ff '' is not a number."
     )
+
+
+@pytest.mark.parametrize(
+    ("rect", "expected"),
+    [
+        (Array([0, 0, True, 20]), "is not an array of four numbers"),
+        (Array([0, 0, String("100"), 20]), "is not an array of four numbers"),
+        (Array([0, 0, 100]), "is not an array of four numbers"),
+        (Array([]), "is not an array of four numbers"),
+        (Name("/Invalid"), "is not an array of four numbers"),
+        (None, "/Rect is missing"),
+    ],
+    ids=["boolean", "string", "short", "empty", "name", "missing"],
+)
+def test_unsupported_feature_error_on_open_malformed_rect(
+    template_stream, rect, expected
+):
+    def corrupt_rect(pdf):
+        for annot in pdf.pages[0].Annots:
+            if annot.get("/T") == "test":
+                if rect is None:
+                    del annot["/Rect"]
+                else:
+                    annot["/Rect"] = rect
+
+    with pytest.raises(UnsupportedFeatureError) as error:
+        PdfWrapper(edit_pdf(template_stream, corrupt_rect))
+
+    assert_error_category(error.value, UnsupportedFeatureError, ValueError)
+    assert str(error.value).startswith("Field 'test': Cannot read the field rectangle:")
+    assert expected in str(error.value)
 
 
 def test_unsupported_feature_error_on_remove_names_field(template_stream):
