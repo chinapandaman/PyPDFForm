@@ -95,8 +95,9 @@ def test_generated_appearance_shared_with_another_field(template_filled_stream):
 
 
 @pytest.mark.parametrize("has_value", [False, True], ids=["absent", "empty-string"])
+@pytest.mark.parametrize("combo", [False, True], ids=["text", "dropdown"])
 def test_generated_appearance_keeps_empty_border_without_font(
-    template_stream, has_value
+    template_stream, has_value, combo
 ):
     border = b"0 0 100 20 re S"
     content = border + b" /Tx BMC BT /Helv 12 Tf (old) Tj ET EMC"
@@ -105,6 +106,10 @@ def test_generated_appearance_keeps_empty_border_without_font(
         field = get_field(pdf, "test")
         field.DA = "/Nope 12 Tf 0 g"
         del field.MK
+        if combo:
+            field.FT = Name.Ch
+            field.Ff = 1 << 17
+            field.Opt = Array(["one", "two"])
         if not has_value:
             del field.V
         template = save(pdf)
@@ -634,6 +639,37 @@ def test_generated_appearance_keeps_appearance_state(
         assert isinstance(states, Dictionary)
         assert sorted(str(key) for key in states) == ["/Off", "/On"]
         assert states.On.read_raw_bytes() == kept.read_raw_bytes()
+
+
+@pytest.mark.parametrize("flags", [0, 1 << 21], ids=["single", "multi"])
+@pytest.mark.parametrize("font", ["/Helv", "/Missing"])
+def test_generated_appearance_unselected_list_box(template_stream, flags, font):
+    border = b"0 0 150 60 re S"
+    content = (
+        border + b" /Tx BMC BT /Helv 12 Tf 2 45 Td (one) Tj"
+        b" 0 -15 Td (two) Tj 0 -15 Td (three) Tj ET EMC"
+    )
+    template = with_drawing(template_stream, "test", content, "")
+    with Pdf.open(BytesIO(template)) as pdf:
+        field = get_field(pdf, "test")
+        field.FT = Name.Ch
+        field.Ff = flags
+        field.Opt = Array(["one", "two", "three"])
+        field.Rect = Array([50, 700, 200, 760])
+        field.AP.N.BBox = Array([0, 0, 150, 60])
+        field.AP.N.Resources = pdf.Root.AcroForm.DR
+        field.DA = f"{font} 12 Tf 0 g"
+        del field.V
+        template = save(pdf)
+
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+    if font == "/Missing":
+        assert "/AP" not in find_widget(output, "test")
+    else:
+        appearance = get_normal_appearance(output, "test")
+        assert border in appearance
+        for option in (b"one", b"two", b"three"):
+            assert option in appearance
 
 
 @pytest.mark.parametrize("flags", [1 << 21, 1 << 17], ids=["multi-select", "dropdown"])

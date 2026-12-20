@@ -29,6 +29,7 @@ from .constants import (
     AP,
     AS,
     COMB,
+    COMBO,
     DR,
     ENCODING_CODECS,
     MK,
@@ -507,8 +508,9 @@ def _draw_spliced(
         if cleared is None:
             del annot[AP]
             data = None
-        elif text == "":
-            # qpdf would still name a possibly missing font for an empty string.
+        elif text == "" and (field.field_type == Tx or field.flags & COMBO):
+            # List boxes still show their options without a selection.
+            # qpdf would name a possibly missing font for an empty string.
             _set_shown_appearance(annot, _copy_stream(pdf, normal, cleared))
             return False
         else:
