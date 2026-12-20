@@ -48,6 +48,7 @@ from tests.support.builders import (
     drop_page_from_copies,
     edit_pdf,
     get_field,
+    graphics_state_resources,
     hide_target_form,
     javascript,
     make_form,
@@ -3182,37 +3183,59 @@ def test_ppf_2306_resize_without_form_fonts(resize_first, assert_valid_appearanc
 
 
 @pytest.mark.parametrize(
-    ("appearance", "keep"),
+    ("prefix", "appearance", "value", "keep"),
     [
-        (None, False),
-        ("0 g", False),
-        ("/Helv Tf 0 g", False),
-        ("/Helv bad Tf 0 g", False),
-        ("/Nope 12 Tf {0} 0 g", False),
-        ("/Helv 12 Tf {0} 0 g", True),
+        (b"", None, "abc", False),
+        (b"", "0 g", "abc", False),
+        (b"", "/Helv Tf 0 g", "abc", False),
+        (b"", "/Helv bad Tf 0 g", "abc", False),
+        (b"", "/Nope 12 Tf {0} 0 g", "abc", False),
+        (b"", "/Helv 12 Tf {0} 0 g", "abc", True),
+        (b"", "/Helv 12 Tf {0} 0 g", "é€", True),
+        (b"", "/Helv 12 Tf q /Nope 12 Tf Q 0 g", "abc", True),
+        (b"", "/Nope 12 Tf q /Helv 12 Tf Q 0 g", "abc", False),
+        (b"", "/Helv 12 Tf /Nope 12 Tf {0} 0 g", "abc", False),
+        (b"", "/Helv 12 Tf q /Nope 12 Tf Q {0} 0 g", "abc", True),
+        (b"", "/Nope 12 Tf q /Helv 12 Tf Q {0} 0 g", "abc", False),
+        (b"/Helv 12 Tf", None, "abc", True),
+        (b"/Helv 12 Tf", "0 g", "abc", True),
+        (b"/Helv 12 Tf", "/Helv Tf 0 g", "abc", False),
+        (b"q /Helv 12 Tf Q", "0 g", "abc", False),
+        (b"", "/GS1 gs 0 g", "abc", True),
+        (b"/Helv 12 Tf", "/GS2 gs 0 g", "abc", True),
     ],
 )
-def test_ppf_2312_unreadable_font(appearance, keep, assert_valid_appearances):
+def test_ppf_2312_unreadable_font(
+    prefix, appearance, value, keep, assert_valid_appearances
+):
     form = PdfWrapper(BlankPage()).bulk_create_fields(
         [Fields.TextField("test", 1, 50, 700, width=200, height=30)]
     )
+    background = b"0.9 g 0 0 200 30 re f " + prefix
     with pikepdf.open(BytesIO(form.read())) as pdf:
         field = get_field(pdf, "test")
         if appearance is None:
             del field.DA
         else:
             field.DA = appearance
+        normal = field.AP.N
+        normal.write(background + b" /Tx BMC q BT 2 10 Td (old) Tj ET Q EMC")
+        normal.Resources.Font.Helv.Encoding = pikepdf.Name.WinAnsiEncoding
+        normal.Resources.ExtGState = graphics_state_resources(pdf).ExtGState
         template = save(pdf)
 
     filled = PdfWrapper(template, generate_appearance_streams=True)
-    output = filled.fill({"test": "abc"}).read()
+    output = filled.fill({"test": value}).read()
     for stream in (output, PdfWrapper(output, generate_appearance_streams=True).read()):
         assert_valid_appearances(stream)
         with pikepdf.open(BytesIO(stream)) as pdf:
             field = get_field(pdf, "test")
-            assert field.V == "abc"
+            assert str(field.V) == value
             if keep:
-                assert b"(abc) Tj" in field.AP.N.read_bytes()
-                assert "/Helv" in field.AP.N.Resources.Font
+                assert field.AP.N.read_bytes().startswith(background)
+                assert any(
+                    bytes(args[0]) == value.encode("cp1252")
+                    for args, _ in pikepdf.parse_content_stream(field.AP.N, "Tj")
+                )
             else:
                 assert "/AP" not in field

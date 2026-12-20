@@ -9,6 +9,7 @@ it again can change how its numbers are written. What they leave set, such as
 a fill color, can be set back before a new value is drawn in the section.
 """
 
+import re
 from collections.abc import Iterator
 from typing import Optional
 
@@ -249,6 +250,40 @@ def get_state_resets(
     if reset_fill_color and not sets_fill_color_space(colors):
         resets.append(b"0 g")
     return resets
+
+
+def font_operations(data: bytes) -> Iterator[tuple[bytes, bytes]]:
+    """
+    Follows font changes up to the first value qpdf draws with `Tj`.
+
+    A font set before the variable text section still applies inside it.
+    Text in the decoration doesn't end the search.
+
+    Args:
+        data (bytes): The generated appearance stream.
+
+    Yields:
+        tuple[bytes, bytes]: Each `q`, `Q`, `Tf` or `gs` and its resource
+            name, empty for a save, a restore or a missing operand. A `Tf`
+            without a numeric size also gives an empty name.
+    """
+    first = previous = b""
+    inside = False
+    for token, _, _ in _tokens(data):
+        if token == b"BMC" and previous == b"/Tx":
+            inside = True
+        elif inside and token == b"Tj":
+            break
+        elif token in (b"q", b"Q"):
+            yield token, b""
+        elif token == b"Tf":
+            valid = first.startswith(b"/") and re.fullmatch(
+                rb"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)", previous
+            )
+            yield token, first if valid else b""
+        elif token == b"gs" and previous.startswith(b"/"):
+            yield token, previous
+        first, previous = previous, token
 
 
 def read_variable_text(data: bytes) -> Optional[bytes]:
