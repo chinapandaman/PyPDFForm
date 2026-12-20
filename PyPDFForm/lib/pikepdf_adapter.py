@@ -33,7 +33,6 @@ from .constants import (
     ENCODING_CODECS,
     MK,
     MULTILINE,
-    PASSWORD,
     AcroForm,
     BaseFont,
     BBox,
@@ -280,7 +279,7 @@ def _draw_text(
     rotated = not isinstance(rotation, int) or rotation % 360
     if field.field_type != Tx or flags & COMB or text is None or rotated:
         return False
-    unicode_text = not flags & PASSWORD and outside_winansi(text)
+    unicode_text = outside_winansi(text)
     if not multiline and not unicode_text:
         return False
     style = read_drawing_style(field.default_appearance)

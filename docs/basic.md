@@ -158,9 +158,10 @@ With Noto Sans Thai, PyPDFForm adjusts common vowel and tone marks and keeps `à¸
 
             * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
             * **Comb text fields.**
+            * **Password fields.** PyPDFForm keeps an unchanged field's existing appearance, even if it shows the password in plain text. Filling the field again, even with the same value, removes that appearance. The PDF still stores the unmasked value, and [some viewers](viewers.md#differences-between-renderers), including MuPDF, display it in plain text.
             * **Center or right alignment**, except in multiline text fields or when drawing supported text outside WinAnsi with an embedded TrueType font.
 
-            PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
+            For fields it can draw, PyPDFForm redraws those you change. Unchanged password fields keep their existing appearance streams, including masks. Other unchanged fields keep their appearance streams unless the stream shows different text. If a field has a value but no stream, PyPDFForm generates one when it can. A field whose width or height changes loses the border and background of its old appearance stream.
 === "CLI"
     Appearance stream handling options are set with global options when running a command.
 
@@ -178,9 +179,10 @@ With Noto Sans Thai, PyPDFForm adjusts common vowel and tone marks and keeps `à¸
 
             * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
             * **Comb text fields.**
+            * **Password fields.** PyPDFForm keeps an unchanged field's existing appearance, even if it shows the password in plain text. Filling the field again, even with the same value, removes that appearance. The PDF still stores the unmasked value, and [some viewers](viewers.md#differences-between-renderers), including MuPDF, display it in plain text.
             * **Center or right alignment**, except in multiline text fields or when drawing supported text outside WinAnsi with an embedded TrueType font.
 
-            PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
+            For fields it can draw, PyPDFForm redraws those you change. Unchanged password fields keep their existing appearance streams, including masks. Other unchanged fields keep their appearance streams unless the stream shows different text. If a field has a value but no stream, PyPDFForm generates one when it can. A field whose width or height changes loses the border and background of its old appearance stream.
 
 ## Use full name for PDF form fields
 
