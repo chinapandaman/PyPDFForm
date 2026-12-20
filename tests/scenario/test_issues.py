@@ -47,6 +47,7 @@ from tests.support.builders import (
     drop_page,
     drop_page_from_copies,
     edit_pdf,
+    font_resources,
     get_field,
     graphics_state_resources,
     hide_target_form,
@@ -3206,6 +3207,9 @@ def test_ppf_2306_resize_without_form_fonts(resize_first, assert_valid_appearanc
         (b"/Helv 12 Tf", "0 g", "é€", False),
         (b"", "/GS1 gs 0 g", "é€", False),
         (b"", "/Helv 12 Tf q /Nope 12 Tf Q 0 g", "é€", False),
+        # qpdf writes WinAnsi bytes, but Q restores the MacRoman font.
+        (b"", "/Mac 12 Tf q /Helv 12 Tf Q 0 g", "abc", True),
+        (b"", "/Mac 12 Tf q /Helv 12 Tf Q 0 g", "café", False),
         (b"/Helv 12 Tf Q", "0 g", "abc", True),
         (b"", "/Helv 12 Tf ( 0 g", "abc", False),
         (b"", "/Helv 12 Tf < 0 g", "abc", False),
@@ -3230,6 +3234,9 @@ def test_ppf_2312_unreadable_font(
         normal = field.AP.N
         normal.write(background + b" /Tx BMC q BT 2 10 Td (old) Tj ET Q EMC")
         normal.Resources.Font.Helv.Encoding = pikepdf.Name.WinAnsiEncoding
+        normal.Resources.Font.Mac = font_resources(
+            encoding=pikepdf.Name.MacRomanEncoding
+        )(pdf).Font.F1
         normal.Resources.ExtGState = graphics_state_resources(pdf).ExtGState
         normal.Resources.ExtGState.GS1.Font[0].Encoding = pikepdf.Name.WinAnsiEncoding
         template = save(pdf)
