@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Draws the text of a multiline text field.
+Draws multiline text and text outside WinAnsi in registered fonts.
 
 qpdf, which generates appearance streams for pikepdf, draws a text field's
 value on a single line, so PyPDFForm draws a multiline text field's text
@@ -11,6 +11,7 @@ point apart down to 4 points. Text that doesn't fit is clipped to the field.
 """
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Mapping, Optional
@@ -18,6 +19,7 @@ from typing import Mapping, Optional
 from fontTools.agl import UV2AGL
 from pikepdf import Array, Dictionary
 
+from . import thai
 from .constants import (
     BC,
     BS,
@@ -33,7 +35,7 @@ from .constants import (
 )
 from .content_section import get_state_resets
 from .default_appearance import DrawingStyle
-from .reportlab_fonts import get_standard_metrics
+from .reportlab_fonts import GlyphMetrics, get_standard_metrics
 
 _MAX_AUTO_SIZE = Decimal(12)
 _MIN_AUTO_SIZE = Decimal(4)
@@ -48,7 +50,7 @@ _ROUNDING = Decimal("0.001")
 @dataclass(frozen=True)
 class TextFont:
     """
-    The codes and metrics of a simple font, for drawing text with it.
+    The codes and metrics of a font used to draw a field.
 
     Attributes:
         codes (Mapping[str, int]): The code of each character the font can
@@ -58,12 +60,19 @@ class TextFont:
         ascent (Decimal): How far its glyphs reach above the baseline, in
             thousandths of the font size.
         descent (Decimal): How far they reach below it, as a negative number.
+        composite (bool): Whether character codes occupy two bytes.
     """
 
     codes: Mapping[str, int]
     widths: Mapping[str, Decimal]
     ascent: Decimal
     descent: Decimal
+    composite: bool = False
+
+    def glyph_keys(self, text: str) -> Iterator[str]:
+        """Use the same available glyphs for measurement and encoding."""
+        for key, _ in thai.glyphs(text):
+            yield key if key in self.codes else key[-1]
 
 
 def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont]:
@@ -124,13 +133,25 @@ def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont
         ):
             codes[character], measured[character] = code, width
 
+    return measured_font(codes, measured, descriptor, standard)
+
+
+def measured_font(
+    codes: Mapping[str, int],
+    measured: Mapping[str, Decimal],
+    descriptor: Dictionary,
+    standard: GlyphMetrics | None = None,
+    *,
+    composite: bool = False,
+) -> Optional[TextFont]:
+    """Validate vertical metrics before using them to fit text to a field."""
     ascent = _get_number(descriptor.get("/Ascent"))
     descent = _get_number(descriptor.get("/Descent"))
     if (ascent is None or descent is None) and standard is not None:
         ascent, descent = _get_number(standard.ascent), _get_number(standard.descent)
     if ascent is None or descent is None or ascent <= descent:
         return None
-    return TextFont(codes, measured, ascent, descent)
+    return TextFont(codes, measured, ascent, descent, composite)
 
 
 def _get_number(value: object) -> Optional[Decimal]:
@@ -169,7 +190,7 @@ def get_border_width(annot: Dictionary) -> Decimal:
     return Decimal(0)
 
 
-def draw_multiline_text(
+def draw_field_text(
     text: str,
     style: DrawingStyle,
     font: TextFont,
@@ -177,9 +198,10 @@ def draw_multiline_text(
     border: Decimal,
     quadding: int,
     reset_text_state: bool,
+    multiline: bool,
 ) -> Optional[bytes]:
     """
-    Writes the operations that draw a multiline text field's text.
+    Writes the operations that draw a text field's value.
 
     The text is clipped to the box, inside the border and one more point.
     Each line break in the text starts a new line, and a line that is wider
@@ -201,6 +223,8 @@ def draw_multiline_text(
             align it right, and any other value to align it left.
         reset_text_state (bool): Whether to reset the text state, as
             `get_state_resets` describes.
+        multiline (bool): Wrap lines when true. Otherwise center the line
+            vertically and reduce its size if it would overflow.
 
     Returns:
         Optional[bytes]: The operations, each on a line of its own, or None
@@ -221,8 +245,18 @@ def draw_multiline_text(
     ):
         return None
 
-    if size == 0:
-        size = _fit(font, paragraphs, width, height)
+    if not multiline:
+        size = min(size or _MAX_AUTO_SIZE, height * 1000 / (font.ascent - font.descent))
+        units = _units(font, text)
+        if units:
+            size = min(size, width * 1000 / units)
+        lines = [text]
+        baseline = (top + bottom - (font.ascent + font.descent) * size / 1000) / 2
+    else:
+        if size == 0:
+            size = _fit(font, paragraphs, width, height)
+        lines = _wrap(font, paragraphs, size, width)
+        baseline = top - inset - font.ascent * size / 1000
     operations = [
         b"q",
         _join(left + inset, bottom + inset, right - left - 2 * inset, height, b"re"),
@@ -233,8 +267,7 @@ def draw_multiline_text(
         *(each.encode("latin-1") for each in style.colors.operations),
         style.font_operand.encode("latin-1") + b" " + _join(size, b"Tf"),
     ]
-    baseline = top - inset - font.ascent * size / 1000
-    for line in _wrap(font, paragraphs, size, width):
+    for line in lines:
         if line:
             line_width = _measure(font, line, size)
             if quadding == 1:
@@ -266,7 +299,7 @@ def _fit(
         Decimal: The largest size, up to 12 points, at which the wrapped lines
             fit in the height, and each of them in the width, in steps of half
             a point, or 4 points when they fit at no larger size. A line is
-            wider than the width only when it is a character that is.
+            wider only if a single character or Thai cluster exceeds the width.
     """
     size = _MAX_AUTO_SIZE
     while size > _MIN_AUTO_SIZE:
@@ -294,7 +327,7 @@ def _wrap(
     Returns:
         list[str]: The lines. A line wraps at the last space before it gets
             wider than the width, which is left out, and a word wider than
-            the width is broken after its last character that fits, or its
+            the width is broken after its last fitting character or Thai cluster, or its
             first, as `_break_word` describes.
     """
     lines = []
@@ -323,9 +356,8 @@ def _break_word(
     """
     Breaks a word that is wider than a width into lines that fit in it.
 
-    The widths of its characters are added up from the start of each line,
-    and a line ends before the character that would make it wider than the
-    width, so a word takes time in proportion to its length.
+    Add widths from the start of each line, keeping Thai marks and sara am
+    with their base even when that group alone exceeds the line width.
 
     Args:
         font (TextFont): The font's codes and metrics.
@@ -340,12 +372,13 @@ def _break_word(
             width.
     """
     pieces, start, units = [], 0, Decimal(0)
-    for index, character in enumerate(word):
-        glyph = font.widths[character]
-        if index > start and (units + glyph) * size / 1000 > width:
+    for match in thai.WRAP_UNIT.finditer(word):
+        index = match.start()
+        advance = _units(font, match.group())
+        if index > start and (units + advance) * size / 1000 > width:
             pieces.append(word[start:index])
             start, units = index, Decimal(0)
-        units += glyph
+        units += advance
     return pieces, word[start:], units
 
 
@@ -375,6 +408,11 @@ def _units(font: TextFont, text: str) -> Decimal:
     Returns:
         Decimal: The width, in thousandths of the font size.
     """
+    if font.composite:
+        return sum(
+            (font.widths[key] for key in font.glyph_keys(text)),
+            Decimal(0),
+        )
     return sum((font.widths[each] for each in text), Decimal(0))
 
 
@@ -416,7 +454,7 @@ def _join(*operands: object) -> bytes:
 
 def _encode(font: TextFont, text: str) -> bytes:
     """
-    Writes text as a literal string of the codes of its characters.
+    Writes composite codes as a hex string and simple codes as a literal string.
 
     Args:
         font (TextFont): The font's codes and metrics.
@@ -426,6 +464,9 @@ def _encode(font: TextFont, text: str) -> bytes:
         bytes: The string, with `\\`, `(` and `)` escaped, and a code outside
             printable ASCII written in octal.
     """
+    if font.composite:
+        codes = (font.codes[key] for key in font.glyph_keys(text))
+        return b"<" + b"".join(b"%04X" % code for code in codes) + b">"
     escaped = []
     for code in bytes(font.codes[each] for each in text):
         if code in b"\\()":

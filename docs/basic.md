@@ -126,6 +126,12 @@ By default, when PyPDFForm fills a text field or dropdown, or changes how one lo
 
 Check the [viewer and renderer matrix](viewers.md) for differences in fonts, line breaks, dropdowns and printing. PyPDFForm offers two other ways to handle appearance streams.
 
+To display text such as Thai, [register a TrueType font](font.md) that covers every character, set it on the text field and enable appearance generation. For text outside the Windows Western European encoding (WinAnsi), PyPDFForm reduces the displayed font size if needed to fit a single-line field. The field stays editable, and a viewer may redraw it differently during editing.
+
+PyPDFForm leaves right-to-left text, scripts such as Devanagari and decomposed Hangul syllables to the viewer. Precomposed Hangul syllables can be drawn directly.
+
+With Noto Sans Thai, PyPDFForm adjusts common vowel and tone marks and keeps `ำ` with its consonant when wrapping lines. It does not perform full text shaping, so marks can still overlap in some combinations or fonts.
+
 === "Library"
     Appearance stream handling options are set with keyword arguments when instantiating `PdfWrapper`.
 
@@ -148,11 +154,11 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
         ```
 
         ???+ warning
-            PyPDFForm's internal appearance stream generation relies on [qpdf](https://github.com/qpdf/qpdf) and shares its limitations, except that PyPDFForm draws multiline text fields itself. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
+            PyPDFForm draws multiline text fields and supported text outside WinAnsi in fields with a full embedded TrueType font. It uses [qpdf](https://github.com/qpdf/qpdf) for other fields. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
 
-            * **Unsupported characters:** Text that the field's font can't encode, such as Korean. Depending on the font, only ASCII or Western European text, such as `café`, is supported.
+            * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
             * **Comb text fields.**
-            * **Center or right alignment**, except in multiline text fields.
+            * **Center or right alignment**, except in multiline text fields or when drawing supported text outside WinAnsi with an embedded TrueType font.
 
             PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
 === "CLI"
@@ -168,11 +174,11 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
         ```
 
         ???+ warning
-            PyPDFForm's internal appearance stream generation relies on [qpdf](https://github.com/qpdf/qpdf) and shares its limitations, except that PyPDFForm draws multiline text fields itself. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
+            PyPDFForm draws multiline text fields and supported text outside WinAnsi in fields with a full embedded TrueType font. It uses [qpdf](https://github.com/qpdf/qpdf) for other fields. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
 
-            * **Unsupported characters:** Text that the field's font can't encode, such as Korean. Depending on the font, only ASCII or Western European text, such as `café`, is supported.
+            * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
             * **Comb text fields.**
-            * **Center or right alignment**, except in multiline text fields.
+            * **Center or right alignment**, except in multiline text fields or when drawing supported text outside WinAnsi with an embedded TrueType font.
 
             PyPDFForm draws the fields you change. Other fields keep their appearance streams, unless a stream shows text other than the field's value, or the field has a value and no stream. A field whose width or height changes loses the border and background of its old appearance stream.
 
