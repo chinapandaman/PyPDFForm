@@ -5,7 +5,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from decimal import Decimal
 from io import BytesIO
-from typing import Optional, cast
+from typing import Optional, TypeAlias, cast
 from warnings import catch_warnings, filterwarnings
 
 from fontTools.agl import toUnicode
@@ -73,6 +73,9 @@ from .variable_text import (
     get_border_width,
     read_text_font,
 )
+
+
+_CharacterMap: TypeAlias = list[str] | dict[int, str]
 
 
 @contextmanager
@@ -284,83 +287,73 @@ def _draw_text(
     if style is None:
         return False
     normal = _get_shown_appearance(annot)
-    found = _find_drawing_resources(normal, acroform, style)
+    found = _find_drawing_resources(
+        pdf, normal, acroform, style, text, multiline, fonts if unicode_text else None
+    )
     if found is None:
         return False
-    font, used = found
-    if unicode_text:
-        registered = _find_font(None, acroform, Name(style.font))
-        result = fonts.for_text(pdf, registered, text, multiline)
+    style, text_font, used = found
+    box = _get_box(annot, normal)
+    # `_needs_drawing` read the stream, so it can be decoded
+    data = normal.read_bytes() if normal is not None else None
+    content = draw_field_text(
+        text,
+        style,
+        text_font,
+        box,
+        get_border_width(annot),
+        field.quadding,
+        data is not None and sets_text_state(data),
+        multiline,
+    )
+    if content is None:
+        return False
+    _write_text(pdf, annot, normal, data, content, used, box)
+    return True
+
+
+def _find_drawing_resources(
+    pdf: Pdf,
+    normal: Stream | None,
+    acroform: object,
+    style: DrawingStyle,
+    text: str,
+    multiline: bool,
+    embedded: EmbeddedFonts | None,
+) -> tuple[DrawingStyle, TextFont, list[tuple[str, Name, object]]] | None:
+    """Prepare the style, font metrics and resources for one appearance.
+
+    Simple fonts can come from the appearance. For Unicode text, use the
+    form's full embedded font and keep any font used by the decoration
+    under its original name.
+    """
+    try:
+        font_name = Name(style.font)
+    except TypeError:  # pikepdf reads a name that isn't UTF-8 only from a PDF
+        return None
+    font = _find_font(normal if embedded is None else None, acroform, font_name)
+    colors = _find_color_resources(normal, acroform, style.colors.resources)
+    if font is None or colors is None:
+        return None
+
+    if embedded is None:
+        characters = _get_characters(font)
+        text_font = read_text_font(font, characters) if characters is not None else None
+        if text_font is None:
+            return None
+    else:
+        result = embedded.for_text(pdf, font, text, multiline)
         if result is None:
-            return False
-        text_font, resource = result
-        # Keep any font used by the border or background under its original name.
+            return None
+        text_font, font = result
         resources = normal.get(Resources) if normal is not None else None
         local = resources.get(Font) if isinstance(resources, Dictionary) else None
         alias = get_new_name(
             local.keys() if isinstance(local, Dictionary) else (), "/Uni"
         )
         style = style._replace(font_operand=alias)
-        used[0] = (Font, Name(alias), resource)
-    else:
-        text_font = _multiline_font(font)
-    box = _get_box(annot, normal)
-    # `_needs_drawing` read the stream, so it can be decoded
-    data = normal.read_bytes() if normal is not None else None
-    content = (
-        draw_field_text(
-            text,
-            style,
-            text_font,
-            box,
-            get_border_width(annot),
-            field.quadding,
-            data is not None and sets_text_state(data),
-            multiline,
-        )
-        if text_font is not None
-        else None
-    )
-    if content is not None:
-        _write_text(pdf, annot, normal, data, content, used, box)
-    return content is not None
-
-
-def _multiline_font(font: Dictionary) -> Optional[TextFont]:
-    """Read the single-byte codes available to the multiline renderer."""
-    characters = _get_characters(font)
-    return read_text_font(font, characters) if characters is not None else None
-
-
-def _find_drawing_resources(
-    normal: Optional[Stream], acroform: object, style: DrawingStyle
-) -> Optional[tuple[Dictionary, list[tuple[str, Name, object]]]]:
-    """
-    Finds the font, color spaces and patterns that a default appearance names.
-
-    Each is found as `_find_resource` finds it.
-
-    Args:
-        normal (Optional[Stream]): The stream the widget shows, or None for
-            a widget that shows none.
-        acroform (object): The AcroForm dictionary.
-        style (DrawingStyle): The default appearance, as `read_drawing_style`
-            reads it.
-
-    Returns:
-        Optional[tuple[Dictionary, list[tuple[str, Name, object]]]]: The font,
-            and every resource, as `_write_text` takes them, or None when a
-            name isn't UTF-8 or a resource isn't found.
-    """
-    try:
-        font_name = Name(style.font)
-    except TypeError:  # pikepdf reads a name that isn't UTF-8 only from a PDF
-        return None
-    font = _find_font(normal, acroform, font_name)
-    colors = _find_color_resources(normal, acroform, style.colors.resources)
-    if font is None or colors is None:
-        return None
-    return font, [(Font, font_name, font), *colors]
+        font_name = Name(alias)
+    return style, text_font, [(Font, font_name, font), *colors]
 
 
 def _get_box(
@@ -794,8 +787,8 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
 
     inside = _find_variable_texts(operations)
     parts: list[str] = []
-    characters: list[str] | dict[int, str] | None = None
-    saved: list[list[str] | dict[int, str] | None] = []
+    characters: _CharacterMap | None = None
+    saved: list[_CharacterMap | None] = []
     for index, instruction in enumerate(operations):
         operator, operands = str(instruction.operator), instruction.operands
         if operator == "q":
@@ -827,7 +820,7 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
     return " ".join(parts)
 
 
-def _decode(characters: list[str] | dict[int, str], strings: Array) -> Optional[str]:
+def _decode(characters: _CharacterMap, strings: Array) -> Optional[str]:
     """
     Reads the text that the strings of a text-showing operator show.
 

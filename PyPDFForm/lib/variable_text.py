@@ -19,6 +19,7 @@ from typing import Mapping, Optional
 from fontTools.agl import UV2AGL
 from pikepdf import Array, Dictionary
 
+from . import thai
 from .constants import (
     BC,
     BS,
@@ -40,11 +41,6 @@ _MAX_AUTO_SIZE = Decimal(12)
 _MIN_AUTO_SIZE = Decimal(4)
 _SIZE_STEP = Decimal("0.5")
 _LINE_BREAKS = re.compile(r"\r\n|\r|\n")
-_THAI_UPPER = "\u0e31\u0e34\u0e35\u0e36\u0e37\u0e47\u0e4d"
-_THAI_LOWER = "\u0e38\u0e39"
-_THAI_ABOVE = _THAI_UPPER + "\u0e48\u0e49\u0e4a\u0e4b\u0e4c\u0e4e"
-# Sara am has an advance but its circle sits on the preceding consonant.
-_WRAP_UNIT = re.compile(r".[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]*\u0e33?")
 _SIMPLE_FONTS = {"/Type1", "/MMType1", TrueType}
 # the space between a border and the clipped area, and between that and the text
 _PADDING = Decimal(1)
@@ -72,6 +68,11 @@ class TextFont:
     ascent: Decimal
     descent: Decimal
     composite: bool = False
+
+    def glyph_keys(self, text: str) -> Iterator[str]:
+        """Use the same available glyphs for measurement and encoding."""
+        for key, _ in thai.glyphs(text):
+            yield key if key in self.codes else key[-1]
 
 
 def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont]:
@@ -371,7 +372,7 @@ def _break_word(
             width.
     """
     pieces, start, units = [], 0, Decimal(0)
-    for match in _WRAP_UNIT.finditer(word):
+    for match in thai.WRAP_UNIT.finditer(word):
         index = match.start()
         advance = _units(font, match.group())
         if index > start and (units + advance) * size / 1000 > width:
@@ -409,7 +410,7 @@ def _units(font: TextFont, text: str) -> Decimal:
     """
     if font.composite:
         return sum(
-            (font.widths.get(key, font.widths[key[-1]]) for key in glyph_keys(text)),
+            (font.widths[key] for key in font.glyph_keys(text)),
             Decimal(0),
         )
     return sum((font.widths[each] for each in text), Decimal(0))
@@ -451,42 +452,6 @@ def _join(*operands: object) -> bytes:
     return b" ".join(parts)
 
 
-def glyph_keys(text: str) -> Iterator[str]:
-    """Prefix a Thai character with the character selecting its variant.
-
-    An upper vowel precedes its mark. Sara am follows its tone mark but
-    includes a circle above the consonant, so the tone must clear it too.
-    The last character of each key is always the one to extract.
-    """
-    for i, char in enumerate(text):
-        previous = text[i - 1] if i else "\0"
-        following = text[i + 1] if i + 1 < len(text) else "\0"
-        mark = "\u0e48" <= char <= "\u0e4c"
-        tone_before_sara_am = "\u0e48" <= char <= "\u0e4b" and following == "\u0e33"
-        if (
-            (char in "ญฐ" and following in _THAI_LOWER)
-            or (char == "ฬ" and following in _THAI_ABOVE)
-            or tone_before_sara_am
-        ):
-            yield following + char
-        elif mark and previous in _THAI_UPPER:
-            yield previous + char
-        elif mark or char in _THAI_UPPER:
-            base = text[i - 2] if i >= 2 and previous in _THAI_LOWER else previous
-            yield base + char if base in "ปฝฟ" else char
-        else:
-            yield char
-
-
-def glyph_suffix(key: str) -> str:
-    """Select the Noto Sans Thai variant for a contextual pair."""
-    if key[1] == "ฬ":
-        return ".short"
-    if key[1] in "ญฐ":
-        return ".less"
-    return ".narrow" if key[0] in "ปฝฟ" else ".small"
-
-
 def _encode(font: TextFont, text: str) -> bytes:
     """
     Writes composite codes as a hex string and simple codes as a literal string.
@@ -500,7 +465,7 @@ def _encode(font: TextFont, text: str) -> bytes:
             printable ASCII written in octal.
     """
     if font.composite:
-        codes = (font.codes.get(key, font.codes[key[-1]]) for key in glyph_keys(text))
+        codes = (font.codes[key] for key in font.glyph_keys(text))
         return b"<" + b"".join(b"%04X" % code for code in codes) + b">"
     escaped = []
     for code in bytes(font.codes[each] for each in text):

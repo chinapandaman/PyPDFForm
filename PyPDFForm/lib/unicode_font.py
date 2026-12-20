@@ -11,6 +11,7 @@ from fontTools.ttLib import TTFont, TTLibError
 from fontTools.unicodedata import script
 from pikepdf import Dictionary, Name, Pdf, PikepdfError, Stream
 
+from . import thai
 from .constants import (
     ENCODING_CODECS,
     BaseFont,
@@ -21,7 +22,7 @@ from .constants import (
     TrueType,
     WinAnsiEncoding,
 )
-from .variable_text import TextFont, glyph_keys, glyph_suffix, measured_font
+from .variable_text import TextFont, measured_font
 
 
 def _to_unicode(characters: list[str]) -> bytes:
@@ -92,10 +93,10 @@ class EmbeddedFonts:
         self._fonts: dict[tuple[int, int], TTFont] = {}
 
     def for_text(
-        self, pdf: Pdf, font: Dictionary | None, text: str, multiline: bool
+        self, pdf: Pdf, font: Dictionary, text: str, multiline: bool
     ) -> tuple[TextFont, Dictionary] | None:
         """Use full WinAnsi TrueType form resources, including merged and reopened ones."""
-        if font is None or (not multiline and ("\r" in text or "\n" in text)):
+        if not multiline and ("\r" in text or "\n" in text):
             return None
         if _JAMO.search(text) or any(
             bidirectional(c) in ("R", "AL", "AN") or script(c) not in _SUPPORTED
@@ -145,8 +146,8 @@ def _read_glyphs(
     if any(g not in advances or g == ".notdef" for g in glyphs):
         return None
     # Keep contextual forms under separate codes. Only bases have an advance.
-    for key in dict.fromkeys(k for k in glyph_keys(text) if len(k) > 1):
-        suffix = glyph_suffix(key)
+    variants = {key: suffix for key, suffix in thai.glyphs(text) if suffix}
+    for key, suffix in variants.items():
         alternate = cmap[ord(key[-1])] + suffix
         if alternate in advances and (
             advances[alternate][0] > 0
