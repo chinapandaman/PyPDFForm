@@ -74,7 +74,6 @@ from .variable_text import (
     read_text_font,
 )
 
-
 _CharacterMap: TypeAlias = list[str] | dict[int, str]
 
 
@@ -521,17 +520,17 @@ def _draw_spliced(
     # qpdf draws in the stream `_get_shown_appearance` gets, or in a new
     # normal appearance, since `sync_acroform_fields` left the widget's
     # appearance a dictionary, or none
-    drawing = cast(Stream, _get_shown_appearance(annot))
+    drawing = cast("Stream", _get_shown_appearance(annot))
     if data is not None:
         # `_copy_for_drawing` gave the copy the section qpdf drew in
-        content = cast(bytes, read_variable_text(drawing.read_bytes()))
+        content = cast("bytes", read_variable_text(drawing.read_bytes()))
         resets = get_state_resets(
             colors.operations, sets_text_state(data), sets_fill_color(data)
         )
         if resets and content:
             content = b"q\n" + b"\n".join(resets) + b"\n" + content + b"Q\n"
         # `empty_variable_text` replaced the value, so the content can be too
-        drawing.write(cast(bytes, replace_variable_text(data, content)))
+        drawing.write(cast("bytes", replace_variable_text(data, content)))
     _add_resources(drawing, used)
     return True
 
@@ -762,7 +761,7 @@ def _set_shown_appearance(annot: Dictionary, stream: Stream) -> None:
     if isinstance(states, Dictionary) and _get_shown_appearance(annot) is not None:
         states = Dictionary(states)
         # `_get_shown_appearance` found the state `/AS` names
-        states[cast(Name, annot[AS])] = stream
+        states[cast("Name", annot[AS])] = stream
         appearance[N] = states
     else:
         appearance[N] = stream

@@ -19,6 +19,7 @@ from pypdf.generic import (
 )
 
 from PyPDFForm import BlankPage, Fields, PdfWrapper, UnsupportedFeatureError
+from PyPDFForm.lib import pypdf_adapter
 from PyPDFForm.lib.patterns import get_widget_key
 from tests.support.builders import (
     change_widgets,
@@ -383,7 +384,7 @@ def test_stale_choice_indices(sample_template_with_dropdown, option_count):
     widget = form.widgets["radio_1"]
     widget.number_of_options = option_count
     form.widgets["test_1"].x = 123
-    stream = getattr(form, "_stream")
+    stream = vars(form)["_stream"]
     original_state = deepcopy(
         {key: value.__dict__ for key, value in form.widgets.items()}
     )
@@ -396,7 +397,7 @@ def test_stale_choice_indices(sample_template_with_dropdown, option_count):
     assert {
         key: value.__dict__ for key, value in form.widgets.items()
     } == original_state
-    assert getattr(form, "_stream") == stream
+    assert vars(form)["_stream"] == stream
     if option_count:
         form.fill({"radio_1": 0})
         assert widget.value == 0
@@ -450,10 +451,11 @@ def test_dropdown_display_and_export_values(assert_round_trip):
     # indirect /V, /I, and /I element choose among options sharing an export value
     widget.choices = [("Apple", "X"), ("X", "X")]
     writer = PdfWriter(clone_from=PdfReader(BytesIO(form.fill({"choice": 1}).read())))
-    add_object = writer._add_object  # type: ignore # noqa: SLF001
     field = writer.pages[0]["/Annots"][0].get_object()
-    field[NameObject("/V")] = add_object(TextStringObject("X"))
-    field[NameObject("/I")] = add_object(ArrayObject([add_object(NumberObject(1))]))
+    field[NameObject("/V")] = pypdf_adapter.add_object(writer, TextStringObject("X"))
+    field[NameObject("/I")] = pypdf_adapter.add_object(
+        writer, ArrayObject([pypdf_adapter.add_object(writer, NumberObject(1))])
+    )
     stream = BytesIO()
     writer.write(stream)
     reopened = PdfWrapper(stream.getvalue())
@@ -695,13 +697,14 @@ def test_fill_removes_empty_signature_field_tree(image_samples, assert_catalog_f
     assert root is not None
     # A separate named field owns an unnamed widget, under an emptyable group.
     for name in ("signature", "group"):
-        parent = writer._add_object(  # type: ignore # noqa: SLF001
+        parent = pypdf_adapter.add_object(
+            writer,
             DictionaryObject(
                 {
                     NameObject("/T"): TextStringObject(name),
                     NameObject("/Kids"): ArrayObject([root]),
                 }
-            )
+            ),
         )
         child = root.get_object()
         assert isinstance(child, DictionaryObject)

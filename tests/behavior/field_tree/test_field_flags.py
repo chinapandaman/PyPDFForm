@@ -15,6 +15,7 @@ from tests.support.builders import (
     OTHER_FLAG,
     get_field,
     nest_fields,
+    page_annotations,
     save,
     set_parent_entry,
     with_parent_cycle,
@@ -217,7 +218,7 @@ def test_reject_field_flags_that_are_not_a_number(template_stream, value, holder
 
 def test_change_null_field_flags(template_stream, assert_widgets_match_output):
     writer = PdfWriter(BytesIO(template_stream))
-    for annot in writer.pages[0]["/Annots"]:
+    for annot in page_annotations(writer.pages[0]):
         annot = annot.get_object()
         if annot.get("/T") == "test":
             annot[NameObject("/Ff")] = NullObject()

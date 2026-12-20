@@ -2,6 +2,7 @@
 
 import os
 import re
+from functools import partial
 from io import BytesIO
 
 from pikepdf import (
@@ -14,7 +15,7 @@ from pikepdf import (
     Permissions,
     String,
 )
-from pypdf import PdfReader, PdfWriter
+from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
@@ -26,8 +27,17 @@ from pypdf.generic import (
 )
 
 from PyPDFForm import BlankPage, Fields, PdfWrapper
+from PyPDFForm.lib import pypdf_adapter
 from PyPDFForm.lib.constants import DA, RADIO, T
 from PyPDFForm.lib.patterns import get_widget_key
+
+
+def page_annotations(page: PageObject) -> ArrayObject:
+    """Return the annotation array a fixture is expected to have."""
+    annotations = page.annotations
+    assert annotations is not None
+    return annotations
+
 
 # chosen by the lookup, then changed: font size 20, red, or the /Helv font
 CHOSEN_DA = "/Cour 9 Tf 0 0 1 rg"
@@ -193,7 +203,8 @@ def with_catalog_reference(stream, on_page=False):
     if on_page:
         writer.pages[0][NameObject("/Custom")] = reference
     else:
-        annotation = writer._add_object(  # type: ignore # noqa: SLF001
+        annotation = pypdf_adapter.add_object(
+            writer,
             DictionaryObject(
                 {
                     NameObject("/Type"): NameObject("/Annot"),
@@ -201,7 +212,7 @@ def with_catalog_reference(stream, on_page=False):
                     NameObject("/Rect"): ArrayObject([NumberObject(10)] * 4),
                     NameObject("/Custom"): reference,
                 }
-            )
+            ),
         )
         writer.pages[0][NameObject("/Annots")] = ArrayObject([annotation])
     with BytesIO() as f:
@@ -420,7 +431,8 @@ def pdf_with_catalog_version(header, catalog_version, squiggly_page=None):
     if squiggly_page is not None:
         writer.pages[squiggly_page - 1][NameObject("/Annots")] = ArrayObject(
             [
-                writer._add_object(  # type: ignore # noqa: SLF001
+                pypdf_adapter.add_object(
+                    writer,
                     DictionaryObject(
                         {
                             NameObject("/Type"): NameObject("/Annot"),
@@ -429,7 +441,7 @@ def pdf_with_catalog_version(header, catalog_version, squiggly_page=None):
                                 [NumberObject(10), NumberObject(10)] * 2
                             ),
                         }
-                    )
+                    ),
                 )
             ]
         )
@@ -549,7 +561,7 @@ def with_unreadable_catalog_version():
     # while the pages can
     writer = PdfWriter()
     writer.add_blank_page(100, 100)
-    version = writer._add_object(NameObject("/1.7"))  # type: ignore # noqa: SLF001
+    version = pypdf_adapter.add_object(writer, NameObject("/1.7"))
     writer.root_object[NameObject("/Version")] = version
     with BytesIO() as f:
         writer.write(f)
@@ -909,7 +921,7 @@ def without_default_appearance(stream, key):
     # neither the field nor the AcroForm default sets a default appearance
     writer = PdfWriter(BytesIO(stream))
     del writer.root_object["/AcroForm"][NameObject(DA)]
-    for annot in writer.pages[0]["/Annots"]:
+    for annot in page_annotations(writer.pages[0]):
         annot = annot.get_object()
         if annot.get(T) == key:
             del annot[NameObject(DA)]
@@ -1255,7 +1267,7 @@ def with_null_default_appearance(stream, acroform_null):
     writer = PdfWriter(BytesIO(stream))
     if acroform_null:
         writer.root_object["/AcroForm"][NameObject("/DA")] = NullObject()
-    for annot in writer.pages[0]["/Annots"]:
+    for annot in page_annotations(writer.pages[0]):
         annot = annot.get_object()
         if annot.get("/T") == "test":
             annot[NameObject("/DA")] = NullObject()
@@ -1601,7 +1613,7 @@ def with_null_named_widget(stream):
         stream = save(pdf)
 
     writer = PdfWriter(BytesIO(stream))
-    for annot in writer.pages[0]["/Annots"]:
+    for annot in page_annotations(writer.pages[0]):
         annot = annot.get_object()
         if annot.get("/T") == "null":
             annot[NameObject("/T")] = NullObject()
@@ -1615,7 +1627,7 @@ def without_test_name(stream, null):
     # absent, or none; "test_2" is named "null"
     writer = PdfWriter(BytesIO(stream))
     for page in writer.pages:
-        for annot in page["/Annots"]:
+        for annot in page_annotations(page):
             annot = annot.get_object()
             if annot.get(T) == "test":
                 if null:
@@ -2024,11 +2036,10 @@ def field_node(name, kids, **entries):
 
 def write_inline_form(make):
     # a one-page form whose /Annots and /Fields "make" gives, as a function of
-    # the writer's _add_object, which makes an object indirect
+    # add_object, which makes an object indirect
     writer = PdfWriter()
     page = writer.add_blank_page(200, 200)
-    add_object = writer._add_object  # type: ignore # noqa: SLF001
-    annots, fields = make(add_object)
+    annots, fields = make(partial(pypdf_adapter.add_object, writer))
     page[NameObject("/Annots")] = ArrayObject(annots)
     writer.root_object[NameObject("/AcroForm")] = DictionaryObject(
         {NameObject("/Fields"): ArrayObject(fields)}

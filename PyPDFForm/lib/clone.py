@@ -130,7 +130,7 @@ class SourceCopies:
             DictionaryObject: The working copy of the catalog.
         """
         return cast(
-            DictionaryObject, self.get_object(self.reader.trailer.raw_get(Root))
+            "DictionaryObject", self.get_object(self.reader.trailer.raw_get(Root))
         )
 
     def reference(self, reference: IndirectObject) -> IndirectObject:
@@ -224,9 +224,9 @@ class SourceCopies:
         """
         page = self.reader.pages[index]
         return cast(
-            PageObject,
+            "PageObject",
             self.copy(
-                page, self.reference(cast(IndirectObject, page.indirect_reference))
+                page, self.reference(cast("IndirectObject", page.indirect_reference))
             ),
         )
 
@@ -489,14 +489,15 @@ class ClonePlan:
         forbidden = set()
         root = reader.trailer.raw_get(Root)
         self._references[root.idnum] = cast(
-            IndirectObject, writer.root_object.indirect_reference
+            "IndirectObject", writer.root_object.indirect_reference
         )
         acroform = root.get_object().get(AcroForm)
         if isinstance(acroform, IndirectObject):
             forbidden.add(acroform.idnum)
 
         self._excluded_pages = {
-            cast(IndirectObject, page.indirect_reference).idnum for page in reader.pages
+            cast("IndirectObject", page.indirect_reference).idnum
+            for page in reader.pages
         } - self._pages
         forbidden |= self._excluded_pages
 
@@ -505,7 +506,7 @@ class ClonePlan:
         dropped = set()
         owned = set()
         for page in reader.pages:
-            reference = cast(IndirectObject, page.indirect_reference)
+            reference = cast("IndirectObject", page.indirect_reference)
             forbidden |= self._get_ancestors(page)
             selected = []
             annots = page.get(Annots, ArrayObject()).get_object()
@@ -914,7 +915,7 @@ class ClonePlan:
                 and `full_name_message` by its full name if `get_full_name`
                 was given.
         """
-        kids = field[Kids]
+        kids = cast("ArrayObject", field[Kids])
         keep = [index for index, kid in enumerate(kids) if not self._is_excluded(kid)]
         if len(keep) == len(kids):
             return
@@ -999,7 +1000,7 @@ class ClonePlan:
                 kid[NameObject(AS)] = states[kid[AS]]
             if AP in kid:
                 kid[NameObject(AP)] = ClonePlan._rename_appearances(
-                    cast(DictionaryObject, kid[AP]), states, copies
+                    cast("DictionaryObject", kid[AP]), states, copies
                 )
 
     @staticmethod
@@ -1131,7 +1132,7 @@ class ClonePlan:
             )
             kept = []
             for key, value in entries:
-                if is_dict and obj is root and key in skip:
+                if is_dict and obj is root and cast("str", key) in skip:
                     continue
                 entry_path = f"{path}{key}" if is_dict else f"{path}[{key}]"
                 result = self._check(value, entry_path, page_number)

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
-# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
+# pyright: reportArgumentType=error, reportIndexIssue=error
+# pyright: reportAttributeAccessIssue=error
 """
 Prepare PDF output and publish serialized PDFs to filesystem paths.
 
@@ -308,7 +308,7 @@ def _can_generator_draw(
             removes the appearance of, and True otherwise.
     """
     # qpdf draws only text fields and dropdowns, as `_get_shown_texts` finds them
-    _type = cast(type, get_widget_type(widget))
+    _type = cast("type", get_widget_type(widget))
     multiline_or_comb = _type is Text and (
         check_field_flag(widget, MULTILINE) or check_field_flag(widget, COMB)
     )
@@ -542,7 +542,7 @@ def sync_acroform_fields(
         # repeated field remains the catalog entry, as on earlier writes.
         last = graph.last_in_lineage(occurrence.widget)
         field = last if last.parent is None else graph.nodes[last.parent]
-        field_ref = cast(IndirectObject, field.obj.indirect_reference)
+        field_ref = cast("IndirectObject", field.obj.indirect_reference)
         field_key = _field_reference_key(field_ref)
         if field_key not in seen_fields:
             fields.append(field_ref)
@@ -632,7 +632,7 @@ def _repair_appearance(writer: PdfWriter, widget: DictionaryObject) -> None:
             _repair_button_states(writer, widget, _type, normal, changes)
 
     # A valid normal appearance above requires an appearance dictionary.
-    appearance = cast(DictionaryObject, appearance)
+    appearance = cast("DictionaryObject", appearance)
     for key in (R, D):
         entry = get_entry(appearance, key)
         if entry is not None and not _is_valid_states_entry(entry):

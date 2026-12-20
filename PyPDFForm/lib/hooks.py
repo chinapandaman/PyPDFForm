@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
-# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
+# pyright: reportArgumentType=error, reportIndexIssue=error
+# pyright: reportAttributeAccessIssue=error
 """
 This module defines widget hooks that allow for dynamic modification of PDF form fields.
 
@@ -37,6 +37,7 @@ from .constants import (
     DEFAULT_APPEARANCE_HOOKS,
     HIDDEN,
     JS,
+    KEY_I,
     MULTILINE,
     READ_ONLY,
     REQUIRED,
@@ -50,7 +51,6 @@ from .constants import (
     F,
     Ff,
     Fo,
-    I,
     JavaScript,
     MaxLen,
     Opt,
@@ -171,7 +171,7 @@ def check_cleared_selections(pdf: bytes, cleared: list[ClearedSelection]) -> Non
     inheriting = set()
     for page in read_pdf(pdf).pages:
         for annot in page.get(Annots, []):
-            annot = cast(DictionaryObject, annot.get_object())
+            annot = cast("DictionaryObject", annot.get_object())
             if (
                 get_widget_type(annot) is Dropdown
                 and get_entry(get_widget_field(annot), V) is None
@@ -260,7 +260,7 @@ def apply_widget_hooks(
     targets: list[_HookTarget] = []
     for page in output.pages:
         for annot in page.get(Annots, []):
-            annot = cast(DictionaryObject, annot.get_object())
+            annot = cast("DictionaryObject", annot.get_object())
             key = get_widget_key(annot, use_full_widget_name)
 
             widget = widgets.get(key)
@@ -823,7 +823,7 @@ def update_check_radio_size(annot: DictionaryObject, val: int | float) -> None:
         val (int | float): The new size (width and height) for the check box or radio button.
     """
     val = _normalize_geometry_value(val)
-    rect = cast(ArrayObject, annot[Rect])
+    rect = cast("ArrayObject", annot[Rect])
     # scale from bottom left
     new_rect = [
         rect[0],
@@ -905,7 +905,7 @@ def _move_dropdown_selection(
     field = get_widget_field(annot)
     if before.value is not None and index is None:
         # a new list doesn't have the selected option
-        field.pop(NameObject(I), None)
+        field.pop(NameObject(KEY_I), None)
         _remove_field_entry(
             annot, V, lambda widget: resolve_inherited_entry(widget, V, None).value
         )
@@ -919,7 +919,7 @@ def _move_dropdown_selection(
         return
 
     export = after.options[index].export
-    indices = get_entry(field, I)
+    indices = get_entry(field, KEY_I)
     if (
         after.value != index
         or get_field_value(field) != export
@@ -929,7 +929,7 @@ def _move_dropdown_selection(
         )
     ):
         field[NameObject(V)] = TextStringObject(export)
-        field[NameObject(I)] = ArrayObject([NumberObject(index)])
+        field[NameObject(KEY_I)] = ArrayObject([NumberObject(index)])
 
 
 def update_field_readonly(annot: DictionaryObject, val: bool) -> None:
@@ -966,7 +966,7 @@ def update_field_x(annot: DictionaryObject, val: int | float) -> None:
         val (int | float): The new X-coordinate for the left edge of the field.
     """
     val = _normalize_geometry_value(val)
-    rect = cast(ArrayObject, annot[Rect])
+    rect = cast("ArrayObject", annot[Rect])
     diff = val - rect[0]
     rect[0] = FloatObject(val)
     rect[2] = FloatObject(rect[2] + diff)
@@ -986,7 +986,7 @@ def update_field_y(annot: DictionaryObject, val: int | float) -> None:
         val (int | float): The new Y-coordinate for the bottom edge of the field.
     """
     val = _normalize_geometry_value(val)
-    rect = cast(ArrayObject, annot[Rect])
+    rect = cast("ArrayObject", annot[Rect])
     diff = val - rect[1]
     rect[1] = FloatObject(val)
     rect[3] = FloatObject(rect[3] + diff)
@@ -1006,7 +1006,7 @@ def update_field_width(annot: DictionaryObject, val: int | float) -> None:
         val (int | float): The new width of the field.
     """
     val = _normalize_geometry_value(val)
-    rect = cast(ArrayObject, annot[Rect])
+    rect = cast("ArrayObject", annot[Rect])
     rect[2] = FloatObject(rect[0] + val)
 
 
@@ -1024,7 +1024,7 @@ def update_field_height(annot: DictionaryObject, val: int | float) -> None:
         val (int | float): The new height of the field.
     """
     val = _normalize_geometry_value(val)
-    rect = cast(ArrayObject, annot[Rect])
+    rect = cast("ArrayObject", annot[Rect])
     rect[3] = FloatObject(rect[1] + val)
 
 
@@ -1111,7 +1111,7 @@ def _update_field_javascript(
     if AA not in annot:
         annot[NameObject(AA)] = DictionaryObject()
 
-    actions = cast(DictionaryObject, annot[AA])
+    actions = cast("DictionaryObject", annot[AA])
     action = DictionaryObject()
     actions[NameObject(trigger_event)] = action
     action[NameObject(Type)] = NameObject(Action)

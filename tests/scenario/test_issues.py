@@ -54,6 +54,7 @@ from tests.support.builders import (
     javascript,
     make_form,
     make_resource,
+    page_annotations,
     rename_font,
     save,
     set_default_appearance,
@@ -313,7 +314,7 @@ def test_ppf_2128_remove_hidden_button(issue_pdf_directory):
         page = PdfReader(BytesIO(stream)).pages[0]
         return next(
             annot.get_object()["/A"]
-            for annot in page["/Annots"]
+            for annot in page_annotations(page)
             if annot.get_object().get("/T") == "ImageSign"
         )
 
@@ -2615,7 +2616,7 @@ def test_xfa_to_regular_form(issue_pdf_directory, expect_pdf):
     barcodes = [
         annot.get_object()[V]
         for page in PdfReader(BytesIO(obj.read())).pages
-        for annot in page["/Annots"]
+        for annot in page_annotations(page)
         if annot.get_object().get("/T") == "PDF417BarCode1[0]"
     ]
     assert barcodes == [f"I-140|06/07/24|{page}" for page in range(1, 9)]
@@ -2655,6 +2656,7 @@ def test_extract_multiline_property(issue_pdf_directory):
     obj = PdfWrapper(os.path.join(issue_pdf_directory, "PPF-1162.pdf"))
 
     for k, v in obj.widgets.items():
+        assert k is not None
         if "AdditionalInfo" in k:
             assert v.multiline
 

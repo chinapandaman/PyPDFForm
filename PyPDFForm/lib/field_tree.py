@@ -887,7 +887,7 @@ def _has_inline_parent(obj: DictionaryObject) -> bool:
         seen.add(id(obj))
         if not isinstance(obj.raw_get(Parent), IndirectObject):
             return True
-        obj = cast(DictionaryObject, get_dictionary(obj, Parent))
+        obj = cast("DictionaryObject", get_dictionary(obj, Parent))
 
     return False
 
@@ -939,7 +939,7 @@ def share_inline_objects(writer: PdfWriter) -> None:
                 annot = _share_inline_widget(
                     writer,
                     widget,
-                    cast(IndirectObject, page.indirect_reference),
+                    cast("IndirectObject", page.indirect_reference),
                     finder,
                 )
                 finder.replace(annots, index, annot)
@@ -972,7 +972,7 @@ def _share_inline_widget(
         finder.append(container, reference)
     else:
         _merge_inline(
-            cast(DictionaryObject, copy.get_object()),
+            cast("DictionaryObject", copy.get_object()),
             widget,
             () if widget.get(P) == page else (P,),
         )
@@ -991,7 +991,7 @@ def _share_inline_parents(
         child (IndirectObject): A page widget, referenced indirectly.
         finder (_CopyFinder): Finds the copies of the inline fields.
     """
-    obj = cast(DictionaryObject, child.get_object())
+    obj = cast("DictionaryObject", child.get_object())
     seen = set()
     while (parent := get_dictionary(obj, Parent)) is not None and id(obj) not in seen:
         seen.add(id(obj))
@@ -1001,7 +1001,7 @@ def _share_inline_parents(
             obj[NameObject(Parent)] = reference
             finder.changed(obj, child)
         child = reference
-        obj = cast(DictionaryObject, reference.get_object())
+        obj = cast("DictionaryObject", reference.get_object())
 
 
 def _share_inline_parent(
@@ -1091,7 +1091,6 @@ _UNINDEXED = object()
 # a value that _value_key doesn't tell apart from other such values
 _OTHER_VALUE = ("other",)
 _UNSET = object()
-_END = object()
 
 
 class _MatchingLimitError(Exception):
@@ -1386,7 +1385,7 @@ class _CopyFinder:
             parent (DictionaryObject): The inline parent, whose `/Kids` the
                 copy doesn't take, as `_merge_inline` describes.
         """
-        obj = cast(DictionaryObject, copy.get_object())
+        obj = cast("DictionaryObject", copy.get_object())
         could_be_copy = self._may_be_copy(obj, copy)
         _merge_inline(obj, parent, (Kids,))
         if could_be_copy or self._may_be_copy(obj, copy):
@@ -1435,7 +1434,7 @@ class _CopyFinder:
         kids = self._kids.get(id(array))
         if kids is not None:
             kids[1].add(_reference_key(reference))
-        self.changed(cast(DictionaryObject, reference.get_object()), reference)
+        self.changed(cast("DictionaryObject", reference.get_object()), reference)
 
     def _run(
         self, find: Callable[[], Optional[IndirectObject]]
@@ -1706,7 +1705,9 @@ class _CopyFinder:
         if contents is None:
             contents = {}
             for idnum, (count, reference) in group.members.items():
-                content = self._content(cast(DictionaryObject, reference.get_object()))
+                content = self._content(
+                    cast("DictionaryObject", reference.get_object())
+                )
                 bucket = contents.get(content)
                 if bucket is None:
                     bucket = contents[content] = _Bucket()
@@ -1746,7 +1747,7 @@ class _CopyFinder:
         bucket = index.titles.get(key)
         for idnum, (count, reference) in bucket.members.items() if bucket else ():
             self._spend()
-            obj = cast(DictionaryObject, reference.get_object())
+            obj = cast("DictionaryObject", reference.get_object())
             if not self._may_be_copy(obj, reference):
                 continue
             copy_rect = _rect_key(self._rect(obj))
@@ -1829,7 +1830,7 @@ class _CopyFinder:
             found = []
             for count, reference in bucket.members.values():
                 self._spend()
-                copy = cast(DictionaryObject, reference.get_object())
+                copy = cast("DictionaryObject", reference.get_object())
                 if (
                     self._may_be_copy(copy, reference)
                     and self._equal(copy.get(T), widget.get(T), sizes)
@@ -1868,7 +1869,7 @@ class _CopyFinder:
         found = []
         for count, reference in bucket.members.values():
             self._spend()
-            copy = cast(DictionaryObject, reference.get_object())
+            copy = cast("DictionaryObject", reference.get_object())
             if (
                 key is not _UNINDEXED or self._equal(copy.get(T), parent.get(T), sizes)
             ) and child_key in self._kid_keys(get_array(copy, Kids)):
@@ -1973,8 +1974,8 @@ def _size(value: object, cap: int) -> int:
     size = 0
     stack = [iter(((None, value),))]
     while stack and size <= cap:
-        item = next(stack[-1], _END)
-        if item is _END:
+        item = next(stack[-1], None)
+        if item is None:
             stack.pop()
             continue
         key, each = item

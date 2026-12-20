@@ -23,12 +23,12 @@ from tests.support.checks import assert_error_category
             ),
         ),
         (
-            RawElements.RawText(5, 1, 100, 100),  # type: ignore
+            RawElements.RawText(5, 1, 100, 100),
             TypeError,
             "RawText at index 1 argument 'text' must be a string, not int",
         ),
         (
-            RawElements.RawText("text", 1, 100, 100, font=None),  # type: ignore
+            RawElements.RawText("text", 1, 100, 100, font=None),
             TypeError,
             "RawText at index 1 argument 'font' cannot be None",
         ),
@@ -54,7 +54,7 @@ from tests.support.checks import assert_error_category
             ),
         ),
         (
-            RawElements.RawImage(5, 1, 100, 100, 10, 10),  # type: ignore
+            RawElements.RawImage(5, 1, 100, 100, 10, 10),
             TypeError,
             (
                 "RawImage at index 1 argument 'image' must be bytes, a file path, or a "
@@ -67,7 +67,7 @@ from tests.support.checks import assert_error_category
             "RawImage at index 1 argument 'image' must give bytes when read, not str",
         ),
         (
-            RawElements.RawImage(b"image", 1, 100, 100, 10, 10, rotation="90"),  # type: ignore
+            RawElements.RawImage(b"image", 1, 100, 100, 10, 10, rotation="90"),
             TypeError,
             (
                 "RawImage at index 1 argument 'rotation' must be an integer or float, "
@@ -80,7 +80,7 @@ from tests.support.checks import assert_error_category
             "RawLine at index 1 argument 'color' must have three components, not 2",
         ),
         (
-            RawElements.RawRectangle(1, 0, 0, 10, 10, fill_color="red"),  # type: ignore
+            RawElements.RawRectangle(1, 0, 0, 10, 10, fill_color="red"),
             TypeError,
             (
                 "RawRectangle at index 1 argument 'fill_color' must be a tuple or list "

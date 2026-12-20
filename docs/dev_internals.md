@@ -115,12 +115,12 @@ For example, a dropdown accepts `("Two", "2")` as a display and export pair. A t
 
 For a radio group, `prepare_property` returns one position per option for the widget and a `PropertyUpdate` with one number for the hook. Pyright checks the returned pair and calls to `property_update` with known argument types. The widget rules still validate dynamically assigned values at runtime, and the writer looks up hooks by name.
 
-The files below enable these diagnostics as errors with file-level directives, in addition to the project settings in `pyproject.toml`.
+Pyright checks operators and general type issues across the project. The files below enable additional diagnostics as errors with file-level directives.
 
 | Files under `PyPDFForm/lib/` | Diagnostics |
 | --- | --- |
-| `middleware/base.py`, `middleware/checkbox.py`, `middleware/dropdown.py`, `middleware/radio.py`, `middleware/rules.py`, `middleware/signature.py`, `middleware/text.py`, `widgets/dropdown.py`, `hooks.py`, `filler.py`, `egress.py` | `reportArgumentType`, `reportAttributeAccessIssue`, `reportGeneralTypeIssues`, `reportIndexIssue`, `reportOperatorIssue` |
-| `patterns.py` | All five except `reportArgumentType` |
-| `wrapper.py` | All five except `reportAttributeAccessIssue` |
+| `middleware/base.py`, `middleware/checkbox.py`, `middleware/dropdown.py`, `middleware/radio.py`, `middleware/rules.py`, `middleware/signature.py`, `middleware/text.py`, `widgets/dropdown.py`, `hooks.py`, `filler.py`, `egress.py` | `reportArgumentType`, `reportAttributeAccessIssue`, `reportIndexIssue` |
+| `patterns.py` | All three except `reportArgumentType` |
+| `wrapper.py` | All three except `reportAttributeAccessIssue` |
 
 Some readers in `patterns.py` also work on plain dictionary copies of PDF annotations. The wrapper accesses properties such as `font` only for certain widget types and builds pages dynamically. These paths still need more precise types. The widget rules check values that depend on the PDF at runtime, such as whether a dropdown index exists or two options match the same string.

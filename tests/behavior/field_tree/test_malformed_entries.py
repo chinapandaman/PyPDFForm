@@ -16,13 +16,19 @@ from pypdf.generic import (
 
 from PyPDFForm import PdfWrapper
 from PyPDFForm.lib.field_tree import get_field_keys
-from tests.support.builders import get_field, group_fields, save, with_null_named_widget
+from tests.support.builders import (
+    get_field,
+    group_fields,
+    page_annotations,
+    save,
+    with_null_named_widget,
+)
 from tests.support.checks import find_widget, get_field_and_widgets
 
 
 def test_change_null_text_field_entries(template_stream, assert_widgets_match_output):
     writer = PdfWriter(BytesIO(template_stream))
-    for annot in writer.pages[0]["/Annots"]:
+    for annot in page_annotations(writer.pages[0]):
         annot = annot.get_object()
         if annot.get("/T") == "test":
             annot[NameObject("/Q")] = NullObject()
@@ -119,7 +125,9 @@ def test_widget_with_null_name_belongs_to_its_field(
         use_full_widget_name=use_full_widget_name,
     )
     # the widget with a null name has no key of its own, and reads its field
-    assert not any("NullObject" in key for key in obj.widgets)
+    for key in obj.widgets:
+        assert key is not None
+        assert "NullObject" not in key
     assert obj.widgets["test"].value == "value"
     assert obj.widgets["test"].tooltip == "tooltip"
 
@@ -181,7 +189,7 @@ def test_text_field_without_name(template_stream, name, parent, use_full_widget_
     # the merged field and widget "test" loses its name, or has a null one, and
     # may have a /Parent that isn't a dictionary, which is absent too
     writer = PdfWriter(BytesIO(template_stream))
-    for annot in writer.pages[0]["/Annots"]:
+    for annot in page_annotations(writer.pages[0]):
         annot = annot.get_object()
         if annot.get("/T") == "test":
             if name is None:

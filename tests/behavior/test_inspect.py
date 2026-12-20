@@ -69,10 +69,7 @@ def test_schema(sample_template_with_comb_text_field):
 
 def test_sample_data(sejda_template_complex):
     obj = PdfWrapper(sejda_template_complex)
-    try:
-        validate(instance=obj.sample_data, schema=obj.schema)
-    except ValidationError:
-        raise AssertionError from ValidationError
+    validate(instance=obj.sample_data, schema=obj.schema)
 
     widget = Widget("foo")
     try:
@@ -115,10 +112,7 @@ def test_sample_data_choice_boundaries(
 
 def test_sample_data_max_boundary(sample_template_with_comb_text_field):
     obj = PdfWrapper(sample_template_with_comb_text_field)
-    try:
-        validate(instance=obj.sample_data, schema=obj.schema)
-    except ValidationError:
-        raise AssertionError from ValidationError
+    validate(instance=obj.sample_data, schema=obj.schema)
 
     assert obj.sample_data["LastName"] == "LastNam"
     assert obj.sample_data["Gender"] == 1

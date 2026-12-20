@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# ruff: noqa: SIM115
 
 import os
 
@@ -8,23 +7,19 @@ from PyPDFForm import PdfWrapper
 
 def test_js_adapting(static_pdfs, js_samples, expect_pdf):
     form = PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf"))
-    form.widgets["test"].on_hovered_over_javascript = os.path.join(
-        js_samples, "doc_examples", "test_js_adapting.js"
-    )
+    path = os.path.join(js_samples, "doc_examples", "test_js_adapting.js")
+    form.widgets["test"].on_hovered_over_javascript = path
 
     expect_pdf(form.read())
 
     form2 = PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf"))
-    form2.widgets["test"].on_hovered_over_javascript = open(
-        os.path.join(js_samples, "doc_examples", "test_js_adapting.js")
-    )  # in practice, use a context manager
-
-    assert form2.read() == form.read()
+    with open(path) as script:
+        form2.widgets["test"].on_hovered_over_javascript = script
+        assert form2.read() == form.read()
 
     form3 = PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf"))
-    form3.widgets["test"].on_hovered_over_javascript = open(
-        os.path.join(js_samples, "doc_examples", "test_js_adapting.js")
-    ).read()  # in practice, use a context manager
+    with open(path) as script:
+        form3.widgets["test"].on_hovered_over_javascript = script.read()
 
     assert form3.read() == form.read()
 

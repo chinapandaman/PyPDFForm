@@ -135,7 +135,7 @@ def test_merge_copy_preserves_widget_settings(pdf_samples, image_samples, tmp_pa
             "PdfArray item 1 must be a PdfWrapper, not int.",
         ),
         (
-            lambda obj: PdfArray([obj]).merge(fail_on_duplicate_names="yes"),  # type: ignore
+            lambda obj: PdfArray([obj]).merge(fail_on_duplicate_names="yes"),
             (
                 "PdfArray.merge argument 'fail_on_duplicate_names' must be True "
                 "or False, not str."
@@ -424,7 +424,9 @@ def test_merge_keeps_first_input_option_cancellable(
     else:
         merged = PdfWrapper(inputs.merge().pdf.read())
         assert merged.title == "First"
-        assert "added option" in merged.widgets["dropdown_1"].choices
+        merged_choices = merged.widgets["dropdown_1"].choices
+        assert merged_choices is not None
+        assert "added option" in merged_choices
 
     assert vars(first)["_stream"] is before
     assert first.widgets["dropdown_1"] is widget
@@ -631,7 +633,7 @@ def test_merge_pages(template_stream, sample_font_stream, data_dict):
     pdf, names = pages.merge()
     assert names == [{key: key for key in page.widgets} for page in pages]
     assert PdfWrapper(pdf.read()).data == PdfWrapper(form.read()).data
-    assert getattr(pdf, "need_appearances")
+    assert pdf.need_appearances
     # pages keep the fonts of the form's /DR that their fields use, and the
     # registered one, which also has its own name
     assert set(pages[0].fonts) >= {"Arial", "LiberationSerif-BoldItalic", "new_font"}
@@ -669,7 +671,7 @@ def test_merge_empty_and_one_item(template_stream, sample_font_stream, data_dict
     for inputs in ([source], [PdfWrapper(), source, PdfWrapper()]):
         pdf, names = PdfArray(inputs).merge()
         assert pdf is not source
-        assert getattr(pdf, "need_appearances")
+        assert pdf.need_appearances
         assert pdf.fonts == source.fonts
         assert pdf.read() == source.read()
         assert PdfArray([pdf]).merge().pdf.read() == source.read()

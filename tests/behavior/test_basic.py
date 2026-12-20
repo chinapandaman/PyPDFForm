@@ -642,7 +642,7 @@ def test_template_path_error_is_invalid_input(tmp_path):
 
 def test_reject_write_destination(template_stream):
     with pytest.raises(InvalidInputError) as error:
-        PdfWrapper(template_stream).write(5)  # type: ignore[arg-type]
+        PdfWrapper(template_stream).write(5)
 
     assert_error_category(error.value, InvalidInputError, TypeError)
     assert str(error.value) == (

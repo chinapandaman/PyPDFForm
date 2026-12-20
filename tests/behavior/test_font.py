@@ -41,6 +41,7 @@ from PyPDFForm.lib.reportlab_fonts import temporary_font_registration
 from tests.support.builders import (
     blank_pdf,
     damaged_lazy_object,
+    page_annotations,
     save,
     set_default_appearance,
 )
@@ -420,7 +421,7 @@ def test_register_font_preserves_resource_names(
 
     annotation = next(
         annot.get_object()
-        for annot in filled.pages[0]["/Annots"]
+        for annot in page_annotations(filled.pages[0])
         if annot.get_object().get("/T") == "test"
     )
     assert annotation["/DA"].split()[0] == expected_name
@@ -579,14 +580,14 @@ def test_reject_register_font_arguments(tmp_path, sample_font_stream):
     obj = PdfWrapper()
 
     with pytest.raises(InvalidInputError) as error:
-        obj.register_font(5, sample_font_stream)  # type: ignore[arg-type]
+        obj.register_font(5, sample_font_stream)
     assert_error_category(error.value, InvalidInputError, TypeError)
     assert str(error.value) == (
         "register_font argument 'font_name' must be a string, not int."
     )
 
     with pytest.raises(InvalidInputError) as error:
-        obj.register_font("foo", 5)  # type: ignore[arg-type]
+        obj.register_font("foo", 5)
     assert_error_category(error.value, InvalidInputError, TypeError)
 
     # a path that can't be opened is the error opening it raised, its cause

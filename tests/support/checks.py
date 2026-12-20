@@ -20,7 +20,7 @@ from PyPDFForm.lib.field_tree import share_inline_objects
 from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.patterns import get_widget_field, get_widget_key
 from PyPDFForm.lib.utils import PageSplitter
-from tests.support.builders import get_field, with_actions
+from tests.support.builders import get_field, page_annotations, with_actions
 
 
 def field_graph(form: PdfWrapper):
@@ -522,6 +522,12 @@ def get_normal_appearance(stream, name):
     return appearance.get_object()["/N"].get_object().get_data()
 
 
+def require_normal_appearance(stream, name) -> bytes:
+    appearance = get_normal_appearance(stream, name)
+    assert appearance is not None, f"Missing normal appearance for {name}"
+    return appearance
+
+
 def check_drawn_appearance_state(stream, name, content, shown, owner):
     # the widget of a field that with_appearance_states gave its states has
     # the shown operations in its /On state, in place of (old), and keeps its
@@ -602,7 +608,7 @@ def get_checkbox_and_radio_states(stream):
     # the /AS and /V of the checkbox "group", and the /AS of each option and
     # the /V of the radio group "outer.group"
     states = {"outer.group": []}
-    for annot in PdfReader(BytesIO(stream)).pages[0]["/Annots"]:
+    for annot in page_annotations(PdfReader(BytesIO(stream)).pages[0]):
         annot = annot.get_object()
         if annot.get("/T") == "group":
             states["group"] = [annot.get("/AS"), annot.get("/V")]
@@ -622,7 +628,7 @@ def assert_annotation_graph(
     subtypes = Counter()
     popups = []
     for page in reader.pages:
-        for reference in page["/Annots"]:
+        for reference in page_annotations(page):
             annotation = reference.get_object()
             assert annotation["/P"].indirect_reference == page.indirect_reference
             subtypes[annotation["/Subtype"]] += 1

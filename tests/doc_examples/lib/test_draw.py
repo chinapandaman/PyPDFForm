@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# ruff: noqa: SIM115
 
 import os
 
@@ -63,11 +62,39 @@ def test_draw_image(static_pdfs, image_samples, expect_pdf):
 
     expect_pdf(pdf.read())
 
+    path = os.path.join(image_samples, "sample_image.jpg")
+    with open(path, "rb") as first, open(path, "rb") as second:
+        images = [
+            RawElements.RawImage(
+                image=first,
+                page_number=1,
+                x=100,
+                y=100,
+                width=400,
+                height=225,
+                rotation=0,  # optional
+            ),
+            RawElements.RawImage(
+                image=second,
+                page_number=2,
+                x=100,
+                y=100,
+                width=400,
+                height=225,
+                rotation=180,  # optional
+            ),
+        ]
+
+        pdf2 = PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf")).draw(images)
+
+        assert pdf2.read() == pdf.read()
+
+    with open(path, "rb") as image:
+        data = image.read()
+
     images = [
         RawElements.RawImage(
-            image=open(
-                os.path.join(image_samples, "sample_image.jpg"), "rb+"
-            ),  # in practice, use a context manager
+            image=data,
             page_number=1,
             x=100,
             y=100,
@@ -76,38 +103,7 @@ def test_draw_image(static_pdfs, image_samples, expect_pdf):
             rotation=0,  # optional
         ),
         RawElements.RawImage(
-            image=open(
-                os.path.join(image_samples, "sample_image.jpg"), "rb+"
-            ),  # in practice, use a context manager
-            page_number=2,
-            x=100,
-            y=100,
-            width=400,
-            height=225,
-            rotation=180,  # optional
-        ),
-    ]
-
-    pdf2 = PdfWrapper(os.path.join(static_pdfs, "sample_template.pdf")).draw(images)
-
-    assert pdf2.read() == pdf.read()
-
-    images = [
-        RawElements.RawImage(
-            image=open(
-                os.path.join(image_samples, "sample_image.jpg"), "rb+"
-            ).read(),  # in practice, use a context manager
-            page_number=1,
-            x=100,
-            y=100,
-            width=400,
-            height=225,
-            rotation=0,  # optional
-        ),
-        RawElements.RawImage(
-            image=open(
-                os.path.join(image_samples, "sample_image.jpg"), "rb+"
-            ).read(),  # in practice, use a context manager
+            image=data,
             page_number=2,
             x=100,
             y=100,

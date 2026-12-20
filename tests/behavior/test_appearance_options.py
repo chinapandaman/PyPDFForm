@@ -13,12 +13,13 @@ from tests.support.builders import (
     build_button_group,
     change_widgets,
     checkbox_field,
+    page_annotations,
     save,
     set_default_appearance,
     with_option_states,
     with_parent_cycle,
 )
-from tests.support.checks import find_widget, get_normal_appearance
+from tests.support.checks import find_widget, require_normal_appearance
 
 
 @pytest.mark.parametrize(
@@ -70,7 +71,7 @@ def test_generated_text_appearance_fallback(
     # the generator can't draw it, so PDF viewers draw it from its value
     assert_valid_appearances(output)
     assert ("/AP" in find_widget(output, "test")) is generated
-    assert b"(other) Tj" in get_normal_appearance(output, "test_2")
+    assert b"(other) Tj" in require_normal_appearance(output, "test_2")
 
 
 @pytest.mark.parametrize(
@@ -104,7 +105,7 @@ def test_generated_dropdown_appearance(template_stream, options, index, value, s
     if shown is None:
         assert "/AP" not in find_widget(output, "new")
     else:
-        assert shown in get_normal_appearance(output, "new")
+        assert shown in require_normal_appearance(output, "new")
 
 
 @pytest.mark.parametrize(
@@ -143,7 +144,7 @@ def test_generated_appearance_fallback_with_parent_cycle(
     # entries above the field can't be resolved, so it reads as having none
     # and keeps the generated appearance
     assert_valid_appearances(output)
-    assert b"(plain) Tj" in get_normal_appearance(output, "test")
+    assert b"(plain) Tj" in require_normal_appearance(output, "test")
 
 
 @pytest.mark.parametrize("width", [None, 200], ids=["created", "resized"])
@@ -159,7 +160,7 @@ def test_generated_appearance_of_created_field(template_stream, width):
     # the AcroForm lists the field before the generator draws it
     output = form.fill({"new": "Hello"}).read()
 
-    assert b"(Hello) Tj" in get_normal_appearance(output, "new")
+    assert b"(Hello) Tj" in require_normal_appearance(output, "new")
     widget = find_widget(output, "new")
     bbox, rect = widget["/AP"]["/N"]["/BBox"], widget["/Rect"]
     assert bbox[2] - bbox[0] == rect[2] - rect[0]
@@ -376,7 +377,7 @@ def test_output_selects_radio_state_of_value(
     assert_valid_appearances(output)
     assert [
         annot.get_object()["/AS"]
-        for annot in PdfReader(BytesIO(output)).pages[0]["/Annots"]
+        for annot in page_annotations(PdfReader(BytesIO(output)).pages[0])
     ] == ["/Off", "/b"]
     assert_widgets_match_output(form)
 
@@ -400,7 +401,7 @@ def test_output_selects_checkbox_state_of_inherited_value(
     assert [
         annot.get_object()["/AS"]
         for page in PdfReader(BytesIO(output)).pages[:2]
-        for annot in page["/Annots"]
+        for annot in page_annotations(page)
         if annot.get_object().get("/Parent", {}).get("/T") == "check"
     ] == ["/Off", "/B"]
     assert_widgets_match_output(form)
@@ -519,7 +520,7 @@ def test_output_keeps_states_shared_with_another_widget(
     assert_valid_appearances(output)
     first, second = (
         annot.get_object()["/AP"]
-        for annot in PdfReader(BytesIO(output)).pages[0]["/Annots"]
+        for annot in page_annotations(PdfReader(BytesIO(output)).pages[0])
     )
     assert list(first["/R"]) == ["/Off"]
     assert sorted(second["/N"]) == ["/Off", "/b"]

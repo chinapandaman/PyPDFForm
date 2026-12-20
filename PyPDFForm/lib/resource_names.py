@@ -44,6 +44,7 @@ from .constants import (
     AP,
     DR,
     IX,
+    KEY_I,
     MK,
     RESOURCE_NAME_PREFIXES,
     RI,
@@ -55,7 +56,6 @@ from .constants import (
     Font,
     Form,
     G,
-    I,
     N,
     Pattern,
     Properties,
@@ -271,7 +271,7 @@ def _get_appearance_resources(
             streams.extend(each.get_object() for each in value.values())
     characteristics = get_dictionary(annot, MK)
     if characteristics is not None:
-        streams.extend(get_entry(characteristics, key) for key in (I, RI, IX))
+        streams.extend(get_entry(characteristics, key) for key in (KEY_I, RI, IX))
 
     return [
         get_dictionary(each, Resources)
@@ -756,7 +756,9 @@ def _get_entries(resources: Optional[Dictionary]) -> Iterator[Tuple[str, Diction
         return
     for kind in RESOURCE_NAME_PREFIXES:
         # pikepdf's get is many times slower when the key is missing
-        entries = resources[kind] if kind in resources else None  # noqa: SIM401
+        if kind not in resources:
+            continue
+        entries = resources[kind]
         if isinstance(entries, Dictionary):
             yield kind, entries
 
@@ -774,7 +776,9 @@ def _get_streams(content: object) -> List[Stream]:
     """
     if isinstance(content, Dictionary):
         # pikepdf's get is many times slower when the key is missing
-        content = content[Contents] if Contents in content else None  # noqa: SIM401
+        if Contents not in content:
+            return []
+        content = content[Contents]
     if isinstance(content, Array):
         return [each for each in content if isinstance(each, Stream)]
     return [content] if isinstance(content, Stream) else []

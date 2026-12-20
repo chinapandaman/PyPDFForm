@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-# pyright: reportArgumentType=error, reportIndexIssue=error, reportOperatorIssue=error
-# pyright: reportGeneralTypeIssues=error, reportAttributeAccessIssue=error
+# pyright: reportArgumentType=error, reportIndexIssue=error
+# pyright: reportAttributeAccessIssue=error
 """
 Module representing a radio button widget.
 

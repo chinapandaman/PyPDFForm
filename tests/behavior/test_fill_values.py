@@ -179,7 +179,7 @@ def test_reject_fill_arguments(template_stream):
     obj = PdfWrapper(template_stream)
 
     with pytest.raises(InvalidInputError) as error:
-        obj.fill([("test", "a")])  # type: ignore[arg-type]
+        obj.fill([("test", "a")])
     assert_error_category(error.value, InvalidInputError, TypeError)
     assert str(error.value) == (
         "fill argument 'data' must be a dictionary or other mapping, not list."

@@ -81,7 +81,7 @@ def test_extraction_raises_as_recorded(sample):
     for page in range(sample["read"]["pages"]):
         if page in sample["read"]["cross_page_pages"]:
             with pytest.raises(UnsupportedFeatureError):
-                pages[page]  # noqa: B018
+                _ = pages[page]
         else:
             assert pages[page].read()
 

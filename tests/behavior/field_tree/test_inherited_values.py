@@ -524,13 +524,13 @@ def test_failed_operation_keeps_dropdown_value_set_above(
     obj = PdfWrapper(stream)
     original = obj.read()
     obj.widgets["dropdown_1"].choices = ["foo", "x"]
-    stored = getattr(obj, "_stream")
+    stored = vars(obj)["_stream"]
 
     # the operation would clear the selection without raising, but fails, so
     # the PDF is unchanged and the choices are still queued
     with patch(target, side_effect=RuntimeError), pytest.raises(RuntimeError):
         operation(obj)
-    assert getattr(obj, "_stream") == stored
+    assert vars(obj)["_stream"] == stored
     assert obj.data["dropdown_1"] is None
     assert [hook for hook, _ in obj.widgets["dropdown_1"].hooks_to_trigger] == [
         "update_dropdown_choices"

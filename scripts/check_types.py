@@ -1,5 +1,5 @@
 # pyright: reportArgumentType=error, reportAttributeAccessIssue=error, reportIndexIssue=error
-# pyright: reportGeneralTypeIssues=error, reportOperatorIssue=error, reportUnnecessaryTypeIgnoreComment=error
+# pyright: reportUnnecessaryTypeIgnoreComment=error
 """Static examples checked by pyright . Each ignore must match an actual diagnostic."""
 
 from typing import assert_type

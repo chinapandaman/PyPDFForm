@@ -221,12 +221,12 @@ def library_errors(
         raise typer.Exit(code=1) from exc
 
 
-def _is_integer(checker: Any, instance: Any) -> bool:  # pylint: disable=W0613
+def _is_integer(_checker: Any, instance: Any) -> bool:
     """
     The JSON Schema `integer` type of the CLI: a finite number without a fractional part.
 
     Args:
-        checker (Any): The type checker.
+        _checker (Any): The type checker.
         instance (Any): The value.
 
     Returns:
@@ -235,12 +235,12 @@ def _is_integer(checker: Any, instance: Any) -> bool:  # pylint: disable=W0613
     return is_finite_number(instance) and float(instance).is_integer()
 
 
-def _is_number(checker: Any, instance: Any) -> bool:  # pylint: disable=W0613
+def _is_number(_checker: Any, instance: Any) -> bool:
     """
     The JSON Schema `number` type of the CLI: a number that every rule accepts.
 
     Args:
-        checker (Any): The type checker.
+        _checker (Any): The type checker.
         instance (Any): The value.
 
     Returns:

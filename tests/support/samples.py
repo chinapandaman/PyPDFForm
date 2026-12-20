@@ -9,6 +9,7 @@ from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringO
 from reportlab.pdfbase.pdfmetrics import _fonts
 
 from PyPDFForm import Annotations, BlankPage, Fields, PdfWrapper
+from PyPDFForm.lib import pypdf_adapter
 from PyPDFForm.lib.constants import (
     DEFAULT_ASSUMED_GLYPH_WIDTH,
     DR,
@@ -19,7 +20,7 @@ from PyPDFForm.lib.constants import (
     MissingWidth,
     Widths,
 )
-from tests.support.builders import text_fields
+from tests.support.builders import page_annotations, text_fields
 
 
 @pytest.fixture
@@ -324,13 +325,14 @@ def annotated_form(request):
 
     roots = ArrayObject(fields)
     if request.param:
-        parent = writer._add_object(  # type: ignore # noqa: SLF001
+        parent = pypdf_adapter.add_object(
+            writer,
             DictionaryObject(
                 {
                     NameObject("/T"): TextStringObject("group"),
                     NameObject("/Kids"): roots,
                 }
-            )
+            ),
         )
         for field in fields:
             field.get_object()[NameObject("/Parent")] = parent
@@ -344,13 +346,14 @@ def annotated_form(request):
                 "/Rect": [40, 100, 200, 150],
             },
         )
-        other_parent = writer._add_object(  # type: ignore # noqa: SLF001
+        other_parent = pypdf_adapter.add_object(
+            writer,
             DictionaryObject(
                 {
                     NameObject("/T"): TextStringObject("other"),
                     NameObject("/Kids"): ArrayObject([other.indirect_reference]),
                 }
-            )
+            ),
         )
         other[NameObject("/Parent")] = other_parent
         roots = ArrayObject([parent, other_parent])
@@ -408,12 +411,16 @@ def annotated_form(request):
     if request.param:
         # Annotation arrays and field arrays may themselves be indirect objects.
         for page in writer.pages:
-            page[NameObject("/Annots")] = writer._add_object(page.annotations)  # type: ignore # noqa: SLF001
+            page[NameObject("/Annots")] = pypdf_adapter.add_object(
+                writer, page_annotations(page)
+            )
         for reference in roots:
             parent = reference.get_object()
-            parent[NameObject("/Kids")] = writer._add_object(parent["/Kids"])  # type: ignore # noqa: SLF001
-        writer.root_object["/AcroForm"][NameObject("/Fields")] = writer._add_object(  # type: ignore # noqa: SLF001
-            roots
+            parent[NameObject("/Kids")] = pypdf_adapter.add_object(
+                writer, parent["/Kids"]
+            )
+        writer.root_object["/AcroForm"][NameObject("/Fields")] = (
+            pypdf_adapter.add_object(writer, roots)
         )
     stream = BytesIO()
     writer.write(stream)
@@ -436,8 +443,8 @@ def pdf_font_widths_and_missing(static_pdfs, sample_font_stream):
     obj.register_font("new_font_name", sample_font_stream)
 
     writer = PdfWriter(BytesIO(obj.read()))
-    fonts = writer._root_object[AcroForm][DR][Font]  # type: ignore # noqa: SLF001
-    font_obj = fonts[obj._available_fonts["new_font_name"]].get_object()  # type: ignore # noqa: SLF001
+    fonts = writer.root_object[AcroForm][DR][Font]
+    font_obj = fonts[vars(obj)["_available_fonts"]["new_font_name"]].get_object()
 
     pdf_widths_array = font_obj.get(Widths, [])
     descriptor_obj = font_obj[FontDescriptor].get_object()

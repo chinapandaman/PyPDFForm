@@ -360,7 +360,7 @@ def test_bulk_create_fields_failure_creates_nothing(
             ),
         ),
         (
-            Fields.TextField("new", 1.0, 100, 100),  # type: ignore
+            Fields.TextField("new", 1.0, 100, 100),
             TypeError,
             "Text field 'new' argument 'page_number' must be an integer, not float",
         ),
@@ -370,12 +370,12 @@ def test_bulk_create_fields_failure_creates_nothing(
             "Text field 'new' argument 'page_number' must be an integer, not bool",
         ),
         (
-            Fields.TextField("new", None, 100, 100),  # type: ignore
+            Fields.TextField("new", None, 100, 100),
             TypeError,
             "Text field 'new' argument 'page_number' cannot be None",
         ),
         (
-            Fields.TextField(5, 1, 100, 100),  # type: ignore
+            Fields.TextField(5, 1, 100, 100),
             TypeError,
             "Text field '5' argument 'name' must be a string, not int",
         ),
@@ -395,7 +395,7 @@ def test_bulk_create_fields_failure_creates_nothing(
             "Text field 'new' argument 'width' must be at least 0, not -1",
         ),
         (
-            Fields.TextField("new", 1, 100, 100, font_size="12"),  # type: ignore
+            Fields.TextField("new", 1, 100, 100, font_size="12"),
             TypeError,
             (
                 "Text field 'new' argument 'font_size' must be an integer or float, "
@@ -424,7 +424,7 @@ def test_bulk_create_fields_failure_creates_nothing(
             ),
         ),
         (
-            Fields.TextField("new", 1, 100, 100, border_width="2"),  # type: ignore
+            Fields.TextField("new", 1, 100, 100, border_width="2"),
             TypeError,
             (
                 "Text field 'new' argument 'border_width' must be an integer or float, "
@@ -437,12 +437,12 @@ def test_bulk_create_fields_failure_creates_nothing(
             "Text field 'new' argument 'max_length' must be at least 1, not 0",
         ),
         (
-            Fields.TextField("new", 1, 100, 100, required="yes"),  # type: ignore
+            Fields.TextField("new", 1, 100, 100, required="yes"),
             TypeError,
             "Text field 'new' argument 'required' must be True or False, not str",
         ),
         (
-            Fields.TextField("new", 1, 100, 100, tooltip=5),  # type: ignore
+            Fields.TextField("new", 1, 100, 100, tooltip=5),
             TypeError,
             "Text field 'new' argument 'tooltip' must be a string, not int",
         ),
@@ -470,7 +470,7 @@ def test_bulk_create_fields_failure_creates_nothing(
             ),
         ),
         (
-            Fields.CheckBoxField("new", 1, 100, 100, button_style=1),  # type: ignore
+            Fields.CheckBoxField("new", 1, 100, 100, button_style=1),
             TypeError,
             "Checkbox field 'new' argument 'button_style' must be a string, not int",
         ),
@@ -488,7 +488,7 @@ def test_bulk_create_fields_failure_creates_nothing(
             "Radio field 'new' argument 'x' must have at least 2 items, not 1",
         ),
         (
-            Fields.RadioGroup("new", 1, 100, [100, 200]),  # type: ignore
+            Fields.RadioGroup("new", 1, 100, [100, 200]),
             TypeError,
             (
                 "Radio field 'new' argument 'x' must be a list, tuple, or other "
@@ -496,7 +496,7 @@ def test_bulk_create_fields_failure_creates_nothing(
             ),
         ),
         (
-            Fields.RadioGroup("new", 1, [100, 200], [100, "200"]),  # type: ignore
+            Fields.RadioGroup("new", 1, [100, 200], [100, "200"]),
             TypeError,
             (
                 "Radio field 'new' argument 'y' item 1 must be an integer or float, "
@@ -538,7 +538,7 @@ def test_bulk_create_fields_failure_creates_nothing(
             "Signature field 'new' argument 'height' must be at least 0, not -1",
         ),
         (
-            Fields.ImageField("new", 1, 100, 100, width="5"),  # type: ignore
+            Fields.ImageField("new", 1, 100, 100, width="5"),
             TypeError,
             "Image field 'new' argument 'width' must be an integer or float, not str",
         ),

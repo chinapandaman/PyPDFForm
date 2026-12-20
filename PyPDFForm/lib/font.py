@@ -8,6 +8,7 @@ appearances and delegates temporary ReportLab registration to reportlab_fonts.
 
 from io import BytesIO
 from re import sub
+from typing import cast
 from zlib import compress
 
 from fontTools.ttLib import TTFont as FT_TTFont
@@ -328,15 +329,15 @@ def register_font_acroform(
         writer.root_object[NameObject(AcroForm)] = DictionaryObject(
             {NameObject(Fields): ArrayObject([])}
         )
-    acroform = writer.root_object[AcroForm]
+    acroform = cast("DictionaryObject", writer.root_object[AcroForm])
 
     if DR not in acroform:
         acroform[NameObject(DR)] = DictionaryObject()
-    dr = acroform[DR]
+    dr = cast("DictionaryObject", acroform[DR])
 
     if Font not in dr:
         dr[NameObject(Font)] = DictionaryObject()
-    fonts = dr[Font]
+    fonts = cast("DictionaryObject", dr[Font])
 
     new_font_name = get_new_font_name({*fonts, *get_font_names_in_use(writer)})
     fonts[NameObject(new_font_name)] = font_dict_ref

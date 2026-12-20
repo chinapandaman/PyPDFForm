@@ -5,6 +5,7 @@ import shutil
 
 import pytest
 from pypdf import PdfReader
+from pypdf.generic import DictionaryObject
 from typer.testing import CliRunner
 
 from PyPDFForm.cli.root import cli_app
@@ -83,7 +84,9 @@ def test_generate_appearance_streams_option(static_pdfs, tmp_path):
     assert result.exit_code == 0
 
     reader = PdfReader(output_path)
-    assert "/NeedAppearances" not in reader.root_object[AcroForm]
+    form = reader.root_object[AcroForm]
+    assert isinstance(form, DictionaryObject)
+    assert "/NeedAppearances" not in form
 
 
 @pytest.mark.cli_test

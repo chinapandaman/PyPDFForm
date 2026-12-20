@@ -60,9 +60,7 @@ def field(
         obj = PdfWrapper(str(pdf), **ctx.obj)
     missing = [field_name for field_name in fields if field_name not in obj.widgets]
     if missing:
-        field_keys = get_field_keys(
-            pdf.read_bytes(), getattr(obj, "use_full_widget_name")
-        )
+        field_keys = get_field_keys(pdf.read_bytes(), obj.use_full_widget_name)
         for field_name in missing:
             if field_name not in field_keys:
                 get_widget(obj, field_name, "--field")
