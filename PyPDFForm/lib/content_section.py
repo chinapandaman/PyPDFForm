@@ -9,6 +9,7 @@ it again can change how its numbers are written. What they leave set, such as
 a fill color, can be set back before a new value is drawn in the section.
 """
 
+import re
 from collections.abc import Iterator
 from typing import Optional
 
@@ -249,6 +250,52 @@ def get_state_resets(
     if reset_fill_color and not sets_fill_color_space(colors):
         resets.append(b"0 g")
     return resets
+
+
+def font_operations(data: bytes) -> Iterator[tuple[bytes, bytes]]:
+    """
+    Follows font changes up to the first value qpdf draws with `Tj`.
+
+    A font set before the variable text section still applies inside it.
+    Text in the decoration doesn't end the search. Strings, arrays and
+    dictionaries can contain operator names or swallow the rest of the
+    stream when left open.
+
+    Args:
+        data (bytes): The generated appearance stream.
+
+    Yields:
+        tuple[bytes, bytes]: Font operations, the section's opening `BMC`
+            and the first `Tj` if reached. The second item is the resource
+            name for `Tf` or `gs`, empty otherwise. A `Tf` without a name
+            and numeric size also gives an empty name.
+    """
+    first = previous = b""
+    inside = False
+    depth = 0
+    for token, _, _ in _tokens(data):
+        if token in (b"[", b"<<"):
+            depth += 1
+        if depth:
+            depth -= token in (b"]", b">>")
+            first = previous = b""
+            continue
+        if token == b"BMC" and previous == b"/Tx":
+            inside = True
+            yield token, b""
+        elif inside and token == b"Tj":
+            yield token, b""
+            break
+        elif token in (b"q", b"Q"):
+            yield token, b""
+        elif token == b"Tf":
+            valid = first.startswith(b"/") and re.fullmatch(
+                rb"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)", previous
+            )
+            yield token, first if valid else b""
+        elif token == b"gs" and previous.startswith(b"/"):
+            yield token, previous
+        first, previous = previous, token
 
 
 def read_variable_text(data: bytes) -> Optional[bytes]:

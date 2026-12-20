@@ -4,6 +4,7 @@ import pytest
 
 from PyPDFForm.lib.content_section import (
     empty_variable_text,
+    font_operations,
     read_variable_text,
     replace_variable_text,
 )
@@ -125,3 +126,16 @@ def test_replace_variable_text(data, content, expected):
     # the content goes in the first section, and the bytes outside the
     # sections are kept as written
     assert replace_variable_text(data, content) == expected
+
+
+def test_font_operations_stop_at_first_variable_text():
+    data = (
+        b"/Helv 12 Tf BT (label) Tj ET /Tx BMC q BT (value) Tj ET Q EMC "
+        b"/Other 10 Tf BT (footer) Tj ET"
+    )
+    assert list(font_operations(data)) == [
+        (b"Tf", b"/Helv"),
+        (b"BMC", b""),
+        (b"q", b""),
+        (b"Tj", b""),
+    ]

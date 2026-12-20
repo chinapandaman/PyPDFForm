@@ -47,7 +47,9 @@ from tests.support.builders import (
     drop_page,
     drop_page_from_copies,
     edit_pdf,
+    font_resources,
     get_field,
+    graphics_state_resources,
     hide_target_form,
     javascript,
     make_form,
@@ -3179,3 +3181,82 @@ def test_ppf_2306_resize_without_form_fonts(resize_first, assert_valid_appearanc
             assert "/AP" not in choice
             assert b"(kept) Tj" in other.AP.N.read_bytes()
             assert "/Helv" in other.AP.N.Resources.Font
+
+
+@pytest.mark.parametrize(
+    ("prefix", "appearance", "value", "keep"),
+    [
+        # Missing or malformed font settings and stray braces.
+        (b"", None, "abc", False),
+        (b"", "0 g", "abc", False),
+        (b"", "/Helv Tf 0 g", "abc", False),
+        (b"", "/Helv bad Tf 0 g", "abc", False),
+        (b"", "/Nope 12 Tf {0} 0 g", "abc", False),
+        (b"", "/Helv 12 Tf {0} 0 g", "abc", True),
+        (b"", "/Helv 12 Tf {0} 0 g", "é€", True),
+        (b"", "/Helv 12 Tf /Nope 12 Tf {0} 0 g", "abc", False),
+        # Fonts set before the section, restored by Q or selected by gs.
+        (b"/Helv 12 Tf", None, "abc", True),
+        (b"/Helv 12 Tf", "0 g", "abc", True),
+        (b"/Helv 12 Tf", "/Helv Tf 0 g", "abc", False),
+        (b"q /Helv 12 Tf Q", "0 g", "abc", False),
+        (b"/Helv 12 Tf Q", "0 g", "abc", True),
+        (b"", "/Helv 12 Tf q /Nope 12 Tf Q 0 g", "abc", True),
+        (b"", "/Nope 12 Tf q /Helv 12 Tf Q 0 g", "abc", False),
+        (b"", "/Helv 12 Tf q /Nope 12 Tf Q {0} 0 g", "abc", True),
+        (b"", "/Nope 12 Tf q /Helv 12 Tf Q {0} 0 g", "abc", False),
+        (b"", "/GS1 gs 0 g", "abc", True),
+        (b"/Helv 12 Tf", "/GS2 gs 0 g", "abc", True),
+        # The active font and qpdf can use different encodings.
+        (b"/Helv 12 Tf", "0 g", "é€", False),
+        (b"", "/GS1 gs 0 g", "é€", False),
+        (b"", "/Helv 12 Tf q /Nope 12 Tf Q 0 g", "é€", False),
+        # qpdf writes WinAnsi bytes, but Q restores the MacRoman font.
+        (b"", "/Mac 12 Tf q /Helv 12 Tf Q 0 g", "abc", True),
+        (b"", "/Mac 12 Tf q /Helv 12 Tf Q 0 g", "café", False),
+        # Open strings, arrays and dictionaries can hide the text draw.
+        (b"", "/Helv 12 Tf ( 0 g", "abc", False),
+        (b"", "/Helv 12 Tf < 0 g", "abc", False),
+        (b"", "/Helv 12 Tf [ 0 g", "abc", False),
+        (b"", "/Helv 12 Tf << 0 g", "abc", False),
+        (b"", "/Helv 12 Tf [3 2] 0 d 0 g", "abc", True),
+    ],
+)
+def test_ppf_2312_unreadable_font(
+    prefix, appearance, value, keep, assert_valid_appearances
+):
+    form = PdfWrapper(BlankPage()).bulk_create_fields(
+        [Fields.TextField("test", 1, 50, 700, width=200, height=30)]
+    )
+    background = b"0.9 g 0 0 200 30 re f " + prefix
+    with pikepdf.open(BytesIO(form.read())) as pdf:
+        field = get_field(pdf, "test")
+        if appearance is None:
+            del field.DA
+        else:
+            field.DA = appearance
+        normal = field.AP.N
+        normal.write(background + b" /Tx BMC q BT 2 10 Td (old) Tj ET Q EMC")
+        normal.Resources.Font.Helv.Encoding = pikepdf.Name.WinAnsiEncoding
+        normal.Resources.Font.Mac = font_resources(
+            encoding=pikepdf.Name.MacRomanEncoding
+        )(pdf).Font.F1
+        normal.Resources.ExtGState = graphics_state_resources(pdf).ExtGState
+        normal.Resources.ExtGState.GS1.Font[0].Encoding = pikepdf.Name.WinAnsiEncoding
+        template = save(pdf)
+
+    filled = PdfWrapper(template, generate_appearance_streams=True)
+    output = filled.fill({"test": value}).read()
+    for stream in (output, PdfWrapper(output, generate_appearance_streams=True).read()):
+        assert_valid_appearances(stream)
+        with pikepdf.open(BytesIO(stream)) as pdf:
+            field = get_field(pdf, "test")
+            assert str(field.V) == value
+            if keep:
+                assert field.AP.N.read_bytes().startswith(background)
+                assert any(
+                    bytes(args[0]) == value.encode("cp1252")
+                    for args, _ in pikepdf.parse_content_stream(field.AP.N, "Tj")
+                )
+            else:
+                assert "/AP" not in field
