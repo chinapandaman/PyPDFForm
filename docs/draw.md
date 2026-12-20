@@ -143,40 +143,43 @@ For the `rotation` parameter, positive values rotate images counterclockwise, an
         ```python
         from PyPDFForm import PdfWrapper, RawElements
 
-        images = [
-            RawElements.RawImage(
-                image=open("sample_image.jpg", "rb+"),  # in practice, use a context manager
-                page_number=1,
-                x=100,
-                y=100,
-                width=400,
-                height=225,
-                rotation=0,  # optional
-            ),
-            RawElements.RawImage(
-                image=open("sample_image.jpg", "rb+"),  # in practice, use a context manager
-                page_number=2,
-                x=100,
-                y=100,
-                width=400,
-                height=225,
-                rotation=180,  # optional
-            ),
-        ]
+        path = "sample_image.jpg"
+        with open(path, "rb") as first, open(path, "rb") as second:
+            images = [
+                RawElements.RawImage(
+                    image=first,
+                    page_number=1,
+                    x=100,
+                    y=100,
+                    width=400,
+                    height=225,
+                    rotation=0,  # optional
+                ),
+                RawElements.RawImage(
+                    image=second,
+                    page_number=2,
+                    x=100,
+                    y=100,
+                    width=400,
+                    height=225,
+                    rotation=180,  # optional
+                ),
+            ]
 
-        pdf = PdfWrapper("sample_template.pdf").draw(images)
+            pdf = PdfWrapper("sample_template.pdf").draw(images)
 
-        pdf.write("output.pdf")
+            pdf.write("output.pdf")
         ```
     === "Bytes File Stream"
         ```python
         from PyPDFForm import PdfWrapper, RawElements
 
+        with open("sample_image.jpg", "rb") as image:
+            data = image.read()
+
         images = [
             RawElements.RawImage(
-                image=open(
-                    "sample_image.jpg", "rb+"
-                ).read(),  # in practice, use a context manager
+                image=data,
                 page_number=1,
                 x=100,
                 y=100,
@@ -185,9 +188,7 @@ For the `rotation` parameter, positive values rotate images counterclockwise, an
                 rotation=0,  # optional
             ),
             RawElements.RawImage(
-                image=open(
-                    "sample_image.jpg", "rb+"
-                ).read(),  # in practice, use a context manager
+                image=data,
                 page_number=2,
                 x=100,
                 y=100,

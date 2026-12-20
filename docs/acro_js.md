@@ -30,20 +30,17 @@ The examples below embed a script that displays an alert when the pointer hovers
         from PyPDFForm import PdfWrapper
 
         form = PdfWrapper("sample_template.pdf")
-        form.widgets["test"].on_hovered_over_javascript = open(
-            "./alert.js"
-        )  # in practice, use a context manager
-
-        form.write("output.pdf")
+        with open("./alert.js") as script:
+            form.widgets["test"].on_hovered_over_javascript = script
+            form.write("output.pdf")
         ```
     === "File Content"
         ```python
         from PyPDFForm import PdfWrapper
 
         form = PdfWrapper("sample_template.pdf")
-        form.widgets["test"].on_hovered_over_javascript = open(
-            "./alert.js"
-        ).read()  # in practice, use a context manager
+        with open("./alert.js") as script:
+            form.widgets["test"].on_hovered_over_javascript = script.read()
 
         form.write("output.pdf")
         ```
