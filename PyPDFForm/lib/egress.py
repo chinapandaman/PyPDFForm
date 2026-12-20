@@ -58,6 +58,8 @@ from .constants import (
     V,
     XObject,
 )
+from .content_section import read_variable_text
+from .default_appearance import read_generated_font
 from .encryption import use_encryption
 from .errors import OutputOSError
 from .field_graph import FieldGraph
@@ -361,10 +363,9 @@ def _get_generator_encoding(
     """
     Gets the Python codec of the encoding qpdf drew a widget's value in.
 
-    The font is the one the default appearance (`/DA`) names, looked up in
-    the resources of the stream qpdf drew in, as `get_shown_appearance` gets
-    it, and then in the AcroForm's default resources (`/DR`), as qpdf looks
-    it up.
+    If the default appearance (`/DA`) doesn't give us a font, check the
+    text qpdf drew. Look up the font in the stream's resources first, then
+    in the AcroForm's default resources (`/DR`).
 
     Args:
         widget (DictionaryObject): The widget annotation, with the appearance
@@ -372,20 +373,21 @@ def _get_generator_encoding(
         acroform (Optional[DictionaryObject]): The AcroForm dictionary, or None.
 
     Returns:
-        Optional[str]: None if the named font is missing, `cp1252` for
+        Optional[str]: None without a usable font, `cp1252` for
             `/WinAnsiEncoding`, `mac_roman` for `/MacRomanEncoding`, and
             `ascii` otherwise.
     """
+    stream = get_shown_appearance(widget)
     operand = get_text_field_style(widget, acroform).font
     if operand is None:
-        # Keep the ASCII fallback when /DA is absent or unreadable, has no
-        # usable Tf, or can't be resolved because of a parent cycle.
-        return "ascii"
+        content = read_variable_text(stream.get_data()) if stream is not None else None
+        operand = read_generated_font(content or b"")
+        if operand is None:
+            return None
     # qpdf converts the /DA string to UTF-8 before decoding PDF name escapes.
     font_name = NameObject.unnumber(operand.encode("utf-8")).decode(
         "utf-8", "surrogateescape"
     )
-    stream = get_shown_appearance(widget)
     for owner, key in ((stream, Resources), (acroform, DR)):
         resources = get_dictionary(owner, key) if owner is not None else None
         fonts = get_dictionary(resources, Font) if resources is not None else None

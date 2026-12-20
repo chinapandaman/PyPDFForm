@@ -156,7 +156,7 @@ With Noto Sans Thai, PyPDFForm adjusts common vowel and tone marks and keeps `à¸
         ???+ warning
             PyPDFForm draws multiline text fields and supported text outside WinAnsi in fields with a full embedded TrueType font. It uses [qpdf](https://github.com/qpdf/qpdf) for other fields. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
 
-            * **Missing fonts.** Resizing a field can remove the only copy of its font if the old appearance stream supplied it.
+            * **Missing fonts.** If a form omits the font name or size, some viewers leave the field blank. Resizing a field can remove the only copy of its font if the old appearance stream supplied it.
             * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
             * **Comb text fields.**
             * **Password fields.** PyPDFForm keeps an unchanged field's existing appearance, even if it shows the password in plain text. Filling the field again, even with the same value, removes that appearance. The PDF still stores the unmasked value, and [some viewers](viewers.md#differences-between-renderers), including MuPDF, display it in plain text.
@@ -178,7 +178,7 @@ With Noto Sans Thai, PyPDFForm adjusts common vowel and tone marks and keeps `à¸
         ???+ warning
             PyPDFForm draws multiline text fields and supported text outside WinAnsi in fields with a full embedded TrueType font. It uses [qpdf](https://github.com/qpdf/qpdf) for other fields. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
 
-            * **Missing fonts.** Resizing a field can remove the only copy of its font if the old appearance stream supplied it.
+            * **Missing fonts.** If a form omits the font name or size, some viewers leave the field blank. Resizing a field can remove the only copy of its font if the old appearance stream supplied it.
             * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
             * **Comb text fields.**
             * **Password fields.** PyPDFForm keeps an unchanged field's existing appearance, even if it shows the password in plain text. Filling the field again, even with the same value, removes that appearance. The PDF still stores the unmasked value, and [some viewers](viewers.md#differences-between-renderers), including MuPDF, display it in plain text.

@@ -3179,3 +3179,40 @@ def test_ppf_2306_resize_without_form_fonts(resize_first, assert_valid_appearanc
             assert "/AP" not in choice
             assert b"(kept) Tj" in other.AP.N.read_bytes()
             assert "/Helv" in other.AP.N.Resources.Font
+
+
+@pytest.mark.parametrize(
+    ("appearance", "keep"),
+    [
+        (None, False),
+        ("0 g", False),
+        ("/Helv Tf 0 g", False),
+        ("/Helv bad Tf 0 g", False),
+        ("/Nope 12 Tf {0} 0 g", False),
+        ("/Helv 12 Tf {0} 0 g", True),
+    ],
+)
+def test_ppf_2312_unreadable_font(appearance, keep, assert_valid_appearances):
+    form = PdfWrapper(BlankPage()).bulk_create_fields(
+        [Fields.TextField("test", 1, 50, 700, width=200, height=30)]
+    )
+    with pikepdf.open(BytesIO(form.read())) as pdf:
+        field = get_field(pdf, "test")
+        if appearance is None:
+            del field.DA
+        else:
+            field.DA = appearance
+        template = save(pdf)
+
+    filled = PdfWrapper(template, generate_appearance_streams=True)
+    output = filled.fill({"test": "abc"}).read()
+    for stream in (output, PdfWrapper(output, generate_appearance_streams=True).read()):
+        assert_valid_appearances(stream)
+        with pikepdf.open(BytesIO(stream)) as pdf:
+            field = get_field(pdf, "test")
+            assert field.V == "abc"
+            if keep:
+                assert b"(abc) Tj" in field.AP.N.read_bytes()
+                assert "/Helv" in field.AP.N.Resources.Font
+            else:
+                assert "/AP" not in field

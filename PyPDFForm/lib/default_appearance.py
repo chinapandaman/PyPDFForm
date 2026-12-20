@@ -1050,6 +1050,23 @@ def _get_color_resources(
     return resources
 
 
+def read_generated_font(content: bytes) -> Optional[str]:
+    """
+    Reads the last font operand in the variable text qpdf drew.
+
+    qpdf copies the default appearance into the text. Read it with the
+    relaxed parser so stray braces elsewhere don't hide a usable font.
+    """
+    text, operations = _read_operations(
+        content.decode("utf-8", "replace"), relaxed=True
+    )
+    fonts = [each for each in operations if each.operator == _FONT_OPERATOR]
+    if not fonts or not _has_font_and_size(fonts[-1]):
+        return None
+    name = fonts[-1].operands[0]
+    return text[name.start : name.end] if name.kind == "name" else None
+
+
 def read_font_names(default_appearance: object) -> List[str]:
     """
     Reads the names of the fonts that a default appearance names.
