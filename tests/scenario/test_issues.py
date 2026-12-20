@@ -3109,19 +3109,19 @@ def test_ppf_2302_password_appearances(multiline, changed, assert_valid_appearan
 
 
 @pytest.mark.parametrize(
-    "rect",
+    ("rect", "message"),
     [
-        None,
-        pikepdf.Name.Invalid,
-        [],
-        [0, 0, 100],
-        [0, 0, True, 20],
-        ["0", 0, 100, 20],
-        [0, pikepdf.Name.Invalid, 100, 20],
-        [0, 0, 100, None],
+        (None, "/Rect must be an array of at least four numbers"),
+        (pikepdf.Name.Invalid, "/Rect must be an array of at least four numbers"),
+        ([], "/Rect must be an array of at least four numbers"),
+        ([0, 0, 100], "/Rect must be an array of at least four numbers"),
+        ([0, 0, True, 20], "/Rect[2] is not a number"),
+        (["0", 0, 100, 20], "/Rect[0] is not a number"),
+        ([0, pikepdf.Name.Invalid, 100, 20], "/Rect[1] is not a number"),
+        ([0, 0, 100, None], "/Rect[3] is not a number"),
     ],
 )
-def test_ppf_2304_invalid_field_rect(template_stream, rect):
+def test_ppf_2304_invalid_field_rect(template_stream, rect, message):
     with pikepdf.open(BytesIO(template_stream)) as pdf:
         field = get_field(pdf, "test")
         if rect is None:
@@ -3130,8 +3130,11 @@ def test_ppf_2304_invalid_field_rect(template_stream, rect):
             field.Rect = rect
         stream = save(pdf)
 
-    with pytest.raises(UnsupportedFeatureError, match="Field 'test': .*/Rect"):
+    with pytest.raises(UnsupportedFeatureError) as error:
         PdfWrapper(stream)
+    assert (
+        str(error.value) == f"Field 'test': Cannot read the field rectangle: {message}."
+    )
 
 
 def test_ppf_2304_indirect_rect_with_extra_entry(template_stream):
