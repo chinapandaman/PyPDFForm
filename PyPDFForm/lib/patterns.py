@@ -1001,15 +1001,30 @@ def get_field_rect(annot: DictionaryObject) -> Tuple[float, float, float, float]
 
     Returns:
         tuple: A tuple (x, y, width, height) representing the field's bounding box.
-    """
-    rect = cast(ArrayObject, annot[Rect])
 
-    return (
-        float(rect[0].get_object()),
-        float(rect[1].get_object()),
-        float(abs(rect[2].get_object() - rect[0].get_object())),
-        float(abs(rect[3].get_object() - rect[1].get_object())),
+    Raises:
+        ValueError: If the rectangle isn't an array of four numbers.
+    """
+    value = get_entry(annot, Rect)
+    if isinstance(value, ArrayObject) and len(value) >= 4:
+        entries = [entry.get_object() for entry in value[:4]]
+        if all(
+            isinstance(entry, (int, float)) and not isinstance(entry, bool)
+            for entry in entries
+        ):
+            return (
+                float(entries[0]),
+                float(entries[1]),
+                float(abs(entries[2] - entries[0])),
+                float(abs(entries[3] - entries[1])),
+            )
+
+    # malformed PDF data, raised like the other errors of field entries
+    msg = (
+        f"Cannot read the field rectangle: /Rect {value!r} is not an array of "
+        "four numbers."
     )
+    raise UnsupportedFeatureValueError(msg)
 
 
 def get_field_hidden(annot: DictionaryObject) -> bool:

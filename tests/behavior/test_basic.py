@@ -8,7 +8,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from pikepdf import AcroFormField, Pdf, PdfError, String
+from pikepdf import AcroFormField, Array, Dictionary, Name, Pdf, PdfError, String
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import FileNotDecryptedError, PdfReadError, PdfStreamError, PyPdfError
 from typer.testing import CliRunner
@@ -39,6 +39,7 @@ from tests.support.builders import (
     with_encryption,
     with_escaped_encrypt_key,
     with_null_acroform,
+    with_null_entry,
     with_parent_cycle,
     with_signature,
     with_xmp,
@@ -446,6 +447,135 @@ def test_unsupported_feature_error_on_open_names_field(
     assert str(error.value) == (
         f"Field '{key}': Cannot read the field flags: /Ff '' is not a number."
     )
+
+
+def edit_test_rect(stream, change):
+    def edit(pdf):
+        field = next(
+            field
+            for field in pdf.Root.AcroForm.Fields
+            if str(field.get("/T")) == "test"
+        )
+        change(field)
+
+    return edit_pdf(stream, edit)
+
+
+@pytest.mark.parametrize(
+    ("build", "rect"),
+    [
+        (
+            lambda stream: edit_test_rect(
+                stream, lambda field: field.__delitem__("/Rect")
+            ),
+            "None",
+        ),
+        (lambda stream: with_null_entry(stream, "test", "/Rect"), "None"),
+        (
+            lambda stream: edit_test_rect(
+                stream, lambda field: setattr(field, "Rect", Array([]))
+            ),
+            "[]",
+        ),
+        (
+            lambda stream: edit_test_rect(
+                stream, lambda field: setattr(field, "Rect", Array([0, 0, 100]))
+            ),
+            "[0, 0, 100]",
+        ),
+        (
+            lambda stream: edit_test_rect(
+                stream, lambda field: setattr(field, "Rect", Name("/Foo"))
+            ),
+            "'/Foo'",
+        ),
+        (
+            lambda stream: edit_test_rect(
+                stream, lambda field: setattr(field, "Rect", String("abc"))
+            ),
+            "'abc'",
+        ),
+        (
+            lambda stream: edit_test_rect(
+                stream,
+                lambda field: setattr(field, "Rect", Dictionary({"/A": 1})),
+            ),
+            "{'/A': 1}",
+        ),
+        (
+            lambda stream: edit_test_rect(
+                stream, lambda field: setattr(field, "Rect", Array([0, 0, True, 20]))
+            ),
+            "[0, 0, True, 20]",
+        ),
+        (
+            lambda stream: edit_test_rect(
+                stream, lambda field: setattr(field, "Rect", Array([0, 0, None, 20]))
+            ),
+            "[0, 0, NullObject, 20]",
+        ),
+        (
+            lambda stream: edit_test_rect(
+                stream,
+                lambda field: setattr(field, "Rect", Array([0, 0, Name("/X"), 20])),
+            ),
+            "[0, 0, '/X', 20]",
+        ),
+        (
+            lambda stream: edit_test_rect(
+                stream,
+                lambda field: setattr(field, "Rect", Array([0, 0, String("10"), 20])),
+            ),
+            "[0, 0, '10', 20]",
+        ),
+    ],
+    ids=[
+        "missing",
+        "null",
+        "empty",
+        "short",
+        "name",
+        "string",
+        "dictionary",
+        "boolean",
+        "null-slot",
+        "name-slot",
+        "string-slot",
+    ],
+)
+def test_unsupported_feature_error_on_open_with_malformed_rect(
+    template_stream, build, rect
+):
+    with pytest.raises(UnsupportedFeatureError) as error:
+        PdfWrapper(build(template_stream))
+
+    assert_error_category(error.value, UnsupportedFeatureError, ValueError)
+    assert str(error.value) == (
+        f"Field 'test': Cannot read the field rectangle: /Rect {rect} is not an "
+        "array of four numbers."
+    )
+
+
+@pytest.mark.parametrize("indirect", [False, True], ids=["direct", "indirect"])
+def test_valid_field_rect_opens_and_fills(template_stream, indirect):
+    def change(pdf):
+        field = next(
+            field
+            for field in pdf.Root.AcroForm.Fields
+            if str(field.get("/T")) == "test"
+        )
+        rect = Array([10, 20, 110, 220])
+        field.Rect = pdf.make_indirect(rect) if indirect else rect
+
+    obj = PdfWrapper(edit_pdf(template_stream, change))
+    widget = obj.widgets["test"]
+    assert (widget.x, widget.y, widget.width, widget.height) == (
+        10.0,
+        20.0,
+        100.0,
+        200.0,
+    )
+    assert PdfWrapper(obj.fill({"test": "value"}).read()).data["test"] == "value"
 
 
 def test_unsupported_feature_error_on_remove_names_field(template_stream):
