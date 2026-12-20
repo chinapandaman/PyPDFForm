@@ -6,6 +6,7 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, Stream, String, parse_content_stream
 
 from PyPDFForm import Fields, PdfWrapper
+from PyPDFForm.lib.constants import COMBO
 from tests.support.builders import (
     color_resources,
     edit_pdf,
@@ -92,6 +93,33 @@ def test_generated_appearance_shared_with_another_field(template_filled_stream):
     assert get_normal_appearance(output, "test_2") == get_normal_appearance(
         template, "test_2"
     )
+
+
+@pytest.mark.parametrize("has_value", [False, True], ids=["absent", "empty-string"])
+@pytest.mark.parametrize("combo", [False, True], ids=["text", "dropdown"])
+def test_generated_appearance_keeps_empty_border_without_font(
+    template_stream, has_value, combo
+):
+    border = b"0 0 100 20 re S"
+    content = border + b" /Tx BMC BT /Helv 12 Tf (old) Tj ET EMC"
+    template = with_drawing(template_stream, "test", content, "")
+    with Pdf.open(BytesIO(template)) as pdf:
+        field = get_field(pdf, "test")
+        field.DA = "/Nope 12 Tf 0 g"
+        del field.MK
+        if combo:
+            field.FT = Name.Ch
+            field.Ff = COMBO
+            field.Opt = Array(["one", "two"])
+        if not has_value:
+            del field.V
+        template = save(pdf)
+
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+    appearance = get_normal_appearance(output, "test")
+    assert border in appearance
+    assert b"old" not in appearance
+    assert b"/Nope" not in appearance
 
 
 @pytest.mark.parametrize("trigger", [None, "/F"], ids=["plain", "format"])
@@ -612,6 +640,102 @@ def test_generated_appearance_keeps_appearance_state(
         assert isinstance(states, Dictionary)
         assert sorted(str(key) for key in states) == ["/Off", "/On"]
         assert states.On.read_raw_bytes() == kept.read_raw_bytes()
+
+
+@pytest.mark.parametrize("flags", [0, 1 << 21], ids=["single", "multi"])
+@pytest.mark.parametrize("font", ["/Helv", "/Missing"])
+def test_generated_appearance_unselected_list_box(template_stream, flags, font):
+    border = b"0 0 150 60 re S"
+    content = (
+        border + b" /Tx BMC BT /Helv 12 Tf 2 45 Td (one) Tj"
+        b" 0 -15 Td (two) Tj 0 -15 Td (three) Tj ET EMC"
+    )
+    template = with_drawing(template_stream, "test", content, "")
+    with Pdf.open(BytesIO(template)) as pdf:
+        field = get_field(pdf, "test")
+        field.FT = Name.Ch
+        field.Ff = flags
+        field.Opt = Array(["one", "two", "three"])
+        field.Rect = Array([50, 700, 200, 760])
+        field.AP.N.BBox = Array([0, 0, 150, 60])
+        field.AP.N.Resources = pdf.Root.AcroForm.DR
+        field.DA = f"{font} 12 Tf 0 g"
+        del field.V
+        template = save(pdf)
+
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+    if font == "/Missing":
+        assert "/AP" not in find_widget(output, "test")
+    else:
+        appearance = get_normal_appearance(output, "test")
+        assert border in appearance
+        for option in (b"one", b"two", b"three"):
+            assert option in appearance
+
+
+@pytest.mark.parametrize("flags", [1 << 21, COMBO], ids=["multi-select", "dropdown"])
+def test_generated_appearance_missing_font_with_array_value(template_stream, flags):
+    with Pdf.open(BytesIO(template_stream)) as pdf:
+        field = get_field(pdf, "test")
+        field.FT = Name.Ch
+        field.Ff = flags
+        field.Opt = Array(["one", "two"])
+        field.V = Array(["two"])
+        field.DA = "/Nope 12 Tf 0 g"
+        del pdf.Root.AcroForm.DR
+        template = save(pdf)
+
+    output = PdfWrapper(template, generate_appearance_streams=True).read()
+    with Pdf.open(BytesIO(output)) as pdf:
+        field = get_field(pdf, "test")
+        assert list(field.V) == ["two"]
+        assert "/AP" not in field
+
+
+@pytest.mark.parametrize(
+    ("operand", "kept"),
+    [(b"/F\xe9", True), (b"/F\xc3\xa9", False), (b"/F#c3#a9", True)],
+)
+def test_generated_appearance_raw_font_name(template_stream, operand, kept):
+    with Pdf.open(BytesIO(template_stream)) as pdf:
+        field = get_field(pdf, "test")
+        field.DA = String(operand + b" 12 Tf 0 g")
+        pdf.Root.AcroForm.DR.Font["/Fé"] = font_resources()(pdf).Font.F1
+        template = save(pdf)
+
+    form = PdfWrapper(template, generate_appearance_streams=True).fill({"test": "abc"})
+    with Pdf.open(BytesIO(form.read())) as pdf:
+        field = get_field(pdf, "test")
+        assert ("/AP" in field) is kept
+        if kept:
+            assert "/Fé" in field.AP.N.Resources.Font
+            assert b"(abc) Tj" in field.AP.N.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("operand", "name"),
+    [("/Arial#2CBold", "/Arial,Bold"), ("/F#31", "/F1"), ("/My#5bF", "/My[F")],
+)
+@pytest.mark.parametrize("owner", ["appearance", "form"])
+def test_generated_appearance_with_escaped_font(template_stream, operand, name, owner):
+    border = b"0 0 100 20 re S"
+    template = with_drawing(template_stream, "test", border + b" /Tx BMC EMC", "")
+    with Pdf.open(BytesIO(template)) as pdf:
+        field = get_field(pdf, "test")
+        field.DA = f"{operand} 12 Tf 0 g"
+        font = font_resources()(pdf).Font.F1
+        if owner == "appearance":
+            field.AP.N.Resources = Dictionary(Font=Dictionary({name: font}))
+        else:
+            pdf.Root.AcroForm.DR.Font[name] = font
+        template = save(pdf)
+
+    output = PdfWrapper(template, generate_appearance_streams=True).fill(
+        {"test": "abc"}
+    )
+    appearance = get_normal_appearance(output.read(), "test")
+    assert border in appearance
+    assert b"(abc) Tj" in appearance
 
 
 def test_generated_appearance_of_appearance_state_with_own_font(

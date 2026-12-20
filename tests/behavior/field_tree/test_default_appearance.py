@@ -61,7 +61,8 @@ def test_change_inherited_default_appearance(
     use_full_widget_name,
     assert_widgets_match_output,
 ):
-    stream = nest_fields(template_stream, default_appearances)
+    template = add_font_resource(template_stream, "/Cour")
+    stream = nest_fields(template, default_appearances)
     obj = PdfWrapper(stream, use_full_widget_name=use_full_widget_name)
     widget = obj.widgets["outer.inner.test" if use_full_widget_name else "test"]
     # the /DA that the change edits is the one read

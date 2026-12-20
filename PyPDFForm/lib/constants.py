@@ -225,6 +225,7 @@ MULTILINE = 1 << 12
 PASSWORD = 1 << 13
 RADIO = 1 << 15
 PUSHBUTTON = 1 << 16
+COMBO = 1 << 17
 COMB = 1 << 24
 
 # annotation flag bits
