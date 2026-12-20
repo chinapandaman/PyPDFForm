@@ -3186,6 +3186,7 @@ def test_ppf_2306_resize_without_form_fonts(resize_first, assert_valid_appearanc
 @pytest.mark.parametrize(
     ("prefix", "appearance", "value", "keep"),
     [
+        # Missing or malformed font settings and stray braces.
         (b"", None, "abc", False),
         (b"", "0 g", "abc", False),
         (b"", "/Helv Tf 0 g", "abc", False),
@@ -3193,24 +3194,27 @@ def test_ppf_2306_resize_without_form_fonts(resize_first, assert_valid_appearanc
         (b"", "/Nope 12 Tf {0} 0 g", "abc", False),
         (b"", "/Helv 12 Tf {0} 0 g", "abc", True),
         (b"", "/Helv 12 Tf {0} 0 g", "é€", True),
-        (b"", "/Helv 12 Tf q /Nope 12 Tf Q 0 g", "abc", True),
-        (b"", "/Nope 12 Tf q /Helv 12 Tf Q 0 g", "abc", False),
         (b"", "/Helv 12 Tf /Nope 12 Tf {0} 0 g", "abc", False),
-        (b"", "/Helv 12 Tf q /Nope 12 Tf Q {0} 0 g", "abc", True),
-        (b"", "/Nope 12 Tf q /Helv 12 Tf Q {0} 0 g", "abc", False),
+        # Fonts set before the section, restored by Q or selected by gs.
         (b"/Helv 12 Tf", None, "abc", True),
         (b"/Helv 12 Tf", "0 g", "abc", True),
         (b"/Helv 12 Tf", "/Helv Tf 0 g", "abc", False),
         (b"q /Helv 12 Tf Q", "0 g", "abc", False),
+        (b"/Helv 12 Tf Q", "0 g", "abc", True),
+        (b"", "/Helv 12 Tf q /Nope 12 Tf Q 0 g", "abc", True),
+        (b"", "/Nope 12 Tf q /Helv 12 Tf Q 0 g", "abc", False),
+        (b"", "/Helv 12 Tf q /Nope 12 Tf Q {0} 0 g", "abc", True),
+        (b"", "/Nope 12 Tf q /Helv 12 Tf Q {0} 0 g", "abc", False),
         (b"", "/GS1 gs 0 g", "abc", True),
         (b"/Helv 12 Tf", "/GS2 gs 0 g", "abc", True),
+        # The active font and qpdf can use different encodings.
         (b"/Helv 12 Tf", "0 g", "é€", False),
         (b"", "/GS1 gs 0 g", "é€", False),
         (b"", "/Helv 12 Tf q /Nope 12 Tf Q 0 g", "é€", False),
         # qpdf writes WinAnsi bytes, but Q restores the MacRoman font.
         (b"", "/Mac 12 Tf q /Helv 12 Tf Q 0 g", "abc", True),
         (b"", "/Mac 12 Tf q /Helv 12 Tf Q 0 g", "café", False),
-        (b"/Helv 12 Tf Q", "0 g", "abc", True),
+        # Open strings, arrays and dictionaries can hide the text draw.
         (b"", "/Helv 12 Tf ( 0 g", "abc", False),
         (b"", "/Helv 12 Tf < 0 g", "abc", False),
         (b"", "/Helv 12 Tf [ 0 g", "abc", False),

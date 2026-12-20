@@ -385,29 +385,29 @@ def _get_generator_encoding(
     resources = get_dictionary(stream, Resources) if stream is not None else None
     content = stream.get_data() if stream is not None else b""
     defaults = get_dictionary(acroform, DR) if acroform is not None else None
-    active = None
-    encoding = "ascii"
+    active_codec = None
+    qpdf_codec = "ascii"
     saved: list[Optional[str]] = []
     for operator, operand in font_operations(content):
         if operator == b"q":
-            saved.append(active)
+            saved.append(active_codec)
         elif operator == b"Q":
             if saved:
-                active = saved.pop()
+                active_codec = saved.pop()
         elif operator == b"BMC":
-            encoding = "ascii"
+            qpdf_codec = "ascii"
         elif operator == b"Tj":
-            if active is None:
+            if active_codec is None:
                 return None
-            return encoding if active == encoding else "ascii"
+            return qpdf_codec if active_codec == qpdf_codec else "ascii"
         else:
             name = NameObject.unnumber(operand).decode("utf-8", "surrogateescape")
             if operator == b"Tf":
                 font = _resource(resources, Font, name)
                 if font is None:
                     font = _resource(defaults, Font, name)
-                active = _font_codec(font)
-                encoding = active or "ascii"
+                active_codec = _font_codec(font)
+                qpdf_codec = active_codec or "ascii"
                 continue
 
             state = _resource(resources, ExtGState, name)
@@ -419,7 +419,7 @@ def _get_generator_encoding(
                     if isinstance(size, (NumberObject, FloatObject))
                     else None
                 )
-                active = _font_codec(entry)
+                active_codec = _font_codec(entry)
     return None
 
 
