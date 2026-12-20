@@ -38,6 +38,7 @@ from .constants import (
     DR,
     ENCODING_CODECS,
     MULTILINE,
+    PASSWORD,
     XFA,
     AcroForm,
     Annots,
@@ -188,7 +189,7 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
 
 def _get_shown_texts(writer: PdfWriter) -> Dict[Position, Optional[str]]:
     """
-    Reads the text that each text field and dropdown widget shows, by position.
+    Reads displayed text by position, skipping password fields.
 
     Args:
         writer (PdfWriter): The PDF.
@@ -204,6 +205,9 @@ def _get_shown_texts(writer: PdfWriter) -> Dict[Position, Optional[str]]:
             widget = annot.get_object()
             if isinstance(widget, DictionaryObject):
                 _type = get_widget_type(widget)
+                # A password mask cannot be compared with the stored value.
+                if _type is Text and check_field_flag(widget, PASSWORD):
+                    continue
                 if _type in (Text, Dropdown):
                     shown[(page_index, index)] = _get_shown_text(widget, _type)
     return shown

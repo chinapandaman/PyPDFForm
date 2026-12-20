@@ -188,6 +188,8 @@ These checks ran on Linux with PyPDFForm 7.1.0 on December 12, 2026. The results
 | Checked boxes on pages 1 and 2 | Lost the border with `need_appearances=True` | Kept the border | Kept the border |
 | `한국` and `홍길동` in `ko.pdf` | Both blank | Both blank until PDFium could find a Korean font | Both visible |
 
+In a separate check for [#2302](https://github.com/chinapandaman/PyPDFForm/issues/2302), a password field filled with `secret` had no appearance stream. Poppler and PDFium showed `******`. MuPDF showed `secret` and included it in extracted text.
+
 With `generate_appearance_streams=True`, MuPDF showed the registered bold italic font in the left-aligned field. Centering the same field left it without an appearance, so MuPDF used a plain font again.
 
 The MuPDF results for two lines and the dropdown are from before [#2286](https://github.com/chinapandaman/PyPDFForm/issues/2286). With `generate_appearance_streams=True`, PyPDFForm now draws both fields, and MuPDF 1.28.2 shows both lines and `Grape`.

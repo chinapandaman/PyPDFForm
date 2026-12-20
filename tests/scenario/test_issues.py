@@ -3067,6 +3067,47 @@ def test_ppf_2278_registering_earlier_font_again_selects_it(
         assert font_of_widget(reader, "test")["/BaseFont"] == "/LiberationSerif-Regular"
 
 
+@pytest.mark.parametrize("multiline", [False, True])
+@pytest.mark.parametrize("changed", [False, True])
+def test_ppf_2302_password_appearances(multiline, changed, assert_valid_appearances):
+    form = PdfWrapper(BlankPage(), generate_appearance_streams=True)
+    form.bulk_create_fields(
+        [
+            Fields.TextField("pin", 1, 50, 700, width=200, height=30),
+            Fields.TextField("name", 1, 50, 600, width=200, height=30),
+        ]
+    )
+    template = BytesIO()
+    with pikepdf.open(BytesIO(form.fill({"pin": "******"}).read())) as pdf:
+        pin = pdf.pages[0].Annots[0]
+        pin.Ff = (1 << 13) | (1 << 12 if multiline else 0)
+        pin.V = "secret"
+        masked = pin.AP.N.read_bytes()
+        assert b"******" in masked
+        pdf.save(template)
+
+    data = {"name": "Alice"}
+    if changed:
+        data["pin"] = "newpin"
+    filled = (
+        PdfWrapper(template.getvalue(), generate_appearance_streams=True)
+        .fill(data)
+        .read()
+    )
+    reopened = PdfWrapper(filled, generate_appearance_streams=True).read()
+    for output in (filled, reopened):
+        assert_valid_appearances(output)
+        with pikepdf.open(BytesIO(output)) as pdf:
+            pin, name = pdf.pages[0].Annots
+            assert b"Alice" in name.AP.N.read_bytes()
+            if changed:
+                assert pin.V == "newpin"
+                assert "/AP" not in pin
+            else:
+                assert pin.V == "secret"
+                assert pin.AP.N.read_bytes() == masked
+
+
 @pytest.mark.parametrize(
     "rect",
     [
