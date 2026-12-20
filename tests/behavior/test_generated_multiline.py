@@ -392,11 +392,16 @@ def test_generated_multiline_text_without_appearance(template_stream):
 
 
 @pytest.mark.parametrize(
-    ("box", "start"),
-    [([10, 20, 242.4235, 41.068], b"1 0 0 1 12 "), ([0, 0, "x", 1], b"1 0 0 1 2 ")],
-    ids=["away-from-origin", "not-numbers"],
+    ("box", "start", "expected"),
+    [
+        ([10, 20, 242.4235, 41.068], b"1 0 0 1 12 ", [10, 20, 242.4235, 41.068]),
+        ([0, 0, "x", 1], b"1 0 0 1 2 ", [0, 0, WIDTH, Decimal("21.068")]),
+        ([0, 0, True, 20], b"1 0 0 1 2 ", [0, 0, WIDTH, Decimal("21.068")]),
+        ([0, 0, False, 20], b"1 0 0 1 2 ", [0, 0, WIDTH, Decimal("21.068")]),
+    ],
+    ids=["away-from-origin", "not-numbers", "true", "false"],
 )
-def test_generated_multiline_text_bounding_box(template_stream, box, start):
+def test_generated_multiline_text_bounding_box(template_stream, box, start, expected):
     content = b"/Tx BMC BT /Arial 9 Tf (old) Tj ET EMC"
     template = with_drawing(template_stream, "test", content, "old")
     template = with_multiline_text(template, "test")
@@ -413,8 +418,7 @@ def test_generated_multiline_text_bounding_box(template_stream, box, start):
 
     assert start in get_normal_appearance(output, "test")
     with Pdf.open(BytesIO(output)) as pdf:
-        box = get_field(pdf, "test").AP.N.BBox
-        assert all(isinstance(each, (int, Decimal)) for each in box)
+        assert get_field(pdf, "test").AP.N.BBox == Array(expected)
 
 
 def test_generated_multiline_text_keeps_decoration(template_stream):
