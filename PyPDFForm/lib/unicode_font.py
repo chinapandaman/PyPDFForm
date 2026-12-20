@@ -132,7 +132,7 @@ class EmbeddedFonts:
             glyphs = None
         if glyphs is None:
             return None
-        return _composite(pdf, font, *glyphs)
+        return _composite(pdf, font, descriptor, *glyphs)
 
 
 def _read_glyphs(
@@ -142,9 +142,12 @@ def _read_glyphs(
     cmap = ttf.getBestCmap() or {}
     advances = ttf["hmtx"].metrics
     characters = list(dict.fromkeys(text.replace("\r", "").replace("\n", "")))
-    glyphs = [cmap.get(ord(c)) for c in characters]
-    if any(g not in advances or g == ".notdef" for g in glyphs):
-        return None
+    glyphs: list[str] = []
+    for character in characters:
+        glyph = cmap.get(ord(character))
+        if glyph is None or glyph not in advances or glyph == ".notdef":
+            return None
+        glyphs.append(glyph)
     # Keep contextual forms under separate codes. Only bases have an advance.
     variants = {key: suffix for key, suffix in thai.glyphs(text) if suffix}
     for key, suffix in variants.items():
@@ -165,10 +168,14 @@ def _read_glyphs(
 
 
 def _composite(
-    pdf: Pdf, font: Dictionary, characters: list[str], widths: list[Decimal], ids: bytes
+    pdf: Pdf,
+    font: Dictionary,
+    descriptor: Dictionary,
+    characters: list[str],
+    widths: list[Decimal],
+    ids: bytes,
 ) -> tuple[TextFont, Dictionary] | None:
     """Use local codes for distinct characters, even when they share a glyph."""
-    descriptor = font.FontDescriptor
     metrics = measured_font(
         {c: i for i, c in enumerate(characters, 1)},
         dict(zip(characters, widths, strict=True)),

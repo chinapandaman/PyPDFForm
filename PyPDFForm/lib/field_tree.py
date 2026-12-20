@@ -480,7 +480,8 @@ def _list_actions(entries: list, chains: list) -> tuple[dict, list]:
     targets = []
     for action in actions.values():
         following[id(action)] = (action, _get_next(action))
-        key = NAMED_TARGETS.get(get_name(action, S))
+        kind = get_name(action, S)
+        key = NAMED_TARGETS.get(kind) if kind is not None else None
         if key is not None and key in action:
             value = action[key]
             targets.append(

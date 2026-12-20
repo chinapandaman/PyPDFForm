@@ -115,12 +115,8 @@ For example, a dropdown accepts `("Two", "2")` as a display and export pair. A t
 
 For a radio group, `prepare_property` returns one position per option for the widget and a `PropertyUpdate` with one number for the hook. Pyright checks the returned pair and calls to `property_update` with known argument types. The widget rules still validate dynamically assigned values at runtime, and the writer looks up hooks by name.
 
-Pyright checks operators and general type issues across the project. The files below enable additional diagnostics as errors with file-level directives.
+Pyright checks operators and general type issues across the project. The execution environment for `PyPDFForm/lib` in `pyproject.toml` also enables `reportArgumentType` and `reportIndexIssue` for every library module. Run `pyright PyPDFForm/lib scripts/check_types.py` to check the library and the examples together. The CLI, scripts and tests still have dynamic arguments and indexing operations that need more precise types.
 
-| Files under `PyPDFForm/lib/` | Diagnostics |
-| --- | --- |
-| `middleware/base.py`, `middleware/checkbox.py`, `middleware/dropdown.py`, `middleware/radio.py`, `middleware/rules.py`, `middleware/signature.py`, `middleware/text.py`, `widgets/dropdown.py`, `hooks.py`, `filler.py`, `egress.py` | `reportArgumentType`, `reportAttributeAccessIssue`, `reportIndexIssue` |
-| `patterns.py` | All three except `reportArgumentType` |
-| `wrapper.py` | All three except `reportAttributeAccessIssue` |
+Use `Mapping[str, PdfObject]` for lookups that also work on plain copies of annotation dictionaries, such as reading a short widget key. Use `DictionaryObject` when a field operation depends on the original object's identity or writes to it. Narrow backend values before indexing them. Where a backend returns a generic object for a known entry, keep the cast close to the lookup. For example, pypdf resolves the form's font dictionary through `/AcroForm`, `/DR` and `/Font`, but types each entry as `PdfObject`.
 
-Some readers in `patterns.py` also work on plain dictionary copies of PDF annotations. The wrapper accesses properties such as `font` only for certain widget types and builds pages dynamically. These paths still need more precise types. The widget rules check values that depend on the PDF at runtime, such as whether a dropdown index exists or two options match the same string.
+File-level directives also enable `reportAttributeAccessIssue` in `middleware/base.py`, `middleware/checkbox.py`, `middleware/dropdown.py`, `middleware/radio.py`, `middleware/rules.py`, `middleware/signature.py`, `middleware/text.py`, `widgets/dropdown.py`, `hooks.py`, `filler.py`, `egress.py` and `patterns.py`. The wrapper still accesses properties such as `font` only for certain widget types and builds pages dynamically. The widget rules check values that depend on the PDF at runtime, such as whether a dropdown index exists or two options match the same string.

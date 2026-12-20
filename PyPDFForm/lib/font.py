@@ -89,13 +89,18 @@ def _get_additional_font_params(pdf: bytes, base_font_name: str) -> tuple:
     reader = read_pdf(pdf)
     first_page = reader.get_page(0)
 
-    for font in first_page[Resources][Font].values():
-        font = font.get_object()
+    resources = cast("DictionaryObject", first_page[Resources])
+    fonts = cast("DictionaryObject", resources[Font])
+    for entry in fonts.values():
+        font = cast("DictionaryObject", entry.get_object())
         if (
             FontDescriptor in font
-            and sub(r"^[A-Z]{6}\+", "", font[BaseFont][1:]) == base_font_name[1:]
+            and sub(r"^[A-Z]{6}\+", "", cast("NameObject", font[BaseFont])[1:])
+            == base_font_name[1:]
         ):
-            font_descriptor_params = dict(font[FontDescriptor])
+            font_descriptor_params = dict(
+                cast("DictionaryObject", font[FontDescriptor])
+            )
             # resolved, so no reference into this PDF is copied, such as /ToUnicode
             font_dict_params = {key: font[key] for key in font}
             break
@@ -228,6 +233,13 @@ def _add_metrics(
         )
 
 
+def _form_fonts(root: DictionaryObject) -> DictionaryObject:
+    """Read the required font dictionary, letting missing entries raise KeyError."""
+    form = cast("DictionaryObject", root[AcroForm])
+    resources = cast("DictionaryObject", form[DR])
+    return cast("DictionaryObject", resources[Font])
+
+
 @cached
 def add_font_metrics(pdf: bytes, fonts: tuple[tuple[str, bytes], ...]) -> bytes:
     """
@@ -247,10 +259,12 @@ def add_font_metrics(pdf: bytes, fonts: tuple[tuple[str, bytes], ...]) -> bytes:
         bytes: The PDF with the font metrics added.
     """
     writer = edit_pdf(pdf)
-    resources = writer.root_object[AcroForm][DR][Font]
+    resources = _form_fonts(writer.root_object)
     for name, ttf_stream in fonts:
-        font_dict = resources[name]
-        _add_metrics(font_dict, font_dict[FontDescriptor], ttf_stream)
+        font_dict = cast("DictionaryObject", resources[name])
+        _add_metrics(
+            font_dict, cast("DictionaryObject", font_dict[FontDescriptor]), ttf_stream
+        )
 
     return write_pdf(writer)
 
@@ -361,7 +375,7 @@ def get_font_resource_names(pdf: bytes) -> set:
     """
     reader = read_pdf(pdf)
     try:
-        fonts = reader.root_object[AcroForm][DR][Font]
+        fonts = _form_fonts(reader.root_object)
     except KeyError:
         return set()
 
@@ -390,13 +404,16 @@ def get_all_available_fonts(pdf: bytes) -> dict:
     """
     reader = read_pdf(pdf)
     try:
-        fonts = reader.root_object[AcroForm][DR][Font]
+        fonts = _form_fonts(reader.root_object)
     except KeyError:
         return {}
 
     result = {}
     for key, value in fonts.items():
         # pypdf decodes escapes in names, such as #20 for a space
-        result[value[BaseFont].replace("/", "")] = NameObject(key).renumber().decode()
+        base = cast("DictionaryObject", value)[BaseFont]
+        result[cast("NameObject", base).replace("/", "")] = (
+            NameObject(key).renumber().decode()
+        )
 
     return result

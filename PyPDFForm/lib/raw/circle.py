@@ -33,7 +33,7 @@ class RawCircle(Arguments):
         center_y: float,
         radius: float,
         color: tuple = DEFAULT_FONT_COLOR,
-        fill_color: tuple = None,
+        fill_color: tuple | None = None,
     ) -> None:
         """
         Initializes a raw circle object for drawing.

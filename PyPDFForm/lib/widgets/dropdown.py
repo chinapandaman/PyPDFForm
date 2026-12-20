@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pyright: reportArgumentType=error, reportIndexIssue=error
 # pyright: reportAttributeAccessIssue=error
 """
 This module defines the `DropdownField` and `DropdownWidget` classes, which are

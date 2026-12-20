@@ -21,7 +21,7 @@ from collections.abc import Iterable, Iterator
 from itertools import accumulate
 from re import compile as compile_pattern
 from re import escape, fullmatch
-from typing import Dict, List, NamedTuple, Optional, Set, Tuple
+from typing import Dict, List, NamedTuple, Optional, Set, Tuple, cast
 from zlib import decompressobj
 from zlib import error as zlib_error
 
@@ -408,7 +408,9 @@ class ContentNames:
         self._others: Set[_Key] = set()
         for scope, key in zip(scopes, self._keys, strict=True):
             if scope.kind == "page":
-                self._pages.setdefault(key, []).append(scope.content)
+                self._pages.setdefault(key, []).append(
+                    cast("Dictionary", scope.content)
+                )
             else:
                 self._others.add(key)
         # the names that each content stream uses, of each kind
@@ -443,7 +445,7 @@ class ContentNames:
         result: Dict[str, List[str]] = {kind: [] for kind in RESOURCE_NAME_PREFIXES}
         for resources, _ in self._scopes:
             for kind, entries in _get_entries(resources):
-                for name in entries:
+                for name in cast("Iterable[str]", entries):
                     if (
                         is_undecodable(name)
                         and name not in result[kind]

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Resolve and compare PDF objects and serialize writers with pypdf."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
@@ -100,12 +100,14 @@ def get_array(obj: DictionaryObject, key: str) -> ArrayObject:
     return value if isinstance(value, ArrayObject) else ArrayObject()
 
 
-def get_dictionary(obj: DictionaryObject, key: str) -> Optional[DictionaryObject]:
+def get_dictionary(
+    obj: Mapping[str, PdfObject], key: str
+) -> Optional[DictionaryObject]:
     """
     Gets a dictionary entry of a dictionary, resolving indirect references.
 
     Args:
-        obj (DictionaryObject): The dictionary to read.
+        obj (Mapping[str, PdfObject]): The dictionary to read.
         key (str): The entry's key.
 
     Returns:
@@ -117,12 +119,12 @@ def get_dictionary(obj: DictionaryObject, key: str) -> Optional[DictionaryObject
     return value if isinstance(value, DictionaryObject) else None
 
 
-def get_entry(obj: DictionaryObject, key: str) -> object:
+def get_entry(obj: Mapping[str, PdfObject], key: str) -> object:
     """
     Gets an entry of a dictionary, resolving an indirect reference.
 
     Args:
-        obj (DictionaryObject): The dictionary to read.
+        obj (Mapping[str, PdfObject]): The dictionary to read.
         key (str): The entry's key.
 
     Returns:

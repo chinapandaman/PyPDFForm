@@ -253,10 +253,25 @@ class SourceCopies:
         """
         if isinstance(value, IndirectObject):
             return self.reference(value) if value.pdf is self.reader else value
-        if not isinstance(value, (DictionaryObject, ArrayObject)):
-            return value
+        if isinstance(value, DictionaryObject):
+            dictionary = type(value).__new__(type(value))
+            self._copy_attributes(value, dictionary, reference)
+            if isinstance(dictionary, StreamObject):
+                dictionary.decoded_self = None
+            for key in value:
+                dict.__setitem__(dictionary, key, self.copy(value.raw_get(key)))
+            return dictionary
+        if isinstance(value, ArrayObject):
+            array = type(value).__new__(type(value))
+            self._copy_attributes(value, array, reference)
+            list.extend(array, (self.copy(each) for each in value))
+            return array
+        return value
 
-        result = type(value).__new__(type(value))
+    def _copy_attributes(
+        self, value: PdfObject, result: PdfObject, reference: Optional[IndirectObject]
+    ) -> None:
+        """Keep backend attributes but point the copy's reference at this map."""
         result.__dict__.update(vars(value))
         if "indirect_reference" in vars(value):
             result.indirect_reference = (
@@ -264,14 +279,6 @@ class SourceCopies:
                 if reference is not None
                 else self.copy(value.indirect_reference)
             )
-        if isinstance(value, StreamObject):
-            result.decoded_self = None
-        if isinstance(value, DictionaryObject):
-            for key in value:
-                dict.__setitem__(result, key, self.copy(value.raw_get(key)))
-        else:
-            list.extend(result, (self.copy(each) for each in value))
-        return result
 
 
 class NamedDestinations:
@@ -812,7 +819,8 @@ class ClonePlan:
         Raises:
             ValueError: If the action names a field that is not cloned.
         """
-        key = NAMED_TARGETS.get(get_name(action, S))
+        kind = get_name(action, S)
+        key = NAMED_TARGETS.get(kind) if kind is not None else None
         if key is None or key not in action:
             return
 
@@ -997,7 +1005,7 @@ class ClonePlan:
         copies: Dict[int, tuple[DictionaryObject, DictionaryObject]] = {}
         for kid in kids:
             if AS in kid and kid[AS] in states:
-                kid[NameObject(AS)] = states[kid[AS]]
+                kid[NameObject(AS)] = states[cast("NameObject", kid[AS])]
             if AP in kid:
                 kid[NameObject(AP)] = ClonePlan._rename_appearances(
                     cast("DictionaryObject", kid[AP]), states, copies

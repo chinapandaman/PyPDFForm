@@ -35,7 +35,7 @@ class RawEllipse(Arguments):
         x2: float,
         y2: float,
         color: tuple = DEFAULT_FONT_COLOR,
-        fill_color: tuple = None,
+        fill_color: tuple | None = None,
     ) -> None:
         """
         Initializes a raw ellipse object for drawing.

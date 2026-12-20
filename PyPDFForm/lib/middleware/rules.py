@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pyright: reportArgumentType=error, reportIndexIssue=error
 # pyright: reportAttributeAccessIssue=error
 """
 Rules for the values of widget properties and of placement arguments.

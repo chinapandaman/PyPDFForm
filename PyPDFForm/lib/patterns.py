@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pyright: reportIndexIssue=error
 # pyright: reportAttributeAccessIssue=error
 """
 This module defines patterns and utility functions for interacting with PDF form fields.
@@ -11,6 +10,7 @@ for updating these widgets, and resolves the entries that a field inherits from
 its ancestors and the AcroForm, such as its default appearance and flags.
 """
 
+from collections.abc import Mapping
 from contextlib import suppress
 from typing import (
     TYPE_CHECKING,
@@ -110,10 +110,14 @@ def get_widget_key(
 
 
 @overload
-def get_widget_key(widget: dict, use_full_widget_name: bool) -> str | None: ...
+def get_widget_key(
+    widget: Mapping[str, PdfObject], use_full_widget_name: bool
+) -> str | None: ...
 
 
-def get_widget_key(widget: dict, use_full_widget_name: bool) -> str | None:
+def get_widget_key(
+    widget: Mapping[str, PdfObject], use_full_widget_name: bool
+) -> str | None:
     """
     Extracts the widget key from a widget dictionary.
 
@@ -129,7 +133,7 @@ def get_widget_key(widget: dict, use_full_widget_name: bool) -> str | None:
     null name is absent, as `has_name` describes.
 
     Args:
-        widget (dict): The widget dictionary to extract the key from.
+        widget (Mapping[str, PdfObject]): The widget dictionary.
         use_full_widget_name (bool): Whether to use the full widget name
             (including parent names) as the widget key.
 
@@ -796,7 +800,7 @@ def get_text_value(annot: DictionaryObject, widget: Text) -> None:
     widget.read_value(value if isinstance(value, (str, int, float)) else None)
 
 
-def get_text_field_max_length(widget: dict) -> int | None:
+def get_text_field_max_length(widget: DictionaryObject) -> int | None:
     """
     Extracts the maximum length of a text field from a widget dictionary.
 
@@ -807,7 +811,7 @@ def get_text_field_max_length(widget: dict) -> int | None:
     `parse_max_length` rejects.
 
     Args:
-        widget (dict): The widget dictionary to extract the max length from.
+        widget (DictionaryObject): The widget dictionary to extract the max length from.
 
     Returns:
         int | None: The maximum length of the text field, or None
@@ -816,7 +820,7 @@ def get_text_field_max_length(widget: dict) -> int | None:
     return parse_max_length(_get_inherited_value(widget, MaxLen))
 
 
-def get_text_field_alignment(widget: dict) -> int | None:
+def get_text_field_alignment(widget: DictionaryObject) -> int | None:
     """
     Extracts the alignment (quadding) of a text field from a widget dictionary.
 
@@ -828,7 +832,7 @@ def get_text_field_alignment(widget: dict) -> int | None:
     so does a value that `parse_alignment` rejects.
 
     Args:
-        widget (dict): The widget dictionary to extract the alignment from.
+        widget (DictionaryObject): The widget dictionary to extract the alignment from.
 
     Returns:
         int | None: The alignment of the text field, or None if no field
@@ -838,7 +842,7 @@ def get_text_field_alignment(widget: dict) -> int | None:
 
 
 def get_text_field_style(
-    widget: dict, acroform: Optional[DictionaryObject]
+    widget: DictionaryObject, acroform: Optional[DictionaryObject]
 ) -> TextStyle:
     """
     Reads the font, font size, and font color of a text field or dropdown.
@@ -851,7 +855,7 @@ def get_text_field_style(
     changing the style of such a field raises instead.
 
     Args:
-        widget (dict): The widget dictionary.
+        widget (DictionaryObject): The widget dictionary.
         acroform (Optional[DictionaryObject]): The AcroForm dictionary, or
             None when the PDF has none.
 
@@ -924,7 +928,7 @@ def _get_whole_number(value: Any) -> int | None:
     return None
 
 
-def get_dropdown_choices(widget: dict) -> tuple[Choice, ...]:
+def get_dropdown_choices(widget: DictionaryObject) -> tuple[Choice, ...]:
     """
     Extracts the choices from a dropdown widget dictionary.
 
@@ -939,20 +943,20 @@ def get_dropdown_choices(widget: dict) -> tuple[Choice, ...]:
     are found produce an empty tuple.
 
     Args:
-        widget (dict): The widget dictionary to extract the choices from.
+        widget (DictionaryObject): The widget dictionary to extract the choices from.
 
     Returns:
         tuple[Choice, ...]: The dropdown choices, or an empty
             tuple when none exist.
     """
-    choices = _get_inherited_value(cast("DictionaryObject", widget), Opt)
+    choices = _get_inherited_value(widget, Opt)
     if not isinstance(choices, ArrayObject):
         return ()
 
     return tuple(DropdownOption.from_pdf(each).choice for each in choices)
 
 
-def get_field_tooltip(widget: dict) -> str | None:
+def get_field_tooltip(widget: DictionaryObject) -> str | None:
     """
     Reads the tooltip (`/TU`) of the field a widget belongs to.
 
@@ -963,13 +967,12 @@ def get_field_tooltip(widget: dict) -> str | None:
     missing, null, or empty tooltip is absent.
 
     Args:
-        widget (dict): The widget annotation dictionary.
+        widget (DictionaryObject): The widget annotation dictionary.
 
     Returns:
         str | None: The tooltip, or None when neither sets one.
     """
-    annot = cast("DictionaryObject", widget)
-    for node in (annot, get_widget_field(annot)):
+    for node in (widget, get_widget_field(widget)):
         value = get_entry(node, TU)
         if value:
             return str(value)
@@ -1038,7 +1041,8 @@ def get_field_hidden(annot: DictionaryObject) -> bool:
     Returns:
         bool: True if the field is hidden, False otherwise.
     """
-    return bool(int(annot[NameObject(F)] if F in annot else 0) & HIDDEN)
+    flags = cast("NumberObject", annot[NameObject(F)]) if F in annot else 0
+    return bool(int(flags) & HIDDEN)
 
 
 class InheritedEntry(NamedTuple):
@@ -1188,7 +1192,7 @@ def is_pushbutton(widget: DictionaryObject) -> bool:
     return check_field_flag(get_widget_field(widget) or widget, PUSHBUTTON)
 
 
-def get_widget_type(widget: dict) -> type | None:
+def get_widget_type(widget: DictionaryObject) -> type | None:
     """
     Gets the middleware type of a widget annotation from its fixed entries.
 
@@ -1204,7 +1208,7 @@ def get_widget_type(widget: dict) -> type | None:
     filled, rebuilt, or copied.
 
     Args:
-        widget (dict): The widget annotation dictionary.
+        widget (DictionaryObject): The widget annotation dictionary.
 
     Returns:
         type | None: The middleware type, such as `Checkbox`, or None if the
