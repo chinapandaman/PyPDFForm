@@ -367,13 +367,17 @@ def _get_generator_encoding(
     saves and restores. A `Tf` selects a font from the appearance or the
     AcroForm's default resources. A `gs` can set a font directly.
 
+    qpdf encodes the value using the last `Tf` in the section, even if
+    `Q` restores a different font. Without a `Tf` it uses ASCII. Only
+    accept ASCII when the encoding and the active font disagree.
+
     Args:
         widget (DictionaryObject): The widget annotation, with the appearance
             qpdf generated.
         acroform (Optional[DictionaryObject]): The AcroForm dictionary, or None.
 
     Returns:
-        Optional[str]: None without a usable font, `cp1252` for
+        Optional[str]: None without a text draw or a usable font, `cp1252` for
             `/WinAnsiEncoding`, `mac_roman` for `/MacRomanEncoding`, and
             `ascii` otherwise.
     """
@@ -381,19 +385,29 @@ def _get_generator_encoding(
     resources = get_dictionary(stream, Resources) if stream is not None else None
     content = stream.get_data() if stream is not None else b""
     defaults = get_dictionary(acroform, DR) if acroform is not None else None
-    font = None
-    saved: list[Optional[DictionaryObject]] = []
+    active = None
+    encoding = "ascii"
+    saved: list[Optional[str]] = []
     for operator, operand in font_operations(content):
         if operator == b"q":
-            saved.append(font)
+            saved.append(active)
         elif operator == b"Q":
-            font = saved.pop() if saved else None
+            if saved:
+                active = saved.pop()
+        elif operator == b"BMC":
+            encoding = "ascii"
+        elif operator == b"Tj":
+            if active is None:
+                return None
+            return encoding if active == encoding else "ascii"
         else:
             name = NameObject.unnumber(operand).decode("utf-8", "surrogateescape")
             if operator == b"Tf":
                 font = _resource(resources, Font, name)
                 if font is None:
                     font = _resource(defaults, Font, name)
+                active = _font_codec(font)
+                encoding = active or "ascii"
                 continue
 
             state = _resource(resources, ExtGState, name)
@@ -405,9 +419,22 @@ def _get_generator_encoding(
                     if isinstance(size, (NumberObject, FloatObject))
                     else None
                 )
-                font = entry if isinstance(entry, DictionaryObject) else None
+                active = _font_codec(entry)
+    return None
 
-    if font is None:
+
+def _font_codec(font: object) -> Optional[str]:
+    """
+    Gets the codec for a font selected by `Tf` or `gs`.
+
+    Args:
+        font (object): The resolved font resource or graphics state font.
+
+    Returns:
+        Optional[str]: None without a font dictionary, the known codec for
+            WinAnsi or MacRoman, or ASCII for other encodings.
+    """
+    if not isinstance(font, DictionaryObject):
         return None
     return ENCODING_CODECS.get(str(get_entry(font, Encoding)), "ascii")
 

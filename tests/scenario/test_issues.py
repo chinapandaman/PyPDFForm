@@ -3203,6 +3203,15 @@ def test_ppf_2306_resize_without_form_fonts(resize_first, assert_valid_appearanc
         (b"q /Helv 12 Tf Q", "0 g", "abc", False),
         (b"", "/GS1 gs 0 g", "abc", True),
         (b"/Helv 12 Tf", "/GS2 gs 0 g", "abc", True),
+        (b"/Helv 12 Tf", "0 g", "é€", False),
+        (b"", "/GS1 gs 0 g", "é€", False),
+        (b"", "/Helv 12 Tf q /Nope 12 Tf Q 0 g", "é€", False),
+        (b"/Helv 12 Tf Q", "0 g", "abc", True),
+        (b"", "/Helv 12 Tf ( 0 g", "abc", False),
+        (b"", "/Helv 12 Tf < 0 g", "abc", False),
+        (b"", "/Helv 12 Tf [ 0 g", "abc", False),
+        (b"", "/Helv 12 Tf << 0 g", "abc", False),
+        (b"", "/Helv 12 Tf [3 2] 0 d 0 g", "abc", True),
     ],
 )
 def test_ppf_2312_unreadable_font(
@@ -3222,6 +3231,7 @@ def test_ppf_2312_unreadable_font(
         normal.write(background + b" /Tx BMC q BT 2 10 Td (old) Tj ET Q EMC")
         normal.Resources.Font.Helv.Encoding = pikepdf.Name.WinAnsiEncoding
         normal.Resources.ExtGState = graphics_state_resources(pdf).ExtGState
+        normal.Resources.ExtGState.GS1.Font[0].Encoding = pikepdf.Name.WinAnsiEncoding
         template = save(pdf)
 
     filled = PdfWrapper(template, generate_appearance_streams=True)
