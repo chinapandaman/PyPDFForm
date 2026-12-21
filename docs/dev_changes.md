@@ -15,6 +15,12 @@ That said, your PR should follow these conventions:
 * Update the User Guide when a change affects how users use the Python API or CLI. Keep wording simple and avoid explaining intuitive behavior or internal implementation details. Update affected docstrings in the same style as the rest of the codebase.
 * If your change affects queued properties and output, backend adapters, custom fonts, the field graph or copying between documents, follow [Internals](dev_internals.md).
 
+### Line length and naming
+
+`make format-code` formats Python at 88 columns. Pylint and Ruff check for lines over 100 characters. Wrap long docstrings and split long strings at word boundaries, keeping spaces inside the quotes.
+
+Keep the public package name `PyPDFForm` and the spelling of PDF keys in `lib/constants.py`. Case matters for keys such as `/CA` and `/ca`. Limit naming exceptions to the affected declarations. For example, `FontHeadTable.unitsPerEm` matches the attribute supplied by fontTools.
+
 ## Merge process
 
 Your PR will be reviewed before merging into the master branch. If your changes are too extensive for inline comments, you may need to reopen your PR against a new feature branch for revision.

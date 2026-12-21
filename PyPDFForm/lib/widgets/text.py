@@ -78,7 +78,8 @@ class TextField(Field):
         bg_color (Optional[Tuple[float, ...]]): The background color of the text field.
         border_color (Optional[Tuple[float, ...]]): The color of the text field's border.
         border_width (Optional[float]): The width of the text field's border.
-        alignment (Optional[int]): The text alignment within the field (e.g., 0 for left, 1 for center, 2 for right).
+        alignment (Optional[int]): The text alignment within the field (e.g., 0 for left, 1 for
+            center, 2 for right).
         multiline (Optional[bool]): If True, the text field can display multiple lines of text.
     """
 

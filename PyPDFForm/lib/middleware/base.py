@@ -272,6 +272,8 @@ class Widget(Generic[_Value]):  # pylint: disable=too-many-public-methods
             value (_Value | None): The initial value of the widget. Defaults to None.
         """
         super().__init__()
+        # Keep the hook map name used by existing widgets and their subclasses.
+        # pylint: disable-next=invalid-name
         self.SET_ATTR_TRIGGER_HOOK_MAP: dict[str, PropertyHook] = {
             "x": "update_field_x",
             "y": "update_field_y",

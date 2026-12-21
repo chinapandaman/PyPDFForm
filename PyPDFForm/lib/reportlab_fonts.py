@@ -77,7 +77,8 @@ def temporary_font_registration(
     operation; this context manager does not synchronize the global registry.
 
     Args:
-        fonts (list[tuple[str, bytes]]): A list of tuples, each containing a font name and its TTF stream.
+        fonts (list[tuple[str, bytes]]): A list of tuples, each containing a font name and its
+            TTF stream.
 
     Yields:
         dict: A mapping of the original font names to the temporary unique names used by ReportLab.

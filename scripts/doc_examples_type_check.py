@@ -128,7 +128,10 @@ def _get_diagnostics(data):
             or type(line) is not int
             or line < 0
         ):
-            message = "expected diagnostic file, message, severity, and nonnegative integer start line"
+            message = (
+                "expected diagnostic file, message, "
+                "severity, and nonnegative integer start line"
+            )
             raise ValueError(message)
 
     return diagnostics

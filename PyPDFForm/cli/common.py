@@ -35,7 +35,7 @@ from ..lib.middleware.rules import is_finite_number
 from ..lib.utils import get_page_count
 from .schemas.create import group_schema
 
-INPUT_PDF = Annotated[
+InputPdf = Annotated[
     Path,
     typer.Argument(
         exists=True,
@@ -46,7 +46,7 @@ INPUT_PDF = Annotated[
         help="Input PDF path.",
     ),
 ]
-REQUIRED_OUTPUT_PDF = Annotated[
+RequiredOutputPdf = Annotated[
     Path,
     typer.Option(
         "--output",
@@ -58,7 +58,7 @@ REQUIRED_OUTPUT_PDF = Annotated[
         help="Output PDF path.",
     ),
 ]
-OPTIONAL_OUTPUT_PDF = Annotated[
+OptionalOutputPdf = Annotated[
     Path | None,
     typer.Option(
         "--output",
@@ -70,8 +70,8 @@ OPTIONAL_OUTPUT_PDF = Annotated[
         help="Output PDF path. Overwrites the input when omitted.",
     ),
 ]
-FIELD_NAME = Annotated[str, typer.Option("--field", help="Form field name.")]
-FIELD_NAMES = Annotated[
+FieldName = Annotated[str, typer.Option("--field", help="Form field name.")]
+FieldNames = Annotated[
     list[str],
     typer.Option(
         "--field",
@@ -252,7 +252,7 @@ def _is_number(_checker: Any, instance: Any) -> bool:
 
 
 _DEFAULT_VALIDATOR = validator_for({})
-CLI_VALIDATOR = extend(
+CliValidator = extend(
     _DEFAULT_VALIDATOR,
     type_checker=_DEFAULT_VALIDATOR.TYPE_CHECKER.redefine_many(
         {"integer": _is_integer, "number": _is_number}
@@ -369,7 +369,7 @@ def _validate_input_data(
     """
     Validates parsed CLI input against a JSON schema.
 
-    The input is validated by `CLI_VALIDATOR`, whose numbers are finite, so
+    The input is validated by `CliValidator`, whose numbers are finite, so
     YAML's `.inf` and `.nan` are rejected as numbers. A number that the
     schema accepts as an integer, such as `1.0`, is given as an `int`, as
     `_integers_as_int` describes.
@@ -387,9 +387,9 @@ def _validate_input_data(
         typer.BadParameter: Raised when validation fails.
     """
     try:
-        CLI_VALIDATOR.check_schema(schema)
+        CliValidator.check_schema(schema)
         # the error jsonschema.validate raises
-        error = best_match(CLI_VALIDATOR(schema).iter_errors(input_data))
+        error = best_match(CliValidator(schema).iter_errors(input_data))
         if error is not None:
             raise error
     except ValidationError as exc:
@@ -401,7 +401,7 @@ def _validate_input_data(
             cause=exc,
         )
 
-    return _integers_as_int(input_data, schema, CLI_VALIDATOR)
+    return _integers_as_int(input_data, schema, CliValidator)
 
 
 def load_data_file(data: Path, schema: dict, param_hint: str) -> Any:

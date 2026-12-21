@@ -576,11 +576,18 @@ def test_version_leaves_failing_comb_change_to_read(template_stream):
     ("version", "builtin", "message"),
     [
         # was written as the header
-        ("9.9", ValueError, "must be one of '1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', or '2.0', not '9.9'."),
+        (
+            "9.9",
+            ValueError,
+            (
+                "must be one of '1.0', '1.1', '1.2', '1.3', '1.4', '1.5', "
+                "'1.6', '1.7', or '2.0', not '9.9'."
+            ),
+        ),
         # failed with an internal AttributeError
         (1.7, TypeError, "must be a string, not float."),
     ],
-)  # fmt: skip
+)
 def test_reject_change_version(template_stream, version, builtin, message):
     obj = PdfWrapper(template_stream)
     output = obj.read()

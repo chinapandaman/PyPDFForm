@@ -697,8 +697,8 @@ def _is_equivalent_array(
     use the array's elements that `is_state_name` accepts, as they are
     stored, without resolving an indirect reference, and a dictionary of the
     states has a name for each element, so every element must be one: a
-    name, or a string that spells one, such as `(/b)`. Filling writes the first state other than `/Off`,
-    whose place in a dictionary isn't kept, since qpdf sorts dictionary keys,
+    name, or a string that spells one, such as `(/b)`. Filling writes the first
+    state other than `/Off`, whose position can change when qpdf sorts dictionary keys,
     so there must be at most one. `get_checkbox_value` reads an inherited
     value only from a dictionary of states, so a checkbox without a value of
     its own mustn't inherit a name, other than `/Off`, that the array lists.

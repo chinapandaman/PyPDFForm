@@ -22,8 +22,8 @@ import typer
 
 from .. import PdfWrapper, Widgets, __version__
 from .common import (
-    INPUT_PDF,
-    OPTIONAL_OUTPUT_PDF,
+    InputPdf,
+    OptionalOutputPdf,
     data_file_option,
     library_errors,
     load_data_file,
@@ -152,11 +152,11 @@ def main(
 )
 def fill(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
+    pdf: InputPdf,
     data: Annotated[
         Path | None, data_file_option("YAML or JSON file with form field values.")
     ] = None,
-    output: OPTIONAL_OUTPUT_PDF = None,
+    output: OptionalOutputPdf = None,
     readonly: Annotated[
         bool,
         typer.Option("--readonly", help="Make form fields read-only when filling."),

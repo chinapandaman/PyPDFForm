@@ -77,7 +77,10 @@ def test_deprecation_warning_with_param():
     obj = MockClass()
     with pytest.warns(
         DeprecationWarning,
-        match="MockClass.old_method.old_param will be deprecated soon. Use MockClass.old_method.new_param instead.",
+        match=(
+            "MockClass.old_method.old_param will be deprecated soon. "
+            "Use MockClass.old_method.new_param instead."
+        ),
     ):
         assert obj.old_method() == "result"
 
@@ -127,7 +130,10 @@ def test_deprecation_warning_direct_call_with_replace():
     obj = MockClass()
     with pytest.warns(
         DeprecationWarning,
-        match="MockClass.my_method.use_legacy will be deprecated soon. Use MockClass.my_method.new_param instead.",
+        match=(
+            "MockClass.my_method.use_legacy will be deprecated soon. "
+            "Use MockClass.my_method.new_param instead."
+        ),
     ):
         assert obj.my_method(use_legacy=True) == "result"
 

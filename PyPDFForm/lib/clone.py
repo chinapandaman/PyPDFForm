@@ -753,7 +753,10 @@ class ClonePlan:
             location = f"Cannot merge input {self._input_number}"
             if page_number is not None:
                 location += f", page {page_number}"
-            msg = f"{location}: {path} refers to content outside the copy, such as the source page tree or AcroForm."
+            msg = (
+                f"{location}: {path} refers to content outside the copy, "
+                "such as the source page tree or AcroForm."
+            )
         else:
             msg = (
                 f"Cannot copy page {page_number}: {path} refers to content that is "
@@ -907,8 +910,8 @@ class ClonePlan:
 
         The field gets a new `/Kids` array, so the original array stays intact
         for anything else that refers to it, such as an action's `/Fields`,
-        and is still checked there. For a button field whose kids are widgets and whose `/Opt`, inherited
-        or not, has one entry per kid, the field gets its own `/Opt` with the
+        and is still checked there. For a button field whose kids are widgets and whose
+        `/Opt`, inherited or not, has one entry per kid, the field gets its own `/Opt` with the
         entries of the remaining kids, and their positional states are
         renumbered with `_renumber_states`.
 

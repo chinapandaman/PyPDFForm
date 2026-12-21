@@ -18,9 +18,9 @@ import typer
 from .. import PdfWrapper
 from ..lib.constants import PdfVersion
 from .common import (
-    FIELD_NAME,
-    INPUT_PDF,
-    OPTIONAL_OUTPUT_PDF,
+    FieldName,
+    InputPdf,
+    OptionalOutputPdf,
     cli_bad_parameter,
     data_file_option,
     get_widget,
@@ -47,7 +47,7 @@ class DocumentEvent(str, Enum):
         open (str): Run the script when the PDF document is opened.
     """
 
-    open = "open"
+    open = "open"  # pylint: disable=invalid-name  # Match the CLI event.
 
 
 @update_cli.command(
@@ -56,9 +56,9 @@ class DocumentEvent(str, Enum):
 )
 def title(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
+    pdf: InputPdf,
     new_title: Annotated[str, typer.Option("--title", "-t", help="New PDF title.")],
-    output: OPTIONAL_OUTPUT_PDF = None,
+    output: OptionalOutputPdf = None,
 ) -> None:
     """
     Set the document title metadata on an existing PDF.
@@ -85,12 +85,12 @@ def title(
 )
 def version(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
+    pdf: InputPdf,
     pdf_version: Annotated[
         PdfVersion,
         typer.Option("--version", "-v", help="New PDF version."),
     ],
-    output: OPTIONAL_OUTPUT_PDF = None,
+    output: OptionalOutputPdf = None,
 ) -> None:
     """
     Change the PDF file version metadata.
@@ -120,9 +120,9 @@ def version(
 )
 def bounds(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
-    widget: FIELD_NAME,
-    output: OPTIONAL_OUTPUT_PDF = None,
+    pdf: InputPdf,
+    widget: FieldName,
+    output: OptionalOutputPdf = None,
     x: Annotated[
         float,
         typer.Option(
@@ -196,11 +196,11 @@ def bounds(
 )
 def rename(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
+    pdf: InputPdf,
     data: Annotated[
         Path | None, data_file_option("YAML or JSON file with form field renames.")
     ] = None,
-    output: OPTIONAL_OUTPUT_PDF = None,
+    output: OptionalOutputPdf = None,
     widget: Annotated[
         str | None,
         typer.Option(
@@ -288,12 +288,12 @@ def rename(
 )
 def field(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
+    pdf: InputPdf,
     data: Annotated[
         Path | None,
         data_file_option("YAML or JSON file with form field property updates."),
     ] = None,
-    output: OPTIONAL_OUTPUT_PDF = None,
+    output: OptionalOutputPdf = None,
     widget: Annotated[
         str | None,
         typer.Option(
@@ -375,7 +375,7 @@ def field(
 )
 def script(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
+    pdf: InputPdf,
     js_script: Annotated[
         Path,
         typer.Option(
@@ -397,7 +397,7 @@ def script(
             help="Document event that runs the script.",
         ),
     ] = DocumentEvent.open,
-    output: OPTIONAL_OUTPUT_PDF = None,
+    output: OptionalOutputPdf = None,
 ) -> None:
     """
     Attach a JavaScript file to a document-level PDF event.

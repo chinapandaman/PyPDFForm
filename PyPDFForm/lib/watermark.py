@@ -84,7 +84,8 @@ def merge_watermarks_with_pdf(
 
     Args:
         pdf (bytes): The PDF file as a byte stream.
-        watermarks (List[bytes]): A list of byte streams, where each element represents the watermark for a specific page.
+        watermarks (List[bytes]): A list of byte streams, where each element represents the
+            watermark for a specific page.
 
     Returns:
         bytes: A byte stream representing the merged PDF with watermarks applied.

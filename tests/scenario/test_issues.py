@@ -2493,17 +2493,21 @@ def test_ppf_2225_merging_and_pages_keep_aes_256_extension():
 def test_get_desc_in_schema(issue_pdf_directory):
     obj = PdfWrapper(os.path.join(issue_pdf_directory, "757.pdf"))
 
-    assert (
-        obj.schema["properties"]["P1_checkbox4[0]"]["description"]
-        == "Part 1. Information About You. Your Full Name. 4. Has your name legally changed since the issuance of your Permanent Resident Card? Select Yes. (Proceed to Item Numbers 5. A. through 5. C.)."
+    assert obj.schema["properties"]["P1_checkbox4[0]"]["description"] == (
+        "Part 1. Information About You. Your Full Name. 4. Has your name "
+        "legally changed since the issuance of your Permanent Resident Card? "
+        "Select Yes. (Proceed to Item Numbers 5. A. through 5. C.)."
     )
-    assert (
-        obj.schema["properties"]["P1_checkbox4[1]"]["description"]
-        == "Part 1. Information About You. Your Full Name. 4. Has your name legally changed since the issuance of your Permanent Resident Card? Select No (Proceed to Item Numbers 6. A. through 6. I.)."
+    assert obj.schema["properties"]["P1_checkbox4[1]"]["description"] == (
+        "Part 1. Information About You. Your Full Name. 4. Has your name "
+        "legally changed since the issuance of your Permanent Resident Card? "
+        "Select No (Proceed to Item Numbers 6. A. through 6. I.)."
     )
-    assert (
-        obj.schema["properties"]["P1_checkbox4[2]"]["description"]
-        == "Part 1. Information About You. Your Full Name. 4. Has your name legally changed since the issuance of your Permanent Resident Card? Select Not Applicable - I never received my previous card. (Proceed to Item Numbers 6. A. through 6. I.)."
+    assert obj.schema["properties"]["P1_checkbox4[2]"]["description"] == (
+        "Part 1. Information About You. Your Full Name. 4. Has your name "
+        "legally changed since the issuance of your Permanent Resident Card? "
+        "Select Not Applicable - I never received my previous card. (Proceed to "
+        "Item Numbers 6. A. through 6. I.)."
     )
 
 
@@ -2675,14 +2679,22 @@ def test_get_dropdown_choices(issue_pdf_directory, expect_pdf):
 
 
 def test_sejda_multiline(issue_pdf_directory, expect_pdf):
+    paragraph = (
+        "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Maecenas rhoncus "
+        "est turpis, vitae hendrerit magna vestibulum in. Nulla maximus consectetur "
+        "varius. Ut lectus nulla, malesuada at felis dictum, tristique lacinia "
+        "lacus. Phasellus vehicula dui a orci aliquam, at tempus orci consequat. "
+        "Maecenas sagittis auctor magna, a scelerisque urna ullamcorper at. Nam "
+        "pellentesque faucibus condimentum. In hac habitasse platea dictumst."
+    )
     obj = PdfWrapper(os.path.join(issue_pdf_directory, "PPF-1349.pdf")).fill(
         {
-            "Nombre corp": "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Maecenas rhoncus est turpis, vitae hendrerit magna vestibulum in. Nulla maximus consectetur varius. Ut lectus nulla, malesuada at felis dictum, tristique lacinia lacus. Phasellus vehicula dui a orci aliquam, at tempus orci consequat. Maecenas sagittis auctor magna, a scelerisque urna ullamcorper at. Nam pellentesque faucibus condimentum. In hac habitasse platea dictumst.",
-            "Nombre rep": "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Maecenas rhoncus est turpis, vitae hendrerit magna vestibulum in. Nulla maximus consectetur varius. Ut lectus nulla, malesuada at felis dictum, tristique lacinia lacus. Phasellus vehicula dui a orci aliquam, at tempus orci consequat. Maecenas sagittis auctor magna, a scelerisque urna ullamcorper at. Nam pellentesque faucibus condimentum. In hac habitasse platea dictumst.",
-            "Nombre bnf": "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Maecenas rhoncus est turpis, vitae hendrerit magna vestibulum in. Nulla maximus consectetur varius. Ut lectus nulla, malesuada at felis dictum, tristique lacinia lacus. Phasellus vehicula dui a orci aliquam, at tempus orci consequat. Maecenas sagittis auctor magna, a scelerisque urna ullamcorper at. Nam pellentesque faucibus condimentum. In hac habitasse platea dictumst.",
-            "Poblacion CERREM corp": "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Maecenas rhoncus est turpis, vitae hendrerit magna vestibulum in. Nulla maximus consectetur varius. Ut lectus nulla, malesuada at felis dictum, tristique lacinia lacus. Phasellus vehicula dui a orci aliquam, at tempus orci consequat. Maecenas sagittis auctor magna, a scelerisque urna ullamcorper at. Nam pellentesque faucibus condimentum. In hac habitasse platea dictumst.",
-            "Poblacion CERREM rep": "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Maecenas rhoncus est turpis, vitae hendrerit magna vestibulum in. Nulla maximus consectetur varius. Ut lectus nulla, malesuada at felis dictum, tristique lacinia lacus. Phasellus vehicula dui a orci aliquam, at tempus orci consequat. Maecenas sagittis auctor magna, a scelerisque urna ullamcorper at. Nam pellentesque faucibus condimentum. In hac habitasse platea dictumst.",
-            "Poblacion CERREM bnf": "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Maecenas rhoncus est turpis, vitae hendrerit magna vestibulum in. Nulla maximus consectetur varius. Ut lectus nulla, malesuada at felis dictum, tristique lacinia lacus. Phasellus vehicula dui a orci aliquam, at tempus orci consequat. Maecenas sagittis auctor magna, a scelerisque urna ullamcorper at. Nam pellentesque faucibus condimentum. In hac habitasse platea dictumst.",
+            "Nombre corp": paragraph,
+            "Nombre rep": paragraph,
+            "Nombre bnf": paragraph,
+            "Poblacion CERREM corp": paragraph,
+            "Poblacion CERREM rep": paragraph,
+            "Poblacion CERREM bnf": paragraph,
         },
         readonly=True,
     )

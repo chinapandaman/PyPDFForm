@@ -13,9 +13,9 @@ import typer
 from .. import PdfWrapper
 from ..lib.field_tree import get_field_keys
 from .common import (
-    FIELD_NAMES,
-    INPUT_PDF,
-    OPTIONAL_OUTPUT_PDF,
+    FieldNames,
+    InputPdf,
+    OptionalOutputPdf,
     get_widget,
     library_errors,
 )
@@ -31,9 +31,9 @@ remove_cli = typer.Typer(
 )
 def field(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
-    fields: FIELD_NAMES,
-    output: OPTIONAL_OUTPUT_PDF = None,
+    pdf: InputPdf,
+    fields: FieldNames,
+    output: OptionalOutputPdf = None,
 ) -> None:
     """
     Remove one or more named form fields from an existing PDF.
