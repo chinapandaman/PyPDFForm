@@ -44,10 +44,10 @@ class DocumentEvent(str, Enum):
     be mapped to `PdfWrapper` JavaScript attributes.
 
     Attributes:
-        open (str): Run the script when the PDF document is opened.
+        OPEN (str): Run the script when the PDF document is opened.
     """
 
-    open = "open"  # pylint: disable=invalid-name  # Match the CLI event.
+    OPEN = "open"
 
 
 @update_cli.command(
@@ -396,7 +396,7 @@ def script(
             "-e",
             help="Document event that runs the script.",
         ),
-    ] = DocumentEvent.open,
+    ] = DocumentEvent.OPEN,
     output: OptionalOutputPdf = None,
 ) -> None:
     """
@@ -413,7 +413,7 @@ def script(
         pdf (Path): Input PDF path.
         js_script (Path): JavaScript file path.
         event (DocumentEvent): Document event that runs the script. Defaults to
-            `DocumentEvent.open`.
+            `DocumentEvent.OPEN`.
         output (Path, optional): Output PDF path. If omitted, the input PDF is
             overwritten. Defaults to None.
     """

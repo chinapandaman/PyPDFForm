@@ -71,6 +71,10 @@ include = ["PyPDFForm/*"]
 # so run `coverage combine` before reporting
 patch = ["subprocess"]
 
+[tool.pylint.basic]
+# Preserve the public package name while checking names in its initializer.
+good-names-rgxs = ["^PyPDFForm$"]
+
 [tool.pylint."MESSAGES CONTROL"]
 disable = [
     "R0913",  # Drawing constructors take separate geometry and style arguments.

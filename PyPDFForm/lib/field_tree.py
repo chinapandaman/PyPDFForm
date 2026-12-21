@@ -5,9 +5,9 @@ Module for maintaining the AcroForm field tree.
 It removes form fields by key from page annotations, the field tree, the
 calculation order, and the form actions that name them, lists the keys that
 removal can match, and detaches fields and widgets from the tree. While fields
-are renamed, it keeps the form actions that name them in sync. It also shares widget annotations
-and parent fields stored inline, as earlier versions
-of PyPDFForm could save them, with their copies in the field tree, so that a
+are renamed, it keeps the form actions that name them in sync. It also shares
+widget annotations and parent fields stored inline, as earlier versions of
+PyPDFForm could save them, with their copies in the field tree, so that a
 page and the field tree refer to one object.
 """
 

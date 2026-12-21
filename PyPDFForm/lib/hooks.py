@@ -1033,7 +1033,8 @@ def update_field_tooltip(annot: DictionaryObject, val: str | None) -> None:
     own, which `get_field_tooltip` reads first, and otherwise on the field it
     belongs to, as `get_widget_field` describes. None or an empty string
     removes the tooltip from the annotation and its own field. A tooltip isn't inherited, as
-    `get_field_tooltip` describes, so we leave the parent fields alone.
+    `get_field_tooltip` describes, so fields above the widget's own field are neither read nor
+    changed.
 
     Args:
         annot (DictionaryObject): The annotation dictionary for the form field.

@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pylint: disable=invalid-name  # Public package name.
 """
 PyPDFForm provides Python APIs and CLI commands for working with PDF forms.
 
