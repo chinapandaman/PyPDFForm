@@ -502,29 +502,30 @@ class ClonePlan:
         if isinstance(acroform, IndirectObject):
             forbidden.add(acroform.idnum)
 
-        self._excluded_pages = {
-            cast("IndirectObject", page.indirect_reference).idnum
-            for page in reader.pages
-        } - self._pages
+        self._excluded_pages: set[int] = set()
+        for page in reader.pages:
+            page_id = cast("IndirectObject", page.indirect_reference).idnum
+            if page_id not in self._pages:
+                self._excluded_pages.add(page_id)
+            forbidden.update(self._get_ancestors(page))
         forbidden |= self._excluded_pages
 
         self.annotations: List[List[tuple[int, Any]]] = []
-        self._dropped = self._select_annotations(select, forbidden)
+        self._dropped = self._select_annotations(select)
         self._kept_fields = self._selected_ancestors()
         self._excluded_fields: Dict[int, bool] = {}
         self._field_names: Optional[Dict[str, IndirectObject]] = None
         self._forbidden = (forbidden | self._dropped) - set(self._references)
 
     def _select_annotations(
-        self, select: Optional[Callable[[DictionaryObject], bool]], forbidden: set[int]
+        self, select: Optional[Callable[[DictionaryObject], bool]]
     ) -> set[int]:
-        """Collect annotations by page, forbid page ancestors and return dropped IDs."""
+        """Collect annotations by page and return the IDs of dropped annotations."""
         kept = set()
         dropped = set()
         owned = set()
         for page in self._source.reader.pages:
             reference = cast("IndirectObject", page.indirect_reference)
-            forbidden |= self._get_ancestors(page)
             selected = []
             annots = page.get(Annots, ArrayObject()).get_object()
             for index, annot in enumerate(annots):
