@@ -124,7 +124,7 @@ def get_on_open_javascript(pdf: bytes) -> str | None:
     """
     Retrieves the JavaScript configured to run when a PDF is opened.
 
-    Read the script from a text string or text stream in a JavaScript
+    Reads the script from a text string or text stream in a JavaScript
     `/OpenAction`, resolving indirect references.
 
     Args:
