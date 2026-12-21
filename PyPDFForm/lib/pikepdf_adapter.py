@@ -179,7 +179,7 @@ def generate_appearances(
         drawn = set()
         for position, text in shown.items():
             page_index, index = position
-            annot = pdf.pages[page_index].obj.Annots[index]
+            annot = cast("Dictionary", pdf.pages[page_index].obj.Annots[index])
             field = form.get_field_for_annotation(Annotation(annot))
             # qpdf reads the field type as `get_widget_type` does, and as none
             # for a widget it can't find a field for
@@ -220,11 +220,11 @@ def _drop_unused_fonts(pdf: Pdf, annot: Dictionary) -> None:
         name for name in candidates if generated_characters(fonts[name]) is not None
     ]
     if obsolete:
-        kept = Dictionary(fonts)
+        kept = copy_dictionary(fonts)
         for name in obsolete:
             del kept[name]
         copy = _copy_stream(pdf, normal, normal.read_bytes())
-        copy[Resources] = Dictionary(resources)
+        copy[Resources] = copy_dictionary(resources)
         copy[Resources][Font] = kept
         _set_shown_appearance(annot, copy)
 
@@ -559,9 +559,9 @@ def _copy_for_drawing(pdf: Pdf, normal: Stream) -> Stream:
         copy[Resources] = Dictionary()
     elif not resources.is_indirect:
         fonts = resources.get(Font)
-        resources = Dictionary(resources)
+        resources = copy_dictionary(resources)
         if isinstance(fonts, Dictionary) and not fonts.is_indirect:
-            resources[Font] = Dictionary(fonts)
+            resources[Font] = copy_dictionary(fonts)
         copy[Resources] = resources
     return copy
 
@@ -586,7 +586,7 @@ def _copy_stream(pdf: Pdf, stream: Stream, data: bytes) -> Stream:
     return copy
 
 
-def _copy_dictionary(value: object) -> Dictionary:
+def copy_dictionary(value: object) -> Dictionary:
     """
     Copies a dictionary that others can share, so the copy can be changed.
 
@@ -596,7 +596,10 @@ def _copy_dictionary(value: object) -> Dictionary:
     Returns:
         Dictionary: A direct copy, empty when the value isn't a dictionary.
     """
-    return Dictionary(value) if isinstance(value, Dictionary) else Dictionary()
+    if not isinstance(value, Dictionary):
+        return Dictionary()
+    # pikepdf accepts its own dictionaries but only declares a Mapping input.
+    return Dictionary(cast("Mapping[str, object]", value))
 
 
 def _find_color_resources(
@@ -646,9 +649,9 @@ def _add_resources(stream: Stream, used: list[tuple[str, Name, object]]) -> None
     """
     if not used:
         return
-    resources = _copy_dictionary(stream.get(Resources))
+    resources = copy_dictionary(stream.get(Resources))
     for category, name, value in used:
-        entries = _copy_dictionary(resources.get(category))
+        entries = copy_dictionary(resources.get(category))
         entries[name] = value
         resources[category] = entries
     stream[Resources] = resources
@@ -756,10 +759,10 @@ def _set_shown_appearance(annot: Dictionary, stream: Stream) -> None:
         annot (Dictionary): The widget annotation.
         stream (Stream): The stream.
     """
-    appearance = _copy_dictionary(annot.get(AP))
+    appearance = copy_dictionary(annot.get(AP))
     states = appearance.get(N)
     if isinstance(states, Dictionary) and _get_shown_appearance(annot) is not None:
-        states = Dictionary(states)
+        states = copy_dictionary(states)
         # `_get_shown_appearance` found the state `/AS` names
         states[cast("Name", annot[AS])] = stream
         appearance[N] = states

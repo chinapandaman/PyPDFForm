@@ -356,7 +356,7 @@ def get_keyed_widgets(
 
 
 def _process_widget(
-    widget: dict,
+    widget: DictionaryObject,
     key: str | None,
     page_number: int,
     radios: Dict[str | None, Radio],
@@ -373,7 +373,7 @@ def _process_widget(
     earlier one with its key, so the key gives access to the last one.
 
     Args:
-        widget (dict): The widget dictionary from the PDF.
+        widget (DictionaryObject): The widget dictionary from the PDF.
         key (str | None): The widget's key, computed from the PDF's own annotation,
             as `get_widget_key` requires.
         page_number (int): The 1-indexed page number the widget appears on.
@@ -415,7 +415,7 @@ def _process_widget(
 
 
 def _populate_common_properties(
-    widget: dict, page_number: int, _widget: WIDGET_TYPES
+    widget: DictionaryObject, page_number: int, _widget: WIDGET_TYPES
 ) -> None:
     """
     Populates common properties for a widget.
@@ -424,7 +424,7 @@ def _populate_common_properties(
     state does not queue update hooks on the middleware object.
 
     Args:
-        widget (dict): The widget dictionary from the PDF.
+        widget (DictionaryObject): The widget dictionary from the PDF.
         page_number (int): The 1-indexed page number the widget appears on.
         _widget (WIDGET_TYPES): The widget object to populate.
     """
@@ -444,7 +444,9 @@ def _populate_common_properties(
 
 
 def _populate_style_properties(
-    widget: dict, _widget: Text | Dropdown, acroform: Optional[DictionaryObject]
+    widget: DictionaryObject,
+    _widget: Text | Dropdown,
+    acroform: Optional[DictionaryObject],
 ) -> None:
     """
     Populates the font, font size, and font color of a text field or dropdown.
@@ -454,7 +456,7 @@ def _populate_style_properties(
     existing PDF state does not trigger write hooks.
 
     Args:
-        widget (dict): The widget dictionary from the PDF.
+        widget (DictionaryObject): The widget dictionary from the PDF.
         _widget (Text | Dropdown): The widget object to populate.
         acroform (Optional[DictionaryObject]): The AcroForm dictionary.
     """
@@ -464,7 +466,7 @@ def _populate_style_properties(
     _widget.__dict__["font_color"] = style.font_color
 
 
-def _populate_text_properties(widget: dict, _widget: Text) -> None:
+def _populate_text_properties(widget: DictionaryObject, _widget: Text) -> None:
     """
     Populates properties specific to text widgets.
 
@@ -473,7 +475,7 @@ def _populate_text_properties(widget: dict, _widget: Text) -> None:
     does not trigger write hooks.
 
     Args:
-        widget (dict): The widget dictionary from the PDF.
+        widget (DictionaryObject): The widget dictionary from the PDF.
         _widget (Text): The text widget object to populate.
     """
     _widget.__dict__["comb"] = check_field_flag(widget, COMB)
@@ -483,7 +485,7 @@ def _populate_text_properties(widget: dict, _widget: Text) -> None:
     get_text_value(widget, _widget)
 
 
-def _populate_dropdown_properties(widget: dict, _widget: Dropdown) -> None:
+def _populate_dropdown_properties(widget: DictionaryObject, _widget: Dropdown) -> None:
     """
     Populates properties specific to dropdown widgets.
 
@@ -491,7 +493,7 @@ def _populate_dropdown_properties(widget: dict, _widget: Dropdown) -> None:
     the value can be normalized to an option index without queuing update hooks.
 
     Args:
-        widget (dict): The widget dictionary from the PDF.
+        widget (DictionaryObject): The widget dictionary from the PDF.
         _widget (Dropdown): The dropdown widget object to populate.
     """
     # actually used for filling value
@@ -501,7 +503,10 @@ def _populate_dropdown_properties(widget: dict, _widget: Dropdown) -> None:
 
 
 def _handle_radio_widget(
-    widget: dict, key: str | None, _widget: Radio, radios: Dict[str | None, Radio]
+    widget: DictionaryObject,
+    key: str | None,
+    _widget: Radio,
+    radios: Dict[str | None, Radio],
 ) -> None:
     """
     Handles the logic for radio widgets, including aggregating multiple options.
@@ -516,7 +521,7 @@ def _handle_radio_widget(
     key, such as a checkbox with the same short name, stay in one group.
 
     Args:
-        widget (dict): The widget dictionary from the PDF.
+        widget (DictionaryObject): The widget dictionary from the PDF.
         key (str | None): The widget key.
         _widget (Radio): The radio widget object.
         radios (Dict[str | None, Radio]): The radio groups being built, by key.
@@ -575,7 +580,7 @@ def get_widgets_by_page(pdf: bytes) -> Dict[int, List[dict]]:
     return result
 
 
-def construct_widget(widget: dict, key: str | None) -> WIDGET_TYPES | None:
+def construct_widget(widget: DictionaryObject, key: str | None) -> WIDGET_TYPES | None:
     """
     Constructs a widget object based on the widget dictionary and key.
 
@@ -584,7 +589,7 @@ def construct_widget(widget: dict, key: str | None) -> WIDGET_TYPES | None:
     key as its name.
 
     Args:
-        widget (dict): The widget dictionary to construct the object from.
+        widget (DictionaryObject): The widget dictionary to construct the object from.
         key (str | None): The key of the widget.
 
     Returns:
@@ -666,7 +671,10 @@ def create_annotations(
         bytes: The updated PDF stream with the added annotations.
     """
     writer = edit_pdf(template)
-    page_references = [page.indirect_reference for page in writer.pages]
+    # Pages in the cloned writer already have indirect references.
+    page_references = [
+        cast("IndirectObject", page.indirect_reference) for page in writer.pages
+    ]
     annotations_by_page = {
         page_num: [
             _get_annotation_properties(annotation, page_references)

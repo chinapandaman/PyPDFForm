@@ -31,7 +31,7 @@ class RawRectangle(Arguments):
         width: float,
         height: float,
         color: tuple = DEFAULT_FONT_COLOR,
-        fill_color: tuple = None,
+        fill_color: tuple | None = None,
     ) -> None:
         """
         Initializes a raw rectangle object for drawing.

@@ -431,12 +431,12 @@ def _line_height(font: TextFont, size: Decimal) -> Decimal:
     return max(size, (font.ascent - font.descent) * size / 1000)
 
 
-def _join(*operands: object) -> bytes:
+def _join(*operands: int | Decimal | bytes) -> bytes:
     """
     Writes an operation, its operands and then its operator, separated by spaces.
 
     Args:
-        *operands (object): The numbers, as int or Decimal, and the operator
+        *operands (int | Decimal | bytes): The numbers, as int or Decimal, and the operator
             as bytes. A Decimal is rounded to three decimal places.
 
     Returns:

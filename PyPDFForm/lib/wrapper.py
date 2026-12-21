@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pyright: reportArgumentType=error, reportIndexIssue=error
 """
 A module for wrapping PDF form operations, providing a high-level interface
 for filling, creating, and manipulating PDF forms.

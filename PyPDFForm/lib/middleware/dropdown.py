@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pyright: reportArgumentType=error, reportIndexIssue=error
 # pyright: reportAttributeAccessIssue=error
 """
 Module representing a dropdown widget.

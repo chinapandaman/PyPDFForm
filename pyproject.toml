@@ -126,12 +126,12 @@ ignore = ["E501"]
 
 [tool.pyright]
 typeCheckingMode = "basic"
-# PDF readers accept plain dictionaries alongside backend dictionary objects.
+# CLI option defaults and some CLI, script and test arguments need more precise types.
 reportArgumentType = "none"
+# Tests index nested dictionaries and arrays that pypdf types as PdfObject.
+reportIndexIssue = "none"
 # Only some widget types expose properties such as font and choices.
 reportAttributeAccessIssue = "none"
-# pypdf types many nested dictionaries and arrays as generic PdfObject values.
-reportIndexIssue = "none"
 reportOperatorIssue = "error"
 reportGeneralTypeIssues = "error"
 reportOptionalMemberAccess = "error"
@@ -144,6 +144,9 @@ reportSelfClsParameterName = "error"
 reportReturnType = "error"
 reportAssignmentType = "error"
 reportOptionalSubscript = "error"
+executionEnvironments = [
+    { root = "PyPDFForm/lib", extraPaths = ["."], reportArgumentType = "error", reportIndexIssue = "error" },
+]
 
 [tool.setuptools.dynamic]
 version = { attr = "PyPDFForm.__version__" }
