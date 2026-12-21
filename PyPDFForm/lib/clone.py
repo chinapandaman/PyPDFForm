@@ -509,10 +509,20 @@ class ClonePlan:
         forbidden |= self._excluded_pages
 
         self.annotations: List[List[tuple[int, Any]]] = []
+        self._dropped = self._select_annotations(select, forbidden)
+        self._kept_fields = self._selected_ancestors()
+        self._excluded_fields: Dict[int, bool] = {}
+        self._field_names: Optional[Dict[str, IndirectObject]] = None
+        self._forbidden = (forbidden | self._dropped) - set(self._references)
+
+    def _select_annotations(
+        self, select: Optional[Callable[[DictionaryObject], bool]], forbidden: set[int]
+    ) -> set[int]:
+        """Collect annotations by page, forbid page ancestors and return dropped IDs."""
         kept = set()
         dropped = set()
         owned = set()
-        for page in reader.pages:
+        for page in self._source.reader.pages:
             reference = cast("IndirectObject", page.indirect_reference)
             forbidden |= self._get_ancestors(page)
             selected = []
@@ -522,7 +532,7 @@ class ClonePlan:
                     if isinstance(annot, IndirectObject):
                         dropped.add(annot.idnum)
                     continue
-                annot = source.copy(annot)
+                annot = self._source.copy(annot)
                 obj = annot.get_object()
                 keep = self._is_selected(obj, select)
                 if isinstance(annot, IndirectObject):
@@ -531,15 +541,11 @@ class ClonePlan:
                     continue
                 selected.append((index, annot))
                 if P in obj and id(obj) not in owned:
-                    obj[NameObject(P)] = source.reference(reference)
+                    obj[NameObject(P)] = self._source.reference(reference)
                 owned.add(id(obj))
             self.annotations.append(selected)
 
-        self._kept_fields = self._selected_ancestors()
-        self._dropped = dropped - kept
-        self._excluded_fields: Dict[int, bool] = {}
-        self._field_names: Optional[Dict[str, IndirectObject]] = None
-        self._forbidden = (forbidden | self._dropped) - set(self._references)
+        return dropped - kept
 
     def _source_graph(
         self, selection: dict[int, list[int]] | None = None

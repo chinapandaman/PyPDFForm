@@ -789,6 +789,23 @@ def get_required_version(pdf: bytes) -> str | None:
         return None
 
 
+def _merged_version_boundaries(reader: PdfReader) -> list[IndirectObject]:
+    """Collect references a page scan must skip to avoid counting other inputs."""
+    stop = [cast("IndirectObject", reader.trailer.raw_get(Root))]
+    for owner, key in ((reader.root_object, AcroForm), (reader.trailer, Info)):
+        value = owner.get(key)
+        if isinstance(value, IndirectObject):
+            stop.append(value)
+    for page in reader.pages:
+        stop.append(cast("IndirectObject", page.indirect_reference))
+        parent = page.get(Parent)
+        while isinstance(parent, IndirectObject) and parent not in stop:
+            stop.append(parent)
+            parent = cast("DictionaryObject", parent.get_object()).get(Parent)
+
+    return stop
+
+
 def get_kept_versions(
     merged: bytes, sources: Sequence[bytes], with_form: bool = False
 ) -> List[Optional[str]]:
@@ -822,18 +839,7 @@ def get_kept_versions(
             among the features found, or None when there are none.
     """
     reader = read_pdf(merged)
-    stop = [cast("IndirectObject", reader.trailer.raw_get(Root))]
-    for owner, key in ((reader.root_object, AcroForm), (reader.trailer, Info)):
-        value = owner.get(key)
-        if isinstance(value, IndirectObject):
-            stop.append(value)
-    for page in reader.pages:
-        stop.append(cast("IndirectObject", page.indirect_reference))
-        parent = page.get(Parent)
-        while isinstance(parent, IndirectObject) and parent not in stop:
-            stop.append(parent)
-            parent = cast("DictionaryObject", parent.get_object()).get(Parent)
-
+    stop = _merged_version_boundaries(reader)
     result = []
     offset = 0
     for i, source in enumerate(sources):

@@ -63,7 +63,7 @@ from .reportlab_fonts import get_base_font_name, temporary_font_registration
 from .watermark import create_watermarks_and_draw
 
 
-class FontHeadTable(Protocol):
+class FontHeadTable(Protocol):  # pylint: disable=too-few-public-methods
     """fontTools populates this field dynamically when reading the head table."""
 
     unitsPerEm: int  # noqa: N815

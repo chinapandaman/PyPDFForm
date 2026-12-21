@@ -190,6 +190,16 @@ def get_border_width(annot: Dictionary) -> Decimal:
     return Decimal(0)
 
 
+@dataclass(frozen=True)
+class _TextLayout:
+    """The clipped height, fitted lines and position of the first baseline."""
+
+    height: Decimal
+    size: Decimal
+    lines: list[str]
+    baseline: Decimal
+
+
 def draw_field_text(
     text: str,
     style: DrawingStyle,
@@ -231,8 +241,50 @@ def draw_field_text(
             when the font has no code for a character of the text, the font
             size is negative, or the box has no room for text.
     """
-    left, bottom, right, top = box
+    left, bottom, right, _ = box
     inset = border + _PADDING
+    layout = _layout_text(text, style, font, box, inset, multiline)
+    if layout is None:
+        return None
+    operations = [
+        b"q",
+        _join(
+            left + inset, bottom + inset, right - left - 2 * inset, layout.height, b"re"
+        ),
+        b"W",
+        b"n",
+        b"BT",
+        *get_state_resets(style.colors.operations, reset_text_state, True),
+        *(each.encode("latin-1") for each in style.colors.operations),
+        style.font_operand.encode("latin-1") + b" " + _join(layout.size, b"Tf"),
+    ]
+    baseline = layout.baseline
+    for line in layout.lines:
+        if line:
+            line_width = _measure(font, line, layout.size)
+            if quadding == 1:
+                x = left + (right - left - line_width) / 2
+            elif quadding == 2:
+                x = right - inset - _PADDING - line_width
+            else:
+                x = left + inset + _PADDING
+            operations.append(_join(1, 0, 0, 1, x, baseline, b"Tm"))
+            operations.append(_encode(font, line) + b" Tj")
+        baseline -= _line_height(font, layout.size)
+    operations += [b"ET", b"Q"]
+    return b"\n".join(operations) + b"\n"
+
+
+def _layout_text(
+    text: str,
+    style: DrawingStyle,
+    font: TextFont,
+    box: tuple[Decimal, Decimal, Decimal, Decimal],
+    inset: Decimal,
+    multiline: bool,
+) -> _TextLayout | None:
+    """Fit the text and return its size, lines and first baseline when drawable."""
+    left, bottom, right, top = box
     width = right - left - 2 * (inset + _PADDING)
     height = top - bottom - 2 * inset
     paragraphs = _LINE_BREAKS.split(text)
@@ -257,30 +309,7 @@ def draw_field_text(
             size = _fit(font, paragraphs, width, height)
         lines = _wrap(font, paragraphs, size, width)
         baseline = top - inset - font.ascent * size / 1000
-    operations = [
-        b"q",
-        _join(left + inset, bottom + inset, right - left - 2 * inset, height, b"re"),
-        b"W",
-        b"n",
-        b"BT",
-        *get_state_resets(style.colors.operations, reset_text_state, True),
-        *(each.encode("latin-1") for each in style.colors.operations),
-        style.font_operand.encode("latin-1") + b" " + _join(size, b"Tf"),
-    ]
-    for line in lines:
-        if line:
-            line_width = _measure(font, line, size)
-            if quadding == 1:
-                x = left + (right - left - line_width) / 2
-            elif quadding == 2:
-                x = right - inset - _PADDING - line_width
-            else:
-                x = left + inset + _PADDING
-            operations.append(_join(1, 0, 0, 1, x, baseline, b"Tm"))
-            operations.append(_encode(font, line) + b" Tj")
-        baseline -= _line_height(font, size)
-    operations += [b"ET", b"Q"]
-    return b"\n".join(operations) + b"\n"
+    return _TextLayout(height, size, lines, baseline)
 
 
 def _fit(

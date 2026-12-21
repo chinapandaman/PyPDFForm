@@ -299,8 +299,25 @@ def fill(
         ):
             consumed[id(node.obj)] = node.obj
 
-    # every option is known now, so the other options of the key, and the
-    # other widgets of their fields, are cleared on any page
+    _fill_radio_groups(radio_options, widgets, supplied)
+
+    if consumed:
+        _detach_consumed(out, graph, consumed)
+
+    result = write_pdf(out)
+
+    if not consumed:
+        return result, None
+
+    return result, handle_image_drawing(result, images_to_draw)
+
+
+def _fill_radio_groups(
+    radio_options: Dict[str | None, List[WidgetOccurrence]],
+    widgets: Dict[str | None, WidgetType],
+    supplied: Set[str | None],
+) -> None:
+    """Apply each selection once all pages have contributed their options."""
     for key, options in radio_options.items():
         widget = widgets[key]
         index = cast("int", widget.value)
@@ -319,16 +336,6 @@ def fill(
                 field = options[index].field
                 options = [each for each in options if each.field is field]
             update_radio_value(selected, state, [each.widget.obj for each in options])
-
-    if consumed:
-        _detach_consumed(out, graph, consumed)
-
-    result = write_pdf(out)
-
-    if not consumed:
-        return result, None
-
-    return result, handle_image_drawing(result, images_to_draw)
 
 
 def _detach_consumed(

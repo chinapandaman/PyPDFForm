@@ -75,15 +75,20 @@ patch = ["subprocess"]
 # Preserve the public package name while checking names in its initializer.
 good-names-rgxs = ["^PyPDFForm$"]
 
-[tool.pylint."MESSAGES CONTROL"]
-disable = [
-    "R0913",  # Drawing constructors take separate geometry and style arguments.
-    "R0902",  # Widgets and PDF processing classes track many independent properties.
-    "R0903",  # Small helpers and protocols expose a single operation.
-    "R0914",  # Field traversal and appearance generation track many intermediate values.
-    "R0917",  # Drawing constructors accept positional arguments that callers rely on.
-    "C0302",  # The wrapper and field processing modules exceed 1,000 lines.
-]
+[tool.pylint.design]
+# Keep existing drawing and CLI signatures, including positional arguments.
+max-args = 8
+max-positional-arguments = 8
+# Field traversal and layout track intermediate PDF objects and coordinates.
+max-locals = 20
+# Clone plans and resource indexes track several sets of related objects.
+max-attributes = 15
+# A helper can expose a single operation.
+min-public-methods = 1
+
+[tool.pylint.format]
+# Allow documented backend and field operations to stay with their helpers.
+max-module-lines = 1500
 
 [tool.ruff.lint]
 select = [
