@@ -263,7 +263,7 @@ Set `on_blurred_javascript` to run code when a field loses focus:
 ## Execute JavaScript on PDF open
 
 === "Library"
-    Use `PdfWrapper.on_open_javascript` to set or read the script that runs when the PDF opens. It takes the script, a path to a file with it, or an open file object:
+    Use `PdfWrapper.on_open_javascript` to set or read the script that runs when the PDF opens. Reading it returns `None` if the PDF opens at a page destination without a script. It takes the script, a path to a file with it, or an open file object:
 
     === "script.js"
         ```javascript

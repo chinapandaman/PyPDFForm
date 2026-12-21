@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 
 import pytest
+from pikepdf import Array, Name
 
 from PyPDFForm import InvalidInputError, PdfWrapper
+from tests.support.builders import edit_pdf
 from tests.support.checks import assert_error_category
 
 
@@ -11,6 +13,14 @@ def test_on_open_script(template_stream):
     pdf.on_open_javascript = 'this.getField("test").value = "opened";'
 
     assert pdf.on_open_javascript == 'this.getField("test").value = "opened";'
+
+
+def test_on_open_destination_has_no_script(template_stream):
+    def set_destination(pdf):
+        pdf.Root.OpenAction = Array([pdf.pages[0].obj, Name.Fit])
+
+    pdf = PdfWrapper(edit_pdf(template_stream, set_destination))
+    assert pdf.on_open_javascript is None
 
 
 def test_on_open_script_title_coexist(template_stream):

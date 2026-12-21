@@ -78,7 +78,7 @@ from .patterns import (
     record_pdf_value,
     update_annotation_name,
 )
-from .pypdf_adapter import edit_pdf, read_pdf, reading_pdf, write_pdf
+from .pypdf_adapter import edit_pdf, get_dictionary, read_pdf, reading_pdf, write_pdf
 
 
 def get_title(pdf: bytes) -> str | None:
@@ -128,9 +128,9 @@ def get_on_open_javascript(pdf: bytes) -> str | None:
     result = None
     if pdf:
         reader = read_pdf(pdf)
-        root_object = reader.root_object
-        if OpenAction in root_object and root_object[OpenAction].get(S) == JavaScript:
-            result = root_object[OpenAction].get(JS)
+        action = get_dictionary(reader.root_object, OpenAction)
+        if action is not None and action.get(S) == JavaScript:
+            result = action.get(JS)
 
     return result
 
