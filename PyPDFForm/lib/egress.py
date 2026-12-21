@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pyright: reportAttributeAccessIssue=error
 """
 Prepare PDF output and publish serialized PDFs to filesystem paths.
 

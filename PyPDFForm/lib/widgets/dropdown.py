@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pyright: reportAttributeAccessIssue=error
 """
 This module defines the `DropdownField` and `DropdownWidget` classes, which are
 used to represent and manipulate dropdown form fields within PDF documents.

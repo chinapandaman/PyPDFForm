@@ -25,6 +25,10 @@ from PyPDFForm.lib.patterns import get_widget_field, get_widget_key
 
 
 def check_choices(dropdown: Dropdown, text: Text, radio: Radio) -> None:
+    assert_type(dropdown.font, str | None)
+    assert_type(text.font, str | None)
+    _ = radio.font  # pyright: ignore[reportAttributeAccessIssue]
+    _ = text.choices  # pyright: ignore[reportAttributeAccessIssue]
     dropdown.choices = ["One", ("Two", "2")]
     dropdown.value = None
     assert_type(dropdown.value, int | None)

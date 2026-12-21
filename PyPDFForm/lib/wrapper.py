@@ -118,6 +118,7 @@ from .middleware.rules import (
     String,
     check_placements,
 )
+from .middleware.text import Text
 from .patterns import get_widget_key, is_unchanged, record_pdf_value
 from .pypdf_adapter import field_writer
 from .raw import RawText, RawTypes
@@ -656,9 +657,7 @@ class PdfWrapper:
                     if readable(value):
                         if id(value) not in positions:
                             positions[id(value)] = (value, get_position(value))
-                        text = fp_or_f_obj_or_f_content_to_content(
-                            cast("Readable[object]", value)
-                        )
+                        text = fp_or_f_obj_or_f_content_to_content(value)
                         result.append((key, index, text))
         finally:
             kept = {
@@ -1688,9 +1687,9 @@ class PdfWrapper:
         for key, widget in self.widgets.items():
             # a key the PDF no longer has keeps the widget's attributes
             new = written.get(key, widget)
-            if id(widget) in font_widgets:
-                result.setdefault(id(widget), {})["font"] = getattr(
-                    new, "font", widget.font
+            if id(widget) in font_widgets and isinstance(widget, (Text, Dropdown)):
+                result.setdefault(id(widget), {})["font"] = (
+                    new.font if isinstance(new, (Text, Dropdown)) else widget.font
                 )
             if id(widget) in chosen:
                 result.setdefault(id(widget), {})["value"] = new.value
@@ -2164,7 +2163,9 @@ class PdfWrapper:
                 if name != "font" or not font.startswith("/"):
                     continue
                 created = self.widgets[widget.name]
-                if font == created.font or self._font_resource(font) is not None:
+                if (
+                    isinstance(created, (Text, Dropdown)) and font == created.font
+                ) or self._font_resource(font) is not None:
                     continue
                 if resources is None:
                     resources = get_font_resource_names(self._stream)
@@ -2947,10 +2948,12 @@ class PdfArray(list):
 
         # pylint: disable=W0212
         filled = [i for i, each in enumerate(self) if each._stream]  # noqa: SLF001
-        first = self[filled[0]] if filled else self[0]
+        # Every item was validated above. Only slices can merge items.
+        wrappers = cast("Sequence[PdfWrapper]", self)
+        first = wrappers[filled[0] if filled else 0]
         use_full_widget_name = first.use_full_widget_name
         for i in filled:
-            if self[i].use_full_widget_name != use_full_widget_name:
+            if wrappers[i].use_full_widget_name != use_full_widget_name:
                 msg = (
                     f"PdfArray.merge needs one use_full_widget_name, but "
                     f"item {filled[0]} has {use_full_widget_name} and item {i} "
@@ -2986,8 +2989,8 @@ class PdfArray(list):
             raise UnsupportedFeatureValueError(msg)
 
         if len(filled) > 1:
-            fonts_without_metrics = {
-                fonts.get(name, name): ttf_stream
+            fonts_without_metrics: dict[str, bytes] = {
+                fonts.get(name, cast("str", name)): ttf_stream
                 for each, fonts in zip(read, renamed.fonts, strict=True)
                 for name, ttf_stream in each._fonts_without_metrics.items()  # noqa: SLF001
             }
@@ -3001,7 +3004,7 @@ class PdfArray(list):
                 ),
                 None,
             )
-            pdf = first._from_merged(  # noqa: SLF001
+            pdf = first._from_merged(  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
                 merge_pdfs(renamed.streams),
                 fonts_without_metrics,
                 encryption,
@@ -3011,7 +3014,7 @@ class PdfArray(list):
         elif filled and read[filled[0]] is not first:
             pdf = read[filled[0]]  # the copy, already independent
         else:
-            pdf = first._copy()  # noqa: SLF001
+            pdf = first._copy()  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
         return MergeResult(pdf, renamed.names)
 
 

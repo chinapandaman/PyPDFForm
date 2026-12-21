@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pyright: reportAttributeAccessIssue=error
 """
 This module defines widget hooks that allow for dynamic modification of PDF form fields.
 
