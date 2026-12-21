@@ -41,7 +41,9 @@ We agree to restrict the following behaviors in our community. Instances, threat
 
 ## Addressing and Repairing Harm
 
-The maintainer will review and investigate all reports promptly and fairly, protect the privacy and safety of anyone who reports an incident, and handle enforcement privately with those involved. The maintainer will prioritize safety and confidentiality when reviewing evidence and speaking with participants or witnesses.
+The maintainer will review and investigate all reports promptly and fairly and protect the privacy and safety of anyone who reports an incident. The maintainer will prioritize safety and confidentiality when reviewing evidence and speaking with participants or witnesses.
+
+The maintainer will handle enforcement privately with those involved. As part of the resolution, everyone involved may agree to share the outcome with the community.
 
 If the investigation finds that this Code of Conduct has been violated, the following enforcement ladder may be used to determine how best to repair harm, based on the incident's impact on the individuals involved and the community as a whole. Depending on the severity of a violation, lower rungs on the ladder may be skipped.
 
