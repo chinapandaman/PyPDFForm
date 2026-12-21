@@ -212,11 +212,14 @@ class PdfWrapper:
         USER_PARAMS (list): A list of user-configurable parameters and their default values.
             These parameters can be set during initialization using keyword arguments.
             Current parameters include:
-                - `use_full_widget_name` (bool): Whether to use the full widget name when filling the form.
-                - `need_appearances` (bool): Whether to set the `NeedAppearances` flag in the PDF's AcroForm dictionary.
-                - `generate_appearance_streams` (bool): Whether to generate appearance streams with pikepdf for the text fields
-                  and dropdowns that need one, such as the ones filled, except for those it can't draw, which PDF viewers
-                  draw instead. Other fields keep their appearance streams.
+                - `use_full_widget_name` (bool): Whether to use the full widget name when
+                  filling the form.
+                - `need_appearances` (bool): Whether to set the `NeedAppearances` flag in the
+                  PDF's AcroForm dictionary.
+                - `generate_appearance_streams` (bool): Whether to generate appearance streams
+                  with pikepdf for the text fields and dropdowns that need one, such as the ones
+                  filled, except for those it can't draw, which PDF viewers draw instead. Other
+                  fields keep their appearance streams.
                 - `title` (str | None): The title stored in the PDF's document
                   metadata. A non-None value replaces the existing title; None
                   preserves it.
@@ -251,8 +254,9 @@ class PdfWrapper:
         """
         Constructor method for the `PdfWrapper` class.
 
-        Initializes a new `PdfWrapper` object with the given template PDF and optional keyword arguments.
-        The template is normalized to bytes and existing widgets are loaded immediately.
+        Initializes a new `PdfWrapper` object with the given template PDF and optional keyword
+        arguments. The template is normalized to bytes and existing widgets are loaded
+        immediately.
         Widgets and their parent fields stored inline, as earlier versions of PyPDFForm
         could save them, are first shared with the form's field tree, so that later
         operations change one object. Before that, a font of the form whose name
@@ -273,21 +277,24 @@ class PdfWrapper:
         `generate_appearance_streams` also enables `need_appearances`.
 
         Args:
-            template (bytes | str | PathLike | BinaryIO | BlankPage): The template PDF, provided as either:
+            template (bytes | str | PathLike | BinaryIO | BlankPage): The template PDF, provided
+                as either:
                 - bytes: The raw PDF data as a byte string.
                 - str | PathLike: The file path to the PDF.
                 - BinaryIO: An open file-like object containing the PDF data.
                 - BlankPage: A blank page object.
                 Defaults to an empty byte string (b"").
             **kwargs: Additional keyword arguments to configure the `PdfWrapper`.
-                These arguments are used to set the user-configurable parameters defined in `USER_PARAMS`.
+                These arguments are used to set the user-configurable parameters defined in
+                `USER_PARAMS`.
                 For example: `use_full_widget_name=True` or `need_appearances=False`.
 
         Raises:
-            InvalidInputError: If a keyword argument is not in `USER_PARAMS`, its value is of the wrong
-                type, such as `need_appearances="no"`, or the template type is unsupported, which is
-                also a `TypeError`. If the template path cannot be opened, it is also the `OSError`
-                that opening it raised, such as `FileNotFoundError`, which is its cause.
+            InvalidInputError: If a keyword argument is not in `USER_PARAMS`, its value is of
+                the wrong type, such as `need_appearances="no"`, or the template type is
+                unsupported, which is also a `TypeError`. If the template path cannot be opened,
+                it is also the `OSError` that opening it raised, such as `FileNotFoundError`,
+                which is its cause.
             UnsupportedFeatureError: If the PDF reader reports damage or requires a password to open
                 the template. You can catch the original exception type, such as pypdf's
                 `PdfStreamError` for a truncated PDF. The original exception is the cause.
@@ -854,9 +861,11 @@ class PdfWrapper:
     @property
     def schema(self) -> dict:
         """
-        Returns the JSON schema of the PDF form, describing the structure and data types of the form fields.
+        Returns the JSON schema of the PDF form, describing the structure and data types of the
+        form fields.
 
-        This schema can be used to generate user interfaces or validate data before filling the form.
+        This schema can be used to generate user interfaces or validate data before filling the
+        form.
 
         Returns:
             dict: A dictionary representing the JSON schema of the PDF form.
@@ -1725,10 +1734,11 @@ class PdfWrapper:
         """
         Call `read()`, then write its result to a path or an open binary stream.
 
-        Paths use atomic replacement after a sibling temporary file closes; failures preserve existing bytes.
-        Symlinks are followed and permission bits preserved; new files are private (0600 on POSIX).
-        Other metadata and hard links are not preserved. Stream write failures can leave partial output.
-        Streams may return None when they do not report a byte count.
+        Paths use atomic replacement after a sibling temporary file closes; failures preserve
+        existing bytes. Symlinks are followed and permission bits preserved; new files are
+        private (0600 on POSIX). Other metadata and hard links are not preserved. Stream write
+        failures can leave partial output. Streams may return None when they do not report a
+        byte count.
         If output fails after applying the hooks, the edits stay queued for retry.
 
         Args:
@@ -1824,7 +1834,8 @@ class PdfWrapper:
         stay in the AcroForm resources and are not embedded again.
 
         Args:
-            color (Tuple[float, float, float]): The color of the grid lines, specified as an RGB tuple (default: red).
+            color (Tuple[float, float, float]): The color of the grid lines, specified as an RGB
+                tuple (default: red).
             margin (float): The margin around the grid, in points (default: 100).
 
         Returns:
@@ -1886,31 +1897,34 @@ class PdfWrapper:
         image, widget values and the PDF are restored before the error propagates.
 
         Args:
-            data (Mapping[str, _FillValue] | Mapping[str | None, _FillValue]): A dictionary where keys
-                are form field names and values are the data to fill the fields with: a string,
-                integer, or float for a text field, True or False for a checkbox, an option index
-                for a radio group, an option index or a string for a dropdown, and a path, bytes,
-                or a file-like object for an image or signature. None leaves a field as it is.
+            data (Mapping[str, _FillValue] | Mapping[str | None, _FillValue]): A dictionary
+                where keys are form field names and values are the data to fill the fields with:
+                a string, integer, or float for a text field, True or False for a checkbox, an
+                option index for a radio group, an option index or a string for a dropdown, and
+                a path, bytes, or a file-like object for an image or signature. None leaves a
+                field as it is.
             **kwargs: Additional keyword arguments:
-                - `readonly` (bool): Whether to make form fields read-only when filling (default: False).
-                  False does not make existing read-only fields editable.
+                - `readonly` (bool): Whether to make form fields read-only when filling
+                  (default: False). False does not make existing read-only fields editable.
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
 
         Raises:
-            InvalidInputError: If `data` isn't a mapping, a keyword argument other than `readonly` is
-                passed, `readonly` isn't True or False, or a value is of the wrong type for its field,
-                as the field's `value_rule` describes, such as `"yes"` for a checkbox, which is also a
-                `TypeError`; or a text value is longer than its field's maximum length, an integer
-                dropdown or radio index is out of range, or a dropdown string matches options that
-                differ, which is also a `ValueError`. Nothing is changed. If an image or signature
-                can't be read, such as a path that doesn't exist or data that isn't an image, the error
-                is also the `OSError` that reading it raised, which is its cause, and names the
-                field. The widget values and the PDF are restored.
-            UnsupportedFeatureError: If `readonly` is True and the parent fields of a field form a
-                cycle, or the radio option to select has no on state in its normal appearance (`/N`).
-                The error names the field and is also a `ValueError`. Nothing is changed.
+            InvalidInputError: If `data` isn't a mapping, a keyword argument other than
+                `readonly` is passed, `readonly` isn't True or False, or a value is of the wrong
+                type for its field, as the field's `value_rule` describes, such as `"yes"` for a
+                checkbox, which is also a `TypeError`; or a text value is longer than its
+                field's maximum length, an integer dropdown or radio index is out of range, or a
+                dropdown string matches options that differ, which is also a `ValueError`.
+                Nothing is changed. If an image or signature can't be read, such as a path that
+                doesn't exist or data that isn't an image, the error is also the `OSError` that
+                reading it raised, which is its cause, and names the field. The widget values
+                and the PDF are restored.
+            UnsupportedFeatureError: If `readonly` is True and the parent fields of a field form
+                a cycle, or the radio option to select has no on state in its normal appearance
+                (`/N`). The error names the field and is also a `ValueError`. Nothing is
+                changed.
         """
 
         reject_unsupported_kwargs(self, "fill", kwargs, ["readonly"])
@@ -2178,7 +2192,8 @@ class PdfWrapper:
 
     def _bulk_create_fields(self, fields: Sequence[FieldTypes]) -> PdfWrapper:
         """
-        Internal method to create multiple new form fields (widgets) on the PDF in a single operation.
+        Internal method to create multiple new form fields (widgets) on the PDF in a single
+        operation.
 
         This method takes a list of field definition objects (`FieldTypes`),
         converts them into widget objects, creates page-aligned watermark PDFs for
@@ -2282,18 +2297,19 @@ class PdfWrapper:
         Args:
             old_key (str): The old key of the widget that you want to rename.
             new_key (str): The new key to assign to the widget.
-            index (int): The index of the widget if there are multiple widgets with the same name (default: 0).
+            index (int): The index of the widget if there are multiple widgets with the same
+                name (default: 0).
 
         Returns:
             PdfWrapper: The PdfWrapper object.
 
         Raises:
-            InvalidInputError: Raised when `old_key` is neither a string nor None, the key of a field
-                without a name, `new_key` isn't a string, or `index` isn't an integer, which is also
-                a `TypeError`, or `new_key` is empty or `index` is negative, which is also a
-                `ValueError`. Nothing is queued. Whether the key and index name a widget,
-                whether `new_key` is the key of a field of another type, and whether another
-                widget of the same field is given another key are checked by
+            InvalidInputError: Raised when `old_key` is neither a string nor None, the key of a
+                field without a name, `new_key` isn't a string, or `index` isn't an integer,
+                which is also a `TypeError`, or `new_key` is empty or `index` is negative, which
+                is also a `ValueError`. Nothing is queued. Whether the key and index name a
+                widget, whether `new_key` is the key of a field of another type, and whether
+                another widget of the same field is given another key are checked by
                 `commit_widget_key_updates`.
             InvalidOperationError: Raised when full widget names are used for
                 lookup. It is also a `NotImplementedError`.
@@ -2315,16 +2331,17 @@ class PdfWrapper:
         """
         Commits deferred widget key updates, applying all queued key renames to the PDF.
 
-        This method applies all widget key updates queued by the `update_widget_key` method. It updates
-        the underlying PDF stream with the new key names, rebuilds the widget cache, and clears the queue.
-        Renamed widgets are read from the PDF. A renamed field keeps the state of the widget its old key
-        gave access to that the PDF doesn't hold, such as a value not filled yet or JavaScript, without
-        queuing hooks again, when it is that widget's field. A key that gives access to another field
-        after the rename, such as one whose field was renamed by index, gets a widget read from the PDF,
-        so that state stays with the field it was set on. Each widget of a key can be renamed by its
-        index, and a later rename of the same key and index replaces an earlier one. Widgets of one
-        field, such as the kids of a named field, share its name, so they must be given the same new
-        key. Once every queued rename is made, a new key must not be the key of fields of different
+        This method applies all widget key updates queued by the `update_widget_key` method. It
+        updates the underlying PDF stream with the new key names, rebuilds the widget cache, and
+        clears the queue. Renamed widgets are read from the PDF. A renamed field keeps the state
+        of the widget its old key gave access to that the PDF doesn't hold, such as a value not
+        filled yet or JavaScript, without queuing hooks again, when it is that widget's field. A
+        key that gives access to another field after the rename, such as one whose field was
+        renamed by index, gets a widget read from the PDF, so that state stays with the field it
+        was set on. Each widget of a key can be renamed by its index, and a later rename of the
+        same key and index replaces an earlier one. Widgets of one field, such as the kids of a
+        named field, share its name, so they must be given the same new key. Once every queued
+        rename is made, a new key must not be the key of fields of different
         types, since a key gives access only to the field that comes last; fields of one type can
         share a key, and fields can swap their keys. Form actions that name a renamed field get its
         new name, but JavaScript doesn't. If committing raises, the PDF, widgets, and queue are
@@ -2461,7 +2478,8 @@ class PdfWrapper:
         changes are restored before the error is raised.
 
         Args:
-            elements (Sequence[RawTypes]): A list of raw elements to draw (e.g., [RawText(...), RawImage(...)]).
+            elements (Sequence[RawTypes]): A list of raw elements to draw (e.g., [RawText(...),
+                RawImage(...)]).
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
@@ -2520,7 +2538,8 @@ class PdfWrapper:
         but a missing font path raises.
 
         Args:
-            font_name (str): The name of the font. This name will be used to reference the font when drawing text.
+            font_name (str): The name of the font. This name will be used to reference the font
+                when drawing text.
             ttf_file (bytes | str | PathLike | BinaryIO): The TTF file data, provided as either:
                 - bytes: The raw TTF file data as a byte string.
                 - str | PathLike: The file path to the TTF file.

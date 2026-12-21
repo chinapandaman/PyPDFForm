@@ -70,8 +70,10 @@ class Widget:
         Args:
             name (str): Name of the widget.
             page_number (int): Page number of the widget.
-            x (float | List[float]): X coordinate(s) of the widget. Can be a single float or a list of floats.
-            y (float | List[float]): Y coordinate(s) of the widget. Can be a single float or a list of floats.
+            x (float | List[float]): X coordinate(s) of the widget. Can be a single float or a
+                list of floats.
+            y (float | List[float]): Y coordinate(s) of the widget. Can be a single float or a
+                list of floats.
             **kwargs: Additional keyword arguments for customizing the widget.
 
         Returns:

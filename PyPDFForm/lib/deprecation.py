@@ -53,7 +53,8 @@ def deprecation_notice(to_replace: str, param: str = "") -> Callable:
 
             def my_method(self, use_legacy=False):
                 if use_legacy:
-                    deprecation_notice(to_replace="", param="use_legacy").emit_notice(self, "my_method")
+                    notice = deprecation_notice(to_replace="", param="use_legacy")
+                    notice.emit_notice(self, "my_method")
                     # legacy logic here
     """
 

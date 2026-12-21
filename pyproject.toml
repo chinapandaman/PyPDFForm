@@ -71,15 +71,17 @@ include = ["PyPDFForm/*"]
 # so run `coverage combine` before reporting
 patch = ["subprocess"]
 
+[tool.pylint.basic]
+# Preserve the public package name while checking names in its initializer.
+good-names-rgxs = ["^PyPDFForm$"]
+
 [tool.pylint."MESSAGES CONTROL"]
 disable = [
-    "C0103",  # PDF constants mirror mixed-case keys such as AcroForm and Kids.
     "R0913",  # Drawing constructors take separate geometry and style arguments.
     "R0902",  # Widgets and PDF processing classes track many independent properties.
     "R0903",  # Small helpers and protocols expose a single operation.
     "R0914",  # Field traversal and appearance generation track many intermediate values.
     "R0917",  # Drawing constructors accept positional arguments that callers rely on.
-    "C0301",  # Many API docstrings exceed 100 characters per line.
     "C0302",  # The wrapper and field processing modules exceed 1,000 lines.
 ]
 
@@ -117,8 +119,10 @@ select = [
     "W",
     "UP007",
 ]
-# Ruff leaves long docstring lines and test literals intact.
-ignore = ["E501"]
+
+[tool.ruff.lint.pycodestyle]
+# Match Pylint while keeping the formatter at 88 columns.
+max-line-length = 100
 
 [tool.ruff.lint.per-file-ignores]
 # The public package name is PyPDFForm.

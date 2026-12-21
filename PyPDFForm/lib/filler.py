@@ -25,7 +25,7 @@ from .field_graph import FieldGraph, WidgetOccurrence
 from .field_tree import detach_field
 from .hooks import update_field_readonly
 from .image import get_draw_image_resolutions, get_image_dimensions
-from .middleware import WIDGET_TYPES
+from .middleware import WidgetType
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
 from .middleware.image import Image
@@ -71,7 +71,8 @@ def signature_image_handler(
 
     Args:
         widget (DictionaryObject): The widget dictionary representing the signature or image field.
-        middleware (Signature | Image): The middleware object containing the image data and properties.
+        middleware (Signature | Image): The middleware object containing the image data and
+            properties.
         images_to_draw (list[_ImagePlacement]): A list to store image data for drawing.
 
     Raises:
@@ -102,7 +103,7 @@ def signature_image_handler(
     )
 
 
-def _is_filled_by(widget: WIDGET_TYPES, annot: DictionaryObject) -> bool:
+def _is_filled_by(widget: WidgetType, annot: DictionaryObject) -> bool:
     """Checks whether filling a widget changes an annotation with its key.
 
     A key can name fields of different types, such as a checkbox and a radio
@@ -115,7 +116,7 @@ def _is_filled_by(widget: WIDGET_TYPES, annot: DictionaryObject) -> bool:
     options, so no other annotation takes an option index.
 
     Args:
-        widget (WIDGET_TYPES): The widget under the annotation's key.
+        widget (WidgetType): The widget under the annotation's key.
         annot (DictionaryObject): The widget annotation.
 
     Returns:
@@ -126,7 +127,7 @@ def _is_filled_by(widget: WIDGET_TYPES, annot: DictionaryObject) -> bool:
 
 def update_widget(
     occurrence: WidgetOccurrence,
-    widget: WIDGET_TYPES,
+    widget: WidgetType,
     key: str | None,
     radio_options: Dict[str | None, List[WidgetOccurrence]],
     images_to_draw_page: list[_ImagePlacement],
@@ -149,11 +150,12 @@ def update_widget(
 
     Args:
         occurrence (WidgetOccurrence): The widget and the field it belongs to.
-        widget (WIDGET_TYPES): The widget middleware object containing the new value.
+        widget (WidgetType): The widget middleware object containing the new value.
         key (str | None): The unique key identifying the widget.
         radio_options (Dict[str | None, List[WidgetOccurrence]]): The options of
             each radio group so far, by key, in the order they are filled.
-        images_to_draw_page (list[_ImagePlacement]): A list to store image data for the current page.
+        images_to_draw_page (list[_ImagePlacement]): A list to store image data for the current
+            page.
         generate_appearance_streams (bool): If True, keeps the border and
             background of the appearance of a text field or dropdown it
             writes, for the generator to draw the value in.
@@ -199,7 +201,8 @@ def handle_image_drawing(
 
     Args:
         result (bytes): The filled PDF as bytes.
-        images_to_draw (Dict[int, list[_ImagePlacement]]): A dictionary mapping page numbers to lists of image data.
+        images_to_draw (Dict[int, list[_ImagePlacement]]): A dictionary mapping page numbers to
+            lists of image data.
 
     Returns:
         bytes: The PDF with images and signatures merged.
@@ -215,7 +218,7 @@ def handle_image_drawing(
 
 def fill(
     template: bytes | PdfWriter,
-    widgets: Dict[str | None, WIDGET_TYPES],
+    widgets: Dict[str | None, WidgetType],
     generate_appearance_streams: bool,
     use_full_widget_name: bool,
     supplied: Set[str | None],
@@ -230,8 +233,8 @@ def fill(
     such as a checkbox with the short name of a radio group, keeps its value, as
     does a field that isn't a supported widget, so an image or signature fill
     doesn't remove it, and a radio group fills only its own options. Once
-    every page is visited, the option at a radio group's index is selected, and the other options of its
-    key are cleared, with the other widgets of their fields, including those
+    every page is visited, the option at a radio group's index is selected, and the
+    other options of its key are cleared, with the other widgets of their fields, including those
     that a field's `/Kids` doesn't list. Radio fields that share a short name
     are one group, so the fields of the other options get the value /Off,
     but only when the group's value is supplied or isn't the one the PDF
@@ -250,8 +253,7 @@ def fill(
 
     Args:
         template (bytes | PdfWriter): The template or a writer with styles applied.
-        widgets (Dict[str | None, WIDGET_TYPES]): A dictionary of widgets to fill, where the keys are the
-                                            widget names and the values are the widget objects.
+        widgets (Dict[str | None, WidgetType]): Widgets to fill, keyed by field name.
         generate_appearance_streams (bool): If True, keeps the borders and
             backgrounds of the appearances of the text fields and dropdowns it
             writes, for the generator to draw the values in.

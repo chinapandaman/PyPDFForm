@@ -58,6 +58,8 @@ class DropdownWidget(TextWidget):
             y (float): Y coordinate of the widget.
             **kwargs: Additional keyword arguments.
         """
+        # Override the inherited USER_PARAMS for this instance.
+        # pylint: disable-next=invalid-name
         self.USER_PARAMS = super().USER_PARAMS[:-1] + [
             ("options", "options"),
         ]

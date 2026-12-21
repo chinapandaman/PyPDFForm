@@ -778,7 +778,10 @@ def run_process(name, source, runs):
             try:
                 check(stream, each["turn"], each["details"])
             except Exception as error:
-                msg = f"{name} run {len(samples) + 1} failed its check: {error!r}\nThe output is {output}."
+                msg = (
+                    f"{name} run {len(samples) + 1} failed its check: "
+                    f"{error!r}\nThe output is {output}."
+                )
                 raise ScriptError(msg) from error
             checked[key] = describe_output(stream)
         samples.append({**each["run"], **checked[key]})
@@ -790,7 +793,10 @@ def run(args):
     """Measures the tasks and saves the results."""
     if not __debug__:
         # the checks of the outputs are assertions
-        msg = "the checks need Python's assertions, so unset PYTHONOPTIMIZE and run Python without -O or -OO"
+        msg = (
+            "the checks need Python's assertions, so "
+            "unset PYTHONOPTIMIZE and run Python without -O or -OO"
+        )
         raise ScriptError(msg)
     source = args.source.resolve()
     output = args.output.resolve()
@@ -1067,7 +1073,10 @@ def check_comparable(before, after):
             key for key in old.keys() | new.keys() if old.get(key) != new.get(key)
         )
         if different:
-            msg = f"the results have different {part}, so they can't be compared: {', '.join(different)}"
+            msg = (
+                f"the results have different {part}, so they can't be compared: "
+                f"{', '.join(different)}"
+            )
             raise ScriptError(msg)
 
 

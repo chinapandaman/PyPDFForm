@@ -75,7 +75,7 @@ from .errors import (
     name_field,
     naming_field,
 )
-from .middleware import WIDGET_TYPES
+from .middleware import WidgetType
 from .middleware.base import FontChange
 from .middleware.dropdown import Dropdown, DropdownOption
 from .middleware.rules import Choice
@@ -109,7 +109,7 @@ class _HookTarget(NamedTuple):
 
     annot: DictionaryObject
     key: str | None
-    widget: WIDGET_TYPES
+    widget: WidgetType
     drawn: tuple | None
 
 
@@ -183,7 +183,7 @@ def check_cleared_selections(pdf: bytes, cleared: list[ClearedSelection]) -> Non
 
 def trigger_widget_hooks(
     pdf: bytes,
-    widgets: Mapping[str | None, WIDGET_TYPES],
+    widgets: Mapping[str | None, WidgetType],
     use_full_widget_name: bool,
     generate_appearance_streams: bool = False,
     cleared: Optional[list[ClearedSelection]] = None,
@@ -221,9 +221,7 @@ def trigger_widget_hooks(
 
     Args:
         pdf (bytes): The PDF file data as bytes.
-        widgets (Mapping[str | None, WIDGET_TYPES]): A dictionary of widgets, where keys are widget identifiers
-            and values are widget objects containing information about the widget
-            and its associated hooks.
+        widgets (Mapping[str | None, WidgetType]): Widgets and their hooks by field name.
         use_full_widget_name (bool): Whether to use the full widget name when
             looking up widgets in the widgets dictionary.
         generate_appearance_streams (bool): Whether appearance streams are
@@ -247,7 +245,7 @@ def trigger_widget_hooks(
 
 def apply_widget_hooks(
     output: PdfWriter,
-    widgets: Mapping[str | None, WIDGET_TYPES],
+    widgets: Mapping[str | None, WidgetType],
     use_full_widget_name: bool,
     generate_appearance_streams: bool,
     cleared: Optional[list[ClearedSelection]],
@@ -1034,8 +1032,9 @@ def update_field_tooltip(annot: DictionaryObject, val: str | None) -> None:
     used as a tooltip for the field, on the widget when it has a tooltip of its
     own, which `get_field_tooltip` reads first, and otherwise on the field it
     belongs to, as `get_widget_field` describes. None or an empty string
-    removes the tooltip from the annotation and its own field. A tooltip isn't inherited, as `get_field_tooltip` describes, so
-    fields above the widget's own field are neither read nor changed.
+    removes the tooltip from the annotation and its own field. A tooltip isn't inherited, as
+    `get_field_tooltip` describes, so fields above the widget's own field are neither read nor
+    changed.
 
     Args:
         annot (DictionaryObject): The annotation dictionary for the form field.

@@ -607,11 +607,23 @@ def test_clone_paths_keep_page_ownership(
 @pytest.mark.parametrize(
     ("create", "builtin", "message"),
     [
-        (lambda: BlankPage(width="a"), TypeError, "BlankPage argument 'width' must be an integer or float, not str."),
-        (lambda: BlankPage(height=-1), ValueError, "BlankPage argument 'height' must be at least 0, not -1."),
-        (lambda: BlankPage(width=float("inf")), ValueError, "BlankPage argument 'width' must be finite, not inf."),
+        (
+            lambda: BlankPage(width="a"),
+            TypeError,
+            "BlankPage argument 'width' must be an integer or float, not str.",
+        ),
+        (
+            lambda: BlankPage(height=-1),
+            ValueError,
+            "BlankPage argument 'height' must be at least 0, not -1.",
+        ),
+        (
+            lambda: BlankPage(width=float("inf")),
+            ValueError,
+            "BlankPage argument 'width' must be finite, not inf.",
+        ),
     ],
-)  # fmt: skip
+)
 def test_reject_blank_page_arguments(create, builtin, message):
     with pytest.raises(InvalidInputError) as error:
         create()

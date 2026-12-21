@@ -101,7 +101,10 @@ def test_invalid_link_page(template_stream):
     ):
         with pytest.raises(
             ValueError,
-            match=rf"^LinkAnnotation at index 1 argument '{argument}' must be a page of the PDF, from 1 to 3, not {value}\.$",
+            match=(
+                f"^LinkAnnotation at index 1 argument '{argument}' must be "
+                rf"a page of the PDF, from 1 to 3, not {value}\.$"
+            ),
         ):
             form.annotate(
                 [

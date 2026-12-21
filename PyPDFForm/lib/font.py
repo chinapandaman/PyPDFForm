@@ -29,6 +29,10 @@ from .constants import (
     EM_TO_PDF_FACTOR,
     ENCODING_TABLE_SIZE,
     FIRST_CHAR_CODE,
+    FONT_CMAP,
+    FONT_HEAD,
+    FONT_HMTX,
+    FONT_NOTDEF,
     LAST_CHAR_CODE,
     AcroForm,
     BaseFont,
@@ -38,13 +42,9 @@ from .constants import (
     FirstChar,
     FlateDecode,
     Font,
-    FontCmap,
     FontDescriptor,
     FontFile2,
-    FontHead,
-    FontHmtx,
     FontName,
-    FontNotdef,
     LastChar,
     Length,
     Length1,
@@ -143,9 +143,9 @@ def compute_font_glyph_widths(ttf_file: BytesIO, missing_width: float) -> list[f
                      If font tables are missing, the list will be filled with `missing_width`.
     """
     font = FT_TTFont(ttf_file)
-    head_table = font.get(FontHead)
-    cmap_table = font.get(FontCmap)
-    hmtx_table = font.get(FontHmtx)
+    head_table = font.get(FONT_HEAD)
+    cmap_table = font.get(FONT_CMAP)
+    hmtx_table = font.get(FONT_HMTX)
 
     widths: list[float] = []
     if head_table and cmap_table and hmtx_table:
@@ -154,7 +154,7 @@ def compute_font_glyph_widths(ttf_file: BytesIO, missing_width: float) -> list[f
             units_per_em: int = cast("FontHeadTable", head_table).unitsPerEm or 1
 
             for codepoint in range(ENCODING_TABLE_SIZE):
-                glyph_name: str = cmap.get(codepoint, FontNotdef)
+                glyph_name: str = cmap.get(codepoint, FONT_NOTDEF)
                 advance_width, _ = hmtx_table[glyph_name]
                 pdf_width: float = (advance_width / units_per_em) * EM_TO_PDF_FACTOR
                 widths.append(pdf_width)

@@ -150,8 +150,8 @@ def generate_coordinate_grid(
 
     Args:
         pdf (bytes): The PDF file as bytes.
-        color (Tuple[float, float, float]): The color of the grid lines and text as a tuple of RGB values (0.0-1.0).
-                                            For example, (0.0, 0.0, 0.0) represents black.
+        color (Tuple[float, float, float]): The color of the grid lines and text as a tuple of
+            RGB values (0.0-1.0). For example, (0.0, 0.0, 0.0) represents black.
         margin (float): The margin between the grid lines and the edge of the page, in points.
                         This value determines the spacing of the grid.
 

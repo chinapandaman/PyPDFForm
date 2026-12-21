@@ -24,6 +24,8 @@ VERSION_IDENTIFIER_PREFIX = "%PDF-".encode("utf-8")
 class PdfVersion(str, Enum):
     """PDF versions supported by PyPDFForm."""
 
+    # Keep the existing enum member names.
+    # pylint: disable=invalid-name
     pdf_1_0 = "1.0"
     pdf_1_1 = "1.1"
     pdf_1_2 = "1.2"
@@ -64,6 +66,8 @@ REMOVED_KWARGS = {
     },
 }
 
+# Match the case of PDF keys, including /CA and /ca.
+# pylint: disable=invalid-name
 Title = "/Title"
 Root = "/Root"
 Encrypt = "/Encrypt"
@@ -170,10 +174,11 @@ Widths = "/Widths"
 FirstChar = "/FirstChar"
 LastChar = "/LastChar"
 MissingWidth = "/MissingWidth"
-FontHead = "head"
-FontCmap = "cmap"
-FontHmtx = "hmtx"
-FontNotdef = ".notdef"
+# pylint: enable=invalid-name
+FONT_HEAD = "head"
+FONT_CMAP = "cmap"
+FONT_HMTX = "hmtx"
+FONT_NOTDEF = ".notdef"
 
 FIRST_CHAR_CODE = 0
 LAST_CHAR_CODE = 255
@@ -181,6 +186,7 @@ ENCODING_TABLE_SIZE = 256
 EM_TO_PDF_FACTOR = 1000
 DEFAULT_ASSUMED_GLYPH_WIDTH = 300
 
+# pylint: disable=invalid-name
 Resources = "/Resources"
 FONT_NAME_PREFIX = "/F"
 HELVETICA_NAME = "/Helv"
@@ -196,6 +202,7 @@ Properties = "/Properties"
 G = "/G"
 RI = "/RI"
 IX = "/IX"
+# pylint: enable=invalid-name
 # the prefix of the new name of each kind of resource whose name isn't UTF-8
 RESOURCE_NAME_PREFIXES = {
     Font: FONT_NAME_PREFIX,
@@ -208,10 +215,12 @@ RESOURCE_NAME_PREFIXES = {
 }
 
 # For Adobe Acrobat
+# pylint: disable=invalid-name
 AcroForm = "/AcroForm"
 Fields = "/Fields"
 CO = "/CO"
 XFA = "/XFA"
+# pylint: enable=invalid-name
 
 # action type -> the entry that names the fields or annotations it acts on
 NAMED_TARGETS = {ResetForm: Fields, SubmitForm: Fields, Hide: T}
@@ -232,6 +241,7 @@ COMB = 1 << 24
 HIDDEN = 1 << 1
 
 # entries read when choosing a PDF version
+# pylint: disable=invalid-name
 Info = "/Info"
 Version = "/Version"
 Extensions = "/Extensions"
@@ -242,6 +252,7 @@ SMask = "/SMask"
 URI = "/URI"
 CA = "/CA"
 ca = "/ca"
+# pylint: enable=invalid-name
 
 # Minimum PDF versions of the features that PyPDFForm can add, from the
 # "(PDF 1.x)" marks of the PDF Reference
@@ -329,7 +340,7 @@ NEWEST_FEATURE_VERSION = max(
 
 # reportlab acroform func
 FIELD_FLAGS = "fieldFlags"
-required = "required"
+REQUIRED_FLAG_NAME = "required"
 
 DEFAULT_FONT = "Helvetica"
 DEFAULT_FONT_SIZE = 12
@@ -345,7 +356,7 @@ COORDINATE_GRID_TOKENS_PER_LINE = 12
 # with the 11 tokens pypdf adds when it merges a grid into a page: a clipping
 # path and q and Q around the page's content and around the grid
 COORDINATE_GRID_TOKENS_PER_PAGE = 25
-"""The content stream tokens pypdf counts for each label, each line, and each page of a grid, as ReportLab writes them and pypdf merges them into a page."""
+"""Counts of content stream tokens for grid labels, lines and pages after pypdf merges the grid."""
 DEFAULT_STREAM_PARSING_BUDGET = 2_000_000
 """The most tokens pypdf 7 parses in a content stream, for pypdf versions without such a limit."""
 

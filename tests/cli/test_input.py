@@ -248,22 +248,47 @@ def test_update_field_empty_choices(sample_template_with_dropdown, tmp_path):
         # arguments the library takes, which the CLI didn't
         (
             "annotation",
-            {"highlight": [{"page_number": 1, "x": 1, "y": 1, "width": 9, "height": 9, "contents": "note"}]},
+            {
+                "highlight": [
+                    {
+                        "page_number": 1,
+                        "x": 1,
+                        "y": 1,
+                        "width": 9,
+                        "height": 9,
+                        "contents": "note",
+                    }
+                ]
+            },
             lambda output: _last_annotation(output)["/Contents"] == "note",
         ),
         (
             "annotation",
             {"text": [{"page_number": 1, "x": 1, "y": 1, "width": 30, "height": 40}]},
-            lambda output: [float(each) for each in _last_annotation(output)["/Rect"]] == [1, 1, 31, 41],
+            lambda output: (
+                [float(each) for each in _last_annotation(output)["/Rect"]]
+                == [1, 1, 31, 41]
+            ),
         ),
         # null leaves an argument at its default
         (
             "field",
-            {"text": [{"name": "new", "page_number": 1, "x": 1, "y": 1, "font": None, "tooltip": None}]},
+            {
+                "text": [
+                    {
+                        "name": "new",
+                        "page_number": 1,
+                        "x": 1,
+                        "y": 1,
+                        "font": None,
+                        "tooltip": None,
+                    }
+                ]
+            },
             lambda output: "new" in PdfWrapper(str(output)).widgets,
         ),
     ],
-)  # fmt: skip
+)
 def test_create_accepts_what_library_accepts(
     template_stream, tmp_path, command, data, check
 ):
@@ -325,11 +350,40 @@ def test_create_field_rejects_what_library_rejects(
     ("args", "messages"),
     [
         # options without a range reach the library, which rejects them
-        (["create", "blank", "--height", "inf", "-o", "{output}"], ["Invalid value: BlankPage argument 'height' must be finite, not inf."]),
-        (["update", "bounds", "{input}", "--field", "test", "--x", "inf", "-o", "{output}"], ["Invalid value", "must be finite, not inf."]),
-        (["update", "bounds", "{input}", "--field", "test", "--y", "nan", "-o", "{output}"], ["Invalid value", "must be finite, not nan."]),
+        (
+            ["create", "blank", "--height", "inf", "-o", "{output}"],
+            ["Invalid value: BlankPage argument 'height' must be finite, not inf."],
+        ),
+        (
+            [
+                "update",
+                "bounds",
+                "{input}",
+                "--field",
+                "test",
+                "--x",
+                "inf",
+                "-o",
+                "{output}",
+            ],
+            ["Invalid value", "must be finite, not inf."],
+        ),
+        (
+            [
+                "update",
+                "bounds",
+                "{input}",
+                "--field",
+                "test",
+                "--y",
+                "nan",
+                "-o",
+                "{output}",
+            ],
+            ["Invalid value", "must be finite, not nan."],
+        ),
     ],
-)  # fmt: skip
+)
 def test_non_finite_options(template_stream, tmp_path, args, messages):
     pdf = tmp_path / "input.pdf"
     pdf.write_bytes(template_stream)

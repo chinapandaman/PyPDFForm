@@ -54,7 +54,7 @@ from .errors import (
 )
 from .field_graph import FieldGraph
 from .field_tree import keep_action_targets
-from .middleware import WIDGET_TYPES
+from .middleware import WidgetType
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
 from .middleware.radio import Radio
@@ -210,7 +210,7 @@ def set_on_open_javascript(pdf: bytes, script: str) -> bytes:
 def build_widgets(
     pdf_stream: bytes | PdfWriter,
     use_full_widget_name: bool,
-) -> Dict[str | None, WIDGET_TYPES]:
+) -> Dict[str | None, WidgetType]:
     """
     Builds an independent dictionary of widgets from a PDF stream.
 
@@ -224,7 +224,7 @@ def build_widgets(
             (including parent names) as the widget key.
 
     Returns:
-        Dict[str | None, WIDGET_TYPES]: A dictionary of widgets, where keys are widget
+        Dict[str | None, WidgetType]: A dictionary of widgets, where keys are widget
             keys and values are widget objects.
     """
     if isinstance(pdf_stream, PdfWriter):
@@ -237,7 +237,7 @@ def build_widgets(
     return deepcopy(widgets)
 
 
-_WidgetCache = Tuple[Dict[str | None, WIDGET_TYPES], Dict[str | None, Dict[type, None]]]
+_WidgetCache = Tuple[Dict[str | None, WidgetType], Dict[str | None, Dict[type, None]]]
 
 
 @cached
@@ -372,7 +372,7 @@ def _process_widget(
     radios: Dict[str | None, Radio],
     acroform: Optional[DictionaryObject],
     index: int,
-) -> WIDGET_TYPES | None:
+) -> WidgetType | None:
     """
     Reads a supported widget or returns None for an unsupported type.
 
@@ -394,7 +394,7 @@ def _process_widget(
         index (int): The index of the widget among the widgets on its page.
 
     Returns:
-        WIDGET_TYPES | None: The widget, the shared group from `radios` for
+        WidgetType | None: The widget, the shared group from `radios` for
             a radio option, or None for an unsupported type.
     """
     _widget = construct_widget(widget, key)
@@ -425,7 +425,7 @@ def _process_widget(
 
 
 def _populate_common_properties(
-    widget: DictionaryObject, page_number: int, _widget: WIDGET_TYPES
+    widget: DictionaryObject, page_number: int, _widget: WidgetType
 ) -> None:
     """
     Populates common properties for a widget.
@@ -436,7 +436,7 @@ def _populate_common_properties(
     Args:
         widget (DictionaryObject): The widget dictionary from the PDF.
         page_number (int): The 1-indexed page number the widget appears on.
-        _widget (WIDGET_TYPES): The widget object to populate.
+        _widget (WidgetType): The widget object to populate.
     """
     # widget property extractions don't trigger hooks in this function
     _widget.__dict__["page_number"] = page_number
@@ -590,7 +590,7 @@ def get_widgets_by_page(pdf: bytes) -> Dict[int, List[dict]]:
     return result
 
 
-def construct_widget(widget: DictionaryObject, key: str | None) -> WIDGET_TYPES | None:
+def construct_widget(widget: DictionaryObject, key: str | None) -> WidgetType | None:
     """
     Constructs a widget object based on the widget dictionary and key.
 
@@ -603,7 +603,7 @@ def construct_widget(widget: DictionaryObject, key: str | None) -> WIDGET_TYPES 
         key (str | None): The key of the widget.
 
     Returns:
-        WIDGET_TYPES | None: The constructed widget object, or None
+        WidgetType | None: The constructed widget object, or None
             if the widget type is not recognized.
     """
     _type = get_widget_type(widget)
@@ -798,7 +798,7 @@ class _Rename(NamedTuple):
 
 def update_widget_keys(
     template: bytes,
-    widgets: Dict[str | None, WIDGET_TYPES],
+    widgets: Dict[str | None, WidgetType],
     updates: List[KeyUpdate],
 ) -> Tuple[bytes, List[Tuple[str, str, type]]]:
     """
@@ -813,7 +813,7 @@ def update_widget_keys(
 
     Args:
         template (bytes): The PDF template to update.
-        widgets (Dict[str | None, WIDGET_TYPES]): A dictionary of widgets in the template.
+        widgets (Dict[str | None, WidgetType]): A dictionary of widgets in the template.
         updates (List[KeyUpdate]): The queued renames, in the order they
             were queued.
 
@@ -837,7 +837,7 @@ def update_widget_keys(
 
 def _apply_widget_key_updates(
     writer: PdfWriter,
-    widgets: Dict[str | None, WIDGET_TYPES],
+    widgets: Dict[str | None, WidgetType],
     updates: List[KeyUpdate],
 ) -> List[Tuple[str, str, type]]:
     """
@@ -867,7 +867,7 @@ def _apply_widget_key_updates(
 
     Args:
         writer (PdfWriter): The PDF writer object.
-        widgets (Dict[str | None, WIDGET_TYPES]): A dictionary of widgets in the template.
+        widgets (Dict[str | None, WidgetType]): A dictionary of widgets in the template.
         updates (List[KeyUpdate]): The queued renames, in the order they
             were queued.
 

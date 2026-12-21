@@ -14,8 +14,8 @@ import typer
 
 from .. import PdfWrapper
 from .common import (
-    FIELD_NAME,
-    INPUT_PDF,
+    FieldName,
+    InputPdf,
     get_widget,
     library_errors,
     without_unnamed,
@@ -32,7 +32,7 @@ inspect_cli = typer.Typer(
 )
 def title(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
+    pdf: InputPdf,
 ) -> None:
     """
     Print the document title metadata from an existing PDF.
@@ -56,7 +56,7 @@ def title(
 )
 def schema(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
+    pdf: InputPdf,
 ) -> None:
     """
     Print the JSON schema for filling an existing PDF form.
@@ -82,7 +82,7 @@ def schema(
 )
 def data(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
+    pdf: InputPdf,
 ) -> None:
     """
     Print the current field values from an existing PDF form.
@@ -107,7 +107,7 @@ def data(
 )
 def sample(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
+    pdf: InputPdf,
 ) -> None:
     """
     Print generated sample data for filling an existing PDF form.
@@ -133,8 +133,8 @@ def sample(
 )
 def location(
     ctx: typer.Context,
-    pdf: INPUT_PDF,
-    field: FIELD_NAME,
+    pdf: InputPdf,
+    field: FieldName,
 ) -> None:
     """
     Print geometry metadata for a single form field.

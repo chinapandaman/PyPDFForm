@@ -89,7 +89,8 @@ def fp_or_f_obj_or_stream_to_stream(
     """
     Adapt a file path, file object, or stream to a byte stream.
 
-    This function takes a file path, a file object, or a byte stream and adapts it to a consistent byte stream.
+    This function takes a file path, a file object, or a byte stream and adapts it to a
+    consistent byte stream.
     It handles different input types, including:
         - byte streams (bytes)
         - file paths (str or PathLike)
@@ -122,7 +123,10 @@ def fp_or_f_obj_or_stream_to_stream(
             result = _file.read()
 
     else:
-        msg = f"Expected bytes, a file path, or a readable binary stream, got {type(fp_or_f_obj_or_stream).__name__}."
+        msg = (
+            "Expected bytes, a file path, or a readable binary stream, "
+            f"got {type(fp_or_f_obj_or_stream).__name__}."
+        )
         raise InvalidInputTypeError(msg)
     return result
 
@@ -133,7 +137,8 @@ def fp_or_f_obj_or_f_content_to_content(
     """
     Adapt a file path, file object, or file content to file content.
 
-    This function takes a file path, a file object, or file content and adapts it to a consistent string.
+    This function takes a file path, a file object, or file content and adapts it to a
+    consistent string.
     It handles different input types, including:
         - file content (str)
         - file paths (str)

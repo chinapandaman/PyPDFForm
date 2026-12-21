@@ -18,33 +18,165 @@ LAST_NAME = "Text field 'LastName' value"
 
 REJECTED_VALUES = [
     # a text field takes a string, or a finite integer or float
-    ("template_stream", "test", True, TypeError, f"{TEXT} must be a string, integer, or float, not bool."),
-    ("template_stream", "test", b"x", TypeError, f"{TEXT} must be a string, integer, or float, not bytes."),
-    ("template_stream", "test", ["a"], TypeError, f"{TEXT} must be a string, integer, or float, not list."),
-    ("template_stream", "test", float("nan"), ValueError, f"{TEXT} must be finite, not nan."),
-    ("template_stream", "test", 10**400, ValueError, f"{TEXT} must be finite, not an integer too large for a float."),
+    (
+        "template_stream",
+        "test",
+        True,
+        TypeError,
+        f"{TEXT} must be a string, integer, or float, not bool.",
+    ),
+    (
+        "template_stream",
+        "test",
+        b"x",
+        TypeError,
+        f"{TEXT} must be a string, integer, or float, not bytes.",
+    ),
+    (
+        "template_stream",
+        "test",
+        ["a"],
+        TypeError,
+        f"{TEXT} must be a string, integer, or float, not list.",
+    ),
+    (
+        "template_stream",
+        "test",
+        float("nan"),
+        ValueError,
+        f"{TEXT} must be finite, not nan.",
+    ),
+    (
+        "template_stream",
+        "test",
+        10**400,
+        ValueError,
+        f"{TEXT} must be finite, not an integer too large for a float.",
+    ),
     # a checkbox takes True or False only
-    ("template_stream", "check", "yes", TypeError, "Checkbox field 'check' value must be True or False, not str."),
-    ("template_stream", "check", 1, TypeError, "Checkbox field 'check' value must be True or False, not int."),
-    ("template_stream", "check", 2.0, TypeError, "Checkbox field 'check' value must be True or False, not float."),
+    (
+        "template_stream",
+        "check",
+        "yes",
+        TypeError,
+        "Checkbox field 'check' value must be True or False, not str.",
+    ),
+    (
+        "template_stream",
+        "check",
+        1,
+        TypeError,
+        "Checkbox field 'check' value must be True or False, not int.",
+    ),
+    (
+        "template_stream",
+        "check",
+        2.0,
+        TypeError,
+        "Checkbox field 'check' value must be True or False, not float.",
+    ),
     # a radio group takes the index of an option
-    ("template_with_radiobutton_stream", "radio_1", 1.0, TypeError, "Radio field 'radio_1' value must be an integer, not float."),
-    ("template_with_radiobutton_stream", "radio_1", "1", TypeError, "Radio field 'radio_1' value must be an integer, not str."),
-    ("template_with_radiobutton_stream", "radio_1", True, TypeError, "Radio field 'radio_1' value must be an integer, not bool."),
+    (
+        "template_with_radiobutton_stream",
+        "radio_1",
+        1.0,
+        TypeError,
+        "Radio field 'radio_1' value must be an integer, not float.",
+    ),
+    (
+        "template_with_radiobutton_stream",
+        "radio_1",
+        "1",
+        TypeError,
+        "Radio field 'radio_1' value must be an integer, not str.",
+    ),
+    (
+        "template_with_radiobutton_stream",
+        "radio_1",
+        True,
+        TypeError,
+        "Radio field 'radio_1' value must be an integer, not bool.",
+    ),
     # a dropdown takes the index of an option or a string
-    ("sample_template_with_dropdown", "dropdown_1", 1.0, TypeError, "Dropdown field 'dropdown_1' value must be an integer or a string, not float."),
-    ("sample_template_with_dropdown", "dropdown_1", True, TypeError, "Dropdown field 'dropdown_1' value must be an integer or a string, not bool."),
-    ("sample_template_with_dropdown", "dropdown_1", b"foo", TypeError, "Dropdown field 'dropdown_1' value must be an integer or a string, not bytes."),
+    (
+        "sample_template_with_dropdown",
+        "dropdown_1",
+        1.0,
+        TypeError,
+        "Dropdown field 'dropdown_1' value must be an integer or a string, not float.",
+    ),
+    (
+        "sample_template_with_dropdown",
+        "dropdown_1",
+        True,
+        TypeError,
+        "Dropdown field 'dropdown_1' value must be an integer or a string, not bool.",
+    ),
+    (
+        "sample_template_with_dropdown",
+        "dropdown_1",
+        b"foo",
+        TypeError,
+        "Dropdown field 'dropdown_1' value must be an integer or a string, not bytes.",
+    ),
     # with a maximum length, the text can't be longer, and a number is an integer
-    ("sample_template_with_max_length_text_field", "LastName", "X" * 9, ValueError, f"{LAST_NAME} must have at most 8 characters, not 9."),
-    ("sample_template_with_max_length_text_field", "LastName", 123456789, ValueError, f"{LAST_NAME} must have at most 8 characters, not 9."),
-    ("sample_template_with_max_length_text_field", "LastName", -12345678, ValueError, f"{LAST_NAME} must have at most 8 characters, not 9."),
-    ("sample_template_with_max_length_text_field", "LastName", 1.5, TypeError, f"{LAST_NAME} must be a string or an integer, since the field has a maximum length, not float."),
-    ("sample_template_with_comb_text_field", "LastName", "X" * 10, ValueError, f"{LAST_NAME} must have at most 7 characters, not 10."),
-    ("sample_template_with_paragraph_max_length", "paragraph", "Lorem ipsum dolor sit amet, consectetur adipiscing elit", ValueError, "Text field 'paragraph' value must have at most 30 characters, not 55."),
+    (
+        "sample_template_with_max_length_text_field",
+        "LastName",
+        "X" * 9,
+        ValueError,
+        f"{LAST_NAME} must have at most 8 characters, not 9.",
+    ),
+    (
+        "sample_template_with_max_length_text_field",
+        "LastName",
+        123456789,
+        ValueError,
+        f"{LAST_NAME} must have at most 8 characters, not 9.",
+    ),
+    (
+        "sample_template_with_max_length_text_field",
+        "LastName",
+        -12345678,
+        ValueError,
+        f"{LAST_NAME} must have at most 8 characters, not 9.",
+    ),
+    (
+        "sample_template_with_max_length_text_field",
+        "LastName",
+        1.5,
+        TypeError,
+        (
+            f"{LAST_NAME} must be a string or an integer, "
+            "since the field has a maximum length, not float."
+        ),
+    ),
+    (
+        "sample_template_with_comb_text_field",
+        "LastName",
+        "X" * 10,
+        ValueError,
+        f"{LAST_NAME} must have at most 7 characters, not 10.",
+    ),
+    (
+        "sample_template_with_paragraph_max_length",
+        "paragraph",
+        "Lorem ipsum dolor sit amet, consectetur adipiscing elit",
+        ValueError,
+        "Text field 'paragraph' value must have at most 30 characters, not 55.",
+    ),
     # an image takes bytes, a path, or a readable object
-    ("sample_template_with_image_field", "image_1", 5, TypeError, "Image field 'image_1' value must be bytes, a file path, or a readable file object, not int."),
-]  # fmt: skip
+    (
+        "sample_template_with_image_field",
+        "image_1",
+        5,
+        TypeError,
+        (
+            "Image field 'image_1' value must be bytes, a file path, "
+            "or a readable file object, not int."
+        ),
+    ),
+]
 
 
 @pytest.mark.parametrize(
