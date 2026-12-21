@@ -1104,8 +1104,7 @@ class PdfWrapper:
         JavaScript `/OpenAction` in the input template.
 
         Returns:
-            str | None: The current document-open JavaScript, or None when the PDF
-                does not contain a JavaScript document-open action.
+            str | None: The document-open script, or None if absent or unreadable.
         """
 
         with self._staged_read() as source:
@@ -2948,7 +2947,8 @@ class PdfArray(list):
 
         # pylint: disable=W0212
         filled = [i for i, each in enumerate(self) if each._stream]  # noqa: SLF001
-        # Every item was validated above. Only slices can merge items.
+        # Every item was validated above. We only use integer indexes here,
+        # so PdfArray's special behavior for slices doesn't apply.
         wrappers = cast("Sequence[PdfWrapper]", self)
         first = wrappers[filled[0] if filled else 0]
         use_full_widget_name = first.use_full_widget_name

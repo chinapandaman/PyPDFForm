@@ -123,4 +123,6 @@ Narrow a widget with `isinstance` before using a property that only some types p
 
 Attribute checks remain off by default outside the library. Tests often know the type of a widget from the fixture. The CLI writes a slice of `pages`, which is annotated as a sequence even though slicing a `PdfArray` merges its pages.
 
-Two library accesses need local exceptions to `reportAttributeAccessIssue`. ReportLab's type declarations omit its private `_fonts` registry. The pypdf writer declares a concrete encryption class, but PyPDFForm supplies a wrapper with the `encrypt_object` method the writer calls. In `PdfArray.merge`, the calls to `PdfWrapper._from_merged` and `PdfWrapper._copy` have exceptions to `reportPrivateUsage` so merging can preserve wrapper state without exposing those methods publicly.
+Two library accesses need local exceptions to `reportAttributeAccessIssue`. ReportLab's type declarations omit its private `_fonts` registry. The pypdf writer declares a concrete encryption class, but PyPDFForm supplies a wrapper with the `encrypt_object` method the writer calls.
+
+In `PdfArray.merge`, the calls to `PdfWrapper._from_merged` and `PdfWrapper._copy` have exceptions to `reportPrivateUsage` so merging can preserve wrapper state without exposing those methods publicly. Pyright knows that `first` is a `PdfWrapper` because the method uses a typed sequence for integer indexing after validating every item. Iterating over the untyped list still gives Pyright an unknown item type, so it doesn't check private accesses through those items.
