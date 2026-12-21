@@ -126,7 +126,7 @@ ignore = ["E501"]
 
 [tool.pyright]
 typeCheckingMode = "basic"
-# CLI defaults and some script and test arguments need more precise types.
+# CLI option defaults and some CLI, script and test arguments need more precise types.
 reportArgumentType = "none"
 # Tests index nested dictionaries and arrays that pypdf types as PdfObject.
 reportIndexIssue = "none"
