@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# pylint: disable=too-many-lines
 """
 A module for wrapping PDF form operations, providing a high-level interface
 for filling, creating, and manipulating PDF forms.
@@ -198,7 +199,7 @@ class _FillArguments(TypedDict, total=False):
     readonly: bool
 
 
-class PdfWrapper:
+class PdfWrapper:  # pylint: disable=too-many-instance-attributes
     """
     A class to wrap PDF form operations, providing a simplified interface
     for common tasks such as filling, creating, and manipulating PDF forms.

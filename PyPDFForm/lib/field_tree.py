@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# pylint: disable=too-many-lines
 """
 Module for maintaining the AcroForm field tree.
 
@@ -114,37 +115,13 @@ def remove_widgets_by_keys(
     if not keys:
         return pdf
 
-    key_set = set(keys)
     writer = edit_pdf(pdf)
     acroform = get_dictionary(writer.root_object, AcroForm) or DictionaryObject()
     graph = FieldGraph.discover(writer)
     names = _get_field_names(graph)
     actions = _find_actions(writer.root_object)
 
-    # Resolve every direct match before checking descendants. A child can
-    # precede its parent in /Annots, even on an earlier page.
-    matched = {
-        id(field): field
-        for field in _removal_candidates(graph)
-        if get_widget_key(field, use_full_widget_name) in key_set
-    }
-    # Validate the original links before editing either the catalog or pages.
-    # A chain ending on a node with a parent stopped at a cycle.
-    top_matches = []
-    for field in matched.values():
-        chain = list(graph.lineage(graph.nodes[id(field)]))
-        if chain[-1].parent is not None:
-            with naming_field(field_label(get_widget_key(field, use_full_widget_name))):
-                msg = "Cannot remove the field: the /Parent chain of the field has a cycle."
-                raise UnsupportedFeatureValueError(msg)
-        if not any(id(parent.obj) in matched for parent in chain[1:]):
-            top_matches.append(field)
-
-    removed = {
-        key
-        for key, node in graph.nodes.items()
-        if any(id(ancestor.obj) in matched for ancestor in graph.lineage(node))
-    }
+    top_matches, removed = _removal_targets(graph, set(keys), use_full_widget_name)
     for page in writer.pages:
         annots = get_array(page, Annots)
         kept = ArrayObject(ref for ref in annots if id(ref.get_object()) not in removed)
@@ -179,6 +156,37 @@ def remove_widgets_by_keys(
         writer = edit_pdf(write_pdf(writer))
 
     return write_pdf(writer)
+
+
+def _removal_targets(
+    graph: FieldGraph, key_set: set[str], use_full_widget_name: bool
+) -> tuple[list[DictionaryObject], set[int]]:
+    """Find the fields to detach and the identities of all their descendants."""
+    # Resolve every direct match before checking descendants. A child can
+    # precede its parent in /Annots, even on an earlier page.
+    matched = {
+        id(field): field
+        for field in _removal_candidates(graph)
+        if get_widget_key(field, use_full_widget_name) in key_set
+    }
+    # Validate the original links before editing either the catalog or pages.
+    # A chain ending on a node with a parent stopped at a cycle.
+    top_matches = []
+    for field in matched.values():
+        chain = list(graph.lineage(graph.nodes[id(field)]))
+        if chain[-1].parent is not None:
+            with naming_field(field_label(get_widget_key(field, use_full_widget_name))):
+                msg = "Cannot remove the field: the /Parent chain of the field has a cycle."
+                raise UnsupportedFeatureValueError(msg)
+        if not any(id(parent.obj) in matched for parent in chain[1:]):
+            top_matches.append(field)
+
+    removed = {
+        key
+        for key, node in graph.nodes.items()
+        if any(id(ancestor.obj) in matched for ancestor in graph.lineage(node))
+    }
+    return top_matches, removed
 
 
 def get_field_keys(pdf: bytes, use_full_widget_name: bool) -> set:
@@ -1151,7 +1159,7 @@ class _Bucket:
             self.singles -= member[0] == 1
 
 
-class _WidgetCopies:
+class _WidgetCopies:  # pylint: disable=too-few-public-methods
     """
     The possible copies of page widgets among a container's entries with
     one `/T`.

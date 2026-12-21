@@ -177,7 +177,8 @@ class PreparedValue(Generic[_Value]):
 
 
 # Keep the existing widget methods available through PdfWrapper.widgets.
-class Widget(Generic[_Value]):  # pylint: disable=too-many-public-methods
+# pylint: disable-next=too-many-instance-attributes,too-many-public-methods
+class Widget(Generic[_Value]):
     """
     Base class for form widget.
 

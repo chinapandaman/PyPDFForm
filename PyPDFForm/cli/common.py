@@ -562,7 +562,6 @@ def create_elements_from_file(
     element_map: dict,
     method_name: str,
     ctx: typer.Context,
-    file_param_hint: str,
     options_param_hint: str,
     output: Path | None = None,
     element_type: str | None = None,
@@ -592,7 +591,6 @@ def create_elements_from_file(
             `annotate`.
         ctx (typer.Context): Typer context containing global wrapper options in
             `ctx.obj`.
-        file_param_hint (str): CLI parameter associated with the input file.
         options_param_hint (str): CLI parameter description associated with
             command-line options.
         output (Path, optional): Path where the modified PDF should be saved. If
@@ -607,13 +605,13 @@ def create_elements_from_file(
             param_hint="--type",
         )
 
-    param_hint = file_param_hint if data is not None else options_param_hint
+    param_hint = "--file" if data is not None else options_param_hint
     with library_errors(param_hint):
         obj = PdfWrapper(str(pdf), **ctx.obj)
         page_count = get_page_count(obj.read())
     schema = group_schema(element_map, page_count)
     if data is not None:
-        input_data = load_data_file(data, schema, file_param_hint)
+        input_data = load_data_file(data, schema, param_hint)
     else:
         input_data = {
             element_type: [
