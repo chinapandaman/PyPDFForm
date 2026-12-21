@@ -41,7 +41,9 @@ We agree to restrict the following behaviors in our community. Instances, threat
 
 ## Addressing and Repairing Harm
 
-If an investigation by the maintainer finds that this Code of Conduct has been violated, the following enforcement ladder may be used to determine how best to repair harm, based on the incident's impact on the individuals involved and the community as a whole. Depending on the severity of a violation, lower rungs on the ladder may be skipped.
+The maintainer will review and investigate all reports promptly and fairly, protect the privacy and safety of anyone who reports an incident, and handle enforcement privately with those involved. The maintainer will prioritize safety and confidentiality when reviewing evidence and speaking with participants or witnesses.
+
+If the investigation finds that this Code of Conduct has been violated, the following enforcement ladder may be used to determine how best to repair harm, based on the incident's impact on the individuals involved and the community as a whole. Depending on the severity of a violation, lower rungs on the ladder may be skipped.
 
 1) Warning
    1) Event: A violation involving a single incident or series of incidents.
@@ -70,7 +72,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 This Code of Conduct is adapted from the Contributor Covenant, version 3.0, permanently available at [https://www.contributor-covenant.org/version/3/0/](https://www.contributor-covenant.org/version/3/0/).
 
-PyPDFForm omits the reporting section and adapts the enforcement guidelines for a sole maintainer. This adaptation is licensed under CC BY-SA 4.0.
+PyPDFForm omits the “Reporting an Issue” section and incorporates its investigation and confidentiality commitments into “Addressing and Repairing Harm,” which is adapted for a sole maintainer. This adaptation is licensed under CC BY-SA 4.0.
 
 Contributor Covenant is stewarded by the Organization for Ethical Source and licensed under CC BY-SA 4.0. To view a copy of this license, visit [https://creativecommons.org/licenses/by-sa/4.0/](https://creativecommons.org/licenses/by-sa/4.0/)
 
