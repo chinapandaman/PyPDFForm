@@ -126,11 +126,12 @@ ignore = ["E501"]
 
 [tool.pyright]
 typeCheckingMode = "basic"
-# CLI, scripts and tests still pass dynamic arguments and index generic PDF objects.
+# CLI defaults and some script and test arguments need more precise types.
 reportArgumentType = "none"
+# Tests index nested dictionaries and arrays that pypdf types as PdfObject.
+reportIndexIssue = "none"
 # Only some widget types expose properties such as font and choices.
 reportAttributeAccessIssue = "none"
-reportIndexIssue = "none"
 reportOperatorIssue = "error"
 reportGeneralTypeIssues = "error"
 reportOptionalMemberAccess = "error"

@@ -28,7 +28,6 @@ from pypdf.generic import (
     DictionaryObject,
     IndirectObject,
     NameObject,
-    PdfObject,
     TextStringObject,
 )
 
@@ -555,7 +554,7 @@ def _handle_radio_widget(
         radio.read_value(radio.number_of_options - 1)
 
 
-def get_widgets_by_page(pdf: bytes) -> Dict[int, List[dict[str, PdfObject]]]:
+def get_widgets_by_page(pdf: bytes) -> Dict[int, List[dict]]:
     """
     Retrieves widgets from a PDF stream, organized by page number.
 
@@ -567,14 +566,12 @@ def get_widgets_by_page(pdf: bytes) -> Dict[int, List[dict[str, PdfObject]]]:
         pdf (bytes): The PDF stream to parse.
 
     Returns:
-        Dict[int, List[dict[str, PdfObject]]]: A dictionary where keys are page numbers (1-indexed)
+        Dict[int, List[dict]]: A dictionary where keys are page numbers (1-indexed)
             and values are lists of widget dictionaries.
     """
     pdf_file = read_pdf(pdf)
 
-    result: Dict[int, List[dict[str, PdfObject]]] = {
-        i: [] for i in range(1, len(pdf_file.pages) + 1)
-    }
+    result: Dict[int, List[dict]] = {i: [] for i in range(1, len(pdf_file.pages) + 1)}
     for occurrence in FieldGraph.discover(pdf_file).widgets:
         node = occurrence.widget
         with naming_field(field_label(node.short_key)):
