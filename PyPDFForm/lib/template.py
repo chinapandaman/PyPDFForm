@@ -28,6 +28,7 @@ from pypdf.generic import (
     DictionaryObject,
     IndirectObject,
     NameObject,
+    StreamObject,
     TextStringObject,
 )
 
@@ -60,6 +61,7 @@ from .middleware.radio import Radio
 from .middleware.text import Text
 from .patterns import (
     check_field_flag,
+    decode_text_stream,
     get_checkbox_value,
     get_dropdown_choices,
     get_dropdown_value,
@@ -78,7 +80,14 @@ from .patterns import (
     record_pdf_value,
     update_annotation_name,
 )
-from .pypdf_adapter import edit_pdf, read_pdf, reading_pdf, write_pdf
+from .pypdf_adapter import (
+    edit_pdf,
+    get_dictionary,
+    get_entry,
+    read_pdf,
+    reading_pdf,
+    write_pdf,
+)
 
 
 def get_title(pdf: bytes) -> str | None:
@@ -115,24 +124,25 @@ def get_on_open_javascript(pdf: bytes) -> str | None:
     """
     Retrieves the JavaScript configured to run when a PDF is opened.
 
-    Only a document-catalog `/OpenAction` whose action type is JavaScript is
-    returned.
+    Reads the script from a text string or text stream in a JavaScript
+    `/OpenAction`, resolving indirect references.
 
     Args:
         pdf (bytes): The PDF stream to inspect for a document-open action.
 
     Returns:
-        str | None: The JavaScript source, or None when the stream is empty or
-            does not contain a JavaScript document-open action.
+        str | None: The script, or None if absent or unreadable.
     """
-    result = None
-    if pdf:
-        reader = read_pdf(pdf)
-        root_object = reader.root_object
-        if OpenAction in root_object and root_object[OpenAction].get(S) == JavaScript:
-            result = root_object[OpenAction].get(JS)
+    if not pdf:
+        return None
+    action = get_dictionary(read_pdf(pdf).root_object, OpenAction)
+    if action is None or get_entry(action, S) != JavaScript:
+        return None
 
-    return result
+    script = get_entry(action, JS)
+    if isinstance(script, StreamObject):
+        script = decode_text_stream(script)
+    return script if isinstance(script, TextStringObject) else None
 
 
 def set_metadata(pdf: bytes, metadata: dict) -> bytes:

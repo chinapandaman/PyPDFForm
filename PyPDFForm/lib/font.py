@@ -8,7 +8,7 @@ appearances and delegates temporary ReportLab registration to reportlab_fonts.
 
 from io import BytesIO
 from re import sub
-from typing import cast
+from typing import Protocol, cast
 from zlib import compress
 
 from fontTools.ttLib import TTFont as FT_TTFont
@@ -61,6 +61,12 @@ from .pypdf_adapter import add_object, edit_pdf, read_pdf, reading_pdf, write_pd
 from .raw.text import RawText
 from .reportlab_fonts import get_base_font_name, temporary_font_registration
 from .watermark import create_watermarks_and_draw
+
+
+class FontHeadTable(Protocol):
+    """fontTools populates this field dynamically when reading the head table."""
+
+    unitsPerEm: int  # noqa: N815
 
 
 def _get_additional_font_params(pdf: bytes, base_font_name: str) -> tuple:
@@ -145,7 +151,7 @@ def compute_font_glyph_widths(ttf_file: BytesIO, missing_width: float) -> list[f
     if head_table and cmap_table and hmtx_table:
         cmap = cmap_table.getBestCmap()
         if cmap:
-            units_per_em: int = head_table.unitsPerEm or 1
+            units_per_em: int = cast("FontHeadTable", head_table).unitsPerEm or 1
 
             for codepoint in range(ENCODING_TABLE_SIZE):
                 glyph_name: str = cmap.get(codepoint, FontNotdef)

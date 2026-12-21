@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# pyright: reportAttributeAccessIssue=error
 """
 This module defines patterns and utility functions for interacting with PDF form fields.
 

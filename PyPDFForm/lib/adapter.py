@@ -12,7 +12,7 @@ stream before further processing.
 
 from os import PathLike
 from os.path import isfile
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol, TypeGuard, TypeVar, cast
 
 from .errors import InvalidInputTypeError
 
@@ -27,7 +27,7 @@ class Readable(Protocol[_Contents_co]):
         ...
 
 
-def readable(obj: Any) -> bool:
+def readable(obj: object) -> TypeGuard[Readable[object]]:
     """
     Check if an object has a readable "read" attribute.
 
@@ -35,7 +35,7 @@ def readable(obj: Any) -> bool:
     It is used to identify file-like objects or streams that can be read from.
 
     Args:
-        obj (Any): The object to check for a readable "read" attribute.
+        obj (object): The object to check for a readable "read" attribute.
 
     Returns:
         bool: True if the object has a callable "read" attribute, indicating it is readable.
@@ -115,7 +115,7 @@ def fp_or_f_obj_or_stream_to_stream(
         result = fp_or_f_obj_or_stream
 
     elif readable(fp_or_f_obj_or_stream):
-        result = fp_or_f_obj_or_stream.read()
+        result = cast("Readable[bytes]", fp_or_f_obj_or_stream).read()
 
     elif isinstance(fp_or_f_obj_or_stream, (str, PathLike)):
         with open(fp_or_f_obj_or_stream, "rb") as _file:

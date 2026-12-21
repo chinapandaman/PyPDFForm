@@ -505,7 +505,7 @@ class ContentNames:
             )
             if index in unread or number in pages
             for kind, entries in _get_entries(resources)
-            for name in entries
+            for name in cast("Iterable[str]", entries)
         }
 
     def _find(

@@ -7,7 +7,7 @@ from typing import Generator, Mapping, NamedTuple, Optional
 from uuid import uuid4
 
 from reportlab.pdfbase.pdfmetrics import (
-    _fonts,
+    _fonts,  # pyright: ignore[reportAttributeAccessIssue]  # Private registry omitted by the stubs.
     getFont,
     getTypeFace,
     standardFonts,

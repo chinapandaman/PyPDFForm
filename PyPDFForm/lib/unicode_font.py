@@ -5,6 +5,7 @@ import re
 from decimal import Decimal
 from io import BytesIO
 from struct import error as struct_error
+from typing import TYPE_CHECKING, cast
 from unicodedata import bidirectional
 
 from fontTools.ttLib import TTFont, TTLibError
@@ -23,6 +24,9 @@ from .constants import (
     WinAnsiEncoding,
 )
 from .variable_text import TextFont, measured_font
+
+if TYPE_CHECKING:
+    from .font import FontHeadTable
 
 
 def _to_unicode(characters: list[str]) -> bytes:
@@ -159,9 +163,11 @@ def _read_glyphs(
         ):
             characters.append(key)
             glyphs.append(alternate)
-    if len(characters) > 65535 or not ttf["head"].unitsPerEm:
+    if len(characters) > 65535 or not (
+        units := cast("FontHeadTable", ttf["head"]).unitsPerEm
+    ):
         return None
-    scale = Decimal(1000) / ttf["head"].unitsPerEm
+    scale = Decimal(1000) / units
     widths = [round(advances[g][0] * scale, 3) for g in glyphs]
     ids = b"\0\0" + b"".join(ttf.getGlyphID(g).to_bytes(2, "big") for g in glyphs)
     return characters, widths, ids

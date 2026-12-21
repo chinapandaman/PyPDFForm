@@ -132,7 +132,8 @@ def _use_encryption(writer: PdfWriter, reader: PdfReader) -> None:
     encrypts_metadata = source.get(EncryptMetadata) != BooleanObject(False)
 
     add_object(writer, entry)
-    writer._encryption = _KeepUnencryptedParts(  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+    # The writer only needs encrypt_object. Its annotation requires the concrete Encryption class.
+    writer._encryption = _KeepUnencryptedParts(  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue]  # noqa: SLF001
         reader._encryption,  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
         encrypts_metadata,
     )

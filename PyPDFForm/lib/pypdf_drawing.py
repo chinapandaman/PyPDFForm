@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Page geometry, content parsing limits and resource reuse for pypdf overlays."""
 
-from typing import Any
+from typing import Any, cast
 
 from pypdf import PageObject, get_configuration
 from pypdf.generic import DictionaryObject, IndirectObject
@@ -48,13 +48,16 @@ def _reuse_page_fonts(page: DictionaryObject, watermark: DictionaryObject) -> No
     fonts = get_dictionary(resources, Font) if resources is not None else None
     if not fonts:
         return
-    incoming = watermark[Resources].get(Font, DictionaryObject()).get_object()
+    overlay = cast("DictionaryObject", watermark[Resources])
+    incoming = get_dictionary(overlay, Font)
     # Leave standard-font-only drawings and coordinate grids unchanged.
-    if not any(FontDescriptor in incoming[name] for name in incoming):
+    if not incoming or not any(
+        FontDescriptor in cast("DictionaryObject", incoming[name]) for name in incoming
+    ):
         return
     for name in incoming:
         # Avoid hashing an unrelated font file for every page that shares it.
-        base_font = get_entry(incoming[name], BaseFont)
+        base_font = get_entry(cast("DictionaryObject", incoming[name]), BaseFont)
         incoming_digest = None
         candidate = name
         suffix = 0
