@@ -34,14 +34,16 @@ Catch only known backend errors at the operation that can classify them. Include
 
 ### Generated appearances
 
-With `generate_appearance_streams=True`, filling and widget hooks empty the old value of a text field or dropdown with `patterns.clear_variable_text`, or remove the appearance when that isn't possible. `appearance_streams_handler` in `lib/egress.py` then reads the text each of these widgets shows and passes it to `generate_appearances` in `lib/pikepdf_adapter.py` by page and annotation index. A widget is drawn only when its appearance is missing or shows other text. The text of a field with a format or keystroke action isn't known, so the appearance it has is kept.
+Filling and widget hooks empty a changed field's old value with `patterns.clear_variable_text`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `lib/egress.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `lib/pikepdf_adapter.py` redraws those whose appearance is missing or shows other text. `_draw_text` draws multiline text and text outside WinAnsi, and qpdf draws the rest. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
 
-Password fields are an exception. When a password field changes, `clear_variable_text` removes its appearance. In `lib/egress.py`, `_get_shown_texts` skips password fields before either PyPDFForm or qpdf can draw them. This keeps an untouched mask even when it differs from the stored value.
+* `lib/variable_text.py` lays out the text that `_draw_text` draws. For text outside WinAnsi, `lib/unicode_font.py` reads the full TrueType file of a registered font from the form's resources, and `lib/thai.py` picks Thai line breaks and glyph variants.
+* `lib/content_section.py` replaces the value in an existing appearance stream, which keeps its border and background.
 
-* `lib/variable_text.py` lays out multiline text and text outside WinAnsi. For the latter, `lib/unicode_font.py` reads a full TrueType file from the form’s WinAnsi resource, including after a merge or reopen. The appearance uses a composite font with a two-byte code for each character or contextual variant. Its `/ToUnicode` map lets the generator detect a changed value. When replacing or clearing text, drop unused generated fonts so their maps cannot disclose the old text. qpdf draws the fields that `_draw_text` declines.
-* `lib/thai.py` groups Thai marks and `ำ` with their base for wrapping. It selects Noto Sans Thai variants to raise marks over upper vowels or before `ำ` (`.small`), clear the tall strokes of `ป`, `ฝ` and `ฟ` (`.narrow`), remove the foot of `ญ` and `ฐ` above lower vowels (`.less`) and shorten `ฬ` below upper marks (`.short`). Use the same glyphs for measuring and drawing. If the font lacks a variant, both use the original character.
-* `generate_appearances` returns the positions of the widgets qpdf drew. `lib/egress.py` removes the appearances among them that qpdf can't draw correctly, so PDF viewers draw those fields. The ones PyPDFForm drew skip this check, so `_draw_text` must decline whatever it can't draw.
-* `lib/content_section.py` replaces the value in a stream's bytes, which keeps the border and background as written. It also writes the operations that reset the text state and fill color they leave set. To check the font qpdf used, `font_operations` follows the stream from the start through the first `Tj` in the variable text section. A font set before the section can still apply there. `lib/egress.py` follows `q` and `Q` and resolves fonts set by `Tf` or `gs`. A missing `Tj` leaves the field to the viewer. Check the encoding separately because qpdf encodes the text using the last `Tf` in the section, or ASCII without one. When adding a text state operator, add its reset too.
+Follow these rules when changing them:
+
+* `_draw_text` must decline anything it can't draw correctly, because only qpdf's appearances are checked afterwards.
+* Measure text with the same glyph variants you draw. When the font lacks a variant, use the original character for both.
+* When you add a text state operator to `content_section.py`, add its reset too.
 * Widgets can share an appearance dictionary, its states, a stream and its resources. Copy each one before changing it.
 
 Test filled and untouched fields, and check that reading the output again keeps what was drawn.
@@ -109,20 +111,9 @@ Leave discovery independent of the supported types. Teach `patterns.get_widget_t
 
 PyPDFForm uses annotations for internal checks. The installed package has no `py.typed` marker and makes no typing guarantee to callers.
 
-`make linting` runs `pyright .`, which includes [these examples](https://github.com/chinapandaman/PyPDFForm/blob/master/scripts/check_types.py). Use `pyright scripts/check_types.py` for a focused check. Each invalid example names the diagnostic Pyright must report. With `reportUnnecessaryTypeIgnoreComment` enabled, the check fails if Pyright starts accepting one. Keep a valid example alongside it.
+`make linting` runs `pyright .` with the settings in `pyproject.toml`, which are stricter for `PyPDFForm/lib`. It also checks [these examples](https://github.com/chinapandaman/PyPDFForm/blob/master/scripts/check_types.py) of internal types. Each invalid example names the diagnostic Pyright must report, and the check fails if Pyright stops reporting it. Keep a valid example next to each invalid one. Use `pyright scripts/check_types.py` for a focused check.
 
-For example, a dropdown accepts `("Two", "2")` as a display and export pair. A third item is an error. A field update needs the resolved annotation dictionary. A name or an indirect reference won't do.
+When typing PDF objects:
 
-For a radio group, `prepare_property` returns one position per option for the widget and a `PropertyUpdate` with one number for the hook. Pyright checks the returned pair and calls to `property_update` with known argument types. The widget rules still validate dynamically assigned values at runtime, and the writer looks up hooks by name.
-
-Pyright checks operators and general type issues across the project. The execution environment for `PyPDFForm/lib` in `pyproject.toml` also enables `reportArgumentType`, `reportIndexIssue` and `reportAttributeAccessIssue` for every library module. Run `pyright PyPDFForm/lib scripts/check_types.py` to check the library and the examples together. Argument types still need work in the CLI, scripts and tests. Only tests still index nested dictionaries and arrays that pypdf types as `PdfObject`.
-
-Use `Mapping[str, PdfObject]` for lookups that also work on plain copies of annotation dictionaries, such as reading a short widget key. Use `DictionaryObject` when a field operation depends on the original object's identity or writes to it. Narrow backend values before indexing them. Where a backend returns a generic object for a known entry, keep the cast close to the lookup. For example, pypdf resolves the form's font dictionary through `/AcroForm`, `/DR` and `/Font`, but types each entry as `PdfObject`.
-
-Narrow a widget with `isinstance` before using a property that only some types provide. For example, both `Text` and `Dropdown` have `font`, but only `Dropdown` has `choices`. The widget rules still check values that depend on the PDF, such as whether a dropdown index exists or two options match the same string.
-
-Attribute checks remain off by default outside the library. Tests often know the type of a widget from the fixture. The CLI writes a slice of `pages`, which is annotated as a sequence even though slicing a `PdfArray` merges its pages.
-
-Two library accesses need local exceptions to `reportAttributeAccessIssue`. ReportLab's type declarations omit its private `_fonts` registry. The pypdf writer declares a concrete encryption class, but PyPDFForm supplies a wrapper with the `encrypt_object` method the writer calls.
-
-In `PdfArray.merge`, the calls to `PdfWrapper._from_merged` and `PdfWrapper._copy` have exceptions to `reportPrivateUsage` so merging can preserve wrapper state without exposing those methods publicly. Pyright knows that `first` is a `PdfWrapper` because the method uses a typed sequence for integer indexing after validating every item. Iterating over the untyped list still gives Pyright an unknown item type, so it doesn't check private accesses through those items.
+* Use `Mapping[str, PdfObject]` for lookups that also work on plain copies of annotation dictionaries. Use `DictionaryObject` when an operation writes to the object or depends on its identity.
+* Narrow backend values before indexing them. Where a backend returns a generic object for a known entry, keep the cast next to the lookup.

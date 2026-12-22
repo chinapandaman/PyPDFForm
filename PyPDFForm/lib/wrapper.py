@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# Public operations stay with their shared state and rollback logic.
 # pylint: disable=too-many-lines
 """
 A module for wrapping PDF form operations, providing a high-level interface
@@ -199,6 +200,7 @@ class _FillArguments(TypedDict, total=False):
     readonly: bool
 
 
+# The document, font registrations and queued changes stay together for rollback.
 class PdfWrapper:  # pylint: disable=too-many-instance-attributes
     """
     A class to wrap PDF form operations, providing a simplified interface
@@ -3046,6 +3048,7 @@ class PdfArray(list):
                 ),
                 None,
             )
+            # Private, so merging keeps wrapper state without a public method.
             pdf = first._from_merged(  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
                 merge_pdfs(renamed.streams),
                 fonts_without_metrics,
