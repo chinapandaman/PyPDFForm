@@ -11,7 +11,12 @@ These steps trigger the deployment CI.
 
 The [Bump Version](https://github.com/chinapandaman/PyPDFForm/actions/workflows/bump-version.yml) workflow creates the version bump commit through GitHub's API, so it's signed and shows as verified. Its message follows the [commit message format](dev_intro.md#writing-commit-messages), as in `chore(release): bump v7.1.0 to v7.2.0 [skip ci]`.
 
-The [Create Release](https://github.com/chinapandaman/PyPDFForm/actions/workflows/create-release.yml) workflow releases the exact commit it runs on, which must be on `master`. It first runs the [Tests](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-package.yml) and [Linting](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-linting.yml) workflows on that commit, and creates nothing if any of their jobs fail. The version bump commit skips CI when it is pushed, and Deploy doesn't run them again, so this is the only time they run on it. The version at that commit must be the next patch, minor, or major version after the latest tag. The workflow creates the version's tag at that commit before the release, and stops if the tag already points at another commit. Rerunning it after the release exists creates nothing and succeeds.
+The [Create Release](https://github.com/chinapandaman/PyPDFForm/actions/workflows/create-release.yml) workflow releases the exact commit it runs on:
+
+* The commit must be on `master`, and its version must be the next patch, minor, or major version after the latest tag.
+* It first runs the [Tests](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-package.yml) and [Linting](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-linting.yml) workflows on that commit, and creates nothing if any of their jobs fail. This is the only time they run on it: the version bump commit skips CI when it is pushed, and Deploy doesn't run them again.
+* It creates the version's tag at that commit before the release, and stops if the tag already points at another commit.
+* Rerunning it after the release exists creates nothing and succeeds.
 
 ## Versioning
 
