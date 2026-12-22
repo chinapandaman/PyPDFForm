@@ -173,7 +173,8 @@ For text beyond Western European characters, [set a TrueType font](style.md#chan
     * Password fields. Filling or changing one removes its appearance stream, even with the same value. One you leave alone keeps its appearance, even if that shows the password in plain text. The PDF stores the password unmasked, and [some viewers](viewers.md#differences-between-renderers), such as MuPDF, show it.
     * Centered or right-aligned dropdowns, and centered or right-aligned single-line text fields with only Western European text.
     * Text in other scripts, such as Arabic, Hebrew or Hindi, and Korean written as separate jamo.
-    * Text with characters the field's font doesn't have.
+    * Text with characters the field's font can't encode or doesn't have.
+    * Dropdown labels that the font's encoding can't represent, even if the font has the glyphs.
     * Fields whose form doesn't give a font name or size. Some viewers leave these blank.
 
     A field whose width or height changes loses the border and background of its old appearance stream. If that stream held the only copy of the field's font, the viewer draws the field.
