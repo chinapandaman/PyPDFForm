@@ -274,6 +274,15 @@ PyPDFForm doesn't pin its dependencies. Any version in its dependency ranges is 
 
 Regenerating in place runs one test at a time, because some tests read expected PDFs that other tests write, and stops with an error under `-n`. Regenerating into another directory, as `make compare-pdf-diffs` does, runs in parallel. `make compare-pdf-diffs` fails when tests fail but no regenerated PDF differs from its expected PDF.
 
+To compare the PDFs in two git revisions instead, such as two release tags, pass `BEFORE` and `AFTER`. Without `AFTER`, the PDFs in `BEFORE` are compared with the working tree, including uncommitted and untracked files. Neither runs tests:
+
+```shell
+make compare-pdf-diffs BEFORE=v7.1.0 AFTER=v7.2.0
+make compare-pdf-diffs BEFORE=v7.2.0
+```
+
+A renamed PDF is shown only if its bytes changed. Added and deleted PDFs are listed at the end, but not opened. `make compare-pdf-diffs-acrobat` takes the same parameters and opens the PDFs in Adobe Acrobat.
+
 Each test run prints the current environment and any differences from the record at the top of its output, for example:
 
 ```
