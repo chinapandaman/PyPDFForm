@@ -156,25 +156,18 @@ def _tokenize(
             that can't start a token, or a bracket that doesn't close the
             innermost open array or dictionary.
     """
-    containers: List[str] = []
-    container_start = 0
+    # the bracket that opened each array or dictionary, and where it starts
+    containers: List[tuple[str, int]] = []
     position = 0
     while position < len(default_appearance):
         match = _TOKEN_PATTERN.match(default_appearance, position)
         if match is None and relaxed:
             match = _match_bad_hex(default_appearance, position, change)
-        if match is None or (
-            match.lastgroup == "close"
-            and (not containers or _CONTAINERS[containers[-1]][0] != match.group())
-        ):
-            if relaxed:
-                position += 1 if match is None else len(match.group())
-                continue
-            msg = (
-                f"Cannot change the {change}: /DA {default_appearance!r} has an "
-                f"unexpected {default_appearance[position]!r}."
+        if match is None or _closes_other(match, containers):
+            position += _skip_unexpected(
+                default_appearance, position, match, change, relaxed
             )
-            raise UnsupportedFeatureValueError(msg)
+            continue
 
         start = match.start()
         position = (
@@ -182,27 +175,101 @@ def _tokenize(
             if match.lastgroup == "string"
             else match.end()
         )
-        if match.lastgroup == "open":
-            if not containers:
-                container_start = start
-            containers.append(match.group())
-        elif match.lastgroup == "close":
-            kind = _CONTAINERS[containers.pop()][1]
-            if not containers:
-                yield _Token(kind, container_start, position)
-        elif not containers and match.lastgroup in ("hex", "string"):
-            yield _Token("string", start, position)
-        elif not containers and match.lastgroup == "name":
-            yield _Token("name", start, position)
-        elif not containers and match.lastgroup == "word":
-            yield _Token(_get_word_kind(match.group()), start, position)
+        token = _read_token(match, start, position, containers)
+        if token is not None:
+            yield token
 
     if containers:
         msg = (
             f"Cannot change the {change}: /DA {default_appearance!r} has an "
-            f"unclosed {containers[-1]!r}."
+            f"unclosed {containers[-1][0]!r}."
         )
         raise UnsupportedFeatureValueError(msg)
+
+
+def _closes_other(match: re.Match[str], containers: List[tuple[str, int]]) -> bool:
+    """
+    Checks whether a token is a bracket that doesn't close the innermost container.
+
+    Args:
+        match (re.Match[str]): The token.
+        containers (List[tuple[str, int]]): The open arrays and dictionaries,
+            innermost last, each with the bracket that opened it and its
+            index.
+
+    Returns:
+        bool: True for a closing bracket without an open container, or of
+            another kind than the innermost one.
+    """
+    return match.lastgroup == "close" and (
+        not containers or _CONTAINERS[containers[-1][0]][0] != match.group()
+    )
+
+
+def _skip_unexpected(
+    default_appearance: str,
+    position: int,
+    match: Optional[re.Match[str]],
+    change: str,
+    relaxed: bool,
+) -> int:
+    """
+    Skips a character or token that can't come where it is.
+
+    Args:
+        default_appearance (str): The `/DA` string.
+        position (int): The index where it starts.
+        match (Optional[re.Match[str]]): The token, or None for a character
+            that can't start one.
+        change (str): What is being changed, such as `font size`, for errors.
+        relaxed (bool): Whether to skip it instead of raising.
+
+    Returns:
+        int: The number of characters to skip, the whole token or else one.
+
+    Raises:
+        ValueError: Unless `relaxed` is True.
+    """
+    if not relaxed:
+        msg = (
+            f"Cannot change the {change}: /DA {default_appearance!r} has an "
+            f"unexpected {default_appearance[position]!r}."
+        )
+        raise UnsupportedFeatureValueError(msg)
+    return 1 if match is None else len(match.group())
+
+
+def _read_token(
+    match: re.Match[str], start: int, end: int, containers: List[tuple[str, int]]
+) -> Optional[_Token]:
+    """
+    Reads a token outside any container, and follows arrays and dictionaries.
+
+    Args:
+        match (re.Match[str]): The token, which can come where it is.
+        start (int): The index of its first character.
+        end (int): The index after its last character.
+        containers (List[tuple[str, int]]): The open arrays and dictionaries,
+            changed in place when the token opens or closes one.
+
+    Returns:
+        Optional[_Token]: The operator or operand, a whole array or
+            dictionary when the token closes the outermost one, or None for
+            whitespace, a comment, or a token inside a container.
+    """
+    if match.lastgroup == "open":
+        containers.append((match.group(), start))
+    elif match.lastgroup == "close":
+        bracket, opened = containers.pop()
+        if not containers:
+            return _Token(_CONTAINERS[bracket][1], opened, end)
+    elif not containers and match.lastgroup in ("hex", "string"):
+        return _Token("string", start, end)
+    elif not containers and match.lastgroup == "name":
+        return _Token("name", start, end)
+    elif not containers and match.lastgroup == "word":
+        return _Token(_get_word_kind(match.group()), start, end)
+    return None
 
 
 def _match_bad_hex(

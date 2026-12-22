@@ -28,6 +28,8 @@ _TEXT_STATE_OPERATORS = {b"Tc", b"Tw", b"Tz", b"Ts", b"Tr", b'"'}
 # the operations that set each of them back to its initial value
 _TEXT_STATE_RESETS = (b"0 Tc", b"0 Tw", b"100 Tz", b"0 Ts", b"0 Tr")
 _FILL_COLOR_OPERATORS = {b"g", b"rg", b"k", b"cs", b"sc", b"scn"}
+# a number, with ASCII digits as in `default_appearance`
+_NUMBER = re.compile(rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
 
 
 def _tokens(data: bytes) -> Iterator[tuple[bytes, int, int]]:
@@ -50,24 +52,11 @@ def _tokens(data: bytes) -> Iterator[tuple[bytes, int, int]]:
         if byte in _WHITESPACE:
             index += 1
             continue
-        start = index
         if byte == ord("%"):
-            while index < size and data[index] not in b"\r\n":
-                index += 1
+            index = _end_of_comment(data, index)
             continue
-        if byte == ord("("):
-            end = _end_of_string(data, index)
-        elif data.startswith((b"<<", b">>"), index):
-            end = index + 2
-        elif byte == ord("<"):
-            found = data.find(b">", index)
-            end = None if found < 0 else found + 1
-        elif byte in b"[]{}>)":
-            end = index + 1
-        else:
-            end = index + 1
-            while end < size and data[end] not in _TOKEN_ENDS:
-                end += 1
+        start = index
+        end = _end_of_token(data, index)
         if end is None:
             yield _OPEN_STRING, start, size
             return
@@ -76,6 +65,51 @@ def _tokens(data: bytes) -> Iterator[tuple[bytes, int, int]]:
         yield token, start, index
         if token == b"ID":
             index = yield from _inline_image_end(data, index)
+
+
+def _end_of_comment(data: bytes, index: int) -> int:
+    """
+    Finds the end of a comment, which runs to the end of its line.
+
+    Args:
+        data (bytes): The content stream.
+        index (int): The offset of the comment's `%`.
+
+    Returns:
+        int: The offset of the line break after it, or the end of the data.
+    """
+    size = len(data)
+    while index < size and data[index] not in b"\r\n":
+        index += 1
+    return index
+
+
+def _end_of_token(data: bytes, index: int) -> Optional[int]:
+    """
+    Finds the end of a token that isn't whitespace or a comment.
+
+    Args:
+        data (bytes): The content stream.
+        index (int): The offset of the token's first byte.
+
+    Returns:
+        Optional[int]: The offset after the token, or None for a string
+            without an end.
+    """
+    byte = data[index]
+    if byte == ord("("):
+        return _end_of_string(data, index)
+    if data.startswith((b"<<", b">>"), index):
+        return index + 2
+    if byte == ord("<"):
+        found = data.find(b">", index)
+        return None if found < 0 else found + 1
+    if byte in b"[]{}>)":
+        return index + 1
+    end, size = index + 1, len(data)
+    while end < size and data[end] not in _TOKEN_ENDS:
+        end += 1
+    return end
 
 
 def _end_of_string(data: bytes, index: int) -> Optional[int]:
@@ -289,13 +323,26 @@ def font_operations(data: bytes) -> Iterator[tuple[bytes, bytes]]:
         elif token in (b"q", b"Q"):
             yield token, b""
         elif token == b"Tf":
-            valid = first.startswith(b"/") and re.fullmatch(
-                rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)", previous
-            )
-            yield token, first if valid else b""
+            yield token, _get_font_name(first, previous)
         elif token == b"gs" and previous.startswith(b"/"):
             yield token, previous
         first, previous = previous, token
+
+
+def _get_font_name(name: bytes, size: bytes) -> bytes:
+    """
+    Gets the font name that a `Tf` sets.
+
+    Args:
+        name (bytes): The token two before the `Tf`.
+        size (bytes): The token just before the `Tf`.
+
+    Returns:
+        bytes: The name, or empty unless it is a name and `size` a number.
+    """
+    if name.startswith(b"/") and _NUMBER.fullmatch(size):
+        return name
+    return b""
 
 
 def read_variable_text(data: bytes) -> Optional[bytes]:

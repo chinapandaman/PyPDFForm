@@ -340,20 +340,39 @@ def keep_action_targets(writer: PdfWriter, graph: FieldGraph) -> Iterator[None]:
         return
 
     for action, key, targets in _find_actions(writer.root_object).targets:
-        renamed = []
-        for target in targets:
-            name = target.get_object()
-            # an unknown name stays, as a target that isn't a name does
-            new = list(names.get(name, [name])) if isinstance(name, str) else [name]
-            renamed.extend(
-                [target] if new == [name] else [TextStringObject(each) for each in new]
-            )
-        if renamed != targets:
-            action[NameObject(key)] = (
-                ArrayObject(renamed)
-                if isinstance(action[key], ArrayObject) or len(renamed) > 1
-                else renamed[0]
-            )
+        _rename_targets(action, key, targets, names)
+
+
+def _rename_targets(
+    action: DictionaryObject,
+    key: str,
+    targets: list,
+    names: Dict[str, Dict[str, None]],
+) -> None:
+    """
+    Gives the targets of a form action their new names.
+
+    Args:
+        action (DictionaryObject): The ResetForm, SubmitForm, or Hide action.
+        key (str): The entry that names its targets, `/Fields` or `/T`.
+        targets (list): Its targets, as `_find_actions` lists them.
+        names (Dict[str, Dict[str, None]]): The new names of each old name,
+            in order.
+    """
+    renamed = []
+    for target in targets:
+        name = target.get_object()
+        # an unknown name stays, as a target that isn't a name does
+        new = list(names.get(name, [name])) if isinstance(name, str) else [name]
+        renamed.extend(
+            [target] if new == [name] else [TextStringObject(each) for each in new]
+        )
+    if renamed != targets:
+        action[NameObject(key)] = (
+            ArrayObject(renamed)
+            if isinstance(action[key], ArrayObject) or len(renamed) > 1
+            else renamed[0]
+        )
 
 
 def get_full_name(obj: DictionaryObject) -> str:
@@ -442,25 +461,49 @@ def _find_actions(root: DictionaryObject) -> _FormActions:
 
         for key in obj:
             value = obj.raw_get(key)
-            target = value.get_object()
-            if key == Next and S in obj:
-                chains.append(obj)
-            elif key in (A, OpenAction, NA, PA) and isinstance(
-                target, DictionaryObject
-            ):
-                entries.append((obj, key))
-            elif key == AA and isinstance(target, DictionaryObject):
-                if id(target) not in additional:
-                    additional[id(target)] = (target, [])
-                    entries.extend(
-                        (target, trigger)
-                        for trigger in target
-                        if isinstance(target[trigger], DictionaryObject)
-                    )
-                additional[id(target)][1].append(obj)
+            _record_action_entry(
+                obj, key, value.get_object(), entries, chains, additional
+            )
             stack.append(value)
 
     return _FormActions(entries, *_list_actions(entries, chains), additional)
+
+
+def _record_action_entry(
+    obj: DictionaryObject,
+    key: str,
+    target: object,
+    entries: list,
+    chains: list,
+    additional: Dict[int, tuple[DictionaryObject, list]],
+) -> None:
+    """
+    Records an entry of a dictionary that holds or chains actions.
+
+    Args:
+        obj (DictionaryObject): The dictionary.
+        key (str): The entry's key.
+        target (object): The entry's value, with references resolved.
+        entries (list): The `(dictionary, key)` pairs of the entries that hold
+            actions, extended in place.
+        chains (list): The actions with a `/Next` entry, extended in place.
+        additional (Dict[int, tuple[DictionaryObject, list]]): Each `/AA`
+            dictionary with the dictionaries that hold it, keyed by its `id`,
+            extended in place.
+    """
+    if key == Next and S in obj:
+        chains.append(obj)
+    elif key in (A, OpenAction, NA, PA) and isinstance(target, DictionaryObject):
+        entries.append((obj, key))
+    elif key == AA and isinstance(target, DictionaryObject):
+        if id(target) not in additional:
+            additional[id(target)] = (target, [])
+            entries.extend(
+                (target, trigger)
+                for trigger in target
+                if isinstance(target[trigger], DictionaryObject)
+            )
+        additional[id(target)][1].append(obj)
 
 
 def _list_actions(entries: list, chains: list) -> tuple[dict, list]:
@@ -581,16 +624,7 @@ def _delete_entries(actions: _FormActions, inert: set, live: set) -> None:
         live (set): The `id` of each action that acts, or from which one
             that acts can be reached through `/Next`.
     """
-    deleted = set(inert)
-    for triggers, owners in actions.additional.values():
-        released = get_entry(triggers, U)
-        if released is None or id(released) not in deleted:
-            continue
-        for owner in owners:
-            action = get_entry(owner, A)
-            if isinstance(action, DictionaryObject) and id(action) not in live:
-                deleted.add(id(action))
-
+    deleted = _add_released_actions(actions, inert, live)
     emptied = set()
     for container, key in actions.entries:
         if id(container[key]) in deleted and not _overrides_other_entry(
@@ -604,6 +638,32 @@ def _delete_entries(actions: _FormActions, inert: set, live: set) -> None:
         if id(actions_dict) in emptied:
             for owner in owners:
                 del owner[AA]
+
+
+def _add_released_actions(actions: _FormActions, inert: set, live: set) -> set:
+    """
+    Adds the `/A` actions to delete with the `/AA` `/U` triggers that are deleted.
+
+    Args:
+        actions (_FormActions): The actions, found before removal.
+        inert (set): The `id` of each action whose entries are deleted.
+        live (set): The `id` of each action that acts, or from which one
+            that acts can be reached through `/Next`.
+
+    Returns:
+        set: `inert`, with the `id` of each `/A` action of a dictionary whose
+            `/U` trigger is deleted, unless it is live.
+    """
+    deleted = set(inert)
+    for triggers, owners in actions.additional.values():
+        released = get_entry(triggers, U)
+        if released is None or id(released) not in deleted:
+            continue
+        for owner in owners:
+            action = get_entry(owner, A)
+            if isinstance(action, DictionaryObject) and id(action) not in live:
+                deleted.add(id(action))
+    return deleted
 
 
 def _overrides_other_entry(container: DictionaryObject, key: str, inert: set) -> bool:
@@ -1766,19 +1826,36 @@ class _CopyFinder:
             self._register(copies.eligible, idnum, reference, count)
             if copy_rect is None:
                 continue
-            tiers = []
-            if isinstance(obj.get(P), IndirectObject):
-                tiers.append(obj.get(P))
-            if get_dictionary(obj, P) is None:
-                tiers.append(None)
-            for tier in tiers:
-                group = copies.groups.get((copy_rect, tier))
-                if group is None:
-                    group = copies.groups[(copy_rect, tier)] = _Bucket()
-                self._register(group, idnum, reference, count)
+            for tier in _get_page_tiers(obj):
+                self._add_to_group(
+                    copies.groups, (copy_rect, tier), idnum, reference, count
+                )
 
         index.widgets[key] = copies
         return copies, rect
+
+    def _add_to_group(
+        self,
+        groups: Dict[tuple, _Bucket],
+        key: tuple,
+        idnum: int,
+        reference: IndirectObject,
+        count: int,
+    ) -> None:
+        """
+        Adds an entry to the group of a `(rect, page)` pair, creating it if needed.
+
+        Args:
+            groups (Dict[tuple, _Bucket]): The groups.
+            key (tuple): The pair.
+            idnum (int): The entry's object number.
+            reference (IndirectObject): The entry's reference.
+            count (int): The number of times the container lists the entry.
+        """
+        group = groups.get(key)
+        if group is None:
+            group = groups[key] = _Bucket()
+        self._register(group, idnum, reference, count)
 
     def _register(
         self, bucket: _Bucket, idnum: int, reference: IndirectObject, count: int
@@ -2012,6 +2089,25 @@ def _characters(value: object) -> int:
     if isinstance(value, (str, bytes)):
         return len(value) // _CHARACTERS_PER_VALUE
     return 0
+
+
+def _get_page_tiers(obj: DictionaryObject) -> list:
+    """
+    Gets the pages a possible copy of a widget can be grouped under.
+
+    Args:
+        obj (DictionaryObject): The possible copy.
+
+    Returns:
+        list: Its `/P` when that is a reference, and None when it has no page
+            dictionary, in that order.
+    """
+    tiers = []
+    if isinstance(obj.get(P), IndirectObject):
+        tiers.append(obj.get(P))
+    if get_dictionary(obj, P) is None:
+        tiers.append(None)
+    return tiers
 
 
 def _rect_key(rect: List[float]) -> Optional[bytes]:

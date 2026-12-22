@@ -159,6 +159,64 @@ def _dictionaries(obj: DictionaryObject, key: str) -> tuple[DictionaryObject, ..
     )
 
 
+def _find_widgets(
+    pdf: PdfReader | PdfWriter, selection: Mapping[int, list[int]] | None
+) -> list[tuple[int, int, DictionaryObject]]:
+    """
+    Finds the widget annotations of a document's pages.
+
+    Args:
+        pdf (PdfReader | PdfWriter): The parsed document.
+        selection (Mapping[int, list[int]] | None): The annotation indices to
+            look at by one-based page, or None for every annotation.
+
+    Returns:
+        list[tuple[int, int, DictionaryObject]]: The one-based page number,
+            the index in the page's `/Annots` and the dictionary of each
+            widget, in page order.
+    """
+    positions = []
+    for number, page in enumerate(pdf.pages, 1):
+        if selection is not None and number not in selection:
+            continue
+        annotations = get_array(page, Annots)
+        indices = range(len(annotations)) if selection is None else selection[number]
+        for index in indices:
+            annot = annotations[index].get_object()
+            if is_widget_annotation(annot):
+                positions.append((number, index, annot))
+    return positions
+
+
+def _discover_nodes(pending: list[DictionaryObject]) -> dict[int, FieldNode]:
+    """
+    Visits the dictionaries that `/Kids` and `/Parent` reach from some starts.
+
+    Args:
+        pending (list[DictionaryObject]): The dictionaries to start from,
+            visited from the last one. The list is used up.
+
+    Returns:
+        dict[int, FieldNode]: A node for each dictionary, keyed by its `id`.
+    """
+    nodes = {}
+    while pending:
+        obj = pending.pop()
+        if id(obj) in nodes:
+            continue
+        parent = get_dictionary(obj, Parent)
+        children = _dictionaries(obj, Kids)
+        nodes[id(obj)] = FieldNode(
+            obj,
+            id(parent) if parent is not None else None,
+            tuple(map(id, children)),
+        )
+        pending.extend(children)
+        if parent is not None:
+            pending.append(parent)
+    return nodes
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class FieldGraph:
     """
@@ -220,36 +278,8 @@ class FieldGraph:
             if form is not None and selection is None
             else ()
         )
-        positions = []
-        for number, page in enumerate(pdf.pages, 1):
-            if selection is not None and number not in selection:
-                continue
-            annotations = get_array(page, Annots)
-            indices = (
-                range(len(annotations)) if selection is None else selection[number]
-            )
-            for index in indices:
-                annot = annotations[index].get_object()
-                if is_widget_annotation(annot):
-                    positions.append((number, index, annot))
-        pending = list(roots)
-        pending.extend(annot for _, _, annot in positions)
-        nodes = {}
-        while pending:
-            obj = pending.pop()
-            if id(obj) in nodes:
-                continue
-            parent = get_dictionary(obj, Parent)
-            children = _dictionaries(obj, Kids)
-            nodes[id(obj)] = FieldNode(
-                obj,
-                id(parent) if parent is not None else None,
-                tuple(map(id, children)),
-            )
-            pending.extend(children)
-            if parent is not None:
-                pending.append(parent)
-
+        positions = _find_widgets(pdf, selection)
+        nodes = _discover_nodes([*roots, *(annot for _, _, annot in positions)])
         return cls(
             tuple(nodes[id(root)] for root in roots),
             MappingProxyType(nodes),
