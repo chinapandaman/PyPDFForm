@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# Field edits and matching inline widget copies both depend on object identity.
 # pylint: disable=too-many-lines
 """
 Module for maintaining the AcroForm field tree.
@@ -1219,6 +1220,7 @@ class _Bucket:
             self.singles -= member[0] == 1
 
 
+# The copy finder reads these indexes directly.
 class _WidgetCopies:  # pylint: disable=too-few-public-methods
     """
     The possible copies of page widgets among a container's entries with
