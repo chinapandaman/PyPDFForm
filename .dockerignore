@@ -1,0 +1,33 @@
+# The development image copies the checkout, so leave out what Git ignores.
+# These are the patterns in .gitignore, which Git matches at any depth.
+**/.idea
+**/__pycache__
+**/temp
+**/venv
+**/htmlcov
+**/.coverage
+**/.coverage.*
+**/draft.py
+**/*.swp
+**/site
+**/build
+**/dist
+**/*.egg-info
+**/.aider*
+**/.DS_Store
+**/coverage.xml
+**/.scannerwork
+**/sonar-project.properties
+**/prompt.md
+
+# Local editor and tool folders, which Git ignores through each contributor's
+# own settings. Editor history can keep copies of ignored files, such as
+# sonar-project.properties.
+**/.history
+**/.vscode
+**/.cache
+**/.claude
+
+# Caches that Git ignores through a .gitignore of their own
+**/.pytest_cache
+**/.ruff_cache
