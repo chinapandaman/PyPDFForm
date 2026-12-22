@@ -126,12 +126,6 @@ By default, when PyPDFForm fills a text field or dropdown, or changes how one lo
 
 Check the [viewer and renderer matrix](viewers.md) for differences in fonts, line breaks, dropdowns and printing. PyPDFForm offers two other ways to handle appearance streams.
 
-To display text such as Thai, [register a TrueType font](font.md) that covers every character, set it on the text field and enable appearance generation. For text outside the Windows Western European encoding (WinAnsi), PyPDFForm reduces the displayed font size if needed to fit a single-line field. The field stays editable, and a viewer may redraw it differently during editing.
-
-PyPDFForm leaves right-to-left text, scripts such as Devanagari and decomposed Hangul syllables to the viewer. Precomposed Hangul syllables can be drawn directly.
-
-With Noto Sans Thai, PyPDFForm adjusts common vowel and tone marks and keeps `à¸³` with its consonant when wrapping lines. It does not perform full text shaping, so marks can still overlap in some combinations or fonts.
-
 === "Library"
     Appearance stream handling options are set with keyword arguments when instantiating `PdfWrapper`.
 
@@ -145,24 +139,13 @@ With Noto Sans Thai, PyPDFForm adjusts common vowel and tone marks and keeps `à¸
         ```
 
     === "Let PyPDFForm Generate Appearances"
-        Set `generate_appearance_streams=True` to use PyPDFForm's built-in generator. This is a good fallback if the PDF viewer lacks the ability to generate its own appearance streams.
+        Set `generate_appearance_streams=True` to use PyPDFForm's [built-in generator](#built-in-generator). This is a good fallback if the PDF viewer lacks the ability to generate its own appearance streams.
 
         ```python
         from PyPDFForm import PdfWrapper
 
         pdf = PdfWrapper("sample_template.pdf", generate_appearance_streams=True)
         ```
-
-        ???+ warning
-            PyPDFForm draws multiline text fields and supported text outside WinAnsi in fields with a full embedded TrueType font. It uses [qpdf](https://github.com/qpdf/qpdf) for other fields. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
-
-            * **Missing fonts.** If a form omits the font name or size, some viewers leave the field blank. Resizing a field can remove the only copy of its font if the old appearance stream supplied it.
-            * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
-            * **Comb text fields.**
-            * **Password fields.** PyPDFForm keeps an unchanged field's existing appearance, even if it shows the password in plain text. Filling the field again, even with the same value, removes that appearance. The PDF still stores the unmasked value, and [some viewers](viewers.md#differences-between-renderers), including MuPDF, display it in plain text.
-            * **Center or right alignment**, except in multiline text fields or when drawing supported text outside WinAnsi with an embedded TrueType font.
-
-            For fields it can draw, PyPDFForm redraws those you change. Unchanged password fields keep their existing appearance streams, including masks. Other unchanged fields keep their appearance streams unless the stream shows different text. If a field has a value but no stream, PyPDFForm generates one when it can. A field whose width or height changes loses the border and background of its old appearance stream.
 === "CLI"
     Appearance stream handling options are set with global options when running a command.
 
@@ -171,20 +154,29 @@ With Noto Sans Thai, PyPDFForm adjusts common vowel and tone marks and keeps `à¸
         pypdfform --need-appearances
         ```
     === "Let PyPDFForm Generate Appearances"
+        Set `--generate-appearance-streams` to use PyPDFForm's [built-in generator](#built-in-generator).
+
         ```shell
         pypdfform --generate-appearance-streams
         ```
 
-        ???+ warning
-            PyPDFForm draws multiline text fields and supported text outside WinAnsi in fields with a full embedded TrueType font. It uses [qpdf](https://github.com/qpdf/qpdf) for other fields. PyPDFForm leaves these text fields and dropdowns for the PDF viewer to draw:
+### Built-in generator
 
-            * **Missing fonts.** If a form omits the font name or size, some viewers leave the field blank. Resizing a field can remove the only copy of its font if the old appearance stream supplied it.
-            * **Unsupported characters:** Text the font cannot encode or is missing glyphs for.
-            * **Comb text fields.**
-            * **Password fields.** PyPDFForm keeps an unchanged field's existing appearance, even if it shows the password in plain text. Filling the field again, even with the same value, removes that appearance. The PDF still stores the unmasked value, and [some viewers](viewers.md#differences-between-renderers), including MuPDF, display it in plain text.
-            * **Center or right alignment**, except in multiline text fields or when drawing supported text outside WinAnsi with an embedded TrueType font.
+The built-in generator draws the text fields and dropdowns you change. It also draws any of them whose appearance stream is missing or shows a different value. Other fields keep their appearance streams.
 
-            For fields it can draw, PyPDFForm redraws those you change. Unchanged password fields keep their existing appearance streams, including masks. Other unchanged fields keep their appearance streams unless the stream shows different text. If a field has a value but no stream, PyPDFForm generates one when it can. A field whose width or height changes loses the border and background of its old appearance stream.
+For text beyond Western European characters, [set a TrueType font](style.md#change-text-field-font) that covers every character on the text field. This works for Latin, Greek, Cyrillic, Thai, Chinese, Japanese and Korean text. If the text doesn't fit a single-line field, PyPDFForm reduces the font size. It doesn't fully shape text, so marks such as Thai vowels and tone marks can overlap in some fonts. A viewer may draw the field differently while someone edits it.
+
+???+ warning
+    The built-in generator leaves these to the PDF viewer:
+
+    * Comb text fields.
+    * Password fields. Filling or changing one removes its appearance stream, even with the same value. One you leave alone keeps its appearance, even if that shows the password in plain text. The PDF stores the password unmasked, and [some viewers](viewers.md#differences-between-renderers), such as MuPDF, show it.
+    * Centered or right-aligned dropdowns, and centered or right-aligned single-line text fields with only Western European text.
+    * Text in other scripts, such as Arabic, Hebrew or Hindi, and Korean written as separate jamo.
+    * Text with characters the field's font doesn't have.
+    * Fields whose form doesn't give a font name or size. Some viewers leave these blank.
+
+    A field whose width or height changes loses the border and background of its old appearance stream. If that stream held the only copy of the field's font, the viewer draws the field.
 
 ## Use full name for PDF form fields
 
