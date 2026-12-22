@@ -72,6 +72,7 @@ compare_revisions() {
   local after_dir="$ARTIFACTS/after"
   local changes="$ARTIFACTS/changes"
   local new_paths="$ARTIFACTS/new_paths"
+  local tracked="$ARTIFACTS/tracked"
   local index=""
   local revisions=("$BEFORE_COMMIT")
   local added=()
@@ -85,15 +86,24 @@ compare_revisions() {
   else
     # Git compares the working tree only at the paths in the index, so the
     # repository's index is left alone and a temporary one is used. It holds
-    # the paths in BEFORE, and the paths added since, tracked or not, as
-    # intent-to-add. So git pairs renames that aren't staged, and compares a
-    # path removed from the index with its old version.
+    # the paths in BEFORE and, as intent-to-add, the PDFs on disk that the
+    # repository's index tracks, even if an ignore rule matches them, and the
+    # untracked PDFs that no ignore rule matches. Adding a path that is already
+    # there changes nothing. So git pairs renames that aren't staged, and
+    # compares a path removed from the index with its old version.
+    git ls-files -z --others --exclude-standard -- '*.pdf' > "$new_paths" || return 1
+    git ls-files -z -- '*.pdf' > "$tracked" || return 1
+    while IFS= read -r -d '' path; do
+      if [ -e "$path" ]; then
+        printf '%s\0' "$path"
+      fi
+    done < "$tracked" >> "$new_paths"
+
     index="$PWD/${ARTIFACTS#./}/index"
     export GIT_INDEX_FILE="$index"
     git read-tree "$BEFORE_COMMIT" || return 1
-    git ls-files -z --others --exclude-standard -- '*.pdf' > "$new_paths" || return 1
     if [ -s "$new_paths" ]; then
-      git --literal-pathspecs add --intent-to-add \
+      git --literal-pathspecs add --intent-to-add --force \
         --pathspec-from-file="$new_paths" --pathspec-file-nul || return 1
     fi
   fi
@@ -102,7 +112,7 @@ compare_revisions() {
 
   if [ -n "$index" ]; then
     unset GIT_INDEX_FILE
-    rm -f "$index" "$new_paths"
+    rm -f "$index" "$new_paths" "$tracked"
   fi
 
   # Each entry is ":<old mode> <new mode> <old blob> <new blob> <status>",
