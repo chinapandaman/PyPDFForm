@@ -19,11 +19,11 @@ A failure after staging restores the previous PDF, version, font registrations, 
 
 ### Reading and writing
 
-* Getters that read the PDF, such as `title`, `on_open_javascript` and `pages`, use `_staged_read`, so queued changes apply only if the getter succeeds. A subclass builds all pages inside that boundary. The base class returns a lazy list, so a page that fails to build later leaves the successful read in place.
+* Getters that read the PDF, such as `title`, `on_open_javascript` and `pages`, use `_staged_read`, so queued changes apply only if the getter succeeds.
 * `read()` and `write()` use `_staged_output`. A failure leaves the batch queued for retry. Success adopts the staged PDF and updates the same widget objects, as long as the stored bytes and those widgets haven't changed since. Edits that a subclass or destination made after reading the bytes take precedence. If they only added to the queue, the next read applies the whole queue in order.
 * Appearance generation, output encryption and header changes belong only to the returned or written bytes, not to the wrapper.
 * `_reusable_output` reuses the wrapper's last unencrypted output. Include any new input to `_output` in its check. Encrypted output always goes through `_output`, to keep fresh encryption and the original-template shortcut.
-* `fill()` applies hooks and values in one working writer only when the queue has nothing but font, font size and font color changes. It reads changed fonts from that writer before applying values. A hook or font read-back failure discards the queue. A later fill or serialization failure restores the pre-fill values and queued styles on the same widgets. A successful fill commits both, so a later destination failure only needs the write retried. Other hooks, and string values for dropdowns, keep separate steps, because applying a dropdown string can queue new choices.
+* `fill()` applies hooks and values in one working writer only when every queued hook is in `DEFAULT_APPEARANCE_HOOKS`: font, font size or font color. Other hooks, and string values for dropdowns, keep separate steps, because applying a dropdown string can queue new choices. A successful fill commits both, so a later destination failure only needs the write retried.
 
 ### Adding an output destination
 
