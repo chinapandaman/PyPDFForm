@@ -294,6 +294,28 @@ def test_pages_keep_actions_naming_copied_fields():
         assert [str(name) for name in pdf.pages[0].Annots[7].A.Fields] == names
 
 
+def test_pages_remove_jump_to_excluded_page_from_next_array():
+    with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
+        # a script, then a /Next array with a jump to page 2 and another script
+        pdf.pages[0].Annots[7].A = Dictionary(
+            S=Name.JavaScript,
+            JS=String("first"),
+            Next=Array(
+                [
+                    Dictionary(S=Name.GoTo, D=[pdf.pages[1].obj, Name.Fit]),
+                    Dictionary(S=Name.JavaScript, JS=String("after")),
+                ]
+            ),
+        )
+        stream = BytesIO()
+        pdf.save(stream)
+
+    with Pdf.open(BytesIO(PdfWrapper(stream.getvalue()).pages[0].read())) as pdf:
+        action = pdf.pages[0].Annots[7].A
+        assert str(action.JS) == "first"
+        assert [str(each.JS) for each in action.Next] == ["after"]
+
+
 def test_pages_reject_target_below_field_with_null_name():
     with Pdf.open(BytesIO(build_cross_page_form())) as pdf:
         # "person" gets a null name, so its kid on page 2 is named "address"
