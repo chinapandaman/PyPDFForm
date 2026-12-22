@@ -20,10 +20,10 @@ generate-new-pdf-samples:
 	bash ./scripts/new_pdf_samples.sh
 
 compare-pdf-diffs:
-	bash ./scripts/pdf_diffs.sh
+	bash ./scripts/pdf_diffs.sh "$(BEFORE)" "$(AFTER)"
 
 compare-pdf-diffs-acrobat:
-	ACROBAT=true bash ./scripts/pdf_diffs.sh
+	ACROBAT=true bash ./scripts/pdf_diffs.sh "$(BEFORE)" "$(AFTER)"
 
 compare-widget-diffs:
 	bash ./scripts/diff_widget.sh $(F1) $(F2) $(KEY) $(LV)
