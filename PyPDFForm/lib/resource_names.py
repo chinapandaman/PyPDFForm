@@ -17,7 +17,7 @@ keeps the bytes of names.
 """
 
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator
 from itertools import accumulate
 from re import compile as compile_pattern
 from re import escape, fullmatch
@@ -222,11 +222,44 @@ def has_non_ascii_resource_names(pdf: PdfReader) -> bool:
         for annot in get_array(page, Annots):
             annot = annot.get_object()
             if isinstance(annot, DictionaryObject):
-                pending.extend(_get_appearance_resources(annot))
-                own = get_dictionary(annot, DR)
-                if own is not None and get_entry(annot, Subtype) != Widget:
-                    pending.append(own)
+                pending.extend(_get_annotation_resources(annot))
 
+    return _has_non_ascii_names(pending)
+
+
+def _get_annotation_resources(
+    annot: DictionaryObject,
+) -> List[Optional[DictionaryObject]]:
+    """
+    Gets the resources of an annotation that `has_non_ascii_resource_names` checks.
+
+    Args:
+        annot (DictionaryObject): The annotation.
+
+    Returns:
+        List[Optional[DictionaryObject]]: The resources of its appearance
+            streams and icons, as `_get_appearance_resources` gives them,
+            and its own fonts unless it is a widget.
+    """
+    result = _get_appearance_resources(annot)
+    own = get_dictionary(annot, DR)
+    if own is not None and get_entry(annot, Subtype) != Widget:
+        result.append(own)
+    return result
+
+
+def _has_non_ascii_names(pending: List[Optional[DictionaryObject]]) -> bool:
+    """
+    Checks the names in resource dictionaries, and in the ones they lead to.
+
+    Args:
+        pending (List[Optional[DictionaryObject]]): The resource dictionaries
+            to start from, with None for a stream without one. The list is
+            used up.
+
+    Returns:
+        bool: True if a name isn't ASCII.
+    """
     seen: Set[int] = set()
     while pending:
         resources = pending.pop()
@@ -673,40 +706,52 @@ class ContentNames:
         }
         for resources, _ in self._scopes:
             for kind, entries in _get_entries(resources):
-                for name, new_name in renamed[kind].items():
-                    # several content streams can use one dictionary
-                    if name in entries:
-                        entries[new_name] = entries[name]
-                        del entries[name]
+                _rename_entries(entries, renamed[kind])
 
         for objgen, variants in self._get_changes(renamed).items():
-            if not any(variants):
-                # also a stream that can't be read, which has no tokens
-                continue
-            # a stream that isn't only a page's can't be replaced by a copy,
-            # and the content streams that it is all of have the same changes
-            kept = next(
-                (
-                    variant
-                    for variant, places in variants.items()
-                    if any(key in self._others for key, _ in places)
-                ),
-                next(iter(variants)),
+            # a stream without changes is kept, also one that can't be read,
+            # which has no tokens
+            if any(variants):
+                self._write_variants(objgen, variants)
+
+    def _write_variants(
+        self, objgen: Tuple[int, int], variants: Dict[_Changes, List[Tuple[_Key, int]]]
+    ) -> None:
+        """
+        Writes the changes that renaming makes to a stream.
+
+        Args:
+            objgen (Tuple[int, int]): The stream's object number and
+                generation.
+            variants (Dict[Tuple[Tuple[int, bytes], ...],
+                List[Tuple[Tuple[Tuple[int, int], ...], int]]]): Its places in
+                orders of streams, by the new bytes of its tokens there, as
+                `_get_changes` gives them, with at least one change.
+        """
+        # a stream that isn't only a page's can't be replaced by a copy,
+        # and the content streams that it is all of have the same changes
+        kept = next(
+            (
+                variant
+                for variant, places in variants.items()
+                if any(key in self._others for key, _ in places)
+            ),
+            next(iter(variants)),
+        )
+        tokens = self._tokens[objgen]
+        for variant, places in variants.items():
+            new_bytes = dict(variant)
+            data = b"".join(
+                new_bytes.get(index, raw) for index, (_, raw) in enumerate(tokens)
             )
-            tokens = self._tokens[objgen]
-            for variant, places in variants.items():
-                new_bytes = dict(variant)
-                data = b"".join(
-                    new_bytes.get(index, raw) for index, (_, raw) in enumerate(tokens)
-                )
-                if variant == kept:
-                    if variant:
-                        self._streams[objgen].write(data)
-                    continue
-                copy = self._pdf.make_stream(data)
-                for key, place in places:
-                    for page in self._pages[key]:
-                        _replace_stream(page, place, copy)
+            if variant == kept:
+                if variant:
+                    self._streams[objgen].write(data)
+                continue
+            copy = self._pdf.make_stream(data)
+            for key, place in places:
+                for page in self._pages[key]:
+                    _replace_stream(page, place, copy)
 
     def _get_changes(
         self, renamed: Dict[str, Dict[str, str]]
@@ -741,6 +786,22 @@ class ContentNames:
                 )
 
         return result
+
+
+def _rename_entries(entries: Dictionary, renamed: Dict[str, str]) -> None:
+    """
+    Renames the resources of one kind in a resource dictionary, in place.
+
+    Args:
+        entries (Dictionary): The resources of the kind, by name.
+        renamed (Dict[str, str]): The new name of each resource of the kind
+            to rename, by its old name.
+    """
+    for name, new_name in renamed.items():
+        # several content streams can use one dictionary
+        if name in entries:
+            entries[new_name] = entries[name]
+            del entries[name]
 
 
 def _get_entries(resources: Optional[Dictionary]) -> Iterator[Tuple[str, Dictionary]]:
@@ -898,32 +959,76 @@ def _find_resource_names(
             data = raw if type_ == _INLINE_IMAGE else None
             _check_image(entries, data, tokens, sizes)
             entries = None
-            continue
-        if raw == _IMAGE_DATA:
-            if depth:
-                # in an array or a dictionary, where viewers don't read it as
-                # the start of an image's data
-                raise _UnclearImageError
-            entries = _read_image_entries(operands, tokens)
-            yield from _get_image_names(entries, tokens)
+        elif raw == _IMAGE_DATA:
+            entries = yield from _start_image(operands, tokens, depth)
             operands = []
-            continue
-        if type_ in _CLOSING:
-            depth = max(depth - 1, 0)
-            continue
-        if depth == 1:
-            operands[-1].items.append(index)
-        if type_ in _OPENING:
-            if not depth:
-                operands.append(_Operand(False, index, []))
-            depth += 1
-        elif depth:
-            continue
-        elif type_ == _WORD:
+        elif type_ == _WORD and not depth:
             yield from _get_operator_names(raw, operands)
             operands = []
         else:
-            operands.append(_Operand(type_ == _NAME, index, []))
+            depth = _read_operand(operands, depth, index, type_)
+
+
+def _start_image(
+    operands: List[_Operand], tokens: List[_Token], depth: int
+) -> Generator[Tuple[int, str], None, Dict[str, _Operand]]:
+    """
+    Reads an inline image's entries, at the `ID` before its data.
+
+    Args:
+        operands (List[_Operand]): The operands before `ID`.
+        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+            stream.
+        depth (int): How many arrays and dictionaries `ID` is in.
+
+    Yields:
+        Tuple[int, str]: The index of the name of each color space resource,
+            and `/ColorSpace`, as `_get_image_names` gives them.
+
+    Returns:
+        Dict[str, _Operand]: The entries, as `_read_image_entries` gives them.
+
+    Raises:
+        _UnclearImageError: When `ID` is in an array or a dictionary, or as
+            `_read_image_entries` describes.
+    """
+    if depth:
+        # in an array or a dictionary, where viewers don't read it as the
+        # start of an image's data
+        raise _UnclearImageError
+    entries = _read_image_entries(operands, tokens)
+    yield from _get_image_names(entries, tokens)
+    return entries
+
+
+def _read_operand(
+    operands: List[_Operand], depth: int, index: int, type_: TokenType
+) -> int:
+    """
+    Reads an operand's token, or a token in an array or a dictionary.
+
+    Args:
+        operands (List[_Operand]): The operands of the next operator, which
+            the token is added to, as an operand or as an item of the last
+            one.
+        depth (int): How many arrays and dictionaries the token is in.
+        index (int): The index of the token.
+        type_ (TokenType): The type of the token.
+
+    Returns:
+        int: How many arrays and dictionaries the next token is in.
+    """
+    if type_ in _CLOSING:
+        return max(depth - 1, 0)
+    if depth == 1:
+        operands[-1].items.append(index)
+    if type_ in _OPENING:
+        if not depth:
+            operands.append(_Operand(False, index, []))
+        return depth + 1
+    if not depth:
+        operands.append(_Operand(type_ == _NAME, index, []))
+    return depth
 
 
 def _get_operator_names(
