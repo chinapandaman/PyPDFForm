@@ -8,7 +8,13 @@ Changes to a field's properties are written to the PDF the next time it is read,
 * Font sizes, coordinates, and dimensions take only numbers, not strings such as `"12"`. Only coordinates can be negative.
 * `None` is accepted only by properties that can be cleared, such as `alignment` and `tooltip`.
 
-If PyPDFForm can't apply the queued changes, for example because a font size is set on a field whose default appearance has no font, it discards all of them and restores the previous properties. If an operation fails for another reason, such as an output path you can't write to, the PDF stays unchanged and the changes stay queued, so you can retry the call that failed. Reading `pdf.pages` applies queued changes even if opening an individual page later fails. After renaming or removing fields, look up the affected fields again in `widgets`.
+When the queued changes are applied:
+
+* If PyPDFForm can't apply them, for example because a font size is set on a field whose default appearance has no font, it discards all of them and restores the previous properties.
+* If an operation fails for another reason, such as an output path you can't write to, the PDF stays unchanged and the changes stay queued, so you can retry the call that failed.
+* Reading `pdf.pages` also applies them, even if opening an individual page later fails.
+
+After renaming or removing fields, look up the affected fields again in `widgets`.
 
 The examples in this section primarily use [this PDF](pdfs/sample_template.pdf).
 
@@ -112,7 +118,14 @@ The CLI accepts the same values as the library. To clear a property that can be 
     form.write("output.pdf")
     ```
 
-    Reading `font` gives the name the PDF uses for the text field's font, such as `/Helv`. A font of the PDF whose name isn't UTF-8, such as `/#BA#DA`, gets a new name such as `/F1` when the PDF is opened, so fields keep their fonts when the PDF is written. Assigning a name the PDF already uses for one of its fonts selects that font, even when a registered font has the same name. Otherwise, the name of a registered font or a font in the PDF, as [`fonts`](font.md#get-registered-fonts) lists them, selects that font. Any other name starting with `/` is written as it is, and must be the name of a font resource of the PDF, such as `/Helv`. Assigning the font the field already uses keeps it, even when the PDF writes it without a `/`, such as `Courier`, or a registered font has the same name. Any other name raises an [`InvalidInputError`](basic.md#handle-errors) when the changes are written.
+    Reading `font` gives the name the PDF uses for the text field's font, such as `/Helv`. You can assign:
+
+    * The font the field already uses, even when the PDF writes it without a `/`, such as `Courier`. The field keeps it.
+    * A name the PDF uses for one of its fonts, such as `/Helv`, to select that font.
+    * A name that [`fonts`](font.md#get-registered-fonts) lists, which can be a registered font or a font of the PDF, to select that font.
+    * Any other name starting with `/`, which is written as it is. It must be the name of a font resource of the PDF.
+
+    The first two take precedence over a registered font with the same name. Any other name raises an [`InvalidInputError`](basic.md#handle-errors) when the changes are written. A font of the PDF whose name isn't UTF-8, such as `/#BA#DA`, gets a new name such as `/F1` when the PDF is opened, so fields keep their fonts when the PDF is written.
 
 === "CLI"
     In the CLI, provide a `.ttf` file path for each text field's `font` value:
@@ -541,7 +554,14 @@ A selected option stays selected if the new choices have an option with the same
     form.write("output.pdf")
     ```
 
-    Reading `font` gives the name the PDF uses for the dropdown field's font, such as `/Helv`. A font of the PDF whose name isn't UTF-8, such as `/#BA#DA`, gets a new name such as `/F1` when the PDF is opened, so fields keep their fonts when the PDF is written. Assigning a name the PDF already uses for one of its fonts selects that font, even when a registered font has the same name. Otherwise, the name of a registered font or a font in the PDF, as [`fonts`](font.md#get-registered-fonts) lists them, selects that font. Any other name starting with `/` is written as it is, and must be the name of a font resource of the PDF, such as `/Helv`. Assigning the font the field already uses keeps it, even when the PDF writes it without a `/`, such as `Courier`, or a registered font has the same name. Any other name raises an [`InvalidInputError`](basic.md#handle-errors) when the changes are written.
+    Reading `font` gives the name the PDF uses for the dropdown field's font, such as `/Helv`. You can assign:
+
+    * The font the field already uses, even when the PDF writes it without a `/`, such as `Courier`. The field keeps it.
+    * A name the PDF uses for one of its fonts, such as `/Helv`, to select that font.
+    * A name that [`fonts`](font.md#get-registered-fonts) lists, which can be a registered font or a font of the PDF, to select that font.
+    * Any other name starting with `/`, which is written as it is. It must be the name of a font resource of the PDF.
+
+    The first two take precedence over a registered font with the same name. Any other name raises an [`InvalidInputError`](basic.md#handle-errors) when the changes are written. A font of the PDF whose name isn't UTF-8, such as `/#BA#DA`, gets a new name such as `/F1` when the PDF is opened, so fields keep their fonts when the PDF is written.
 
 === "CLI"
     In the CLI, provide a `.ttf` file path for the dropdown field's `font` value:
@@ -793,7 +813,10 @@ PyPDFForm lets you rename existing fields by updating their keys.
 
 ## Remove form fields
 
-Removing a parent widget also removes the fields below it, even if they appear earlier on the page. You can also remove fields that aren't on any page, such as hidden fields. Removing a field doesn't guarantee that its data is erased from the PDF file, so don't use it to redact information. Reset, submit, and hide actions no longer name removed fields. An action left with no field to act on does nothing, and is removed unless other actions run with it. JavaScript that names them isn't changed.
+* Removing a parent widget also removes the fields below it, even if they appear earlier on the page.
+* You can also remove fields that aren't on any page, such as hidden fields.
+* Reset, submit, and hide actions no longer name removed fields. An action left with no field to act on does nothing, and is removed unless other actions run with it. JavaScript that names removed fields isn't changed.
+* Removing a field doesn't guarantee that its data is erased from the PDF file, so don't use it to redact information.
 
 In a damaged PDF, the parent fields of a field can loop back on themselves, for example when two fields are each other's parent. If that's the case for any field to remove, no fields are removed: `remove_fields()` raises an [`UnsupportedFeatureError`](basic.md#handle-errors), which is also a `ValueError`, and the CLI exits with an error without writing a PDF.
 

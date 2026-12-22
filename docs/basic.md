@@ -183,7 +183,11 @@ For text beyond Western European characters, [set a TrueType font](style.md#chan
 
 According to section 12.7.3.2 of the [PDF standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf#page=442), PDF form fields can have fully qualified names constructed using the pattern `<parent_field_name>.<field_name>`.
 
-PyPDFForm allows you to access fields by their full names. Without them, fields of different types can share a name, such as a checkbox `group` and a radio button group `outer.group`. Only the one that comes last in the PDF can then be accessed, filled, and changed by that name. Fields of the same type that share a name are filled and changed together. Radio button groups that share a name are one group, so selecting an option clears the options of the others.
+PyPDFForm allows you to access fields by their full names. Without them:
+
+* Fields of different types can share a name, such as a checkbox `group` and a radio button group `outer.group`. Only the one that comes last in the PDF can then be accessed, filled, and changed by that name.
+* Fields of the same type that share a name are filled and changed together.
+* Radio button groups that share a name are one group, so selecting an option clears the options of the others.
 
 For example, to use [this PDF](pdfs/sample_template_with_full_key.pdf):
 
