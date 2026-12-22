@@ -208,8 +208,8 @@ After `PdfWrapper(...).read()`:
 
 * All three renderers showed `test2`.
 * With both checkbox states and an unknown `/AS`, all three showed a check. Poppler omitted the border with `need_appearances=True`.
-* With no `/AP`, `/V /Yes` and `/AS /Missing`, PyPDFForm writes `/AS /Yes` since the [fix for #2239](https://github.com/chinapandaman/PyPDFForm/issues/2239). The result matched the row with no `/AP` and `/AS /Yes`, including a checked box in PDFium on screen and in print.
-* In a separate check with the custom value `/On` and no `/AP`, the output had `/V /On` and `/AS /On`. PDFium still showed an empty box on screen and nothing in print. Poppler and MuPDF showed a check.
+* With no `/AP`, `/V /Yes` and `/AS /Missing`, all three modes write `/AS /Yes` since the [fix for #2239](https://github.com/chinapandaman/PyPDFForm/issues/2239). The result matched the row with no `/AP` and `/AS /Yes`, including a checked box in PDFium on screen and in print.
+* In a separate check with the custom value `/On` and no `/AP`, all three modes wrote `/V /On` and `/AS /On`. PDFium still showed an empty box on screen and nothing in print. Poppler and MuPDF showed a check.
 * With no `/AS`, the output had no `/AP`, and no renderer drew a check.
 * With no `/N` and `/AS /Yes`, the output looked like the row with no `/AP` and `/AS /Yes`.
 
