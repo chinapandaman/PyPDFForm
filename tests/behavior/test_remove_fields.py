@@ -746,9 +746,7 @@ def test_reject_remove_fields_keys(template_stream, keys, message):
 
 def test_remove_fields_keys_from_iterable(template_stream):
     # any iterable, and keys that match no field are still ignored
-    obj = PdfWrapper(template_stream).remove_fields(
-        each for each in ("test", "missing")
-    )
+    obj = PdfWrapper(template_stream).remove_fields(iter(("test", "missing")))
 
     assert "test" not in obj.widgets
     assert "test_2" in obj.widgets

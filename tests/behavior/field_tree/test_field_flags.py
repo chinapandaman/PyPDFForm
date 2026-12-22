@@ -85,8 +85,9 @@ def test_change_inherited_field_flag(
 
     # only the widget's own field changes, keeping the flags it inherited;
     # fields shared with "test_2" don't
+    inherited = OTHER_FLAG if holders else 0
     assert get_nested_entries(result, "/Ff") == {
-        "test": OTHER_FLAG if is_set else flag | (OTHER_FLAG if holders else 0),
+        "test": OTHER_FLAG if is_set else flag | inherited,
         "test_2": None,
         "inner": flags.get("inner"),
         "outer": flags.get("outer"),

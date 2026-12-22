@@ -303,18 +303,7 @@ def pytest_sessionfinish(session):
     config = session.config
     # a pytest-xdist worker only sees its own tests, and the controller all of them
     if not hasattr(config, "workerinput"):
-        owners = config.pluginmanager.get_plugin("expected_pdf_owners")
-        # only a passing run of every test has seen every owner
-        if session.exitstatus == pytest.ExitCode.OK and _runs_every_test(config):
-            unowned = owners.unowned(_expected_pdf_files())
-            if unowned:
-                config.stash[unowned_expected_pdfs] = unowned
-                session.exitstatus = pytest.ExitCode.USAGE_ERROR
-        shared = owners.shared()
-        if shared:
-            # the last writer would win, so regenerated PDFs couldn't be trusted
-            config.stash[shared_expected_pdfs] = shared
-            session.exitstatus = pytest.ExitCode.USAGE_ERROR
+        _check_expected_pdf_owners(session)
 
     writes = config.stash.get(in_place_writes, None)
     if isinstance(writes, InPlaceWrites):
@@ -329,6 +318,23 @@ def pytest_sessionfinish(session):
         with open(FIXTURE_ENVIRONMENT_PATH, "w", encoding="utf-8", newline="\n") as f:
             json.dump(fixture_environment(), f, indent=2)
             f.write("\n")
+
+
+def _check_expected_pdf_owners(session):
+    # fails the session when an expected PDF has no owner or several
+    config = session.config
+    owners = config.pluginmanager.get_plugin("expected_pdf_owners")
+    # only a passing run of every test has seen every owner
+    if session.exitstatus == pytest.ExitCode.OK and _runs_every_test(config):
+        unowned = owners.unowned(_expected_pdf_files())
+        if unowned:
+            config.stash[unowned_expected_pdfs] = unowned
+            session.exitstatus = pytest.ExitCode.USAGE_ERROR
+    shared = owners.shared()
+    if shared:
+        # the last writer would win, so regenerated PDFs couldn't be trusted
+        config.stash[shared_expected_pdfs] = shared
+        session.exitstatus = pytest.ExitCode.USAGE_ERROR
 
 
 def pytest_terminal_summary(terminalreporter, config):

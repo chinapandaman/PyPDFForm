@@ -3,7 +3,6 @@
 import os
 import pickle
 import stat
-from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
 
@@ -51,6 +50,7 @@ from tests.support.checks import (
     describe_encryption,
     get_metadata_entry,
     get_xmp,
+    inject_write_failure,
 )
 
 
@@ -182,42 +182,7 @@ def test_write_failure_preserves_destination(
         destination.write_bytes(b"existing output")
     original = destination.read_bytes()
     original_entries = set(tmp_path.iterdir())
-    error = OSError(f"injected {failure} failure")
-
-    def fail(*_args):
-        raise error
-
-    if failure == "hook":
-        monkeypatch.setattr("PyPDFForm.lib.hooks.update_text_field_font_size", fail)
-    elif failure == "appearance":
-        CacheControl.clear()
-        monkeypatch.setattr(AcroFormField, "generate_appearance", fail)
-    elif failure in ("write", "close"):
-        temporary_file = egress.NamedTemporaryFile
-
-        @contextmanager
-        def failing_temporary_file(**kwargs):
-            with temporary_file(**kwargs) as temporary:
-                if failure == "write":
-                    real_write = temporary.write
-                    monkeypatch.setattr(
-                        temporary, "write", lambda content: real_write(content[:10])
-                    )
-                else:
-                    monkeypatch.setattr(temporary.file, "flush", fail)
-                yield temporary
-
-        monkeypatch.setattr(egress, "NamedTemporaryFile", failing_temporary_file)
-    else:
-        monkeypatch.setattr(egress.os, "replace", fail)
-        real_unlink = os.unlink
-
-        def readonly_unlink(path):
-            # Exercise cleanup when Windows treats the temporary file as read-only.
-            monkeypatch.setattr(egress.os, "unlink", real_unlink)
-            raise PermissionError(path)
-
-        monkeypatch.setattr(egress.os, "unlink", readonly_unlink)
+    inject_write_failure(monkeypatch, failure)
 
     if operation == "library":
         obj = PdfWrapper(template_filled_stream, generate_appearance_streams=True)

@@ -28,8 +28,23 @@ from pypdf.generic import (
 
 from PyPDFForm import BlankPage, Fields, PdfWrapper
 from PyPDFForm.lib import pypdf_adapter
-from PyPDFForm.lib.constants import DA, RADIO, T
+from PyPDFForm.lib.constants import (
+    DA,
+    RADIO,
+    AcroForm,
+    Annot,
+    Annots,
+    Kids,
+    Parent,
+    Rect,
+    Subtype,
+    T,
+    Type,
+)
 from PyPDFForm.lib.patterns import get_widget_key
+
+# a name that PDF doesn't define, used as an entry and as an appearance state
+CUSTOM = "/Custom"
 
 
 def page_annotations(page: PageObject) -> ArrayObject:
@@ -187,7 +202,7 @@ def with_null_acroform(stream):
     reader = PdfReader(BytesIO(stream))
     writer = PdfWriter(clone_from=reader)
     writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
-    writer.root_object[NameObject("/AcroForm")] = NullObject()
+    writer.root_object[NameObject(AcroForm)] = NullObject()
     with BytesIO() as f:
         writer.write(f)
         return f.getvalue()
@@ -201,20 +216,20 @@ def with_catalog_reference(stream, on_page=False):
     writer.pdf_header = reader.pdf_header  # cloning doesn't keep it
     reference = writer.root_object.indirect_reference
     if on_page:
-        writer.pages[0][NameObject("/Custom")] = reference
+        writer.pages[0][NameObject(CUSTOM)] = reference
     else:
         annotation = pypdf_adapter.add_object(
             writer,
             DictionaryObject(
                 {
-                    NameObject("/Type"): NameObject("/Annot"),
-                    NameObject("/Subtype"): NameObject("/Text"),
-                    NameObject("/Rect"): ArrayObject([NumberObject(10)] * 4),
-                    NameObject("/Custom"): reference,
+                    NameObject(Type): NameObject(Annot),
+                    NameObject(Subtype): NameObject("/Text"),
+                    NameObject(Rect): ArrayObject([NumberObject(10)] * 4),
+                    NameObject(CUSTOM): reference,
                 }
             ),
         )
-        writer.pages[0][NameObject("/Annots")] = ArrayObject([annotation])
+        writer.pages[0][NameObject(Annots)] = ArrayObject([annotation])
     with BytesIO() as f:
         writer.write(f)
         return f.getvalue()
@@ -429,15 +444,15 @@ def pdf_with_catalog_version(header, catalog_version, squiggly_page=None):
     writer.pdf_header = f"%PDF-{header}"
     writer.root_object[NameObject("/Version")] = catalog_version
     if squiggly_page is not None:
-        writer.pages[squiggly_page - 1][NameObject("/Annots")] = ArrayObject(
+        writer.pages[squiggly_page - 1][NameObject(Annots)] = ArrayObject(
             [
                 pypdf_adapter.add_object(
                     writer,
                     DictionaryObject(
                         {
-                            NameObject("/Type"): NameObject("/Annot"),
-                            NameObject("/Subtype"): NameObject("/Squiggly"),
-                            NameObject("/Rect"): ArrayObject(
+                            NameObject(Type): NameObject(Annot),
+                            NameObject(Subtype): NameObject("/Squiggly"),
+                            NameObject(Rect): ArrayObject(
                                 [NumberObject(10), NumberObject(10)] * 2
                             ),
                         }
@@ -650,7 +665,7 @@ def build_cross_page_form(page_action=True):
         annot = pdf.make_indirect(
             Dictionary(Type=Name.Annot, Rect=rect, P=page, **kwargs)
         )
-        if "/Annots" not in page:
+        if Annots not in page:
             page.Annots = pdf.make_indirect([])
         page.Annots.append(annot)
         return annot
@@ -879,8 +894,8 @@ def change_widgets(stream, changes):
     # calls the change for a field's name with each page widget of the field
     with Pdf.open(BytesIO(stream)) as pdf:
         for page in pdf.pages:
-            for annot in page.get("/Annots", []):
-                field = annot if "/T" in annot else annot.get("/Parent", {})
+            for annot in page.get(Annots, []):
+                field = annot if "/T" in annot else annot.get(Parent, {})
                 change = changes.get(str(field.get("/T")))
                 if change is not None:
                     change(annot)
@@ -894,9 +909,9 @@ def check_without_off_state(annot):
     # that is its own field names it too
     on = next(value for key, value in annot.AP.N.items() if key != "/Off")
     annot.AP.N = Dictionary(Custom=on)
-    annot.AS = Name("/Custom")
+    annot.AS = Name(CUSTOM)
     if "/T" in annot:
-        annot.V = Name("/Custom")
+        annot.V = Name(CUSTOM)
 
 
 def move_states_into_stream(annot):
@@ -920,7 +935,7 @@ def with_option_states(stream, make_states):
 def without_default_appearance(stream, key):
     # neither the field nor the AcroForm default sets a default appearance
     writer = PdfWriter(BytesIO(stream))
-    del writer.root_object["/AcroForm"][NameObject(DA)]
+    del writer.root_object[AcroForm][NameObject(DA)]
     for annot in page_annotations(writer.pages[0]):
         annot = annot.get_object()
         if annot.get(T) == key:
@@ -1079,90 +1094,109 @@ def add_content(place, content, make_resources):
     def change(pdf):
         page = pdf.pages[0].obj
         resources = make_resources(pdf)
-        page_content = b""
-        if place in ("page", "inherited"):
-            page_content = content
-            if place == "inherited":
-                pdf.Root.Pages.Resources = resources
-                if "/Resources" in page:
-                    del page.Resources
-            else:
-                page.Resources = resources
-        elif place == "form-without-resources":
-            # it uses the page's resources
-            resources.XObject = Dictionary(Fm0=make_form(pdf, content))
-            page.Resources = resources
-            page_content = b"/Fm0 Do"
-        elif place in ("form", "nested-form"):
-            form = make_form(pdf, content, resources)
-            if place == "nested-form":
-                form = make_form(
-                    pdf, b"/Fm1 Do", Dictionary(XObject=Dictionary(Fm1=form))
-                )
-            page.Resources = Dictionary(XObject=Dictionary(Fm0=form))
-            page_content = b"/Fm0 Do"
-        elif place == "widget":
-            page.Annots[0].AP = Dictionary(N=make_form(pdf, content, resources))
-        elif place == "down-state":
-            page.Annots[0].AP = Dictionary(
-                N=make_form(pdf, b""),
-                D=Dictionary(On=make_form(pdf, content, resources)),
-            )
-        elif place == "icon":
-            page.Annots[0].MK = Dictionary(I=make_form(pdf, content, resources))
-        elif place == "annotation":
-            if "/Annots" not in page:
-                page.Annots = Array()
-            page.Annots.append(
-                pdf.make_indirect(
-                    Dictionary(
-                        Type=Name.Annot,
-                        Subtype=Name.Square,
-                        Rect=Array([0, 0, 100, 100]),
-                        AP=Dictionary(N=make_form(pdf, content, resources)),
-                    )
-                )
-            )
-        elif place == "pattern":
-            pattern = pdf.make_stream(
-                content,
-                PatternType=1,
-                PaintType=1,
-                TilingType=1,
-                BBox=Array([0, 0, 100, 100]),
-                XStep=100,
-                YStep=100,
-                Resources=resources,
-            )
-            page.Resources = Dictionary(Pattern=Dictionary(P0=pattern))
-            page_content = b"/Pattern cs /P0 scn 0 0 100 100 re f"
-        elif place == "glyph":
-            font = Dictionary(
-                Type=Name.Font,
-                Subtype=Name.Type3,
-                FontBBox=Array([0, 0, 100, 100]),
-                FontMatrix=Array([0.01, 0, 0, 0.01, 0, 0]),
-                CharProcs=Dictionary(a=pdf.make_stream(b"100 0 d0 " + content)),
-                Encoding=Dictionary(Differences=Array([97, Name.a])),
-                FirstChar=97,
-                LastChar=97,
-                Widths=Array([100]),
-                Resources=resources,
-            )
-            page.Resources = Dictionary(Font=Dictionary(T0=font))
-            page_content = b"BT /T0 12 Tf (a) Tj ET"
-        elif place == "soft-mask":
-            group = make_form(pdf, content, resources)
-            group.Group = Dictionary(S=Name.Transparency)
-            mask = Dictionary(S=Name.Luminosity, G=group)
-            page.Resources = Dictionary(ExtGState=Dictionary(G0=Dictionary(SMask=mask)))
-            page_content = b"/G0 gs 0 0 100 100 re f"
+        if place in ("widget", "down-state", "icon", "annotation"):
+            _draw_in_annotation(pdf, page, place, content, resources)
+            page_content = b""
+        elif place in ("pattern", "glyph", "soft-mask"):
+            page_content = _draw_in_resource(pdf, page, place, content, resources)
+        else:
+            page_content = _draw_in_page(pdf, page, place, content, resources)
         if page_content:
             page.Contents = pdf.make_stream(page_content)
         elif "/Contents" in page:
             del page.Contents
 
     return change
+
+
+def _draw_in_page(pdf, page, place, content, resources):
+    # for add_content: draws in the page or in a form XObject it draws, and
+    # gives the page's content, empty for another place
+    if place in ("page", "inherited"):
+        if place == "inherited":
+            pdf.Root.Pages.Resources = resources
+            if "/Resources" in page:
+                del page.Resources
+        else:
+            page.Resources = resources
+        return content
+    if place == "form-without-resources":
+        # it uses the page's resources
+        resources.XObject = Dictionary(Fm0=make_form(pdf, content))
+        page.Resources = resources
+        return b"/Fm0 Do"
+    if place in ("form", "nested-form"):
+        form = make_form(pdf, content, resources)
+        if place == "nested-form":
+            form = make_form(pdf, b"/Fm1 Do", Dictionary(XObject=Dictionary(Fm1=form)))
+        page.Resources = Dictionary(XObject=Dictionary(Fm0=form))
+        return b"/Fm0 Do"
+    return b""
+
+
+def _draw_in_annotation(pdf, page, place, content, resources):
+    # for add_content: draws in an appearance or icon of the first
+    # annotation, or of a new one
+    if place == "widget":
+        page.Annots[0].AP = Dictionary(N=make_form(pdf, content, resources))
+    elif place == "down-state":
+        page.Annots[0].AP = Dictionary(
+            N=make_form(pdf, b""),
+            D=Dictionary(On=make_form(pdf, content, resources)),
+        )
+    elif place == "icon":
+        page.Annots[0].MK = Dictionary(I=make_form(pdf, content, resources))
+    elif place == "annotation":
+        if Annots not in page:
+            page.Annots = Array()
+        page.Annots.append(
+            pdf.make_indirect(
+                Dictionary(
+                    Type=Name.Annot,
+                    Subtype=Name.Square,
+                    Rect=Array([0, 0, 100, 100]),
+                    AP=Dictionary(N=make_form(pdf, content, resources)),
+                )
+            )
+        )
+
+
+def _draw_in_resource(pdf, page, place, content, resources):
+    # for add_content: draws in a tiling pattern, a Type 3 glyph, or a soft
+    # mask's group, and gives the page's content that uses it
+    if place == "pattern":
+        pattern = pdf.make_stream(
+            content,
+            PatternType=1,
+            PaintType=1,
+            TilingType=1,
+            BBox=Array([0, 0, 100, 100]),
+            XStep=100,
+            YStep=100,
+            Resources=resources,
+        )
+        page.Resources = Dictionary(Pattern=Dictionary(P0=pattern))
+        return b"/Pattern cs /P0 scn 0 0 100 100 re f"
+    if place == "glyph":
+        font = Dictionary(
+            Type=Name.Font,
+            Subtype=Name.Type3,
+            FontBBox=Array([0, 0, 100, 100]),
+            FontMatrix=Array([0.01, 0, 0, 0.01, 0, 0]),
+            CharProcs=Dictionary(a=pdf.make_stream(b"100 0 d0 " + content)),
+            Encoding=Dictionary(Differences=Array([97, Name.a])),
+            FirstChar=97,
+            LastChar=97,
+            Widths=Array([100]),
+            Resources=resources,
+        )
+        page.Resources = Dictionary(Font=Dictionary(T0=font))
+        return b"BT /T0 12 Tf (a) Tj ET"
+    group = make_form(pdf, content, resources)
+    group.Group = Dictionary(S=Name.Transparency)
+    mask = Dictionary(S=Name.Luminosity, G=group)
+    page.Resources = Dictionary(ExtGState=Dictionary(G0=Dictionary(SMask=mask)))
+    return b"/G0 gs 0 0 100 100 re f"
 
 
 def make_resource(kind):
@@ -1266,7 +1300,7 @@ def with_null_default_appearance(stream, acroform_null):
     # the field's /DA is null, and the AcroForm's too if acroform_null
     writer = PdfWriter(BytesIO(stream))
     if acroform_null:
-        writer.root_object["/AcroForm"][NameObject("/DA")] = NullObject()
+        writer.root_object[AcroForm][NameObject("/DA")] = NullObject()
     for annot in page_annotations(writer.pages[0]):
         annot = annot.get_object()
         if annot.get("/T") == "test":
@@ -1282,8 +1316,8 @@ def set_parent_entry(stream, name, entry, value):
     # sets the entry on the parent field of a widget without a name
     with Pdf.open(BytesIO(stream)) as pdf:
         for page in pdf.pages:
-            for annot in page.get("/Annots", []):
-                if "/Parent" in annot and str(annot.Parent.get("/T")) == name:
+            for annot in page.get(Annots, []):
+                if Parent in annot and str(annot.Parent.get("/T")) == name:
                     annot.Parent[entry] = pdf_value(value)
 
         with BytesIO() as f:
@@ -1291,11 +1325,35 @@ def set_parent_entry(stream, name, entry, value):
             return f.getvalue()
 
 
+def place_kid_widget_entry(stream, name, entry, holder, chosen, other):
+    # removes the entry from a widget without a name and from its parent
+    # field, then sets "chosen" on the parent ("field"), or "other" on the
+    # parent and "chosen" on the widget ("widget"), or neither ("none")
+    with Pdf.open(BytesIO(stream)) as pdf:
+        for page in pdf.pages:
+            for annot in page.get(Annots, []):
+                if Parent in annot and str(annot.Parent.get("/T")) == name:
+                    _place_entry(annot, entry, holder, chosen, other)
+        return save(pdf)
+
+
+def _place_entry(annot, entry, holder, chosen, other):
+    # for place_kid_widget_entry: the entry of one widget and its parent
+    for each in (annot, annot.Parent):
+        if entry in each:
+            del each[entry]
+    if holder == "field":
+        annot.Parent[entry] = chosen
+    elif holder == "widget":
+        annot.Parent[entry] = other
+        annot[entry] = chosen
+
+
 def set_null_entries(stream, entries):
     # sets entries of widgets, by short name, to null
     writer = PdfWriter(BytesIO(stream))
     for page in writer.pages:
-        for annot in page.get("/Annots", []):
+        for annot in page.get(Annots, []):
             annot = annot.get_object()
             for key in entries.get(get_widget_key(annot, False), ()):
                 annot[NameObject(key)] = NullObject()
@@ -1308,12 +1366,12 @@ def set_null_entries(stream, entries):
 def with_null_entry(stream, name, key):
     # sets an entry of the field with this name (/T), at any level, to null
     writer = PdfWriter(BytesIO(stream))
-    stack = list(writer.root_object["/AcroForm"]["/Fields"])
+    stack = list(writer.root_object[AcroForm]["/Fields"])
     while stack:
         field = stack.pop().get_object()
         if field.get("/T") == name:
             field[NameObject(key)] = NullObject()
-        stack.extend(field.get("/Kids", []))
+        stack.extend(field.get(Kids, []))
     with BytesIO() as f:
         writer.write(f)
         return f.getvalue()
@@ -1328,7 +1386,7 @@ def group_fields(stream, names, entry, value):
             Dictionary(
                 {
                     "/T": String("group"),
-                    "/Kids": Array(kids),
+                    Kids: Array(kids),
                     entry: pdf_value(value),
                 }
             )
@@ -1351,10 +1409,10 @@ def nest_fields(stream, values, entry="/DA"):
         fields = pdf.Root.AcroForm.Fields
         kids = [field for field in fields if str(field.get("/T")) in ("test", "test_2")]
         inner = pdf.make_indirect(
-            Dictionary({"/T": String("inner"), "/Kids": Array(kids)})
+            Dictionary({"/T": String("inner"), Kids: Array(kids)})
         )
         outer = pdf.make_indirect(
-            Dictionary({"/T": String("outer"), "/Kids": Array([inner])})
+            Dictionary({"/T": String("outer"), Kids: Array([inner])})
         )
         inner.Parent = outer
         for kid in kids:
@@ -1371,7 +1429,7 @@ def nest_fields(stream, values, entry="/DA"):
             "test": next(kid for kid in kids if str(kid.T) == "test"),
             "inner": inner,
             "outer": outer,
-            "/AcroForm": pdf.Root.AcroForm,
+            AcroForm: pdf.Root.AcroForm,
         }
         for holder, value in values.items():
             holders[holder][entry] = pdf_value(value)
@@ -1385,7 +1443,7 @@ def put_under_outer(stream, names, entries):
     with Pdf.open(BytesIO(stream)) as pdf:
         kids = [get_field(pdf, name) for name in names]
         outer = pdf.make_indirect(
-            Dictionary({"/T": String("outer"), "/Kids": Array(kids)})
+            Dictionary({"/T": String("outer"), Kids: Array(kids)})
         )
         for entry, value in entries.items():
             for kid in kids:
@@ -1439,7 +1497,7 @@ def under_parents(stream, names, short_name, values=None):
         for name, field in zip(names, moved, strict=True):
             field.T = String(short_name)
             parent = pdf.make_indirect(
-                Dictionary({"/T": String(name), "/Kids": Array([field])})
+                Dictionary({"/T": String(name), Kids: Array([field])})
             )
             if name in values:
                 parent.V = pdf_value(values[name])
@@ -1460,11 +1518,9 @@ def below_unnamed_parent(stream, names):
         outer = get_field(pdf, "outer")
         kids = list(outer.Kids)
         inner = pdf.make_indirect(
-            Dictionary({"/T": String("inner"), "/Kids": Array(kids)})
+            Dictionary({"/T": String("inner"), Kids: Array(kids)})
         )
-        unnamed = pdf.make_indirect(
-            Dictionary({"/Kids": Array([inner]), "/Parent": outer})
-        )
+        unnamed = pdf.make_indirect(Dictionary({Kids: Array([inner]), Parent: outer}))
         inner.Parent = unnamed
         for kid in kids:
             kid.Parent = inner
@@ -1482,7 +1538,7 @@ def with_key_in_two_trees(stream):
         kids = [get_field(pdf, "test_3"), get_field(pdf, "test_2")]
         kids[0].T = String("test")
         inner = pdf.make_indirect(
-            Dictionary({"/T": String("inner"), "/Kids": Array(kids)})
+            Dictionary({"/T": String("inner"), Kids: Array(kids)})
         )
         for kid in kids:
             kid.Parent = inner
@@ -1499,19 +1555,19 @@ def split_widgets(pdf, field, count=1):
     widgets = []
     for index in range(count):
         widget = pdf.make_indirect(Dictionary(field))
-        for key in ("/T", "/FT", "/Ff", "/V", "/DA", "/Opt", "/Parent", "/Kids"):
+        for key in ("/T", "/FT", "/Ff", "/V", "/DA", "/Opt", Parent, Kids):
             if key in widget:
                 del widget[key]
         widget.Parent = field
         if index:
             widget.Rect = Array([10, 10 + 30 * index, 100, 30 + 30 * index])
         widgets.append(widget)
-    for key in ("/Type", "/Subtype", "/Rect", "/AP", "/MK", "/P", "/F"):
+    for key in (Type, Subtype, Rect, "/AP", "/MK", "/P", "/F"):
         if key in field:
             del field[key]
     field.Kids = Array(widgets)
     for page in pdf.pages:
-        annots = list(page.get("/Annots", []))
+        annots = list(page.get(Annots, []))
         if field in annots:
             index = annots.index(field)
             page.Annots = Array(annots[:index] + widgets + annots[index + 1 :])
@@ -1541,12 +1597,12 @@ def with_fields_above(stream, entries, holder):
                     "/T": String("group"),
                     "/FT": Name.Btn,
                     **entries,
-                    "/Kids": Array([check]),
+                    Kids: Array([check]),
                 }
             )
         )
         outer = pdf.make_indirect(
-            Dictionary({"/T": String("outer"), "/Kids": Array([group])})
+            Dictionary({"/T": String("outer"), Kids: Array([group])})
         )
         group.Parent = outer
         check.Parent = group
@@ -1570,7 +1626,7 @@ def below_unnamed_field(stream, entry, value):
         outer = get_field(pdf, "outer")
         test = outer.Kids[0]
         unnamed = pdf.make_indirect(
-            Dictionary({"/FT": Name.Tx, "/Kids": Array([test]), "/Parent": outer})
+            Dictionary({"/FT": Name.Tx, Kids: Array([test]), Parent: outer})
         )
         outer.Kids[0] = unnamed
         test.Parent = unnamed
@@ -1583,7 +1639,7 @@ def with_null_named_widget(stream):
     # "test" becomes a field with a value and a tooltip, and two widgets: the
     # first without a name, and the second with a null one, which ISO 32000-1
     # treats as absent
-    widget_entries = ("/Type", "/Subtype", "/Rect", "/F", "/P", "/MK")
+    widget_entries = (Type, Subtype, Rect, "/F", "/P", "/MK")
     with Pdf.open(BytesIO(stream)) as pdf:
         field = get_field(pdf, "test")
         kids = []
@@ -1647,7 +1703,7 @@ def with_parent_cycle(stream, name):
     with Pdf.open(BytesIO(stream)) as pdf:
         for field in pdf.Root.AcroForm.Fields:
             if str(field.get("/T")) == name:
-                parent = pdf.make_indirect(Dictionary({"/Kids": Array([field])}))
+                parent = pdf.make_indirect(Dictionary({Kids: Array([field])}))
                 parent.Parent = parent
                 field.Parent = parent
                 del field["/DA"]
@@ -1663,8 +1719,8 @@ def with_named_parent_cycle(stream, shape):
             i for i, each in enumerate(fields) if str(each.get("/T")) == "test"
         )
         field = fields[index]
-        a = pdf.make_indirect(Dictionary({"/T": String("a"), "/Kids": Array([field])}))
-        b = pdf.make_indirect(Dictionary({"/T": String("b"), "/Kids": Array([a])}))
+        a = pdf.make_indirect(Dictionary({"/T": String("a"), Kids: Array([field])}))
+        b = pdf.make_indirect(Dictionary({"/T": String("b"), Kids: Array([a])}))
         b.Parent = a
         # "a"'s parent is "b", or the field itself
         a.Parent = field if shape == "field" else b
@@ -1693,7 +1749,7 @@ def with_field_cycle(stream, shape):
                 if str(each.get("/T")) not in ("test", "test_2")
             ]
             group = pdf.make_indirect(
-                Dictionary({"/T": String("group"), "/Kids": Array([test, test_2])})
+                Dictionary({"/T": String("group"), Kids: Array([test, test_2])})
             )
             test.Parent = group
             test_2.Parent = group
@@ -1733,13 +1789,13 @@ def with_radio_group_in_parent_cycle(stream, group, other):
                     "/T": String("a"),
                     "/FT": Name.Btn,
                     "/Ff": RADIO,
-                    "/Kids": Array(options),
+                    Kids: Array(options),
                     **group,
                 }
             )
         )
         parent = pdf.make_indirect(
-            Dictionary({"/T": String("b"), "/Kids": Array([radio]), **other})
+            Dictionary({"/T": String("b"), Kids: Array([radio]), **other})
         )
         radio.Parent = parent
         parent.Parent = radio
@@ -1798,7 +1854,7 @@ def build_button_group(field_flags, default, on_index, value=None):
     return stream.getvalue()
 
 
-def set_on_state(widget, state="/Custom"):
+def set_on_state(widget, state=CUSTOM):
     # gives a checkbox widget an on state other than /Yes
     widget.AP.N = Dictionary({"/Off": widget.AP.N.Off, state: widget.AP.N.Yes})
 
@@ -1836,7 +1892,7 @@ def checkbox_field(stream, states, value):
                     "/Ff": 0,
                     "/DV": Name.Off,
                     "/V": Name(value),
-                    "/Kids": Array(kids),
+                    Kids: Array(kids),
                 }
             )
         )
@@ -1881,7 +1937,7 @@ def name_checkbox_like_radio_group(
                 elif entry in check:
                     del check[entry]
         outer = pdf.make_indirect(
-            Dictionary({"/T": String("outer"), "/Kids": Array([radio])})
+            Dictionary({"/T": String("outer"), Kids: Array([radio])})
         )
         radio.Parent = outer
         if radio_flag_on == "outer":
@@ -1945,7 +2001,7 @@ def hide_target_form(issue_pdf_directory, edit=None):
 
     writer = PdfWriter(clone_from=path)
     for page in writer.pages:
-        edit(page["/Annots"][0].get_object())
+        edit(page[Annots][0].get_object())
     with BytesIO() as f:
         writer.write(f)
         return f.getvalue()
@@ -1976,7 +2032,7 @@ def with_notes(stream, titles, first=False):
                 )
             )
             notes += [note, note.Popup]
-        others = list(pdf.pages[0].get("/Annots", []))
+        others = list(pdf.pages[0].get(Annots, []))
         pdf.pages[0].Annots = Array(notes + others if first else others + notes)
 
         return save(pdf)
@@ -1993,7 +2049,7 @@ def drop_page(widget):
 def drop_page_from_copies(widget):
     # the page widgets and both copies are then equal
     drop_page(widget)
-    for kid in widget["/Parent"]["/Kids"]:
+    for kid in widget[Parent][Kids]:
         drop_page(kid.get_object())
 
 
@@ -2003,10 +2059,10 @@ def text_widget(name=None, value=None, rect=(0, 0, 10, 10), **entries):
     # field tree as a copy; "entries" adds others, by their key without "/"
     widget = DictionaryObject(
         {
-            NameObject("/Type"): NameObject("/Annot"),
-            NameObject("/Subtype"): NameObject("/Widget"),
+            NameObject(Type): NameObject(Annot),
+            NameObject(Subtype): NameObject("/Widget"),
             NameObject("/FT"): NameObject("/Tx"),
-            NameObject("/Rect"): ArrayObject(
+            NameObject(Rect): ArrayObject(
                 each if isinstance(each, PdfObject) else NumberObject(each)
                 for each in rect
             ),
@@ -2028,7 +2084,7 @@ def field_node(name, kids, **entries):
     node = DictionaryObject(
         {NameObject(T): name if isinstance(name, PdfObject) else TextStringObject(name)}
     )
-    node[NameObject("/Kids")] = kids
+    node[NameObject(Kids)] = kids
     for key, each in entries.items():
         node[NameObject(f"/{key}")] = each
     return node
@@ -2040,8 +2096,8 @@ def write_inline_form(make):
     writer = PdfWriter()
     page = writer.add_blank_page(200, 200)
     annots, fields = make(partial(pypdf_adapter.add_object, writer))
-    page[NameObject("/Annots")] = ArrayObject(annots)
-    writer.root_object[NameObject("/AcroForm")] = DictionaryObject(
+    page[NameObject(Annots)] = ArrayObject(annots)
+    writer.root_object[NameObject(AcroForm)] = DictionaryObject(
         {NameObject("/Fields"): ArrayObject(fields)}
     )
     with BytesIO() as f:
@@ -2099,7 +2155,7 @@ def build_inline_widgets(count, shape):
         if shape == "shared_field":
             parent = add_object(field_node("name", ArrayObject()))
             rects = [(index, 0, index + 1, 10) for index in range(count)]
-            parent.get_object()[NameObject("/Kids")] = ArrayObject(
+            parent.get_object()[NameObject(Kids)] = ArrayObject(
                 add_object(text_widget(rect=rect, Parent=parent)) for rect in rects
             )
             return [text_widget(rect=rect, Parent=parent) for rect in rects], [parent]
@@ -2155,7 +2211,7 @@ def with_parent_that_is_widget(shape):
         else:
             fields = []
             parent = text_widget("x", rect=(5, 5, 20, 20), Kids=ArrayObject())
-        second[NameObject("/Parent")] = parent
+        second[NameObject(Parent)] = parent
         return [
             text_widget("x", rect=(1, 1, 2, 2)),
             second,

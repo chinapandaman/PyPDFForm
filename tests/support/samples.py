@@ -17,7 +17,11 @@ from PyPDFForm.lib.constants import (
     AcroForm,
     Font,
     FontDescriptor,
+    Kids,
     MissingWidth,
+    Parent,
+    Rect,
+    Subtype,
     Widths,
 )
 from tests.support.builders import page_annotations, text_fields
@@ -308,10 +312,10 @@ def annotated_form(request):
         ("text", "/Tx", 400),
     ):
         properties = {
-            "/Subtype": "/Widget",
+            Subtype: "/Widget",
             "/FT": field_type,
             "/T": TextStringObject(name),
-            "/Rect": [40, y, 200, y + 50],
+            Rect: [40, y, 200, y + 50],
         }
         if name == "image":
             properties["/A"] = {
@@ -330,20 +334,20 @@ def annotated_form(request):
             DictionaryObject(
                 {
                     NameObject("/T"): TextStringObject("group"),
-                    NameObject("/Kids"): roots,
+                    NameObject(Kids): roots,
                 }
             ),
         )
         for field in fields:
-            field.get_object()[NameObject("/Parent")] = parent
+            field.get_object()[NameObject(Parent)] = parent
         # The same short name under a different parent must remain untouched.
         other = writer.add_annotation(
             1,
             {
-                "/Subtype": "/Widget",
+                Subtype: "/Widget",
                 "/FT": "/Sig",
                 "/T": TextStringObject("first"),
-                "/Rect": [40, 100, 200, 150],
+                Rect: [40, 100, 200, 150],
             },
         )
         other_parent = pypdf_adapter.add_object(
@@ -351,11 +355,11 @@ def annotated_form(request):
             DictionaryObject(
                 {
                     NameObject("/T"): TextStringObject("other"),
-                    NameObject("/Kids"): ArrayObject([other.indirect_reference]),
+                    NameObject(Kids): ArrayObject([other.indirect_reference]),
                 }
             ),
         )
-        other[NameObject("/Parent")] = other_parent
+        other[NameObject(Parent)] = other_parent
         roots = ArrayObject([parent, other_parent])
     writer.root_object[NameObject("/AcroForm")] = DictionaryObject(
         {NameObject("/Fields"): roots}
@@ -374,9 +378,9 @@ def annotated_form(request):
     writer.add_annotation(
         0,
         {
-            "/Subtype": "/Popup",
-            "/Rect": [300, 400, 400, 500],
-            "/Parent": note.indirect_reference,
+            Subtype: "/Popup",
+            Rect: [300, 400, 400, 500],
+            Parent: note.indirect_reference,
         },
     )
     reply = writer.add_annotation(
@@ -389,8 +393,8 @@ def annotated_form(request):
     writer.add_annotation(
         0,
         {
-            "/Subtype": "/Link",
-            "/Rect": [300, 300, 400, 320],
+            Subtype: "/Link",
+            Rect: [300, 300, 400, 320],
             "/Dest": ArrayObject(
                 [writer.pages[1].indirect_reference, NameObject("/Fit")]
             ),
@@ -416,9 +420,7 @@ def annotated_form(request):
             )
         for reference in roots:
             parent = reference.get_object()
-            parent[NameObject("/Kids")] = pypdf_adapter.add_object(
-                writer, parent["/Kids"]
-            )
+            parent[NameObject(Kids)] = pypdf_adapter.add_object(writer, parent[Kids])
         writer.root_object["/AcroForm"][NameObject("/Fields")] = (
             pypdf_adapter.add_object(writer, roots)
         )

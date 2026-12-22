@@ -564,10 +564,10 @@ def test_radio_group_with_short_name_of_another_field(
     assert widgets["outer.group"].number_of_options == 2
 
     # filling the name changes only the field it gives access to
-    for value in [0, 1] if radio_last else [True]:
-        filled = PdfWrapper(stream).fill({"group": value}).read()
-        assert get_checkbox_and_radio_states(filled) == (
-            {
+    if radio_last:
+        for value in [0, 1]:
+            filled = PdfWrapper(stream).fill({"group": value}).read()
+            assert get_checkbox_and_radio_states(filled) == {
                 "group": ["/Off", None],
                 "outer.group": [
                     "/0" if value == 0 else "/Off",
@@ -575,16 +575,19 @@ def test_radio_group_with_short_name_of_another_field(
                 ],
                 "outer.group /V": f"/{value}",
             }
-            if radio_last
-            else {
-                "group": ["/Yes", "/Yes"],
-                "outer.group": ["/Off", "/Off"],
-                "outer.group /V": None,
-            }
-        )
+            widgets = PdfWrapper(filled, use_full_widget_name=True).widgets
+            assert widgets["outer.group"].value == value
+            assert widgets["group"].value is None
+    else:
+        filled = PdfWrapper(stream).fill({"group": True}).read()
+        assert get_checkbox_and_radio_states(filled) == {
+            "group": ["/Yes", "/Yes"],
+            "outer.group": ["/Off", "/Off"],
+            "outer.group /V": None,
+        }
         widgets = PdfWrapper(filled, use_full_widget_name=True).widgets
-        assert widgets["outer.group"].value == (value if radio_last else None)
-        assert widgets["group"].value is (None if radio_last else True)
+        assert widgets["outer.group"].value is None
+        assert widgets["group"].value is True
 
 
 @pytest.mark.parametrize(

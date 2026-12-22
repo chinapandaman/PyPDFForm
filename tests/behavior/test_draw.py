@@ -146,22 +146,23 @@ def test_draw_argument_boundaries(template_stream, image_samples, sample_font_st
     original = obj.read()
 
     obj.draw(
-        each
-        for each in [
-            RawElements.RawText("standard", 3, -10, 0, font="Courier-Bold"),
-            RawElements.RawText("registered", 1, 100, 100, font="registered"),
-            RawElements.RawImage(
-                os.path.join(image_samples, "sample_image.jpg"),
-                2,
-                100,
-                100,
-                0,
-                0,
-                rotation=-90,
-            ),
-            RawElements.RawRectangle(1, 0, 0, 10, 10, color=[0, 0, 1]),
-            RawElements.RawCircle(1, 50, 50, 0, fill_color=(0, 1, 0)),
-        ]
+        iter(
+            [
+                RawElements.RawText("standard", 3, -10, 0, font="Courier-Bold"),
+                RawElements.RawText("registered", 1, 100, 100, font="registered"),
+                RawElements.RawImage(
+                    os.path.join(image_samples, "sample_image.jpg"),
+                    2,
+                    100,
+                    100,
+                    0,
+                    0,
+                    rotation=-90,
+                ),
+                RawElements.RawRectangle(1, 0, 0, 10, 10, color=[0, 0, 1]),
+                RawElements.RawCircle(1, 50, 50, 0, fill_color=(0, 1, 0)),
+            ]
+        )
     )
 
     assert obj.read() != original

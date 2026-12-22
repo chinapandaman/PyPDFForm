@@ -72,34 +72,10 @@ class ExpectPdf:
         # the test owns and regenerates the expected PDF named after it, or path,
         # which only a PDF in docs/ needs; same_as is only compared, for
         # example one that another test owns
-        if length_only and same_as is None:
-            msg = "length_only only applies to same_as"
-            raise TypeError(msg)
-        if path is not None and same_as is not None:
-            msg = "expect_pdf takes either path or same_as"
-            raise TypeError(msg)
-        if same_as is None:
-            expected_path = self.path if path is None else os.path.abspath(path)
-            docs = os.path.normcase(os.path.join(self.root, "docs", ""))
-            if path is not None and not os.path.normcase(expected_path).startswith(
-                docs
-            ):
-                msg = (
-                    "only an expected PDF in docs/ takes a path; the others are "
-                    "named after their test, so call expect_pdf without one"
-                )
-                raise ValueError(msg)
-            if self.owned is not None:
-                msg = "a test owns one expected PDF; compare other outputs with same_as"
-                raise TypeError(msg)
-            self.owned = expected_path
-            self.node.user_properties.append(
-                (OWNED, repo_path(self.root, expected_path))
-            )
-            # recorded before comparing, so that a failing test is regenerated
-            self.outputs[expected_path] = stream
-        else:
-            expected_path = os.path.abspath(same_as)
+        _check_arguments(path, same_as, length_only)
+        expected_path = (
+            self._own(stream, path) if same_as is None else os.path.abspath(same_as)
+        )
 
         with open(expected_path, "rb") as f:
             expected = f.read()
@@ -123,6 +99,36 @@ class ExpectPdf:
             # a timestamped or encrypted PDF is regenerated only when it
             # changed
             del self.outputs[expected_path]
+
+    def _own(self, stream, path):
+        # records that the test owns the expected PDF named after it, or path,
+        # and the output to regenerate it with, and gives its path
+        expected_path = self.path if path is None else os.path.abspath(path)
+        docs = os.path.normcase(os.path.join(self.root, "docs", ""))
+        if path is not None and not os.path.normcase(expected_path).startswith(docs):
+            msg = (
+                "only an expected PDF in docs/ takes a path; the others are "
+                "named after their test, so call expect_pdf without one"
+            )
+            raise ValueError(msg)
+        if self.owned is not None:
+            msg = "a test owns one expected PDF; compare other outputs with same_as"
+            raise TypeError(msg)
+        self.owned = expected_path
+        self.node.user_properties.append((OWNED, repo_path(self.root, expected_path)))
+        # recorded before comparing, so that a failing test is regenerated
+        self.outputs[expected_path] = stream
+        return expected_path
+
+
+def _check_arguments(path, same_as, length_only):
+    # expect_pdf takes path or same_as, and length_only only with same_as
+    if length_only and same_as is None:
+        msg = "length_only only applies to same_as"
+        raise TypeError(msg)
+    if path is not None and same_as is not None:
+        msg = "expect_pdf takes either path or same_as"
+        raise TypeError(msg)
 
 
 def run_sample_template_library_test(

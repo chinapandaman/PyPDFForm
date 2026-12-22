@@ -754,7 +754,7 @@ def test_create_field_argument_boundaries(template_stream):
         Fields.SignatureField("signature", 1, 200, 200, width=0, height=0),
     ]
     # any iterable of fields
-    obj = PdfWrapper(template_stream).bulk_create_fields(each for each in fields)
+    obj = PdfWrapper(template_stream).bulk_create_fields(iter(fields))
     reopened = PdfWrapper(obj.read())
 
     assert {each.name for each in fields} <= set(reopened.widgets)

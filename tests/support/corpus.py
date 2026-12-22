@@ -23,6 +23,9 @@ SAMPLES = os.path.join(ROOT, "pdf_samples", "input")
 # the synthetic samples, which scripts/corpus.py builds
 SYNTHETIC_SAMPLES = os.path.join(SAMPLES, "corpus")
 MANIFEST = os.path.join(ROOT, "pdf_samples", "corpus.json")
+# the keys of an annotation's subtype and of a page's annotations
+SUBTYPE = "/Subtype"
+ANNOTS = "/Annots"
 
 HIDDEN = 1 << 1
 RADIO = 1 << 15
@@ -125,7 +128,7 @@ def _button_kind(chain):
 
 
 def _kind(chain):
-    if chain[0].get("/Subtype") == Name.Widget and _is_image(chain[0]):
+    if chain[0].get(SUBTYPE) == Name.Widget and _is_image(chain[0]):
         return "image"
     field_type = _inherited(chain, "/FT")
     if field_type == Name.Tx:
@@ -215,7 +218,7 @@ def _describe_annotation(annot, pages):
     action = annot.get("/A")
     contents = annot.get("/Contents")
     return {
-        "subtype": str(annot.get("/Subtype")),
+        "subtype": str(annot.get(SUBTYPE)),
         "rect": [round(float(each), 2) for each in annot.get("/Rect", [])],
         "contents": _text(contents) if contents is not None else None,
         "action": (
@@ -239,23 +242,35 @@ def _value(kind, chain, widgets):
     if kind == "checkbox":
         return True if isinstance(value, Name) and value != Name.Off else None
     if kind == "radio":
-        if not isinstance(value, Name) or value == Name.Off:
-            return None
-        for index, widget in enumerate(widgets):
-            if _on_state(widget) == str(value):
-                return index
-        return None
+        return _radio_value(value, widgets)
     if kind == "dropdown":
-        if not isinstance(value, (pikepdf.String, Name)):
-            return None
-        options = _options(chain)
-        text = _text(value)
-        for index, (export, _) in enumerate(options):
-            if export == text:
-                return index
-        for index, (_, display) in enumerate(options):
-            if display == text:
-                return index
+        return _dropdown_value(value, chain)
+    return None
+
+
+def _radio_value(value, widgets):
+    # the index of the widget whose on state is the value
+    if not isinstance(value, Name) or value == Name.Off:
+        return None
+    for index, widget in enumerate(widgets):
+        if _on_state(widget) == str(value):
+            return index
+    return None
+
+
+def _dropdown_value(value, chain):
+    # the index of the option whose export value, or else whose display text,
+    # is the value
+    if not isinstance(value, (pikepdf.String, Name)):
+        return None
+    options = _options(chain)
+    text = _text(value)
+    for index, (export, _) in enumerate(options):
+        if export == text:
+            return index
+    for index, (_, display) in enumerate(options):
+        if display == text:
+            return index
     return None
 
 
@@ -275,14 +290,22 @@ def _action_fields(action):
         if key in seen:
             continue
         seen.add(key)
-        kind = action.get("/S")
-        if kind in FIELD_ACTIONS:
-            found.extend(action.get("/Fields", []))
-        if kind == Name.Hide:
-            targets = action.get("/T")
-            found.extend(targets if isinstance(targets, Array) else [targets])
+        found.extend(_own_fields(action))
         if "/Next" in action:
             pending.append(action.Next)
+    return found
+
+
+def _own_fields(action):
+    # the names or objects of the fields that an action acts on, without its
+    # /Next
+    found = []
+    kind = action.get("/S")
+    if kind in FIELD_ACTIONS:
+        found.extend(action.get("/Fields", []))
+    if kind == Name.Hide:
+        targets = action.get("/T")
+        found.extend(targets if isinstance(targets, Array) else [targets])
     return found
 
 
@@ -307,10 +330,10 @@ def read_pdf(pdf):
     widget_pages = {}
     for index, page in enumerate(pdf.pages):
         others = []
-        for annot in page.get("/Annots", []):
+        for annot in page.get(ANNOTS, []):
             if not isinstance(annot, Dictionary):
                 continue
-            if annot.get("/Subtype") != Name.Widget:
+            if annot.get(SUBTYPE) != Name.Widget:
                 others.append(_describe_annotation(annot, pages))
                 continue
             chain = _chain(annot)
@@ -333,45 +356,7 @@ def read_pdf(pdf):
             widget_pages.setdefault(annot.objgen, set()).add(index)
         annotations.append(others)
 
-    result = []
-    for record in fields.values():
-        chain = record.pop("chain")
-        widgets = record.pop("widgets")
-        kind = record["kind"]
-        field_of_parent = len(chain) > 1 and "/T" not in chain[0]
-        da = _inherited(chain, "/DA")
-        font, size, color = _parse_da(da if da is not None else default_da)
-        entry = {
-            **record,
-            # /V is an entry of the field, which a widget without a name
-            # isn't, so it is read from the widget's parent
-            "value": _value(kind, chain[1:] if field_of_parent else chain, widgets),
-        }
-        if kind == "text":
-            max_length = _inherited(chain, "/MaxLen")
-            entry.update(
-                {
-                    "max_length": int(max_length) if max_length is not None else None,
-                    "has_da": da is not None or default_da is not None,
-                    "font": font,
-                    "base_font": _base_font(acroform, font),
-                    "font_size": size,
-                    "font_color": color,
-                }
-            )
-        if kind == "dropdown":
-            entry["options"] = len(_options(chain))
-        if kind == "checkbox":
-            # whether the value is the parent's, since the widget has no name
-            entry["parent_holds_value"] = field_of_parent
-        if kind in ("checkbox", "radio"):
-            # whether each widget's appearance state (/AS) selects an on state
-            entry["on"] = [
-                isinstance(widget.get("/AS"), Name) and widget.get("/AS") != "/Off"
-                for widget in widgets
-            ]
-        result.append(entry)
-
+    result = [_field_entry(record, acroform, default_da) for record in fields.values()]
     return {
         "pages": len(pdf.pages),
         "fields": sorted(result, key=lambda each: (each["pages"], each["name"])),
@@ -379,6 +364,46 @@ def read_pdf(pdf):
         "catalog": _read_catalog(acroform, widget_pages),
         "cross_page_pages": _cross_page_pages(pdf, pages, fields),
     }
+
+
+def _field_entry(record, acroform, default_da):
+    # what the corpus records of a field, from what read_pdf collected
+    chain = record.pop("chain")
+    widgets = record.pop("widgets")
+    kind = record["kind"]
+    field_of_parent = len(chain) > 1 and "/T" not in chain[0]
+    da = _inherited(chain, "/DA")
+    font, size, color = _parse_da(da if da is not None else default_da)
+    entry = {
+        **record,
+        # /V is an entry of the field, which a widget without a name
+        # isn't, so it is read from the widget's parent
+        "value": _value(kind, chain[1:] if field_of_parent else chain, widgets),
+    }
+    if kind == "text":
+        max_length = _inherited(chain, "/MaxLen")
+        entry.update(
+            {
+                "max_length": int(max_length) if max_length is not None else None,
+                "has_da": da is not None or default_da is not None,
+                "font": font,
+                "base_font": _base_font(acroform, font),
+                "font_size": size,
+                "font_color": color,
+            }
+        )
+    if kind == "dropdown":
+        entry["options"] = len(_options(chain))
+    if kind == "checkbox":
+        # whether the value is the parent's, since the widget has no name
+        entry["parent_holds_value"] = field_of_parent
+    if kind in ("checkbox", "radio"):
+        # whether each widget's appearance state (/AS) selects an on state
+        entry["on"] = [
+            isinstance(widget.get("/AS"), Name) and widget.get("/AS") != "/Off"
+            for widget in widgets
+        ]
+    return entry
 
 
 def _read_catalog(acroform, widget_pages):
@@ -399,11 +424,8 @@ def _read_catalog(acroform, widget_pages):
             continue
         seen.add(key)
         names = [*names, _text(field.T)] if "/T" in field else names
-        kids = [kid for kid in field.get("/Kids", []) if isinstance(kid, Dictionary)]
-        if any("/T" in kid for kid in kids):
-            pending.extend((kid, names) for kid in kids if "/T" in kid)
-            kids = [kid for kid in kids if "/T" not in kid]
-        widgets = kids or ([field] if field.get("/Subtype") == Name.Widget else [])
+        named, widgets = _split_kids(field)
+        pending.extend((kid, names) for kid in named)
         on_pages = [each for each in widgets if each.objgen in widget_pages]
         listed.extend(each.objgen for each in on_pages)
         if not on_pages and not field.get("/Kids"):
@@ -414,38 +436,63 @@ def _read_catalog(acroform, widget_pages):
     }
 
 
+def _split_kids(field):
+    # the kids of a catalog field that are fields, and the field's widgets:
+    # its other kids, or itself when it has none and is a widget
+    kids = [kid for kid in field.get("/Kids", []) if isinstance(kid, Dictionary)]
+    named = [kid for kid in kids if "/T" in kid]
+    widgets = [kid for kid in kids if "/T" not in kid]
+    return named, widgets or ([field] if field.get(SUBTYPE) == Name.Widget else [])
+
+
 def _cross_page_pages(pdf, pages, fields):
     # the pages whose annotations or own actions act on a field that has a
     # widget on another page, which an extracted page can't keep
-    by_object = {}
     by_name = {}
     for record in fields.values():
         by_name.setdefault(record["name"], set()).update(record["pages"])
-    for index, page in enumerate(pdf.pages):
-        for annot in page.get("/Annots", []):
-            if isinstance(annot, Dictionary) and annot.get("/Subtype") == Name.Widget:
-                for node in _chain(annot):
-                    by_object.setdefault(node.objgen, set()).add(index)
+    by_object = _chain_pages(pdf)
 
     result = []
     for index, page in enumerate(pdf.pages):
-        actions = []
-        additional = page.obj.get("/AA")
-        if isinstance(additional, Dictionary):
-            actions.extend(additional.values())
-        for annot in page.get("/Annots", []):
-            if isinstance(annot, Dictionary):
-                actions.extend(_actions_of(annot))
-        targets = set()
-        for action in actions:
-            for target in _action_fields(action):
-                if isinstance(target, Dictionary):
-                    targets.update(by_object.get(target.objgen, set()))
-                elif target is not None:
-                    targets.update(by_name.get(_text(target), set()))
-        if targets - {index}:
+        if _target_pages(_page_actions(page), by_object, by_name) - {index}:
             result.append(index)
     return result
+
+
+def _chain_pages(pdf):
+    # the pages of the widgets of each field and widget, by its object
+    by_object = {}
+    for index, page in enumerate(pdf.pages):
+        for annot in page.get(ANNOTS, []):
+            if isinstance(annot, Dictionary) and annot.get(SUBTYPE) == Name.Widget:
+                for node in _chain(annot):
+                    by_object.setdefault(node.objgen, set()).add(index)
+    return by_object
+
+
+def _page_actions(page):
+    # the actions of a page and of its annotations
+    actions = []
+    additional = page.obj.get("/AA")
+    if isinstance(additional, Dictionary):
+        actions.extend(additional.values())
+    for annot in page.get(ANNOTS, []):
+        if isinstance(annot, Dictionary):
+            actions.extend(_actions_of(annot))
+    return actions
+
+
+def _target_pages(actions, by_object, by_name):
+    # the pages of the widgets of the fields that actions act on
+    targets = set()
+    for action in actions:
+        for target in _action_fields(action):
+            if isinstance(target, Dictionary):
+                targets.update(by_object.get(target.objgen, set()))
+            elif target is not None:
+                targets.update(by_name.get(_text(target), set()))
+    return targets
 
 
 def read_encryption(pdf):
@@ -511,24 +558,7 @@ def features(read):
 
     found = set()
     for field in read["fields"]:
-        if field["kind"]:
-            found.add(field["kind"])
-        if any(field["hidden"]):
-            found.add("hidden field")
-        if field["name"] != field["key"]:
-            found.add("named hierarchy")
-        if len(field["pages"]) > 1:
-            found.add("field with several widgets")
-        if len(set(field["pages"])) > 1:
-            found.add("field on several pages")
-        if field["value"] is not None:
-            found.add("filled value")
-        if isinstance(field["value"], str) and any(
-            ord(c) > 127 for c in field["value"]
-        ):
-            found.add("non-ASCII value")
-        if field.get("max_length") is not None:
-            found.add("maximum length")
+        found.update(_field_features(field))
     keys = [field["key"] for field in read["fields"]]
     if len(keys) != len(set(keys)):
         found.add("shared short name")
@@ -545,3 +575,25 @@ def features(read):
     if len(fonts) > 1:
         found.add("several fonts")
     return sorted(found)
+
+
+def _field_features(field):
+    # what one field that read_sample read covers
+    found = set()
+    if field["kind"]:
+        found.add(field["kind"])
+    if any(field["hidden"]):
+        found.add("hidden field")
+    if field["name"] != field["key"]:
+        found.add("named hierarchy")
+    if len(field["pages"]) > 1:
+        found.add("field with several widgets")
+    if len(set(field["pages"])) > 1:
+        found.add("field on several pages")
+    if field["value"] is not None:
+        found.add("filled value")
+    if isinstance(field["value"], str) and any(ord(c) > 127 for c in field["value"]):
+        found.add("non-ASCII value")
+    if field.get("max_length") is not None:
+        found.add("maximum length")
+    return found
