@@ -281,7 +281,7 @@ PyPDFForm doesn't pin its dependencies. Any version in its dependency ranges is 
 
 `pdf_samples/fixture_environment.json` records the environment the expected PDFs were last regenerated in. Regenerating them in place, for example with `make generate-new-pdf-samples` or `update` in the development container, rewrites this file, so commit it with the regenerated PDFs. Regenerating in place stops with an error when Python uses zlib-ng.
 
-Regenerating expected PDFs in place runs one test at a time, because some tests read expected PDFs that other tests write. It stops with an error when pytest runs with `-n`. Regenerating them into another directory, as `make compare-pdf-diffs` does, runs in parallel. `make compare-pdf-diffs` fails when tests fail but no regenerated PDF differs from its expected PDF.
+Regenerating in place runs one test at a time, because some tests read expected PDFs that other tests write, and stops with an error under `-n`. Regenerating into another directory, as `make compare-pdf-diffs` does, runs in parallel. `make compare-pdf-diffs` fails when tests fail but no regenerated PDF differs from its expected PDF.
 
 Each test run prints the current environment and any differences from the record at the top of its output, for example:
 
@@ -302,9 +302,9 @@ def test_fill_font_color(sample_template_with_font_colors, expect_pdf):
     expect_pdf(obj.read())
 ```
 
-On every platform, the fixture checks that both PDFs have the same version, trailer, and objects, comparing each stream after decompressing it. It ignores each stream's `/Length` and the trailer's `/ID`. Python's zlib compresses some of the streams PyPDFForm writes, such as embedded fonts, drawn text and images, and created fields, so the fixture compares the bytes only with standard zlib.
+On every platform, `expect_pdf` checks that both PDFs have the same version, trailer and objects, comparing each stream after decompressing it and ignoring each stream's `/Length` and the trailer's `/ID`. With standard zlib, it also compares the bytes.
 
-The test owns the expected PDF [named after it](#sample-pdfs), here `pdf_samples/expected/snapshots/test_fill/test_fill_font_color.pdf`. Regenerating expected PDFs writes the test's PDF to that path, even when the comparison fails or the expected PDF doesn't exist yet. Each test owns at most one expected PDF, and each expected PDF has one owner. Other tests, and the owner's other outputs, compare with it using `same_as`, which never regenerates it:
+Each test owns at most one expected PDF, the one [named after it](#sample-pdfs), here `pdf_samples/expected/snapshots/test_fill/test_fill_font_color.pdf`. Regenerating writes the test's PDF there, even when the comparison fails or the file doesn't exist yet. Other tests, and the owner's other outputs, compare with it using `same_as`, which never regenerates it:
 
 ```python
 expected_path = os.path.join(
@@ -313,24 +313,24 @@ expected_path = os.path.join(
 expect_pdf(actual, same_as=expected_path)
 ```
 
-When the comparison fails, regenerating expected PDFs into another directory writes the other test's PDF as `same_as/<test>/<expected PDF>`, so `make compare-pdf-diffs` shows it next to the expected PDF.
+When such a comparison fails, regenerating into another directory writes the PDF as `same_as/<test>/<expected PDF>`, so `make compare-pdf-diffs` shows it next to the expected PDF.
 
 The README's example compares with `docs/pdfs/sample_filled.pdf`, which the documentation links to, so it passes that path: `expect_pdf(filled.read(), expected_path)`. Only an expected PDF in `docs/` takes a path.
 
-If two tests own the same expected PDF, the run ends with exit status 4 and lists them, because the PDF written last would hide the other. Regenerating in place then leaves that expected PDF as it was, and also leaves `pdf_samples/fixture_environment.json` as it was if it wrote no other expected PDF. Paths that differ only in case count as the same, since some filesystems ignore case.
+The run ends with exit status 4 and lists the files when:
 
-A run of the whole suite also checks that every file in `pdf_samples/expected/` has an owner whose path it matches exactly, including case. If one doesn't, for example because its test was renamed or removed, the run ends with exit status 4 and lists the file.
+* two tests own the same expected PDF, counting paths that differ only in case as the same, or
+* a run of all of `tests/` with no failures and nothing left out, such as by `-k` or `--lf`, finds a file in `pdf_samples/expected/` without an owner whose path matches it exactly, including case. A skipped test still owns its expected PDFs.
 
-* The check runs only when no test failed and none was left out. So it doesn't run with paths other than `tests/`, or with `-k`, `-m`, `--deselect`, `--ignore`, `--lf`, or `--sw`.
-* A skipped test, or a module skipped as a whole, still owns the expected PDFs named after it.
-* A `test_Fill_sejda.pdf` left next to `test_fill_sejda.pdf` is reported. On a filesystem that ignores case, regenerating an expected PDF after renaming its test keeps the file's old case, so rename the file with `git mv`.
-* A test whose expected PDF is missing fails, unless expected PDFs are being regenerated.
+On a filesystem that ignores case, regenerating an expected PDF after renaming its test keeps the file's old case, so rename the file with `git mv`.
 
-A PDF created from a blank page holds the time it was created. Pass `timestamped=True` for such a PDF. Its `/CreationDate` and `/ModDate` are then ignored, with standard zlib only the length of the bytes is compared, and it is regenerated only when the comparison fails.
+Some PDFs can't be compared byte for byte. Pass one of these options:
 
-PyPDFForm encrypts its output when the input is encrypted. With AES, the encrypted bytes change on every run. Pass `encrypted=True` for such a PDF. Its objects are still compared after they are decrypted, but with standard zlib only the length of the bytes is compared, and it is regenerated only when the comparison fails.
-
-The CLI reopens a PDF between commands, so a PDF made by several commands can have its objects numbered differently from the library test's expected PDF. Pass `length_only=True` with `same_as` to compare only the length of the bytes, with standard zlib.
+| Option | For | Comparison |
+| --- | --- | --- |
+| `timestamped=True` | A PDF created from a blank page, which holds the time it was created | Ignores `/CreationDate` and `/ModDate`. With standard zlib, compares only the length of the bytes. Regenerates only when the comparison fails. |
+| `encrypted=True` | Output of an AES-encrypted input, whose bytes change on every run | Compares the objects after decrypting them. With standard zlib, compares only the length of the bytes. Regenerates only when the comparison fails. |
+| `length_only=True` | With `same_as`, a PDF made by several CLI commands, whose objects can be numbered differently from the library test's | With standard zlib, compares only the length of the bytes |
 
 Every test that uses `expect_pdf` gets the `snapshot` marker, so `pytest -m snapshot` runs only the tests that compare with an expected PDF. `make generate-new-pdf-samples` and `make compare-pdf-diffs` run the tests marked `snapshot and not cli_test`.
 
