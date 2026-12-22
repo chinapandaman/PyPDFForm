@@ -61,7 +61,7 @@ _RELAXED_HEX_PATTERN = re.compile(r"(?P<hex><[^>]*>)")
 # the operand it encloses
 _CONTAINERS = {"[": ("]", "array"), "<<": (">>", "dictionary")}
 # ASCII digits only, since \d also matches the digits of other scripts
-_NUMBER_PATTERN = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)")
+_NUMBER_PATTERN = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
 # a # in a name that isn't followed by two hex digits, or that escapes NUL
 _INVALID_NAME_ESCAPE = re.compile(r"#(?![0-9A-Fa-f]{2})|#00")
 # the content stream operators of ISO 32000; any other word is an operand,

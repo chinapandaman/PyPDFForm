@@ -31,6 +31,7 @@ from typing import (
     Set,
 )
 
+from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
 from .constants import T
@@ -217,16 +218,9 @@ def rename_collisions(
             collisions = _find_collisions(
                 graph, earlier, use_full_widget_name, widgets_only
             )
-            renames = rename and bool(collisions.reported or collisions.full_names)
-            if renames:
-                with keep_action_targets(writer, graph):
-                    if widgets_only:
-                        _replace_widgets(graph, collisions, names, use_full_widget_name)
-                    else:
-                        _replace(
-                            graph,
-                            {part: names.give(part) for part in collisions.parts},
-                        )
+            renames = rename and _rename_fields(
+                writer, graph, collisions, names, use_full_widget_name, widgets_only
+            )
             if renames or fonts.changed:
                 renamed = write_pdf(writer)
 
@@ -249,6 +243,40 @@ def rename_collisions(
         result.fonts.append(fonts.renamed)
 
     return result
+
+
+def _rename_fields(
+    writer: PdfWriter,
+    graph: FieldGraph,
+    collisions: _Collisions,
+    names: _Names,
+    use_full_widget_name: bool,
+    widgets_only: bool,
+) -> bool:
+    """
+    Renames the colliding fields of a PDF, keeping its action targets.
+
+    Args:
+        writer (PdfWriter): The writer of the PDF.
+        graph (FieldGraph): The fields of the PDF.
+        collisions (_Collisions): The collisions `_find_collisions` found.
+        names (_Names): Gives the new names.
+        use_full_widget_name (bool): Whether the keys are full names.
+        widgets_only (bool): Whether to rename only the colliding widgets, as
+            `_replace_widgets` describes, instead of the parts, as `_replace`
+            describes.
+
+    Returns:
+        bool: Whether any keys or names collided, so fields were renamed.
+    """
+    if not (collisions.reported or collisions.full_names):
+        return False
+    with keep_action_targets(writer, graph):
+        if widgets_only:
+            _replace_widgets(graph, collisions, names, use_full_widget_name)
+        else:
+            _replace(graph, {part: names.give(part) for part in collisions.parts})
+    return True
 
 
 def _get_name(field: DictionaryObject) -> str:
@@ -428,11 +456,7 @@ def _find_collisions(
     if widgets_only:
         return _Collisions(list(collided), [], [], list(full))
 
-    roots: Dict[str, None] = {}  # the colliding outermost names, in order
-    for field in _get_tops(graph):
-        name = _get_name(field)
-        if name and name in earlier.tops:
-            roots[name] = None
+    roots = _find_top_collisions(graph, earlier)
     starts = _get_starts(collided, roots) if roots else set()
     # a full name below a colliding outermost name is renamed with it
     for name in _get_full_names(graph, widgets_only=False):
@@ -443,21 +467,55 @@ def _find_collisions(
         ):
             full[name] = None
 
+    parts, unrenamable = _split_parts([*collided, *roots, *full])
+    return _Collisions(
+        [*collided, *(name for name in roots if name not in starts), *full],
+        unrenamable,
+        parts,
+        [],
+    )
+
+
+def _find_top_collisions(graph: FieldGraph, earlier: _Earlier) -> Dict[str, None]:
+    """
+    Finds the outermost fields of a PDF whose names an earlier PDF's have.
+
+    Args:
+        graph (FieldGraph): The fields of the PDF.
+        earlier (_Earlier): The names of the fields of earlier PDFs.
+
+    Returns:
+        Dict[str, None]: The colliding names, in order.
+    """
+    roots: Dict[str, None] = {}
+    for field in _get_tops(graph):
+        name = _get_name(field)
+        if name and name in earlier.tops:
+            roots[name] = None
+    return roots
+
+
+def _split_parts(names: List[str]) -> tuple[List[str], List[str]]:
+    """
+    Gets the parts to replace of colliding keys and names.
+
+    Args:
+        names (List[str]): The keys and names.
+
+    Returns:
+        tuple[List[str], List[str]]: The first part of each, as `_first_part`
+            gives it, without repeats, and the keys and names without one, in
+            order.
+    """
     parts: Dict[str, None] = {}
     unrenamable: Dict[str, None] = {}
-    for name in [*collided, *roots, *full]:
+    for name in names:
         part = _first_part(name)
         if part:
             parts[part] = None
         else:
             unrenamable[name] = None
-
-    return _Collisions(
-        [*collided, *(name for name in roots if name not in starts), *full],
-        list(unrenamable),
-        list(parts),
-        [],
-    )
+    return list(parts), list(unrenamable)
 
 
 def _replace(graph: FieldGraph, new_names: Dict[str, str]) -> None:

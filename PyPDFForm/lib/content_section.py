@@ -290,7 +290,7 @@ def font_operations(data: bytes) -> Iterator[tuple[bytes, bytes]]:
             yield token, b""
         elif token == b"Tf":
             valid = first.startswith(b"/") and re.fullmatch(
-                rb"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)", previous
+                rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)", previous
             )
             yield token, first if valid else b""
         elif token == b"gs" and previous.startswith(b"/"):

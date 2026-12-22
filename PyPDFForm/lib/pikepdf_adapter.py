@@ -14,6 +14,8 @@ from pikepdf import (
     AcroFormField,
     Annotation,
     Array,
+    ContentStreamInlineImage,
+    ContentStreamInstruction,
     Dictionary,
     Name,
     PasswordError,
@@ -75,6 +77,7 @@ from .variable_text import (
 )
 
 _CharacterMap: TypeAlias = list[str] | dict[int, str]
+_Instruction: TypeAlias = ContentStreamInstruction | ContentStreamInlineImage
 
 
 @contextmanager
@@ -140,6 +143,8 @@ _SYMBOLIC_FONTS = {"/Symbol", "/ZapfDingbats"}
 _STANDARD_FONTS = {f"/{name}" for name in STANDARD_FONTS} - _SYMBOLIC_FONTS
 _SYMBOLIC_FLAG = 4
 _SHOW_OPERATORS = {"Tj", "TJ", "'", '"'}
+# the operators that save, restore or change the font in use
+_FONT_STATE_OPERATORS = {"q", "Q", "Tf", "gs"}
 _UNCLEAR_OPERATORS = {"Do", "BI", "INLINE IMAGE", "sh"}
 # the types of a color space, which is a name or an array, and of a pattern,
 # which is a dictionary or a stream
@@ -345,14 +350,25 @@ def _find_drawing_resources(
         if result is None:
             return None
         text_font, font = result
-        resources = normal.get(Resources) if normal is not None else None
-        local = resources.get(Font) if isinstance(resources, Dictionary) else None
-        alias = get_new_name(
-            local.keys() if isinstance(local, Dictionary) else (), "/Uni"
-        )
+        alias = _get_unicode_font_name(normal)
         style = style._replace(font_operand=alias)
         font_name = Name(alias)
     return style, text_font, [(Font, font_name, font), *colors]
+
+
+def _get_unicode_font_name(normal: Stream | None) -> str:
+    """
+    Gets a name for the full embedded font that the appearance doesn't use.
+
+    Args:
+        normal (Stream | None): The appearance, or None.
+
+    Returns:
+        str: A new name starting with `/Uni`.
+    """
+    resources = normal.get(Resources) if normal is not None else None
+    local = resources.get(Font) if isinstance(resources, Dictionary) else None
+    return get_new_name(local.keys() if isinstance(local, Dictionary) else (), "/Uni")
 
 
 def _get_box(
@@ -803,33 +819,102 @@ def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
     saved: list[_CharacterMap | None] = []
     for index, instruction in enumerate(operations):
         operator, operands = str(instruction.operator), instruction.operands
-        if operator == "q":
-            saved.append(characters)
-        elif operator == "Q" and saved:
-            characters = saved.pop()
-        elif operator == "Tf" and operands:
-            font_name = operands[0]
-            characters = None
-            if isinstance(font_name, Name):
-                font = _find_font(normal, acroform, font_name)
-                characters = _get_characters(font) or generated_characters(font)
-        elif operator == "gs" and operands and _sets_font(normal, operands[0]):
-            characters = None
+        if operator in _FONT_STATE_OPERATORS:
+            characters = _follow_font(normal, acroform, instruction, characters, saved)
         elif not inside[index]:
             continue
         elif operator in _UNCLEAR_OPERATORS:
             return None
         elif operator in _SHOW_OPERATORS and operands:
-            strings = operands[0] if operator == "TJ" else Array(operands[-1:])
-            text = (
-                _decode(characters, strings)
-                if characters is not None and isinstance(strings, Array)
-                else None
-            )
+            text = _decode_operands(characters, instruction)
             if text is None:
                 return None
             parts.append(text)
     return " ".join(parts)
+
+
+def _follow_font(
+    normal: Stream,
+    acroform: object,
+    instruction: _Instruction,
+    characters: _CharacterMap | None,
+    saved: list[_CharacterMap | None],
+) -> _CharacterMap | None:
+    """
+    Follows the font in use through a `q`, `Q`, `Tf` or `gs` operation.
+
+    `q` saves the font's characters in `saved` and `Q` restores the last
+    ones saved. A `Tf` with a name selects that font, and one without a name,
+    or a `gs` that sets a font, as `_sets_font` describes, leaves no known
+    font. Other operations leave the font as it is.
+
+    Args:
+        normal (Stream): The stream a widget shows.
+        acroform (object): The AcroForm dictionary, for its fonts.
+        instruction (_Instruction): The operation.
+        characters (_CharacterMap | None): The characters of the font in use.
+        saved (list[_CharacterMap | None]): The characters `q` saved, changed
+            in place.
+
+    Returns:
+        _CharacterMap | None: The characters of the font in use after the
+            operation, or None without a known font.
+    """
+    operator, operands = str(instruction.operator), instruction.operands
+    if operator == "q":
+        saved.append(characters)
+    elif operator == "Q" and saved:
+        return saved.pop()
+    elif operator == "Tf" and operands:
+        return _get_font_characters(normal, acroform, operands[0])
+    elif operator == "gs" and operands and _sets_font(normal, operands[0]):
+        return None
+    return characters
+
+
+def _get_font_characters(
+    normal: Stream, acroform: object, font_name: object
+) -> _CharacterMap | None:
+    """
+    Gets the characters of the font a `Tf` selects.
+
+    Args:
+        normal (Stream): The stream a widget shows.
+        acroform (object): The AcroForm dictionary, for its fonts.
+        font_name (object): The `Tf`'s first operand.
+
+    Returns:
+        _CharacterMap | None: The characters, as `_get_characters` or
+            `generated_characters` reads them, or None when the operand isn't
+            a name or the font isn't known.
+    """
+    if not isinstance(font_name, Name):
+        return None
+    font = _find_font(normal, acroform, font_name)
+    return _get_characters(font) or generated_characters(font)
+
+
+def _decode_operands(
+    characters: _CharacterMap | None, instruction: _Instruction
+) -> Optional[str]:
+    """
+    Reads the text that a text-showing operation shows.
+
+    Args:
+        characters (_CharacterMap | None): The characters of the font in use.
+        instruction (_Instruction): The operation, such as a `Tj` or `TJ`,
+            whose operands aren't empty.
+
+    Returns:
+        Optional[str]: The text, or None without a known font, when the
+            operand isn't an array of strings for `TJ`, or when a code's
+            character isn't known.
+    """
+    operands = instruction.operands
+    strings = operands[0] if str(instruction.operator) == "TJ" else Array(operands[-1:])
+    if characters is None or not isinstance(strings, Array):
+        return None
+    return _decode(characters, strings)
 
 
 def _decode(characters: _CharacterMap, strings: Array) -> Optional[str]:
