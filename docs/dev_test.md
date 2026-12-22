@@ -12,9 +12,9 @@ for measuring test coverage. To run the tests, execute:
     test
     ```
 
-The tests run in parallel with [pytest-xdist](https://pytest-xdist.readthedocs.io/): `-n auto` starts one worker per CPU. Coverage measures each worker in its own data file, and `coverage combine` merges them before the report. `coverage erase` first removes data left by an earlier run, which would otherwise be merged in. Without `-n`, pytest runs the tests one at a time, which suits running a single test or using a debugger such as `pudb` or `--pdb`.
+The tests run in parallel with [pytest-xdist](https://pytest-xdist.readthedocs.io/), one worker per CPU, and `coverage combine` merges the workers' data. `coverage erase` first removes data from an earlier run. Leave out `-n auto` to run a single test or use a debugger such as `pudb` or `--pdb`.
 
-Runs start the tests marked `@pytest.mark.slow` first, so that a parallel run doesn't wait for a slow test that started last. Mark a test that takes several seconds, such as `test_bulk_create_fields_stress_max`. Regenerating expected PDFs in place keeps the order the tests are collected in.
+Mark a test that takes several seconds with `@pytest.mark.slow`, such as `test_bulk_create_fields_stress_max`, so parallel runs start it first.
 
 ## Adding tests
 
@@ -24,23 +24,15 @@ Leave expected PDF sample regeneration and visual regression comparison to the m
 
 ### Where tests go
 
-The tests are in these directories under `tests/`:
+Put a test in the first place that fits:
 
-| Directory | Tests |
-| --- | --- |
-| `doc_examples/lib/`, `doc_examples/cli/` | The snippets of the User Guide |
-| `scenario/` | Reproductions of issues, and tests of PDFs made by third-party tools or found online |
-| `snapshots/` | Library tests that only compare with an expected PDF |
-| `behavior/` | Other library tests |
-| `behavior/field_tree/` | Library tests of field hierarchies, such as inherited, malformed, and cyclic ones, that aren't tied to one operation |
-| `cli/` | Tests of CLI-only behavior, such as errors and the entry point |
+1. A test of a User Guide snippet goes in `tests/doc_examples/lib/` or `tests/doc_examples/cli/`, in the module named after the page.
+2. A test that reproduces an issue, or uses a PDF made by a third-party tool or found online, goes in `tests/scenario/`.
+3. Any other test that compares with an expected PDF goes in `tests/snapshots/`, and makes no other assertions.
+4. A library test of PDF field structure that isn't tied to one operation, such as inherited, malformed and cyclic field trees, goes in `tests/behavior/field_tree/`.
+5. Other library tests go in `tests/behavior/`. Tests of CLI-only behavior, such as errors and the entry point, go in `tests/cli/`.
 
-To place a test:
-
-1. A test of a User Guide snippet goes in `doc_examples/lib/` or `doc_examples/cli/`, in the module named after the page.
-2. A test that reproduces an issue, or uses a PDF made by a third-party tool or found online, goes in `scenario/`.
-3. Any other test that compares with an expected PDF goes in `snapshots/`. Other library tests go in `behavior/`, and tests of CLI-only behavior go in `cli/`.
-4. Modules are named after User Guide pages, such as `test_fill.py` and `test_style.py`. A module longer than about 800 lines is split by operation, the way `behavior/` splits the Utils page into `test_pages.py`, `test_page_list.py`, `test_merge.py`, `test_merge_scripts.py`, `test_merge_versions.py`, `test_slices.py`, and `test_version.py`. Tests of PDF field structure that isn't tied to one operation go in `behavior/field_tree/`.
+Modules are named after User Guide pages, such as `test_fill.py` and `test_style.py`. A module longer than about 800 lines is split by operation, the way `behavior/` splits the Utils page into `test_pages.py`, `test_merge.py`, `test_slices.py` and others.
 
 A doc example or scenario test can compare with an expected PDF and also make other assertions, since it mirrors one snippet or one issue. A library test that needs both is two tests with the same name, one in `snapshots/` that only compares and one in `behavior/` that only asserts:
 
@@ -93,7 +85,7 @@ Use them when a change affects one of these properties. Not every PDF passes all
 `pdf_samples` has two directories:
 
 * `input/` has the PDFs that tests read, such as templates. The `pdf_samples` fixture is this directory, for example `os.path.join(pdf_samples, "sample_template.pdf")`.
-* `expected/` has the expected PDFs, each named after the test that owns it: `expected/<directory under tests>/<module>/<test>.pdf`. For example, `tests/snapshots/test_fill.py::test_fill_sejda` owns `expected/snapshots/test_fill/test_fill_sejda.pdf`. A parametrized test adds its parameter ID, as in `<test>-<ID>.pdf`. The ID keeps lowercase letters, digits, `_`, `.`, and `-`, and writes any other character as `~` and its UTF-8 bytes in hexadecimal, so `ids=["A", "a b"]` gives `<test>-~41.pdf` and `<test>-a~20b.pdf`. That way, different IDs get different files, also on filesystems that ignore case. The `expected_pdfs` fixture is this directory.
+* `expected/` has the expected PDFs, each named after the test that owns it: `expected/<directory under tests>/<module>/<test>.pdf`. For example, `tests/snapshots/test_fill.py::test_fill_sejda` owns `expected/snapshots/test_fill/test_fill_sejda.pdf`. A parametrized test adds its parameter ID, as in `<test>-<ID>.pdf`, with other characters than lowercase letters, digits, `_`, `.` and `-` escaped, so different IDs get different files, also on filesystems that ignore case. The `expected_pdfs` fixture is this directory.
 
 A test that reads another test's expected PDF, for example to inspect a filled form, joins its path to `expected_pdfs`. Add new inputs to `input/`. Expected PDFs are added by [regenerating](#expected-pdf-environment) them.
 
@@ -115,7 +107,7 @@ To add a sample:
 
 1. Make sure its source lets it be redistributed. If none of `sources` fits, add one that says why.
 2. Add its `path` and `source` to `samples` in `pdf_samples/corpus.json`, or add a synthetic sample to `scripts/corpus.py`. Add `owner_password` too if the sample is encrypted and you know it.
-3. Run `make corpus`. It builds the synthetic samples, writing one only when its content or encryption changed or its owner password no longer opens it, and rewrites `features` and `read` for every sample.
+3. Run `make corpus`. It builds the synthetic samples and rewrites `features` and `read` for every sample.
 4. Check the new entry against the PDF before committing it. A value that PyPDFForm reads differently is a finding, not a reason to change the entry.
 
 `tests/scenario/test_corpus.py` checks that:
@@ -144,7 +136,7 @@ To repeat the checks in the [viewer and renderer matrix](viewers.md), run `make 
 Keep Python's assertions on. The script prints the engine versions and writes to a new `temp/viewers-*` directory. It leaves the sample PDFs alone. `make clean-temp` removes all viewer runs along with the other temporary output. CI doesn't run these checks.
 
 1. **Check the filled fields.** Each PNG in the top directory shows the same area of the accompanying PDF in five rows at 144 dpi. Compare them with the [filled field results](#filled-fields). The suffixes `default`, `need` and `generated` correspond to the three [appearance settings](basic.md#handling-appearance-streams). Look for the displayed dropdown label, the weight and slant of the font, the second line, alignment and comb spacing. Compare `existing` on page 1 with `untouched` on page 2. The script checks that the supplied values survive reopening and that the output passes `assert_valid_appearances`.
-2. **Check printing.** In `visibility`, the labels are part of the page. Look below each label for the field value. Expect `not on screen` only in the two print rows. PDFium flattens the page with `FLAT_PRINT` and reloads it before rendering. The bitmap print flag alone skips the print-only field. To filter out small antialiasing differences, the script reports a PDFium screen and print difference when the page sizes differ or any pixel in the grayscale difference image reaches 64 out of 255. Check every print row because the threshold can miss changes in light colors, such as a yellow fill disappearing in print. To check how `pdftocairo -pdf` handles fractional page sizes, compare `korean-default.pdf` with a copy whose page size is 595 × 842 points. Render each before and after printing with `pdftoppm -r 144`.
+2. **Check printing.** In `visibility`, the labels are part of the page. Look below each label for the field value, and expect `not on screen` only in the two print rows. Check every print row yourself: the script reports a PDFium screen and print difference only when the page sizes differ or a pixel's grayscale difference reaches 64 out of 255, which can miss light colors, such as a yellow fill disappearing in print. To check how `pdftocairo -pdf` handles fractional page sizes, compare `korean-default.pdf` with a copy whose page size is 595 × 842 points, rendering each before and after printing with `pdftoppm -r 144`.
 3. **Check [malformed appearances](#missing-or-invalid-appearances).** Compare each `input` with the three outputs on page 2. For example, `states-Missing-input.pdf` has no normal appearance for the text field and selects a nonexistent checkbox state. In the default output, expect `test2` and a checked box in every row. Some renderers report errors for the malformed inputs or the invalid font reference in `ko.pdf`.
 4. **Review the corpus.** For each sample, `corpus.txt` lists the one-based pages whose screen pixels changed after `PdfWrapper(source).read()` at 72 dpi in each engine. This comparison has no threshold. Review the paired images under `changes/`. An empty list means the pixels matched. Both images can still have the same defect.
 
@@ -212,43 +204,34 @@ These cases use page 2 of `sample_template_filled.pdf`. The text field contains 
 | Checkbox with no `/AP` and an unknown `/AS` | Check without border | Empty box on screen, blank in print | Checked box |
 | Checkbox with neither `/AP` nor `/AS` | Blank | Empty box | Empty box |
 
-After `PdfWrapper(...).read()`, all three renderers showed `test2`. When the checkbox had both states and an unknown `/AS`, all three showed a check. Poppler omitted the border with `need_appearances=True`.
+After `PdfWrapper(...).read()`:
 
-With no `/AP`, `/V /Yes` and `/AS /Missing`, PyPDFForm 7.1.0 kept `/AS /Missing`. With the [fix for #2239](https://github.com/chinapandaman/PyPDFForm/issues/2239), all three modes wrote `/AS /Yes`. The result matched the row with no `/AP` and `/AS /Yes`, including a checked box in PDFium on screen and in print.
-
-In a separate check with the custom value `/On` and no `/AP`, all three modes wrote `/V /On` and `/AS /On`. PDFium still showed an empty box on screen and nothing in print. Poppler and MuPDF showed a check.
-
-With no `/AS`, the output had no `/AP` and no renderer drew a check. With no `/N` and `/AS /Yes`, the output looked like the row with no `/AP` and `/AS /Yes`.
+* All three renderers showed `test2`.
+* With both checkbox states and an unknown `/AS`, all three showed a check. Poppler omitted the border with `need_appearances=True`.
+* With no `/AP`, `/V /Yes` and `/AS /Missing`, all three modes write `/AS /Yes` since the [fix for #2239](https://github.com/chinapandaman/PyPDFForm/issues/2239). The result matched the row with no `/AP` and `/AS /Yes`, including a checked box in PDFium on screen and in print.
+* In a separate check with the custom value `/On` and no `/AP`, all three modes wrote `/V /On` and `/AS /On`. PDFium still showed an empty box on screen and nothing in print. Poppler and MuPDF showed a check.
+* With no `/AS`, the output had no `/AP`, and no renderer drew a check.
+* With no `/N` and `/AS /Yes`, the output looked like the row with no `/AP` and `/AS /Yes`.
 
 ### Operation sequences
 
-`tests/scenario/test_sequences.py` runs seven walks of eight operations on every corpus sample. The operations are fill, restyle, rename, merge, extract, remove, and reopen, and together the walks have each operation followed by each operation once. Samples with a named hierarchy also run every walk with full names.
+`tests/scenario/test_sequences.py` runs walks of fill, restyle, rename, merge, extract, remove and reopen on every corpus sample, so that each operation is followed by each operation once. Samples with a named hierarchy also run every walk with full names. Each step changes a model of what the PDF should contain, as the User Guide describes the operation. After every step, the wrapper, its reopened output and what `tests/support/corpus.py` reads from it must match the model, including encryption, and the output must still pass `assert_valid_appearances` and `assert_page_ownership` if the sample did. A failure names the step and the walk.
 
-Each step changes a model of what the PDF should contain, as the User Guide describes the operation. A fill writes text in Latin, Korean, Chinese, and Japanese script in turn. A merge adds the sample's first page with fields, so the merge renames its fields. After every step:
-
-* The wrapper and its reopened output read what the model says, and they have the same widgets and properties.
-* What `tests/support/corpus.py` reads from the output is what the model says, including the other annotations, the fields without a widget, and the encryption. An encrypted output has the sample's encryption and permissions, and opens as its owner with the sample's `owner_password`, when it has one.
-* The output still passes `assert_valid_appearances` and `assert_page_ownership` if the sample did.
-
-A step that PyPDFForm rejects, such as renaming with full names, must raise the documented error and leave the PDF as it was. A step with nothing to act on, such as restyling a form without text fields, changes nothing. A failure names the step and the walk.
-
-A known defect is part of the model: `tests/support/sequences.py` expects what the defect does to the output, so the walk still checks every step. `KNOWN_DEFECTS` in `tests/scenario/test_sequences.py` lists the walks in which each defect shows, by issue. A walk fails if it shows other defects than the list says, or if the output no longer shows the defect, as once it is fixed. The fix then removes the defect from both files.
+* A step that PyPDFForm rejects, such as renaming with full names, must raise the documented error and leave the PDF as it was.
+* A step with nothing to act on, such as restyling a form without text fields, changes nothing.
+* A known defect is part of the model: `tests/support/sequences.py` expects what the defect does to the output, so the walk still checks every step. `KNOWN_DEFECTS` in `tests/scenario/test_sequences.py` lists the walks in which each defect shows, by issue. A walk fails if it shows other defects than the list says, or no longer shows a listed one, so the fix for a defect removes it from both files.
 
 ### Malformed and cyclic PDFs
 
-On Linux, `tests/behavior/field_tree/test_isolated.py` runs selected cases again, each in a fresh Python process. The original tests still run on all platforms and count toward coverage. The extra runs omit coverage tracing because on Python 3.12 tracing imports alone can exhaust the worker's CPU limit. Use this command from the repository root to run just the isolated cases.
+On Linux, `tests/behavior/field_tree/test_isolated.py` runs selected cases again, each in a fresh Python process with limits on memory, file size and CPU time. The original tests still run on all platforms and count toward coverage. The extra runs omit coverage tracing, because on Python 3.12 tracing imports alone can exhaust the worker's CPU limit. To run just the isolated cases:
 
 ```shell
 python -m pytest -v tests/behavior/field_tree/test_isolated.py
 ```
 
-The cases check that opening rejects invalid field flags, extraction handles a missing parent, and writing repairs invalid appearances. They also check removal under a self-reference, naming and filling under two parents that point to each other, and extraction from a three-field cycle. When an operation fails, the tests check the error and, for an open form, that the form is unchanged.
+A timeout, crash, skipped case or failure to run the named test fails the check, and pytest shows the end of the worker's log. The worker sets its resource limits in `tests/support/isolated.py`, and `tests/behavior/field_tree/test_isolated.py` stops it after 30 seconds. These limits apply only to these runs.
 
-Before collecting the case or building its PDF, the worker limits itself to 512 MiB of address space and 8 MiB per file, including its log. At 10 seconds of CPU time, it dumps the stack and lets Linux terminate it with `SIGXCPU`. The hard limit is 12 CPU seconds. It keeps any tighter limits and disables core dumps. If the worker hangs, it dumps the stack after 25 seconds of elapsed time and the parent stops it after 30 seconds.
-
-A timeout, crash, skipped case or failure to run the named test fails the check. On failure, pytest shows the last 8 KiB of `worker.log` from the test's temporary directory. These limits apply only to the extra runs.
-
-To add a case, use the full test ID from `python -m pytest --collect-only -q`, including the parameters in brackets. Pick one small, deterministic case with assertions about the result or the expected error. Update the description of the cases above when the selection changes, and update the ID if the original test is renamed.
+To add a case, use its full test ID from `python -m pytest --collect-only -q`, including the parameters in brackets. Pick one small, deterministic case with assertions about the result or the expected error. Update the ID if the original test is renamed.
 
 ### Reviewing a fixture change
 
@@ -289,7 +272,7 @@ PyPDFForm doesn't pin its dependencies. Any version in its dependency ranges is 
 
 `pdf_samples/fixture_environment.json` records the environment the expected PDFs were last regenerated in. Regenerating them in place, for example with `make generate-new-pdf-samples` or `update` in the development container, rewrites this file, so commit it with the regenerated PDFs. Regenerating in place stops with an error when Python uses zlib-ng.
 
-Regenerating expected PDFs in place runs one test at a time, because some tests read expected PDFs that other tests write. It stops with an error when pytest runs with `-n`. Regenerating them into another directory, as `make compare-pdf-diffs` does, runs in parallel. `make compare-pdf-diffs` fails when tests fail but no regenerated PDF differs from its expected PDF.
+Regenerating in place runs one test at a time, because some tests read expected PDFs that other tests write, and stops with an error under `-n`. Regenerating into another directory, as `make compare-pdf-diffs` does, runs in parallel. `make compare-pdf-diffs` fails when tests fail but no regenerated PDF differs from its expected PDF.
 
 Each test run prints the current environment and any differences from the record at the top of its output, for example:
 
@@ -310,9 +293,9 @@ def test_fill_font_color(sample_template_with_font_colors, expect_pdf):
     expect_pdf(obj.read())
 ```
 
-On every platform, the fixture checks that both PDFs have the same version, trailer, and objects, comparing each stream after decompressing it. It ignores each stream's `/Length` and the trailer's `/ID`. Python's zlib compresses some of the streams PyPDFForm writes, such as embedded fonts, drawn text and images, and created fields, so the fixture compares the bytes only with standard zlib.
+On every platform, `expect_pdf` checks that both PDFs have the same version, trailer and objects, comparing each stream after decompressing it and ignoring each stream's `/Length` and the trailer's `/ID`. With standard zlib, it also compares the bytes.
 
-The test owns the expected PDF [named after it](#sample-pdfs), here `pdf_samples/expected/snapshots/test_fill/test_fill_font_color.pdf`. Regenerating expected PDFs writes the test's PDF to that path, even when the comparison fails or the expected PDF doesn't exist yet. Each test owns at most one expected PDF, and each expected PDF has one owner. Other tests, and the owner's other outputs, compare with it using `same_as`, which never regenerates it:
+Each test owns at most one expected PDF, the one [named after it](#sample-pdfs), here `pdf_samples/expected/snapshots/test_fill/test_fill_font_color.pdf`. Regenerating writes the test's PDF there, even when the comparison fails or the file doesn't exist yet. Other tests, and the owner's other outputs, compare with it using `same_as`, which never regenerates it:
 
 ```python
 expected_path = os.path.join(
@@ -321,24 +304,24 @@ expected_path = os.path.join(
 expect_pdf(actual, same_as=expected_path)
 ```
 
-When the comparison fails, regenerating expected PDFs into another directory writes the other test's PDF as `same_as/<test>/<expected PDF>`, so `make compare-pdf-diffs` shows it next to the expected PDF.
+When such a comparison fails, regenerating into another directory writes the PDF as `same_as/<test>/<expected PDF>`, so `make compare-pdf-diffs` shows it next to the expected PDF.
 
 The README's example compares with `docs/pdfs/sample_filled.pdf`, which the documentation links to, so it passes that path: `expect_pdf(filled.read(), expected_path)`. Only an expected PDF in `docs/` takes a path.
 
-If two tests own the same expected PDF, the run ends with exit status 4 and lists them, because the PDF written last would hide the other. Regenerating in place then leaves that expected PDF as it was, and also leaves `pdf_samples/fixture_environment.json` as it was if it wrote no other expected PDF. Paths that differ only in case count as the same, since some filesystems ignore case.
+The run ends with exit status 4 and lists the files when:
 
-A run of the whole suite also checks that every file in `pdf_samples/expected/` has an owner whose path it matches exactly, including case. If one doesn't, for example because its test was renamed or removed, the run ends with exit status 4 and lists the file.
+* two tests own the same expected PDF, counting paths that differ only in case as the same, or
+* a run of all of `tests/` with no failures and nothing left out, such as by `-k` or `--lf`, finds a file in `pdf_samples/expected/` without an owner whose path matches it exactly, including case. A skipped test still owns its expected PDFs.
 
-* The check runs only when no test failed and none was left out. So it doesn't run with paths other than `tests/`, or with `-k`, `-m`, `--deselect`, `--ignore`, `--lf`, or `--sw`.
-* A skipped test, or a module skipped as a whole, still owns the expected PDFs named after it.
-* A `test_Fill_sejda.pdf` left next to `test_fill_sejda.pdf` is reported. On a filesystem that ignores case, regenerating an expected PDF after renaming its test keeps the file's old case, so rename the file with `git mv`.
-* A test whose expected PDF is missing fails, unless expected PDFs are being regenerated.
+On a filesystem that ignores case, regenerating an expected PDF after renaming its test keeps the file's old case, so rename the file with `git mv`.
 
-A PDF created from a blank page holds the time it was created. Pass `timestamped=True` for such a PDF. Its `/CreationDate` and `/ModDate` are then ignored, with standard zlib only the length of the bytes is compared, and it is regenerated only when the comparison fails.
+Some PDFs can't be compared byte for byte. Pass one of these options:
 
-PyPDFForm encrypts its output when the input is encrypted. With AES, the encrypted bytes change on every run. Pass `encrypted=True` for such a PDF. Its objects are still compared after they are decrypted, but with standard zlib only the length of the bytes is compared, and it is regenerated only when the comparison fails.
-
-The CLI reopens a PDF between commands, so a PDF made by several commands can have its objects numbered differently from the library test's expected PDF. Pass `length_only=True` with `same_as` to compare only the length of the bytes, with standard zlib.
+| Option | For | Comparison |
+| --- | --- | --- |
+| `timestamped=True` | A PDF created from a blank page, which holds the time it was created | Ignores `/CreationDate` and `/ModDate`. With standard zlib, compares only the length of the bytes. Regenerates only when the comparison fails. |
+| `encrypted=True` | Output of an AES-encrypted input, whose bytes change on every run | Compares the objects after decrypting them. With standard zlib, compares only the length of the bytes. Regenerates only when the comparison fails. |
+| `length_only=True` | With `same_as`, a PDF made by several CLI commands, whose objects can be numbered differently from the library test's | With standard zlib, compares only the length of the bytes |
 
 Every test that uses `expect_pdf` gets the `snapshot` marker, so `pytest -m snapshot` runs only the tests that compare with an expected PDF. `make generate-new-pdf-samples` and `make compare-pdf-diffs` run the tests marked `snapshot and not cli_test`.
 
@@ -377,64 +360,35 @@ To generate a test coverage report, run:
 
 ## Test breakdown
 
-Although each PyPDFForm test is unique, most follow a general paradigm.
-
 === "Library"
-    Most library tests in `tests/snapshots/` can be summarized in two steps:
-
-    * Use PyPDFForm to generate a PDF from the test inputs.
-    * Compare the PDF generated by the test with the expected PDF file named after the test.
-
-    Consider this example test in `tests/snapshots/test_fill.py`:
+    Most library tests in `tests/snapshots/` generate a PDF with PyPDFForm and compare it with the expected PDF named after the test. For example, in `tests/snapshots/test_fill.py`:
 
     ```python
-    def test_fill(pdf_samples, expect_pdf):
-        obj = PdfWrapper(os.path.join(pdf_samples, "sample_template.pdf")).fill(
-            {
-                "test": "test_1",
-                "check": True,
-                "test_2": "test_2",
-                "check_2": False,
-                "test_3": "test_3",
-                "check_3": True,
-            },
+    def test_uncheck_checkbox(pdf_samples, expect_pdf):
+        obj = PdfWrapper(os.path.join(pdf_samples, "sample_template_filled.pdf")).fill(
+            {"check": False, "check_2": False, "check_3": False},
         )
 
         expect_pdf(obj.read())
     ```
 
-    The test starts by filling `sample_template.pdf` from `pdf_samples/input/` with a data dictionary using `PdfWrapper`:
-
-    ```python
-    obj = PdfWrapper(os.path.join(pdf_samples, "sample_template.pdf")).fill(
-        {
-            "test": "test_1",
-            "check": True,
-            "test_2": "test_2",
-            "check_2": False,
-            "test_3": "test_3",
-            "check_3": True,
-        },
-    )
-    ```
-
-    Finally, the test compares the generated PDF with its expected PDF, `pdf_samples/expected/snapshots/test_fill/test_fill.pdf`. `expect_pdf` also records the PDF, so that regenerating expected PDFs can write it:
-
-    ```python
-    expect_pdf(obj.read())
-    ```
+    The test fills `sample_template_filled.pdf` from `pdf_samples/input/`. `expect_pdf` compares the result with `pdf_samples/expected/snapshots/test_fill/test_uncheck_checkbox.pdf` and records it, so that regenerating expected PDFs can write it.
 
 === "CLI"
-    Most CLI tests can be summarized in four steps:
-
-    * Define the expected PDF file.
-    * Write any input data required by the command to `tmp_path`.
-    * Invoke the CLI command to generate a PDF from the test inputs.
-    * Compare the PDF generated by the test with the expected PDF file.
-
-    Consider this example test:
+    Most CLI tests write the command's input to `tmp_path`, invoke the command with a `CliRunner` from `typer.testing` and compare the PDF it writes with an expected PDF. Mark them with `@pytest.mark.cli_test`:
 
     ```python
+    import os
+
+    import pytest
+    import yaml
+    from typer.testing import CliRunner
+
+    from PyPDFForm.cli.root import cli_app
+
+    runner = CliRunner()
+
+
     @pytest.mark.cli_test
     def test_fill(pdf_samples, expected_pdfs, tmp_path, expect_pdf):
         expected_path = os.path.join(
@@ -471,65 +425,4 @@ Although each PyPDFForm test is unique, most follow a general paradigm.
             expect_pdf(f.read(), same_as=expected_path)
     ```
 
-    Mark CLI tests with `@pytest.mark.cli_test`. The `runner` is a `CliRunner` from
-    `typer.testing`, and the command under test is the PyPDFForm CLI app:
-
-    ```python
-    import pytest
-    import yaml
-    from typer.testing import CliRunner
-
-    from PyPDFForm.cli.root import cli_app
-
-    runner = CliRunner()
-    ```
-
-    The test starts by defining the expected PDF path, the temporary YAML input path, and the output path. The expected PDF belongs to the library test `tests/doc_examples/lib/test_fill.py::test_fill_text_check`:
-
-    ```python
-    expected_path = os.path.join(
-        expected_pdfs, "doc_examples", "lib", "test_fill", "test_fill_text_check.pdf"
-    )
-    input_path = os.path.join(tmp_path, "input.yaml")
-    output_path = os.path.join(tmp_path, "output.pdf")
-    ```
-
-    The test then writes the fill dictionary to a YAML file in `tmp_path`:
-
-    ```python
-    fill_data = {
-        "test": "test_1",
-        "check": True,
-        "test_2": "test_2",
-        "check_2": False,
-        "test_3": "test_3",
-        "check_3": True,
-    }
-
-    with open(input_path, "w") as f:
-        yaml.safe_dump(fill_data, f)
-    ```
-
-    Next, the test invokes the `fill` command against `sample_template.pdf` from `pdf_samples/input/`:
-
-    ```python
-    result = runner.invoke(
-        cli_app,
-        [
-            "fill",
-            os.path.join(pdf_samples, "sample_template.pdf"),
-            "-f",
-            input_path,
-            "-o",
-            output_path,
-        ],
-    )
-    assert result.exit_code == 0
-    ```
-
-    Finally, the test compares the PDF written by the command with the expected PDF. A library test owns this expected PDF, so the CLI test uses `same_as` and never regenerates it:
-
-    ```python
-    with open(output_path, "rb") as f:
-        expect_pdf(f.read(), same_as=expected_path)
-    ```
+    The expected PDF belongs to the library test `tests/doc_examples/lib/test_fill.py::test_fill_text_check`, so the CLI test compares with it through `same_as` and never regenerates it.
