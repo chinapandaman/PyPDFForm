@@ -162,7 +162,7 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
 
 ### Built-in generator
 
-The built-in generator draws the text fields and dropdowns you change. It also draws any of them whose appearance stream is missing or shows a different value. Other fields keep their appearance streams.
+The built-in generator draws the text fields and dropdowns you change. For unchanged fields, it adds a missing appearance stream when the field has a value. It replaces an existing one only when it can tell that the displayed text is out of date.
 
 For text beyond Western European characters, [set a TrueType font](style.md#change-text-field-font) that covers every character on the text field. This works for Latin, Greek, Cyrillic, Thai, Chinese, Japanese and Korean text. If the text doesn't fit a single-line field, PyPDFForm reduces the font size. It doesn't fully shape text, so marks such as Thai vowels and tone marks can overlap in some fonts. A viewer may draw the field differently while someone edits it.
 
