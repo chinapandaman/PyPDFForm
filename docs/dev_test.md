@@ -12,9 +12,9 @@ for measuring test coverage. To run the tests, execute:
     test
     ```
 
-The tests run in parallel with [pytest-xdist](https://pytest-xdist.readthedocs.io/): `-n auto` starts one worker per CPU. Coverage measures each worker in its own data file, and `coverage combine` merges them before the report. `coverage erase` first removes data left by an earlier run, which would otherwise be merged in. Without `-n`, pytest runs the tests one at a time, which suits running a single test or using a debugger such as `pudb` or `--pdb`.
+The tests run in parallel with [pytest-xdist](https://pytest-xdist.readthedocs.io/), one worker per CPU, and `coverage combine` merges the workers' data. `coverage erase` first removes data from an earlier run. Leave out `-n auto` to run a single test or use a debugger such as `pudb` or `--pdb`.
 
-Runs start the tests marked `@pytest.mark.slow` first, so that a parallel run doesn't wait for a slow test that started last. Mark a test that takes several seconds, such as `test_bulk_create_fields_stress_max`. Regenerating expected PDFs in place keeps the order the tests are collected in.
+Mark a test that takes several seconds with `@pytest.mark.slow`, such as `test_bulk_create_fields_stress_max`, so parallel runs start it first.
 
 ## Adding tests
 
@@ -24,23 +24,15 @@ Leave expected PDF sample regeneration and visual regression comparison to the m
 
 ### Where tests go
 
-The tests are in these directories under `tests/`:
+Put a test in the first place that fits:
 
-| Directory | Tests |
-| --- | --- |
-| `doc_examples/lib/`, `doc_examples/cli/` | The snippets of the User Guide |
-| `scenario/` | Reproductions of issues, and tests of PDFs made by third-party tools or found online |
-| `snapshots/` | Library tests that only compare with an expected PDF |
-| `behavior/` | Other library tests |
-| `behavior/field_tree/` | Library tests of field hierarchies, such as inherited, malformed, and cyclic ones, that aren't tied to one operation |
-| `cli/` | Tests of CLI-only behavior, such as errors and the entry point |
+1. A test of a User Guide snippet goes in `tests/doc_examples/lib/` or `tests/doc_examples/cli/`, in the module named after the page.
+2. A test that reproduces an issue, or uses a PDF made by a third-party tool or found online, goes in `tests/scenario/`.
+3. Any other test that compares with an expected PDF goes in `tests/snapshots/`, and makes no other assertions.
+4. A library test of PDF field structure that isn't tied to one operation, such as inherited, malformed and cyclic field trees, goes in `tests/behavior/field_tree/`.
+5. Other library tests go in `tests/behavior/`. Tests of CLI-only behavior, such as errors and the entry point, go in `tests/cli/`.
 
-To place a test:
-
-1. A test of a User Guide snippet goes in `doc_examples/lib/` or `doc_examples/cli/`, in the module named after the page.
-2. A test that reproduces an issue, or uses a PDF made by a third-party tool or found online, goes in `scenario/`.
-3. Any other test that compares with an expected PDF goes in `snapshots/`. Other library tests go in `behavior/`, and tests of CLI-only behavior go in `cli/`.
-4. Modules are named after User Guide pages, such as `test_fill.py` and `test_style.py`. A module longer than about 800 lines is split by operation, the way `behavior/` splits the Utils page into `test_pages.py`, `test_page_list.py`, `test_merge.py`, `test_merge_scripts.py`, `test_merge_versions.py`, `test_slices.py`, and `test_version.py`. Tests of PDF field structure that isn't tied to one operation go in `behavior/field_tree/`.
+Modules are named after User Guide pages, such as `test_fill.py` and `test_style.py`. A module longer than about 800 lines is split by operation, the way `behavior/` splits the Utils page into `test_pages.py`, `test_merge.py`, `test_slices.py` and others.
 
 A doc example or scenario test can compare with an expected PDF and also make other assertions, since it mirrors one snippet or one issue. A library test that needs both is two tests with the same name, one in `snapshots/` that only compares and one in `behavior/` that only asserts:
 
@@ -93,7 +85,7 @@ Use them when a change affects one of these properties. Not every PDF passes all
 `pdf_samples` has two directories:
 
 * `input/` has the PDFs that tests read, such as templates. The `pdf_samples` fixture is this directory, for example `os.path.join(pdf_samples, "sample_template.pdf")`.
-* `expected/` has the expected PDFs, each named after the test that owns it: `expected/<directory under tests>/<module>/<test>.pdf`. For example, `tests/snapshots/test_fill.py::test_fill_sejda` owns `expected/snapshots/test_fill/test_fill_sejda.pdf`. A parametrized test adds its parameter ID, as in `<test>-<ID>.pdf`. The ID keeps lowercase letters, digits, `_`, `.`, and `-`, and writes any other character as `~` and its UTF-8 bytes in hexadecimal, so `ids=["A", "a b"]` gives `<test>-~41.pdf` and `<test>-a~20b.pdf`. That way, different IDs get different files, also on filesystems that ignore case. The `expected_pdfs` fixture is this directory.
+* `expected/` has the expected PDFs, each named after the test that owns it: `expected/<directory under tests>/<module>/<test>.pdf`. For example, `tests/snapshots/test_fill.py::test_fill_sejda` owns `expected/snapshots/test_fill/test_fill_sejda.pdf`. A parametrized test adds its parameter ID, as in `<test>-<ID>.pdf`, with other characters than lowercase letters, digits, `_`, `.` and `-` escaped, so different IDs get different files, also on filesystems that ignore case. The `expected_pdfs` fixture is this directory.
 
 A test that reads another test's expected PDF, for example to inspect a filled form, joins its path to `expected_pdfs`. Add new inputs to `input/`. Expected PDFs are added by [regenerating](#expected-pdf-environment) them.
 
