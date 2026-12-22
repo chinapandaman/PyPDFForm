@@ -165,17 +165,7 @@ def review(session, issue, now):
         f"list the timeline of issue #{number}",
     )
 
-    # The latest addition or removal of the label decides. A removal wins a
-    # tie, so an issue is never closed if the label might have been removed.
-    latest = None
-    for event in events:
-        kind = text(event, "event", f"an event of issue #{number}")
-        if kind not in {"labeled", "unlabeled"}:
-            continue
-        what = f"issue #{number}'s {kind} event"
-        if is_label(text(event.get("label"), "name", what)):
-            change = (timestamp(event, what), kind == "unlabeled")
-            latest = change if latest is None else max(latest, change)
+    latest = latest_label_change(events, number)
     if latest is None:
         return False, f"no record of when {LABEL!r} was added", False
     changed_at, removed = latest
@@ -183,28 +173,7 @@ def review(session, issue, now):
         return False, f"{LABEL!r} removed on {changed_at.date()}", False
     labeled_at = changed_at
 
-    # The latest comment since the label was added decides: a reply from
-    # anyone other than a maintainer pauses closing, and a maintainer comment
-    # restarts the waiting period. A reply wins a tie. The closing comment
-    # posted by this script does neither.
-    last = None
-    marked_at = None
-    for event in events:
-        if event["event"] != "commented":
-            continue
-        what = f"a comment on issue #{number}"
-        created = timestamp(event, what)
-        if created < labeled_at:
-            continue
-        reply = text(event, "author_association", what) not in MAINTAINERS
-        if not reply and MARKER in (event.get("body") or ""):
-            marked_at = created if marked_at is None else max(marked_at, created)
-            continue
-        if last is None or (created, reply) > last[:2]:
-            user = event.get("user")
-            login = user.get("login") if isinstance(user, dict) else None
-            last = (created, reply, login or "unknown user")
-
+    last, marked_at = latest_comments(events, number, labeled_at)
     if last is not None and last[1]:
         return False, f"@{last[2]} replied on {last[0].date()}", False
     since = f"labeled {labeled_at.date()}"
@@ -217,6 +186,68 @@ def review(session, issue, now):
         return False, f"{since}, can close from {due.date()}", False
     commented = marked_at is not None and marked_at >= start
     return True, f"{since}, no reply since", commented
+
+
+def latest_label_change(events, number):
+    """Returns when the label was last added or removed, and if it was removed.
+
+    The latest addition or removal of the label decides. A removal wins a
+    tie, so an issue is never closed if the label might have been removed.
+    """
+    latest = None
+    for event in events:
+        kind = text(event, "event", f"an event of issue #{number}")
+        if kind not in {"labeled", "unlabeled"}:
+            continue
+        what = f"issue #{number}'s {kind} event"
+        if is_label(text(event.get("label"), "name", what)):
+            change = (timestamp(event, what), kind == "unlabeled")
+            latest = change if latest is None else max(latest, change)
+    return latest
+
+
+def latest_comments(events, number, labeled_at):
+    """Returns the deciding comment and when the closing comment was last posted.
+
+    The latest comment since the label was added decides: a reply from
+    anyone other than a maintainer pauses closing, and a maintainer comment
+    restarts the waiting period. A reply wins a tie. The closing comment
+    posted by this script does neither.
+    """
+    last = None
+    marked_at = None
+    for event in events:
+        comment = read_comment(event, number, labeled_at)
+        if comment is None:
+            continue
+        created, reply, marker = comment
+        if marker:
+            marked_at = created if marked_at is None else max(marked_at, created)
+        elif last is None or (created, reply) > last[:2]:
+            last = (created, reply, comment_author(event))
+    return last, marked_at
+
+
+def read_comment(event, number, labeled_at):
+    """Returns a comment's time, if it is a reply, and if it is the closing comment.
+
+    Returns None for another event, or a comment from before the label was added.
+    """
+    if event["event"] != "commented":
+        return None
+    what = f"a comment on issue #{number}"
+    created = timestamp(event, what)
+    if created < labeled_at:
+        return None
+    reply = text(event, "author_association", what) not in MAINTAINERS
+    return created, reply, not reply and MARKER in (event.get("body") or "")
+
+
+def comment_author(event):
+    """Returns the login of a comment's author."""
+    user = event.get("user")
+    login = user.get("login") if isinstance(user, dict) else None
+    return login or "unknown user"
 
 
 def close(session, number, commented):

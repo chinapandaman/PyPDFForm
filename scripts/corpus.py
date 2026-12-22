@@ -41,6 +41,10 @@ RADIO = 1 << 15
 NO_TOGGLE_TO_OFF = 1 << 14
 COMBO = 1 << 17
 WIDTH, HEIGHT = 612, 792
+# the default appearance of a dropdown, and of a text field that sets none
+HELVETICA_DA = "/Helv 10 Tf 0 g"
+# the default appearance of the deep hierarchy's applicant fields
+COURIER_DA = "/Cour 10 Tf 0 0 1 rg"
 # the owner password of the encrypted synthetic sample, which opens without one
 OWNER_PASSWORD = "owner"
 SOURCES = {
@@ -137,7 +141,7 @@ class Form:
             parent.Kids = Array()
         parent.Kids.append(field)
 
-    def text_appearance(self, width, height, value, da="/Helv 10 Tf 0 g"):
+    def text_appearance(self, width, height, value, da=HELVETICA_DA):
         font = da.split()[0][1:]
         text = (
             (value or "").replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
@@ -167,7 +171,7 @@ class Form:
         if value is not None and name is not None:
             # a widget without a name isn't a field, so its field holds /V
             widget.V = String(value)
-        da = str(entries.get("DA", "/Helv 10 Tf 0 g"))
+        da = str(entries.get("DA", HELVETICA_DA))
         shown = value if value is not None and all(ord(c) < 256 for c in value) else ""
         widget.AP = Dictionary(N=self.text_appearance(width, height, shown, da))
         widget = self.annotate(page, widget)
@@ -235,7 +239,7 @@ class Form:
             Opt=Array(
                 [Array([String(export), String(text)]) for export, text in options]
             ),
-            DA=String("/Helv 10 Tf 0 g"),
+            DA=String(HELVETICA_DA),
             AP=Dictionary(N=self.text_appearance(width, height, shown)),
         )
         if value is not None:
@@ -278,7 +282,7 @@ def deep_hierarchy():
     # fields four levels deep, which inherit their type, appearance, and
     # maximum length, and a field with a widget on each page
     form = Form(pages=2)
-    applicant = form.node("applicant", FT=Name.Tx, DA=String("/Cour 10 Tf 0 0 1 rg"))
+    applicant = form.node("applicant", FT=Name.Tx, DA=String(COURIER_DA))
     name = form.node("name", applicant)
     form.text(
         0,
@@ -286,7 +290,7 @@ def deep_hierarchy():
         "first",
         name,
         value="Ada",
-        DA=String("/Cour 10 Tf 0 0 1 rg"),
+        DA=String(COURIER_DA),
     )
     form.text(0, (300, 650, 200, 20), "last", name)
     address = form.node("address", applicant)
@@ -297,7 +301,7 @@ def deep_hierarchy():
         "line1",
         street,
         value="1 Main St",
-        DA=String("/Cour 10 Tf 0 0 1 rg"),
+        DA=String(COURIER_DA),
     )
     form.text(0, (72, 540, 300, 20), "line2", street)
     office = form.node("office", MaxLen=4, FT=Name.Tx)
@@ -308,14 +312,14 @@ def deep_hierarchy():
         (72, 480, 120, 20),
         parent=dated,
         value="2026-12-11",
-        DA=String("/Cour 10 Tf 0 0 1 rg"),
+        DA=String(COURIER_DA),
     )
     form.text(
         1,
         (72, 580, 120, 20),
         parent=dated,
         value="2026-12-11",
-        DA=String("/Cour 10 Tf 0 0 1 rg"),
+        DA=String(COURIER_DA),
     )
     form.label(0, 72, 503, "applicant.signed_on")
     form.label(1, 72, 603, "applicant.signed_on")
