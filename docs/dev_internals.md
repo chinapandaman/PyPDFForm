@@ -33,11 +33,18 @@ Use `_read_for_write()`. It calls the public `read()`, so subclass overrides app
 
 Keep decisions about fields, page selection and rollback in the operation that owns them. Put changes for a particular engine in its adapter and exercise them through the affected operation.
 
-* `lib/reportlab_drawing.py` takes page dimensions and drawing instructions or field parameters. It owns the canvas, image decoding, colors and AcroForm defaults. It returns one page as bytes. Group instructions by page before calling it. Use `field_page` with no fields for an empty page. Keep font lookup, measurement and registration in `lib/reportlab_fonts.py`.
-* `lib/pypdf_adapter.py` opens readers, clones inputs, resolves entries, compares stored content and writes bytes. Use `field_writer` when the source can close as soon as cloning finishes. Use the public `root_object` for the catalog and `add_object` for a new object owned by the destination writer. For cross-document references follow the [copying rules](#copying-between-documents). Keep overlay merging and grid parsing limits in `lib/pypdf_drawing.py`. Keep pypdf's encryption internals in `lib/encryption.py`.
-* `lib/pikepdf_adapter.py` opens and saves qpdf documents, decrypts input and [generates appearances](#generated-appearances). Keep every object inside its document's context. Save before leaving it and return bytes. The resource adapters in `lib/pikepdf_fonts.py` and `lib/resource_names.py` handle names that pypdf would rewrite.
+* `lib/reportlab_drawing.py` takes page dimensions and drawing instructions or field parameters, and returns one page as bytes. It owns the canvas, image decoding, colors and AcroForm defaults. Group instructions by page before calling it, and use `field_page` with no fields for an empty page. Font lookup, measurement and registration belong in `lib/reportlab_fonts.py`.
+* `lib/pypdf_adapter.py` opens readers, clones inputs, resolves entries, compares stored content and writes bytes. Use `field_writer` when the source can close as soon as cloning finishes. Use the public `root_object` for the catalog and `add_object` for a new object owned by the destination writer. For references between documents, follow the [copying rules](#copying-between-documents). Overlay merging and grid parsing limits belong in `lib/pypdf_drawing.py`, and pypdf's encryption internals in `lib/encryption.py`.
+* `lib/pikepdf_adapter.py` opens and saves qpdf documents, decrypts input and [generates appearances](#generated-appearances). Keep every object inside its document's context, save before leaving it and return bytes. `lib/pikepdf_fonts.py` and `lib/resource_names.py` handle resource names that pypdf would rewrite.
 
-Catch only known backend errors at the operation that can classify them. Include lazy parsing inside `reading_pdf` when loading a form or inspecting its widgets. Preserve the original type with `errors.translate` and raise from the original exception. Keep a save failure classified as `OutputError` when it crosses a read boundary. Test both catch paths, the cause, retry behavior and the CLI diagnostic. Run the same contracts with the [lowest dependency versions](dev_test.md#lowest-dependency-versions) and current versions. Reopen output to check references, appearance states and encryption.
+### Backend errors
+
+* Catch only known backend errors, at the operation that can classify them.
+* Include lazy parsing inside `reading_pdf` when loading a form or inspecting its widgets.
+* Preserve the original type with `errors.translate`, and raise from the original exception.
+* Keep a save failure classified as `OutputError` when it crosses a read boundary.
+
+Test both catch paths, the cause, retry behavior and the CLI diagnostic, with the [lowest dependency versions](dev_test.md#lowest-dependency-versions) and the current ones. Reopen output to check references, appearance states and encryption.
 
 ### Generated appearances
 
@@ -57,11 +64,14 @@ Test filled and untouched fields, and check that reading the output again keeps 
 
 ## Custom fonts
 
-The wrapper keeps each pair of alias and TrueType bytes once for drawing and replay, ordered by when it was last registered. Registering a pair again moves it to the end and keeps the bytes stored first. The last registration of an alias selects the font, and drawing parses only that font. Replay registers every pair, so a page or merged PDF can switch back to an earlier font without embedding it again. Fields use the PDF's AcroForm resource names. Add metrics to the existing resource so generated appearances can refer to the same font. Reopening the bytes preserves the resources but loses the wrapper's aliases.
+The wrapper keeps each pair of alias and TrueType bytes once, ordered by when it was last registered. The last registration of an alias selects the font, and drawing parses only that font. Replay registers every pair, so a page or merged PDF can switch back to an earlier font without embedding it again. Fields use the PDF's AcroForm resource names. Reopening the bytes keeps those resources but loses the wrapper's aliases.
 
-Use `temporary_font_registration` in `lib/reportlab_fonts.py` around drawing and the temporary drawings used for font metrics. Keep direct access to ReportLab's `_fonts` registry and validation of drawing font names in that module. A context owns each entry it inserts, including earlier entries for a repeated alias. On success or failure it removes only entries that still point to its own objects. Keep the temporary names inside the context. Test registry changes with nested contexts, collisions and failures in `tests/behavior/test_font.py`. Callers must [serialize operations with custom fonts](font.md#register-fonts) across threads.
+* Add metrics to the existing AcroForm resource, so generated appearances can refer to the same font.
+* Wrap drawing, and the temporary drawings used for font metrics, in `temporary_font_registration` from `lib/reportlab_fonts.py`. Keep direct access to ReportLab's `_fonts` registry, validation of drawing font names and the temporary names inside that module. Test registry changes with nested contexts, collisions and failures in `tests/behavior/test_font.py`.
+* ReportLab's registry belongs to the process, so callers must [serialize operations with custom fonts](font.md#register-fonts) across threads.
+* When merging a drawing that embeds a custom font, `_reuse_page_fonts` in `lib/pypdf_drawing.py` gives the incoming font a matching destination reference before `merge_page`, so pypdf reuses the name and rewrites the drawing's text operators. ReportLab can give different subsets the same name, so compare fonts with `pypdf_adapter.get_content_digest`, as `_copy_form_fonts` does when merging forms. Check `/BaseFont` first, to avoid hashing unrelated font files on every page that shares them. Keep the full AcroForm font separate from these drawing subsets.
 
-When merging a drawing that embeds a custom font, `_reuse_page_fonts` in `lib/pypdf_drawing.py` checks the names pypdf will try on that page. Give the incoming font a matching destination reference before calling `merge_page` so pypdf can reuse the name and update the drawing's text operators. Check `/BaseFont` first to skip hashing unrelated font files on every page that shares them. ReportLab can give different subsets the same name. When the names match, use `pypdf_adapter.get_content_digest` to compare fonts, as `_copy_form_fonts` does when merging forms. It follows references inside arrays and compares streams by their stored bytes. Keep the full AcroForm font separate from these drawing subsets. When changing the matching rules, check resource counts and extract the text after reopening.
+When changing the font matching rules, check resource counts and extract the text after reopening.
 
 ## Field graph
 
