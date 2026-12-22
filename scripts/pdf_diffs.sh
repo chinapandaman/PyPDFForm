@@ -71,24 +71,39 @@ compare_revisions() {
   local before_dir="$ARTIFACTS/before"
   local after_dir="$ARTIFACTS/after"
   local changes="$ARTIFACTS/changes"
-  local untracked="$ARTIFACTS/untracked"
+  local new_paths="$ARTIFACTS/new_paths"
+  local index=""
   local revisions=("$BEFORE_COMMIT")
   local added=()
   local deleted=()
-  local deleted_blobs=()
-  local meta old_blob new_blob status path new_path blob i
-
-  if [ -n "$AFTER_COMMIT" ]; then
-    revisions+=("$AFTER_COMMIT")
-  fi
+  local meta old_blob new_blob status path new_path
 
   echo "Comparing PDFs in $BEFORE with ${AFTER:-the working tree}"
 
-  # Git only reads here. Without optional locks, it doesn't write the index
-  # while comparing with the working tree.
-  export GIT_OPTIONAL_LOCKS=0
+  if [ -n "$AFTER_COMMIT" ]; then
+    revisions+=("$AFTER_COMMIT")
+  else
+    # Git compares the working tree only at the paths in the index, so the
+    # repository's index is left alone and a temporary one is used. It holds
+    # the paths in BEFORE, and the paths added since, tracked or not, as
+    # intent-to-add. So git pairs renames that aren't staged, and compares a
+    # path removed from the index with its old version.
+    index="$PWD/${ARTIFACTS#./}/index"
+    export GIT_INDEX_FILE="$index"
+    git read-tree "$BEFORE_COMMIT" || return 1
+    git ls-files -z --others --exclude-standard -- '*.pdf' > "$new_paths" || return 1
+    if [ -s "$new_paths" ]; then
+      git --literal-pathspecs add --intent-to-add \
+        --pathspec-from-file="$new_paths" --pathspec-file-nul || return 1
+    fi
+  fi
 
   git diff --raw -z --no-abbrev -M "${revisions[@]}" -- '*.pdf' > "$changes" || return 1
+
+  if [ -n "$index" ]; then
+    unset GIT_INDEX_FILE
+    rm -f "$index" "$new_paths"
+  fi
 
   # Each entry is ":<old mode> <new mode> <old blob> <new blob> <status>",
   # then the path, then the new path for a rename.
@@ -105,10 +120,7 @@ compare_revisions() {
 
     case "$status" in
       A | C*) added+=("$new_path") ;;
-      D)
-        deleted+=("$path")
-        deleted_blobs+=("$old_blob")
-        ;;
+      D) deleted+=("$path") ;;
       *)
         # Git doesn't hash files in the working tree for its raw output.
         if [ -z "$AFTER_COMMIT" ]; then
@@ -130,24 +142,7 @@ compare_revisions() {
     esac
   done < "$changes"
 
-  # Git's comparison with the working tree leaves out untracked files. An
-  # untracked PDF with the same bytes as a deleted one is a rename, so neither
-  # is listed.
-  if [ -z "$AFTER_COMMIT" ]; then
-    git ls-files -z --others --exclude-standard -- '*.pdf' > "$untracked" || return 1
-    while IFS= read -r -d '' path; do
-      blob=$(git hash-object -- "$path") || return 1
-      for i in "${!deleted_blobs[@]}"; do
-        if [ "${deleted_blobs[$i]}" = "$blob" ]; then
-          unset "deleted[$i]" "deleted_blobs[$i]"
-          continue 2
-        fi
-      done
-      added+=("$path")
-    done < "$untracked"
-  fi
-
-  rm -f "$changes" "$untracked"
+  rm -f "$changes"
 
   show_comparisons
 
