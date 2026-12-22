@@ -214,33 +214,23 @@ With no `/AS`, the output had no `/AP` and no renderer drew a check. With no `/N
 
 ### Operation sequences
 
-`tests/scenario/test_sequences.py` runs seven walks of eight operations on every corpus sample. The operations are fill, restyle, rename, merge, extract, remove, and reopen, and together the walks have each operation followed by each operation once. Samples with a named hierarchy also run every walk with full names.
+`tests/scenario/test_sequences.py` runs walks of fill, restyle, rename, merge, extract, remove and reopen on every corpus sample, so that each operation is followed by each operation once. Samples with a named hierarchy also run every walk with full names. Each step changes a model of what the PDF should contain, as the User Guide describes the operation. After every step, the wrapper, its reopened output and what `tests/support/corpus.py` reads from it must match the model, including encryption, and the output must still pass `assert_valid_appearances` and `assert_page_ownership` if the sample did. A failure names the step and the walk.
 
-Each step changes a model of what the PDF should contain, as the User Guide describes the operation. A fill writes text in Latin, Korean, Chinese, and Japanese script in turn. A merge adds the sample's first page with fields, so the merge renames its fields. After every step:
-
-* The wrapper and its reopened output read what the model says, and they have the same widgets and properties.
-* What `tests/support/corpus.py` reads from the output is what the model says, including the other annotations, the fields without a widget, and the encryption. An encrypted output has the sample's encryption and permissions, and opens as its owner with the sample's `owner_password`, when it has one.
-* The output still passes `assert_valid_appearances` and `assert_page_ownership` if the sample did.
-
-A step that PyPDFForm rejects, such as renaming with full names, must raise the documented error and leave the PDF as it was. A step with nothing to act on, such as restyling a form without text fields, changes nothing. A failure names the step and the walk.
-
-A known defect is part of the model: `tests/support/sequences.py` expects what the defect does to the output, so the walk still checks every step. `KNOWN_DEFECTS` in `tests/scenario/test_sequences.py` lists the walks in which each defect shows, by issue. A walk fails if it shows other defects than the list says, or if the output no longer shows the defect, as once it is fixed. The fix then removes the defect from both files.
+* A step that PyPDFForm rejects, such as renaming with full names, must raise the documented error and leave the PDF as it was.
+* A step with nothing to act on, such as restyling a form without text fields, changes nothing.
+* A known defect is part of the model: `tests/support/sequences.py` expects what the defect does to the output, so the walk still checks every step. `KNOWN_DEFECTS` in `tests/scenario/test_sequences.py` lists the walks in which each defect shows, by issue. A walk fails if it shows other defects than the list says, or no longer shows a listed one, so the fix for a defect removes it from both files.
 
 ### Malformed and cyclic PDFs
 
-On Linux, `tests/behavior/field_tree/test_isolated.py` runs selected cases again, each in a fresh Python process. The original tests still run on all platforms and count toward coverage. The extra runs omit coverage tracing because on Python 3.12 tracing imports alone can exhaust the worker's CPU limit. Use this command from the repository root to run just the isolated cases.
+On Linux, `tests/behavior/field_tree/test_isolated.py` runs selected cases again, each in a fresh Python process with limits on memory, file size and CPU time. The original tests still run on all platforms and count toward coverage. The extra runs omit coverage tracing, because on Python 3.12 tracing imports alone can exhaust the worker's CPU limit. To run just the isolated cases:
 
 ```shell
 python -m pytest -v tests/behavior/field_tree/test_isolated.py
 ```
 
-The cases check that opening rejects invalid field flags, extraction handles a missing parent, and writing repairs invalid appearances. They also check removal under a self-reference, naming and filling under two parents that point to each other, and extraction from a three-field cycle. When an operation fails, the tests check the error and, for an open form, that the form is unchanged.
+A timeout, crash, skipped case or failure to run the named test fails the check, and pytest shows the end of the worker's log. The limits are set in `tests/support/isolated.py` and apply only to these runs.
 
-Before collecting the case or building its PDF, the worker limits itself to 512 MiB of address space and 8 MiB per file, including its log. At 10 seconds of CPU time, it dumps the stack and lets Linux terminate it with `SIGXCPU`. The hard limit is 12 CPU seconds. It keeps any tighter limits and disables core dumps. If the worker hangs, it dumps the stack after 25 seconds of elapsed time and the parent stops it after 30 seconds.
-
-A timeout, crash, skipped case or failure to run the named test fails the check. On failure, pytest shows the last 8 KiB of `worker.log` from the test's temporary directory. These limits apply only to the extra runs.
-
-To add a case, use the full test ID from `python -m pytest --collect-only -q`, including the parameters in brackets. Pick one small, deterministic case with assertions about the result or the expected error. Update the description of the cases above when the selection changes, and update the ID if the original test is renamed.
+To add a case, use its full test ID from `python -m pytest --collect-only -q`, including the parameters in brackets. Pick one small, deterministic case with assertions about the result or the expected error. Update the ID if the original test is renamed.
 
 ### Reviewing a fixture change
 
