@@ -208,6 +208,7 @@ def check_sdist(sdist, version, tracked):
     root = f"{DIST_NAME}-{version}/"
     files = {}
     generated = {}
+    targets = {"generated": generated, "tracked": files}
     unexpected = []
     with tarfile.open(sdist, "r:gz") as archive:
         for member in archive.getmembers():
@@ -219,18 +220,8 @@ def check_sdist(sdist, version, tracked):
                 unexpected.append(member.name)
                 continue
 
-            if name in SDIST_GENERATED or (
-                name.startswith(SDIST_EGG_INFO)
-                and "/" not in name.removeprefix(SDIST_EGG_INFO)
-            ):
-                target = generated
-            elif (
-                name.startswith(f"{PACKAGE}/")
-                or name in SDIST_TRACKED
-                or SDIST_TESTS.fullmatch(name)
-            ):
-                target = files
-            else:
+            target = targets.get(sdist_kind(name))
+            if target is None:
                 unexpected.append(name)
                 continue
             if name in target:
@@ -244,6 +235,21 @@ def check_sdist(sdist, version, tracked):
         fail("The sdist has no PKG-INFO.")
     check_metadata("The sdist's PKG-INFO", generated["PKG-INFO"], version)
     return len(files) + len(generated)
+
+
+def sdist_kind(name):
+    """Returns whether a file of the sdist is generated or tracked, or None."""
+    if name in SDIST_GENERATED or (
+        name.startswith(SDIST_EGG_INFO) and "/" not in name.removeprefix(SDIST_EGG_INFO)
+    ):
+        return "generated"
+    if (
+        name.startswith(f"{PACKAGE}/")
+        or name in SDIST_TRACKED
+        or SDIST_TESTS.fullmatch(name)
+    ):
+        return "tracked"
+    return None
 
 
 def check_wheel(wheel, version, tracked):
@@ -389,40 +395,41 @@ def check_install(python, wheel, version, work, wheel_files):
         print(f"{label}: {result}")
 
 
-def probe(argv):
-    """Checks the PyPDFForm installed for the running Python and prints a report."""
-    parser = argparse.ArgumentParser(prog=f"check_dist.py {PROBE}")
-    parser.add_argument("--version", required=True)
-    parser.add_argument("--source", required=True, type=Path)
-    parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--cli", action="store_true")
-    args = parser.parse_args(argv)
-
-    import PyPDFForm
-
-    module_file = getattr(PyPDFForm, "__file__", None)
+def check_import(module, version, source):
+    """Checks that PyPDFForm was imported from the install, and its version."""
+    module_file = getattr(module, "__file__", None)
     if not module_file:
         fail("PyPDFForm was not imported from a file.")
     package_dir = Path(module_file).resolve().parent
     site_packages = Path(sysconfig.get_paths()["purelib"]).resolve()
     if package_dir != site_packages / PACKAGE or package_dir.is_relative_to(
-        args.source.resolve()
+        source.resolve()
     ):
         fail(f"PyPDFForm was imported from {package_dir}, not {site_packages}.")
 
     installed = importlib.metadata.version(PACKAGE)
-    if PyPDFForm.__version__ != args.version or installed != args.version:
+    if module.__version__ != version or installed != version:
         fail(
-            f"Expected version {args.version}, but __version__ is "
-            f"{PyPDFForm.__version__} and the installed metadata says {installed}."
+            f"Expected version {version}, but __version__ is "
+            f"{module.__version__} and the installed metadata says {installed}."
         )
+    return package_dir
 
+
+def check_cli_dependencies(cli):
+    """Checks that the CLI dependencies are installed exactly with the cli extra."""
     missing = [each for each in CLI_DEPENDENCIES if not importlib.util.find_spec(each)]
-    if args.cli and missing:
+    if cli and missing:
         fail(f"The cli extra did not install {', '.join(missing)}.")
-    if not args.cli and not missing:
+    if not cli and not missing:
         fail("Without extras, every CLI dependency is already installed.")
 
+
+def import_modules(package_dir, cli):
+    """Imports every module of the package, returning how many were imported.
+
+    Without the cli extra, a CLI module can't import a CLI dependency.
+    """
     modules = sorted(
         ".".join(
             (PACKAGE, *path.relative_to(package_dir).with_suffix("").parts)
@@ -435,13 +442,30 @@ def probe(argv):
             importlib.import_module(module)
         except ModuleNotFoundError as exc:
             if (
-                args.cli
+                cli
                 or exc.name not in CLI_DEPENDENCIES
                 or not module.startswith(f"{PACKAGE}.cli.")
             ):
                 raise
         else:
             imported += 1
+    return imported
+
+
+def probe(argv):
+    """Checks the PyPDFForm installed for the running Python and prints a report."""
+    parser = argparse.ArgumentParser(prog=f"check_dist.py {PROBE}")
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--source", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--cli", action="store_true")
+    args = parser.parse_args(argv)
+
+    import PyPDFForm
+
+    package_dir = check_import(PyPDFForm, args.version, args.source)
+    check_cli_dependencies(args.cli)
+    imported = import_modules(package_dir, args.cli)
     for name in PyPDFForm.__all__:
         if not hasattr(PyPDFForm, name):
             fail(f"PyPDFForm.{name} is listed in __all__ but missing.")

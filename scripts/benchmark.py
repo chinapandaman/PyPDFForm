@@ -68,6 +68,8 @@ MAX_DIFFERENCE = 20
 PLACEMENT_TOLERANCE = 0.05
 FONT_SIZE = 9
 FONT_COLOR = (0, 0, 1)
+# the key of the subtype of an annotation or an XObject
+SUBTYPE = "/Subtype"
 
 # the metrics of a run, in the order they are shown
 METRICS = {
@@ -384,7 +386,7 @@ def get_drawn_images(stream):
                 matrix = pikepdf.Matrix(*values) @ matrix
             elif operator == "Do":
                 each = resources.XObject[str(instruction.operands[0])]
-                if each.get("/Subtype") == Name.Image:
+                if each.get(SUBTYPE) == Name.Image:
                     pixels = get_pixels(pikepdf.PdfImage(each).as_pil_image())
                     # the matrix that maps the unit square to the page
                     placement = tuple(round(v, 2) for v in matrix.shorthand)
@@ -474,7 +476,7 @@ def get_widgets(stream):
     with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
         for number, page in enumerate(pdf.pages, 1):
             for annot in page.get("/Annots", []):
-                if annot.get("/Subtype") != Name.Widget:
+                if annot.get(SUBTYPE) != Name.Widget:
                     continue
                 widgets.append(
                     (
@@ -622,7 +624,7 @@ def describe_output(stream):
         for obj in pdf.objects:
             counts["objects"] += 1
             if isinstance(obj, Stream):
-                subtype = obj.get("/Subtype")
+                subtype = obj.get(SUBTYPE)
                 counts["images"] += subtype == Name.Image
                 counts["forms"] += subtype == Name.Form
             elif isinstance(obj, Dictionary):
@@ -681,28 +683,44 @@ def get_cpu_limit():
     limits = []
     for group in groups:
         _, controllers, path = group.split(":", 2)
-        root = Path("/sys/fs/cgroup")
-        if controllers:
-            if "cpu" not in controllers.split(","):
-                continue
-            # version 1 has a directory for the controllers
-            root = root / controllers if (root / controllers).is_dir() else root / "cpu"
+        found = get_cgroup_directory(controllers, path)
+        if found is None:
+            continue
+        root, directory = found
         # a parent's limit applies too, and a container may not show the path
-        directory = root / path.lstrip("/")
         for each in (directory, *directory.parents):
             if not each.is_relative_to(root):
                 break
-            try:
-                if controllers:
-                    quota = (each / "cpu.cfs_quota_us").read_text().strip()
-                    period = (each / "cpu.cfs_period_us").read_text().strip()
-                else:
-                    quota, period = (each / "cpu.max").read_text().split()
-            except OSError:
-                continue
-            if quota not in ("max", "-1"):
-                limits.append(int(quota) / int(period))
+            limit = read_cpu_limit(each, bool(controllers))
+            if limit is not None:
+                limits.append(limit)
     return min(limits, default=None)
+
+
+def get_cgroup_directory(controllers, path):
+    """Returns the root and directory of a cgroup with CPU limits, or None."""
+    root = Path("/sys/fs/cgroup")
+    if controllers:
+        if "cpu" not in controllers.split(","):
+            return None
+        # version 1 has a directory for the controllers
+        root = root / controllers if (root / controllers).is_dir() else root / "cpu"
+    return root, root / path.lstrip("/")
+
+
+def read_cpu_limit(directory, version_1):
+    """Returns the CPUs a cgroup directory allows, or None if it sets no limit."""
+    try:
+        if version_1:
+            quota = (directory / "cpu.cfs_quota_us").read_text().strip()
+            period = (directory / "cpu.cfs_period_us").read_text().strip()
+        else:
+            quota, period = (directory / "cpu.max").read_text().split()
+    except OSError:
+        return None
+    if quota in ("max", "-1"):
+        return None
+    return int(quota) / int(period)
 
 
 def get_environment():
@@ -1007,15 +1025,8 @@ def compare_worker_memory(before, after):
             old, new = old_memory[index], new_memory[index]
             # the last run includes the growth
             budget = get_budget(WORKER, "warm", metric) if index == 0 else None
-            if old == new:
-                change = "same"
-            else:
-                sign = "+" if new > old else "-"
-                amounts = [f"{sign}{format_value(metric, abs(new - old))}"]
-                # a percentage of growth says little, since growth can be near zero
-                if index == 0:
-                    amounts += get_percent(old, new, budget)
-                change = f"{format_change(old, new, amounts)}, one process"
+            # a percentage of growth says little, since growth can be near zero
+            change = describe_memory_change(metric, old, new, budget, index == 0)
             broken = is_broken(old, new, budget)
             cells = [
                 f"`{WORKER}`",
@@ -1027,6 +1038,17 @@ def compare_worker_memory(before, after):
                 format_budget(broken, budget),
             ]
             yield cells, broken
+
+
+def describe_memory_change(metric, old, new, budget, with_percent):
+    """Returns how the worker's memory changed across its runs."""
+    if old == new:
+        return "same"
+    sign = "+" if new > old else "-"
+    amounts = [f"{sign}{format_value(metric, abs(new - old))}"]
+    if with_percent:
+        amounts += get_percent(old, new, budget)
+    return f"{format_change(old, new, amounts)}, one process"
 
 
 def compare_task(name, before, after):
