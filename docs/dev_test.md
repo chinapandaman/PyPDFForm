@@ -107,7 +107,7 @@ To add a sample:
 
 1. Make sure its source lets it be redistributed. If none of `sources` fits, add one that says why.
 2. Add its `path` and `source` to `samples` in `pdf_samples/corpus.json`, or add a synthetic sample to `scripts/corpus.py`. Add `owner_password` too if the sample is encrypted and you know it.
-3. Run `make corpus`. It builds the synthetic samples, writing one only when its content or encryption changed or its owner password no longer opens it, and rewrites `features` and `read` for every sample.
+3. Run `make corpus`. It builds the synthetic samples and rewrites `features` and `read` for every sample.
 4. Check the new entry against the PDF before committing it. A value that PyPDFForm reads differently is a finding, not a reason to change the entry.
 
 `tests/scenario/test_corpus.py` checks that:
@@ -136,7 +136,7 @@ To repeat the checks in the [viewer and renderer matrix](viewers.md), run `make 
 Keep Python's assertions on. The script prints the engine versions and writes to a new `temp/viewers-*` directory. It leaves the sample PDFs alone. `make clean-temp` removes all viewer runs along with the other temporary output. CI doesn't run these checks.
 
 1. **Check the filled fields.** Each PNG in the top directory shows the same area of the accompanying PDF in five rows at 144 dpi. Compare them with the [filled field results](#filled-fields). The suffixes `default`, `need` and `generated` correspond to the three [appearance settings](basic.md#handling-appearance-streams). Look for the displayed dropdown label, the weight and slant of the font, the second line, alignment and comb spacing. Compare `existing` on page 1 with `untouched` on page 2. The script checks that the supplied values survive reopening and that the output passes `assert_valid_appearances`.
-2. **Check printing.** In `visibility`, the labels are part of the page. Look below each label for the field value. Expect `not on screen` only in the two print rows. PDFium flattens the page with `FLAT_PRINT` and reloads it before rendering. The bitmap print flag alone skips the print-only field. To filter out small antialiasing differences, the script reports a PDFium screen and print difference when the page sizes differ or any pixel in the grayscale difference image reaches 64 out of 255. Check every print row because the threshold can miss changes in light colors, such as a yellow fill disappearing in print. To check how `pdftocairo -pdf` handles fractional page sizes, compare `korean-default.pdf` with a copy whose page size is 595 × 842 points. Render each before and after printing with `pdftoppm -r 144`.
+2. **Check printing.** In `visibility`, the labels are part of the page. Look below each label for the field value, and expect `not on screen` only in the two print rows. Check every print row yourself: the script reports a PDFium screen and print difference only when the page sizes differ or a pixel's grayscale difference reaches 64 out of 255, which can miss light colors, such as a yellow fill disappearing in print. To check how `pdftocairo -pdf` handles fractional page sizes, compare `korean-default.pdf` with a copy whose page size is 595 × 842 points, rendering each before and after printing with `pdftoppm -r 144`.
 3. **Check [malformed appearances](#missing-or-invalid-appearances).** Compare each `input` with the three outputs on page 2. For example, `states-Missing-input.pdf` has no normal appearance for the text field and selects a nonexistent checkbox state. In the default output, expect `test2` and a checked box in every row. Some renderers report errors for the malformed inputs or the invalid font reference in `ko.pdf`.
 4. **Review the corpus.** For each sample, `corpus.txt` lists the one-based pages whose screen pixels changed after `PdfWrapper(source).read()` at 72 dpi in each engine. This comparison has no threshold. Review the paired images under `changes/`. An empty list means the pixels matched. Both images can still have the same defect.
 
@@ -204,13 +204,14 @@ These cases use page 2 of `sample_template_filled.pdf`. The text field contains 
 | Checkbox with no `/AP` and an unknown `/AS` | Check without border | Empty box on screen, blank in print | Checked box |
 | Checkbox with neither `/AP` nor `/AS` | Blank | Empty box | Empty box |
 
-After `PdfWrapper(...).read()`, all three renderers showed `test2`. When the checkbox had both states and an unknown `/AS`, all three showed a check. Poppler omitted the border with `need_appearances=True`.
+After `PdfWrapper(...).read()`:
 
-With no `/AP`, `/V /Yes` and `/AS /Missing`, PyPDFForm 7.1.0 kept `/AS /Missing`. With the [fix for #2239](https://github.com/chinapandaman/PyPDFForm/issues/2239), all three modes wrote `/AS /Yes`. The result matched the row with no `/AP` and `/AS /Yes`, including a checked box in PDFium on screen and in print.
-
-In a separate check with the custom value `/On` and no `/AP`, all three modes wrote `/V /On` and `/AS /On`. PDFium still showed an empty box on screen and nothing in print. Poppler and MuPDF showed a check.
-
-With no `/AS`, the output had no `/AP` and no renderer drew a check. With no `/N` and `/AS /Yes`, the output looked like the row with no `/AP` and `/AS /Yes`.
+* All three renderers showed `test2`.
+* With both checkbox states and an unknown `/AS`, all three showed a check. Poppler omitted the border with `need_appearances=True`.
+* With no `/AP`, `/V /Yes` and `/AS /Missing`, PyPDFForm writes `/AS /Yes` since the [fix for #2239](https://github.com/chinapandaman/PyPDFForm/issues/2239). The result matched the row with no `/AP` and `/AS /Yes`, including a checked box in PDFium on screen and in print.
+* In a separate check with the custom value `/On` and no `/AP`, the output had `/V /On` and `/AS /On`. PDFium still showed an empty box on screen and nothing in print. Poppler and MuPDF showed a check.
+* With no `/AS`, the output had no `/AP`, and no renderer drew a check.
+* With no `/N` and `/AS /Yes`, the output looked like the row with no `/AP` and `/AS /Yes`.
 
 ### Operation sequences
 
