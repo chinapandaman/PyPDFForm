@@ -206,7 +206,11 @@ def generate_appearances(
 
 
 def _drop_unused_fonts(pdf: Pdf, annot: Dictionary) -> None:
-    """Remove obsolete character maps without changing shared resources or decoration."""
+    """
+    Remove obsolete character maps without changing shared resources or decoration.
+
+    A generated font's `/ToUnicode` map would otherwise reveal replaced or cleared text.
+    """
     normal = _get_shown_appearance(annot)
     resources = normal.get(Resources) if normal is not None else None
     fonts = resources.get(Font) if isinstance(resources, Dictionary) else None

@@ -3048,6 +3048,7 @@ class PdfArray(list):
                 ),
                 None,
             )
+            # Private, so merging keeps wrapper state without a public method.
             pdf = first._from_merged(  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
                 merge_pdfs(renamed.streams),
                 fonts_without_metrics,
