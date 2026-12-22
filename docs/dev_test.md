@@ -229,7 +229,7 @@ On Linux, `tests/behavior/field_tree/test_isolated.py` runs selected cases again
 python -m pytest -v tests/behavior/field_tree/test_isolated.py
 ```
 
-A timeout, crash, skipped case or failure to run the named test fails the check, and pytest shows the end of the worker's log. The limits are set in `tests/support/isolated.py` and apply only to these runs.
+A timeout, crash, skipped case or failure to run the named test fails the check, and pytest shows the end of the worker's log. The worker sets its resource limits in `tests/support/isolated.py`, and `tests/behavior/field_tree/test_isolated.py` stops it after 30 seconds. These limits apply only to these runs.
 
 To add a case, use its full test ID from `python -m pytest --collect-only -q`, including the parameters in brackets. Pick one small, deterministic case with assertions about the result or the expected error. Update the ID if the original test is renamed.
 
@@ -364,22 +364,15 @@ To generate a test coverage report, run:
     Most library tests in `tests/snapshots/` generate a PDF with PyPDFForm and compare it with the expected PDF named after the test. For example, in `tests/snapshots/test_fill.py`:
 
     ```python
-    def test_fill(pdf_samples, expect_pdf):
-        obj = PdfWrapper(os.path.join(pdf_samples, "sample_template.pdf")).fill(
-            {
-                "test": "test_1",
-                "check": True,
-                "test_2": "test_2",
-                "check_2": False,
-                "test_3": "test_3",
-                "check_3": True,
-            },
+    def test_uncheck_checkbox(pdf_samples, expect_pdf):
+        obj = PdfWrapper(os.path.join(pdf_samples, "sample_template_filled.pdf")).fill(
+            {"check": False, "check_2": False, "check_3": False},
         )
 
         expect_pdf(obj.read())
     ```
 
-    The test fills `sample_template.pdf` from `pdf_samples/input/`. `expect_pdf` compares the result with `pdf_samples/expected/snapshots/test_fill/test_fill.pdf` and records it, so that regenerating expected PDFs can write it.
+    The test fills `sample_template_filled.pdf` from `pdf_samples/input/`. `expect_pdf` compares the result with `pdf_samples/expected/snapshots/test_fill/test_uncheck_checkbox.pdf` and records it, so that regenerating expected PDFs can write it.
 
 === "CLI"
     Most CLI tests write the command's input to `tmp_path`, invoke the command with a `CliRunner` from `typer.testing` and compare the PDF it writes with an expected PDF. Mark them with `@pytest.mark.cli_test`:
