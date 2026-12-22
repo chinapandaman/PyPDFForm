@@ -59,25 +59,9 @@ def rename_resources(stream: bytes) -> bytes:
             dict.fromkeys([*form_undecodable, *own_undecodable, *content_fonts])
         )
 
-        renamed: Dict[str, Dict[str, str]] = {}
-        for kind, each in undecodable.items():
-            renamed[kind] = {}
-            for name in each:
-                # two names get two new ones
-                names = set(renamed[kind].values())
-                # content streams use the AcroForm's fonts and their own
-                # resources, but not the fonts of an annotation's /DR
-                if kind != Font or name in fonts or name in content_fonts:
-                    names.update(content.get_names(kind, name))
-                if kind == Font:
-                    # a font of the form avoids every name of the form; any
-                    # other font avoids the AcroForm's, since a viewer can
-                    # look up the fonts of an appearance stream without
-                    # resources there
-                    is_form_font = name in fonts or name in own_undecodable
-                    names.update(form_names if is_form_font else fonts)
-                renamed[kind][name] = get_new_name(names, RESOURCE_NAME_PREFIXES[kind])
-
+        renamed = _get_new_names(
+            content, undecodable, fonts, form_names, own_undecodable, content_fonts
+        )
         _rename_form_fonts(
             file,
             fonts,
@@ -99,6 +83,53 @@ def rename_resources(stream: bytes) -> bytes:
                 }
             )
         return save_pdf(file)
+
+
+def _get_new_names(
+    content: ContentNames,
+    undecodable: Dict[str, List[str]],
+    fonts: Dict[str, object],
+    form_names: Set[str],
+    own_undecodable: List[str],
+    content_fonts: List[str],
+) -> Dict[str, Dict[str, str]]:
+    """
+    Gets a new name for each resource whose name isn't decodable.
+
+    Args:
+        content (ContentNames): The content streams, whose names a new name
+            avoids.
+        undecodable (Dict[str, List[str]]): The names to replace, for each
+            kind, such as `/Font`, with the fonts of the form first.
+        fonts (Dict[str, object]): The fonts of the AcroForm, by name.
+        form_names (Set[str]): Every name of the form, which a new name of a
+            font of the form avoids.
+        own_undecodable (List[str]): The undecodable fonts of annotations.
+        content_fonts (List[str]): The undecodable fonts of content streams.
+
+    Returns:
+        Dict[str, Dict[str, str]]: The new name of each resource, by its old
+            name, for each kind.
+    """
+    renamed: Dict[str, Dict[str, str]] = {}
+    for kind, each in undecodable.items():
+        renamed[kind] = {}
+        for name in each:
+            # two names get two new ones
+            names = set(renamed[kind].values())
+            # content streams use the AcroForm's fonts and their own
+            # resources, but not the fonts of an annotation's /DR
+            if kind != Font or name in fonts or name in content_fonts:
+                names.update(content.get_names(kind, name))
+            if kind == Font:
+                # a font of the form avoids every name of the form; any
+                # other font avoids the AcroForm's, since a viewer can
+                # look up the fonts of an appearance stream without
+                # resources there
+                is_form_font = name in fonts or name in own_undecodable
+                names.update(form_names if is_form_font else fonts)
+            renamed[kind][name] = get_new_name(names, RESOURCE_NAME_PREFIXES[kind])
+    return renamed
 
 
 def _get_acroform_fonts(file: Pdf) -> Dict[str, object]:

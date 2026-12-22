@@ -348,18 +348,7 @@ def _detach_consumed(
             ref for ref in annotations if id(ref.get_object()) not in consumed
         ]
 
-    # Find every consumed ancestor needed by a surviving field. Work from
-    # the original links so adjacent consumed widgets can share a branch.
-    children: dict[int, dict[int, DictionaryObject]] = {}
-    for key, node in graph.nodes.items():
-        if key in consumed or node.parent not in consumed:
-            continue
-        for child, ancestor in pairwise(graph.lineage(node)):
-            parent = id(ancestor.obj)
-            if parent not in consumed:
-                break
-            children.setdefault(parent, {})[id(child.obj)] = child.obj
-
+    children = _find_surviving_children(graph, consumed)
     replacements = {key: _replacement_parent(writer, graph, key) for key in children}
     for widget in consumed.values():
         detach_field(writer, widget)
@@ -373,6 +362,34 @@ def _detach_consumed(
                 ref = add_object(writer, obj)
                 get_array(replacement, Kids).append(ref)
                 obj[NameObject(Parent)] = replacement.indirect_reference
+
+
+def _find_surviving_children(
+    graph: FieldGraph, consumed: dict[int, DictionaryObject]
+) -> dict[int, dict[int, DictionaryObject]]:
+    """Find every consumed ancestor needed by a surviving field.
+
+    Work from the original links so adjacent consumed widgets can share a
+    branch.
+
+    Args:
+        graph (FieldGraph): The fields, before any is detached.
+        consumed (dict[int, DictionaryObject]): The detached images by `id`.
+
+    Returns:
+        dict[int, dict[int, DictionaryObject]]: The children to keep of each
+            consumed ancestor, by the `id` of each, in the order found.
+    """
+    children: dict[int, dict[int, DictionaryObject]] = {}
+    for key, node in graph.nodes.items():
+        if key in consumed or node.parent not in consumed:
+            continue
+        for child, ancestor in pairwise(graph.lineage(node)):
+            parent = id(ancestor.obj)
+            if parent not in consumed:
+                break
+            children.setdefault(parent, {})[id(child.obj)] = child.obj
+    return children
 
 
 def _replacement_parent(

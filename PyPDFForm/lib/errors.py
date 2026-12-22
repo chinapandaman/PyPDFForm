@@ -204,7 +204,9 @@ def _create_translated(category: type, original: type, args: tuple) -> Exception
     return translated_class(category, original)(*args)
 
 
-def translate(category: type, error: Exception, message: str) -> Exception:
+def translate(
+    category: Type[PyPDFFormError], error: Exception, message: str
+) -> PyPDFFormError:
     """
     Gives an error of a category for an error another library raised.
 
@@ -219,7 +221,7 @@ def translate(category: type, error: Exception, message: str) -> Exception:
         message (str): The new error's message.
 
     Returns:
-        Exception: The new error.
+        PyPDFFormError: The new error.
     """
     result = translated_class(category, type(error))(message)
     if isinstance(error, OSError):
@@ -229,7 +231,7 @@ def translate(category: type, error: Exception, message: str) -> Exception:
 
 
 @contextmanager
-def translating(category: type, subject: str) -> Iterator[None]:
+def translating(category: Type[PyPDFFormError], subject: str) -> Iterator[None]:
     """
     Raises an `OSError` from the block again as an error of a category.
 

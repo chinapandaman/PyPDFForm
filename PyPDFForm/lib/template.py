@@ -891,36 +891,7 @@ def _apply_widget_key_updates(
             else update.widget_index
         )
         lookup.setdefault(update.old_key, {})[index] = position
-    trackers = {}
-    renames = []
-
-    for page in writer.pages:
-        for annot in page.get(Annots, []):
-            annot = cast("DictionaryObject", annot.get_object())
-            key = get_widget_key(annot, False)
-            if key not in lookup:
-                continue
-
-            # a note with the same /T is no widget, so it isn't an occurrence
-            kind = get_widget_type(annot)
-            if kind is None:
-                continue
-
-            widget = widgets.get(key)
-            if widget is not None:
-                trackers[key] = trackers.get(key, -1) + 1
-                index = trackers[key]
-                if isinstance(widget, Radio):
-                    # only the group's options, not a field of another type
-                    if kind is not Radio:
-                        continue
-                    index = None
-                elif index not in lookup[key]:
-                    continue
-
-                position = lookup[key][index]
-                renames.append(_Rename(annot, position, updates[position], index, kind))
-
+    renames = _find_renames(writer, widgets, updates, lookup)
     _check_one_key_per_field(renames)
 
     # written once every key is read, since widgets can share the field whose
@@ -930,6 +901,83 @@ def _apply_widget_key_updates(
 
     kinds = {rename.position: rename.kind for rename in renames}
     return [(updates[i].old_key, updates[i].new_key, kinds[i]) for i in sorted(kinds)]
+
+
+def _find_renames(
+    writer: PdfWriter,
+    widgets: Dict[str | None, WidgetType],
+    updates: List[KeyUpdate],
+    lookup: Dict[str, Dict[Optional[int], int]],
+) -> List[_Rename]:
+    """
+    Matches the widgets of a PDF with queued renames, in page order.
+
+    Args:
+        writer (PdfWriter): The PDF writer object.
+        widgets (Dict[str | None, WidgetType]): A dictionary of widgets in the template.
+        updates (List[KeyUpdate]): The queued renames, in the order they
+            were queued.
+        lookup (Dict[str, Dict[Optional[int], int]]): The position of the
+            last rename queued for each old key and occurrence index, with
+            None for a radio group.
+
+    Returns:
+        List[_Rename]: The widgets that renames match, as
+            `_apply_widget_key_updates` describes.
+    """
+    trackers = {}
+    renames = []
+    for page in writer.pages:
+        for annot in page.get(Annots, []):
+            annot = cast("DictionaryObject", annot.get_object())
+            key = get_widget_key(annot, False)
+            if key not in lookup:
+                continue
+
+            # a note with the same /T is no widget, so it isn't an occurrence
+            kind = get_widget_type(annot)
+            widget = widgets.get(key)
+            if kind is None or widget is None:
+                continue
+
+            trackers[key] = trackers.get(key, -1) + 1
+            rename = _match_rename(kind, widget, trackers[key], lookup[key])
+            if rename is not None:
+                position, index = rename
+                renames.append(_Rename(annot, position, updates[position], index, kind))
+    return renames
+
+
+def _match_rename(
+    kind: type,
+    widget: WidgetType,
+    index: int,
+    positions: Dict[Optional[int], int],
+) -> Optional[Tuple[int, Optional[int]]]:
+    """
+    Matches a widget with the rename queued for its key and occurrence index.
+
+    Args:
+        kind (type): The middleware type of the widget annotation.
+        widget (WidgetType): The widget its key gives access to.
+        index (int): The annotation's occurrence index among the widgets
+            with its key.
+        positions (Dict[Optional[int], int]): The position of the last rename
+            queued for its key, by occurrence index, with None for a radio
+            group.
+
+    Returns:
+        Optional[Tuple[int, Optional[int]]]: The rename's position and the
+            index it was queued for, or None when no rename matches.
+    """
+    if isinstance(widget, Radio):
+        # only the group's options, not a field of another type
+        if kind is not Radio:
+            return None
+        return positions[None], None
+    if index not in positions:
+        return None
+    return positions[index], index
 
 
 def _check_one_key_per_field(renames: List[_Rename]) -> None:

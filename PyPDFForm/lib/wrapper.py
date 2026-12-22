@@ -1619,13 +1619,8 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         resources = None
         for widget in font_widgets.values():
             for hook, change in widget.hooks_to_trigger:
-                font = change.name if hook == FONT_HOOK else None
-                if (
-                    font is None
-                    or not font.startswith("/")
-                    or change.resource is not None
-                    or font == widget.committed_value("font")
-                ):
+                font = _get_unresolved_font(widget, hook, change)
+                if font is None:
                     continue
                 if resources is None:
                     resources = get_font_resource_names(self._stream)
@@ -2174,22 +2169,40 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         resources = None
         for widget in widgets:
             for name, font in widget.hook_params:
-                if name != "font" or not font.startswith("/"):
-                    continue
-                created = self.widgets[widget.name]
-                if (
-                    isinstance(created, (Text, Dropdown)) and font == created.font
-                ) or self._font_resource(font) is not None:
+                if not self._is_unresolved_font(widget, name, font):
                     continue
                 if resources is None:
                     resources = get_font_resource_names(self._stream)
                 if font not in resources:
+                    created = self.widgets[widget.name]
                     msg = (
                         f"{field_label(widget.name, created)} argument 'font' must "
                         "be a registered font, a font of the PDF, or the resource "
                         f"name of a font of the PDF, not {font!r}."
                     )
                     raise InvalidInputValueError(msg)
+
+    def _is_unresolved_font(self, widget: Any, name: str, font: Any) -> bool:
+        """
+        Checks whether a created field's font must be a font resource of the PDF.
+
+        Args:
+            widget (Any): The creation widget of the created field.
+            name (str): The name of one of its hook parameters.
+            font (Any): The parameter's value.
+
+        Returns:
+            bool: True for a font starting with a slash that the created field
+                doesn't already use, and that isn't found as `_font_resource`
+                describes.
+        """
+        if name != "font" or not font.startswith("/"):
+            return False
+        created = self.widgets[widget.name]
+        return not (
+            (isinstance(created, (Text, Dropdown)) and font == created.font)
+            or self._font_resource(font) is not None
+        )
 
     def _bulk_create_fields(self, fields: Sequence[FieldTypes]) -> PdfWrapper:
         """
@@ -2942,6 +2955,18 @@ class PdfArray(list):
         )
         return self._merge(fail_on_duplicate_names=fail_on_duplicate_names)
 
+    def _check_items(self) -> None:
+        """
+        Checks that every item is a `PdfWrapper`.
+
+        Raises:
+            InvalidInputError: If an item isn't. It is also a `TypeError`.
+        """
+        for i, each in enumerate(self):
+            if not isinstance(each, PdfWrapper):
+                msg = f"PdfArray item {i} must be a PdfWrapper, not {type(each).__name__}."
+                raise InvalidInputTypeError(msg)
+
     def _merge(
         self, *, fail_on_duplicate_names: bool = False, widgets_only: bool = False
     ) -> MergeResult:
@@ -2958,10 +2983,7 @@ class PdfArray(list):
             MergeResult: The merged PDF and the keys in it.
         """
 
-        for i, each in enumerate(self):
-            if not isinstance(each, PdfWrapper):
-                msg = f"PdfArray item {i} must be a PdfWrapper, not {type(each).__name__}."
-                raise InvalidInputTypeError(msg)
+        self._check_items()
         if not self:
             return MergeResult(PdfWrapper(), [])
 
@@ -3036,6 +3058,31 @@ class PdfArray(list):
         else:
             pdf = first._copy()  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
         return MergeResult(pdf, renamed.names)
+
+
+def _get_unresolved_font(widget: Any, hook: str, change: Any) -> str | None:
+    """
+    Gets the font of a queued font change that must be a font resource of the PDF.
+
+    Args:
+        widget (Any): The widget whose change is queued.
+        hook (str): The change's hook.
+        change (Any): The change's value, a `FontChange` for the font hook.
+
+    Returns:
+        str | None: The font, for a font change to a font starting with a
+            slash that no font has as its resource name and that the field
+            doesn't already use, or else None.
+    """
+    font = change.name if hook == FONT_HOOK else None
+    if (
+        font is None
+        or not font.startswith("/")
+        or change.resource is not None
+        or font == widget.committed_value("font")
+    ):
+        return None
+    return font
 
 
 def _describe_by_input(names: List[List[str]]) -> str:
