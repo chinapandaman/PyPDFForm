@@ -252,33 +252,7 @@ def apply_widget_hooks(
 ) -> None:
     """Apply the queued hooks to a working writer without serializing it."""
     acroform = get_dictionary(output.root_object, AcroForm) or DictionaryObject()
-
-    targets: list[_HookTarget] = []
-    for page in output.pages:
-        for annot in page.get(Annots, []):
-            annot = cast("DictionaryObject", annot.get_object())
-            key = get_widget_key(annot, use_full_widget_name)
-
-            widget = widgets.get(key)
-            if widget is None or not widget.hooks_to_trigger:
-                continue
-
-            # only the widgets the key gives access to, so not another
-            # annotation with the same /T, such as a note, or a field of
-            # another type with the same short name
-            if get_widget_type(annot) is not type(widget):
-                continue
-            widget_type = type(widget)
-
-            drawn = widget_type in (Text, Dropdown) and any(
-                hook in APPEARANCE_HOOKS for hook, _ in widget.hooks_to_trigger
-            )
-            # read before any hook runs, since the widgets of a field share
-            # the entries that a hook changes on the field
-            with naming_field(field_label(key, widget)):
-                before = _get_drawn_state(annot, acroform) if drawn else None
-            targets.append(_HookTarget(annot, key, widget, before))
-
+    targets = _find_hook_targets(output, widgets, use_full_widget_name, acroform)
     selections = _read_selections(targets)
 
     for annot, key, widget, _ in targets:
@@ -329,6 +303,53 @@ def _update_drawn_appearance(
         clear_variable_text(annot)
     else:
         remove_appearance(annot)
+
+
+def _find_hook_targets(
+    output: PdfWriter,
+    widgets: Mapping[str | None, WidgetType],
+    use_full_widget_name: bool,
+    acroform: DictionaryObject,
+) -> list[_HookTarget]:
+    """Find the annotations that queued hooks change, in page order.
+
+    Args:
+        output (PdfWriter): The working writer.
+        widgets (Mapping[str | None, WidgetType]): The widgets by key.
+        use_full_widget_name (bool): Whether widgets are keyed by full name.
+        acroform (DictionaryObject): The AcroForm, or an empty dictionary.
+
+    Returns:
+        list[_HookTarget]: Each annotation with its key, its widget and, for
+            a drawn field whose appearance a hook changes, its drawn state
+            before any hook runs.
+    """
+    targets: list[_HookTarget] = []
+    for page in output.pages:
+        for annot in page.get(Annots, []):
+            annot = cast("DictionaryObject", annot.get_object())
+            key = get_widget_key(annot, use_full_widget_name)
+
+            widget = widgets.get(key)
+            if widget is None or not widget.hooks_to_trigger:
+                continue
+
+            # only the widgets the key gives access to, so not another
+            # annotation with the same /T, such as a note, or a field of
+            # another type with the same short name
+            if get_widget_type(annot) is not type(widget):
+                continue
+            widget_type = type(widget)
+
+            drawn = widget_type in (Text, Dropdown) and any(
+                hook in APPEARANCE_HOOKS for hook, _ in widget.hooks_to_trigger
+            )
+            # read before any hook runs, since the widgets of a field share
+            # the entries that a hook changes on the field
+            with naming_field(field_label(key, widget)):
+                before = _get_drawn_state(annot, acroform) if drawn else None
+            targets.append(_HookTarget(annot, key, widget, before))
+    return targets
 
 
 def _read_selections(targets: list[_HookTarget]) -> dict[int, _Selection]:

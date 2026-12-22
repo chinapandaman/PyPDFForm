@@ -56,26 +56,40 @@ def _reuse_page_fonts(page: DictionaryObject, watermark: DictionaryObject) -> No
     ):
         return
     for name in incoming:
-        # Avoid hashing an unrelated font file for every page that shares it.
-        base_font = get_entry(cast("DictionaryObject", incoming[name]), BaseFont)
-        incoming_digest = None
-        candidate = name
-        suffix = 0
-        while candidate in fonts:
-            ref = fonts.raw_get(candidate)
-            existing = ref.get_object() if isinstance(ref, IndirectObject) else None
-            if (
-                isinstance(existing, DictionaryObject)
-                and get_entry(existing, BaseFont) == base_font
-            ):
-                # ReportLab can give different glyph subsets the same name.
-                if incoming_digest is None:
-                    incoming_digest = get_content_digest(incoming.raw_get(name))
-                if get_content_digest(ref) == incoming_digest:
-                    incoming[name] = ref
-                    break
-            candidate = f"{name}-{suffix}"
-            suffix += 1
+        _reuse_font(fonts, incoming, name)
+
+
+def _reuse_font(fonts: DictionaryObject, incoming: DictionaryObject, name: str) -> None:
+    """Give an incoming font the reference of an identical destination font.
+
+    The names merge_page tries are checked in its order, and the first
+    identical font is reused.
+
+    Args:
+        fonts (DictionaryObject): The destination page's fonts.
+        incoming (DictionaryObject): The drawing's fonts, changed in place.
+        name (str): The name of the incoming font.
+    """
+    # Avoid hashing an unrelated font file for every page that shares it.
+    base_font = get_entry(cast("DictionaryObject", incoming[name]), BaseFont)
+    incoming_digest = None
+    candidate = name
+    suffix = 0
+    while candidate in fonts:
+        ref = fonts.raw_get(candidate)
+        existing = ref.get_object() if isinstance(ref, IndirectObject) else None
+        if (
+            isinstance(existing, DictionaryObject)
+            and get_entry(existing, BaseFont) == base_font
+        ):
+            # ReportLab can give different glyph subsets the same name.
+            if incoming_digest is None:
+                incoming_digest = get_content_digest(incoming.raw_get(name))
+            if get_content_digest(ref) == incoming_digest:
+                incoming[name] = ref
+                return
+        candidate = f"{name}-{suffix}"
+        suffix += 1
 
 
 def get_parsing_budget() -> int:

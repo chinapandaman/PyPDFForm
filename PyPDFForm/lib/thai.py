@@ -20,19 +20,51 @@ def glyphs(text: str) -> Iterator[tuple[str, str]]:
     Prefix a variant with the character that selects it. The last character
     remains the one to extract and the fallback when the variant is absent.
     """
-    for i, char in enumerate(text):
+    for i in range(len(text)):
         previous = text[i - 1] if i else "\0"
         following = text[i + 1] if i + 1 < len(text) else "\0"
-        if char in "ญฐ" and following in _LOWER:
-            yield following + char, ".less"
-        elif char == "ฬ" and following in _ABOVE:
-            yield following + char, ".short"
-        elif "\u0e48" <= char <= "\u0e4b" and following == _SARA_AM:
-            yield following + char, ".small"
-        elif char in _MARKS and previous in _UPPER:
-            yield previous + char, ".small"
-        elif char in _UPPER or char in _MARKS:
-            base = text[i - 2] if i >= 2 and previous in _LOWER else previous
-            yield (base + char, ".narrow") if base in "ปฝฟ" else (char, "")
-        else:
-            yield char, ""
+        yield _glyph(text, i, previous, following)
+
+
+def _glyph(text: str, i: int, previous: str, following: str) -> tuple[str, str]:
+    """Give the lookup key and suffix of one character, as `glyphs` describes.
+
+    Args:
+        text (str): The text.
+        i (int): The index of the character.
+        previous (str): The character before it, or NUL at the start.
+        following (str): The character after it, or NUL at the end.
+
+    Returns:
+        tuple[str, str]: The lookup key and the suffix, empty for none.
+    """
+    char = text[i]
+    if char in "ญฐ" and following in _LOWER:
+        return following + char, ".less"
+    if char == "ฬ" and following in _ABOVE:
+        return following + char, ".short"
+    if "\u0e48" <= char <= "\u0e4b" and following == _SARA_AM:
+        return following + char, ".small"
+    if char in _MARKS and previous in _UPPER:
+        return previous + char, ".small"
+    if char in _UPPER or char in _MARKS:
+        return _narrow_glyph(text, i, previous)
+    return char, ""
+
+
+def _narrow_glyph(text: str, i: int, previous: str) -> tuple[str, str]:
+    """Give the narrow variant of an upper vowel or tone mark, if its consonant needs one.
+
+    Args:
+        text (str): The text.
+        i (int): The index of the vowel or mark.
+        previous (str): The character before it, or NUL at the start.
+
+    Returns:
+        tuple[str, str]: The lookup key and `.narrow` after a consonant with a
+            tall ascender, skipping a lower vowel, or else the character
+            without a suffix.
+    """
+    char = text[i]
+    base = text[i - 2] if i >= 2 and previous in _LOWER else previous
+    return (base + char, ".narrow") if base in "ปฝฟ" else (char, "")
