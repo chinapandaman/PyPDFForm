@@ -13,6 +13,7 @@ from tests.support.builders import (
     group_fields,
     nest_fields,
     pdf_value,
+    place_kid_widget_entry,
     save,
     set_null_entries,
     set_parent_entry,
@@ -292,19 +293,9 @@ def test_change_text_field_entry_of_kid_widget(
     assert_widgets_match_output,
 ):
     # the widget of "Date mois" has no name, so its parent is the field
-    with Pdf.open(BytesIO(sample_template_with_full_key)) as pdf:
-        for page in pdf.pages:
-            for annot in page.get("/Annots", []):
-                if "/Parent" in annot and str(annot.Parent.get("/T")) == "Date mois":
-                    for each in (annot, annot.Parent):
-                        if entry in each:
-                            del each[entry]
-                    if holder == "field":
-                        annot.Parent[entry] = chosen
-                    elif holder == "widget":
-                        annot.Parent[entry] = other
-                        annot[entry] = chosen
-        stream = save(pdf)
+    stream = place_kid_widget_entry(
+        sample_template_with_full_key, "Date mois", entry, holder, chosen, other
+    )
 
     obj = PdfWrapper(stream)
     assert getattr(obj.widgets["Date mois"], name) == (

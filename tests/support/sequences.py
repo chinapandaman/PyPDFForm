@@ -263,18 +263,23 @@ def assert_reads(pdf, model):
         assert isinstance(value, bool) == isinstance(expected, bool), key
         assert value == expected, key
         assert bool(widget.hidden) == field["hidden"][0], key
-        if field["kind"] == "text":
-            assert widget.max_length == field["max_length"], key
-            if field["font_size"] is not None:
-                assert widget.font_size == pytest.approx(field["font_size"]), key
-            if field["font_color"] is not None:
-                assert list(widget.font_color) == pytest.approx(
-                    _rgb(field["font_color"])
-                ), key
-        if field["kind"] == "radio":
-            assert widget.number_of_options == len(field["pages"]), key
-        if field["kind"] == "dropdown":
-            assert len(widget.choices or ()) == field["options"], key
+        _assert_kind_reads(widget, field, key)
+
+
+def _assert_kind_reads(widget, field, key):
+    # what a widget reads of the properties of its kind is what the model says
+    if field["kind"] == "text":
+        assert widget.max_length == field["max_length"], key
+        if field["font_size"] is not None:
+            assert widget.font_size == pytest.approx(field["font_size"]), key
+        if field["font_color"] is not None:
+            assert list(widget.font_color) == pytest.approx(
+                _rgb(field["font_color"])
+            ), key
+    if field["kind"] == "radio":
+        assert widget.number_of_options == len(field["pages"]), key
+    if field["kind"] == "dropdown":
+        assert len(widget.choices or ()) == field["options"], key
 
 
 def held_invariants(path):
@@ -309,19 +314,30 @@ def fill(pdf, model, step, sample):
     data = {}
     for kind in FILLED:
         for key in _rotate(model.single((kind,)), step)[:FILLED_PER_KIND]:
-            field = model.field(key)
-            if kind == "text":
-                value = f"{step} {TEXTS[step % len(TEXTS)]}"
-                value = value[: field["max_length"]] if field["max_length"] else value
-            elif kind == "checkbox":
-                value = not field["value"]
-            else:
-                count = len(field["pages"]) if kind == "radio" else field["options"]
-                if not count:
-                    continue
-                value = 0 if field["value"] is None else (field["value"] + 1) % count
-            data[key] = value
+            value = _fill_value(kind, model.field(key), step)
+            if value is not None:
+                data[key] = value
     pdf.fill(data)
+    _record_fill(model, data)
+    return pdf
+
+
+def _fill_value(kind, field, step):
+    # the value that a fill step gives a field, or None for a radio group or
+    # dropdown without options
+    if kind == "text":
+        value = f"{step} {TEXTS[step % len(TEXTS)]}"
+        return value[: field["max_length"]] if field["max_length"] else value
+    if kind == "checkbox":
+        return not field["value"]
+    count = len(field["pages"]) if kind == "radio" else field["options"]
+    if not count:
+        return None
+    return 0 if field["value"] is None else (field["value"] + 1) % count
+
+
+def _record_fill(model, data):
+    # the model's values and appearance states after filling with data
     for key, value in data.items():
         field = model.field(key)
         field["value"] = None if value is False else value
@@ -332,7 +348,6 @@ def fill(pdf, model, step, sample):
                 value is True if field["kind"] == "checkbox" else index == value
                 for index in range(len(field["pages"]))
             ]
-    return pdf
 
 
 def restyle(pdf, model, step, sample):

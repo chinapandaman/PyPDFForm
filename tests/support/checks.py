@@ -5,22 +5,40 @@ import os
 import re
 import time
 from collections import Counter
+from contextlib import contextmanager
 from io import BytesIO
 
 import pikepdf
 import pytest
-from pikepdf import Array, Dictionary, Name, Pdf, Stream
+from pikepdf import AcroFormField, Array, Dictionary, Name, Pdf, Stream
 from pypdf import PdfReader, PdfWriter, get_configuration
 from pypdf.generic import NameObject
 
 import PyPDFForm
-from PyPDFForm import PdfWrapper, PyPDFFormError
-from PyPDFForm.lib.constants import DR, AcroForm, Font
+from PyPDFForm import CacheControl, PdfWrapper, PyPDFFormError
+from PyPDFForm.lib import egress
+from PyPDFForm.lib.constants import (
+    DR,
+    AcroForm,
+    Annots,
+    ColorSpace,
+    Fields,
+    Font,
+    Kids,
+    Parent,
+    Subtype,
+    Widget,
+)
 from PyPDFForm.lib.field_tree import share_inline_objects
 from PyPDFForm.lib.middleware.checkbox import Checkbox
 from PyPDFForm.lib.patterns import get_widget_field, get_widget_key
 from PyPDFForm.lib.utils import PageSplitter
 from tests.support.builders import get_field, page_annotations, with_actions
+
+# the subtype of a pop-up annotation, and the entry that links to one
+POPUP = "/Popup"
+# the contents of the note that assert_annotation_graph expects to be kept
+KEEP_NOTE = "keep note"
 
 
 def field_graph(form: PdfWrapper):
@@ -135,19 +153,15 @@ def assert_page_ownership(stream):
         ]
         annots = {}
         for page in pdf.pages:
-            for annot in page.get("/Annots", []):
+            for annot in page.get(Annots, []):
                 annots[annot.objgen] = annot
                 if "/P" in annot:
                     assert annot.P.objgen == page.obj.objgen
         for annot in annots.values():
-            parent = (
-                annot.get("/Parent") if annot.Subtype == pikepdf.Name.Widget else None
-            )
+            parent = annot.get(Parent) if annot.Subtype == pikepdf.Name.Widget else None
             while parent is not None:
-                assert all(
-                    kid.objgen in annots or "/Kids" in kid for kid in parent.Kids
-                )
-                parent = parent.get("/Parent")
+                assert all(kid.objgen in annots or Kids in kid for kid in parent.Kids)
+                parent = parent.get(Parent)
 
 
 def assert_catalog_fields(stream, names):
@@ -159,21 +173,21 @@ def assert_catalog_fields(stream, names):
         on_pages = [
             annot.objgen
             for page in pdf.pages
-            for annot in page.get("/Annots", [])
-            if annot.get("/Subtype") == pikepdf.Name.Widget
+            for annot in page.get(Annots, [])
+            if annot.get(Subtype) == pikepdf.Name.Widget
         ]
-        acroform = pdf.Root.get("/AcroForm", pikepdf.Dictionary())
-        pending = [(field, "") for field in acroform.get("/Fields", [])]
+        acroform = pdf.Root.get(AcroForm, pikepdf.Dictionary())
+        pending = [(field, "") for field in acroform.get(Fields, [])]
         found = []
         listed = []
         while pending:
             field, prefix = pending.pop()
             name = prefix + str(field.get("/T", ""))
-            kids = list(field.get("/Kids", []))
+            kids = list(field.get(Kids, []))
             # kids with a name are fields, the others are the field's widgets
             pending.extend((kid, f"{name}.") for kid in kids if "/T" in kid)
             widgets = [kid for kid in kids if "/T" not in kid]
-            if not kids and field.get("/Subtype") == pikepdf.Name.Widget:
+            if not kids and field.get(Subtype) == pikepdf.Name.Widget:
                 widgets = [field]
             if widgets or not kids:
                 found.append(name)
@@ -265,24 +279,27 @@ def assert_valid_appearances(stream):
     # appearance states selects one of them or none
     with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
         for page in pdf.pages:
-            for annot in page.get("/Annots", []):
-                if "/AP" not in annot:
-                    continue
-                assert isinstance(annot.AP, pikepdf.Dictionary)
-                assert "/N" in annot.AP
-                for key in ("/N", "/R", "/D"):
-                    appearance = annot.AP.get(key)
-                    if appearance is None or isinstance(appearance, pikepdf.Stream):
-                        continue
-                    assert isinstance(appearance, pikepdf.Dictionary)
-                    assert all(
-                        isinstance(each, pikepdf.Stream) for each in appearance.values()
-                    )
-                if not isinstance(annot.AP.N, pikepdf.Stream):
-                    state = annot.get("/AS")
-                    # a string with the same characters selects no state
-                    assert isinstance(state, pikepdf.Name)
-                    assert str(state) in ("/Off", *annot.AP.N.keys())
+            for annot in page.get(Annots, []):
+                if "/AP" in annot:
+                    _assert_valid_appearance(annot)
+
+
+def _assert_valid_appearance(annot):
+    # an annotation's /AP is a dictionary of appearance streams, and with
+    # appearance states, the annotation selects one of them or none
+    assert isinstance(annot.AP, pikepdf.Dictionary)
+    assert "/N" in annot.AP
+    for key in ("/N", "/R", "/D"):
+        appearance = annot.AP.get(key)
+        if appearance is None or isinstance(appearance, pikepdf.Stream):
+            continue
+        assert isinstance(appearance, pikepdf.Dictionary)
+        assert all(isinstance(each, pikepdf.Stream) for each in appearance.values())
+    if not isinstance(annot.AP.N, pikepdf.Stream):
+        state = annot.get("/AS")
+        # a string with the same characters selects no state
+        assert isinstance(state, pikepdf.Name)
+        assert str(state) in ("/Off", *annot.AP.N.keys())
 
 
 def describe_annotations(stream, changed):
@@ -290,56 +307,50 @@ def describe_annotations(stream, changed):
     # described so that they don't depend on object numbers or compression
     with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
         pages = {page.obj.objgen: index for index, page in enumerate(pdf.pages)}
-
-        def get_name(field):
-            names = []
-            while field is not None:
-                if "/T" in field:
-                    names.append(str(field.T))
-                field = field.get("/Parent")
-
-            return ".".join(reversed(names))
-
-        def describe(obj, seen):
-            if not isinstance(obj, pikepdf.Object):
-                return repr(obj)
-            if obj.is_indirect:
-                if obj.objgen in pages:
-                    return f"page {pages[obj.objgen] + 1}"
-                if obj.objgen in seen:
-                    # a reference back to an object that is being described
-                    return "seen"
-                seen = {*seen, obj.objgen}
-            if isinstance(obj, pikepdf.Stream):
-                return (
-                    {
-                        key: describe(value, seen)
-                        for key, value in obj.stream_dict.items()
-                        if key != "/Length"
-                    },
-                    _read_stream(obj),
-                )
-            if isinstance(obj, pikepdf.Dictionary):
-                # a field's other widgets are described where their pages list them
-                return {
-                    key: describe(value, seen)
-                    for key, value in obj.items()
-                    if key != "/Kids"
-                }
-            if isinstance(obj, pikepdf.Array):
-                return [describe(each, seen) for each in obj]
-
-            return obj.unparse()
-
         return [
             [
-                describe(annot, set())
-                for annot in page.get("/Annots", [])
-                if annot.get("/Subtype") != pikepdf.Name.Widget
-                or get_name(annot) not in changed
+                _describe(annot, set(), pages)
+                for annot in page.get(Annots, [])
+                if annot.get(Subtype) != pikepdf.Name.Widget
+                or get_full_name(annot) not in changed
             ]
             for page in pdf.pages
         ]
+
+
+def _describe(obj, seen, pages):
+    # an object, as describe_annotations describes it: "seen" for a
+    # reference back to an object being described, a page by its number,
+    # and the rest by content
+    if not isinstance(obj, pikepdf.Object):
+        return repr(obj)
+    if obj.is_indirect:
+        if obj.objgen in pages:
+            return f"page {pages[obj.objgen] + 1}"
+        if obj.objgen in seen:
+            # a reference back to an object that is being described
+            return "seen"
+        seen = {*seen, obj.objgen}
+    if isinstance(obj, pikepdf.Stream):
+        return (
+            {
+                key: _describe(value, seen, pages)
+                for key, value in obj.stream_dict.items()
+                if key != "/Length"
+            },
+            _read_stream(obj),
+        )
+    if isinstance(obj, pikepdf.Dictionary):
+        # a field's other widgets are described where their pages list them
+        return {
+            key: _describe(value, seen, pages)
+            for key, value in obj.items()
+            if key != Kids
+        }
+    if isinstance(obj, pikepdf.Array):
+        return [_describe(each, seen, pages) for each in obj]
+
+    return obj.unparse()
 
 
 def assert_annotations_preserved(before, after, changed=()):
@@ -360,8 +371,8 @@ def get_link_targets(stream):
     with Pdf.open(BytesIO(stream)) as pdf:
         page_numbers = {page.obj.objgen: i + 1 for i, page in enumerate(pdf.pages)}
         for i, page in enumerate(pdf.pages):
-            for annot in page.get("/Annots", []):
-                if annot.get("/Subtype") != Name.Link:
+            for annot in page.get(Annots, []):
+                if annot.get(Subtype) != Name.Link:
                     continue
                 dest = annot.Dest if "/Dest" in annot else annot.A.get("/D")
                 if dest is None:
@@ -400,7 +411,7 @@ def get_full_name(field):
     while field is not None:
         if "/T" in field:
             parts.append(str(field.T))
-        field = field.get("/Parent")
+        field = field.get(Parent)
     return ".".join(reversed(parts))
 
 
@@ -409,12 +420,12 @@ def describe_catalog(stream):
     # assert_catalog_fields lists, the calculation order, and the other
     # AcroForm entries
     with Pdf.open(BytesIO(stream)) as pdf:
-        acroform = pdf.Root.get("/AcroForm", Dictionary())
+        acroform = pdf.Root.get(AcroForm, Dictionary())
         values = {}
-        pending = list(acroform.get("/Fields", []))
+        pending = list(acroform.get(Fields, []))
         while pending:
             field = pending.pop()
-            kids = list(field.get("/Kids", []))
+            kids = list(field.get(Kids, []))
             pending.extend(kid for kid in kids if "/T" in kid)
             if not kids or any("/T" not in kid for kid in kids):
                 values[get_full_name(field)] = str(field.get("/V", ""))
@@ -424,7 +435,7 @@ def describe_catalog(stream):
             "calculation_order": [
                 get_full_name(field) for field in acroform.get("/CO", [])
             ],
-            "entries": sorted(key for key in acroform if key != "/Fields"),
+            "entries": sorted(key for key in acroform if key != Fields),
         }
 
 
@@ -457,9 +468,9 @@ def get_named_targets(stream):
     result = []
     with Pdf.open(BytesIO(stream)) as pdf:
         for page in pdf.pages:
-            for annot in page.get("/Annots", []):
+            for annot in page.get(Annots, []):
                 action = annot.get("/A", {})
-                names = action.get("/Fields", action.get("/T"))
+                names = action.get(Fields, action.get("/T"))
                 if names is not None:
                     result.append(
                         [str(name) for name in names]
@@ -504,7 +515,7 @@ def describe_removal(template_stream, add, read):
 def find_widget(stream, name):
     # the widget annotation of a field, by its short name
     for page in PdfReader(BytesIO(stream)).pages:
-        for annot in page.get("/Annots", []):
+        for annot in page.get(Annots, []):
             annot = annot.get_object()
             if get_widget_key(annot, False) == name:
                 return annot
@@ -550,19 +561,19 @@ def check_drawn_appearance_state(stream, name, content, shown, owner):
         if owner is not None:
             assert states.On.Resources.ColorSpace["/CS1"] == Name.DeviceRGB
         if owner == "state":
-            assert "/Font" not in shared.Resources
+            assert Font not in shared.Resources
 
 
 def get_nested_entries(stream, entry="/DA"):
     # the entry of each field of nest_fields, or None without one
     reader = PdfReader(BytesIO(stream))
-    inner = find_widget(stream, "test")["/Parent"].get_object()
+    inner = find_widget(stream, "test")[Parent].get_object()
     return {
         "test": find_widget(stream, "test").get(entry),
         "test_2": find_widget(stream, "test_2").get(entry),
         "inner": inner.get(entry),
-        "outer": inner["/Parent"].get_object().get(entry),
-        "/AcroForm": reader.root_object["/AcroForm"].get(entry),
+        "outer": inner[Parent].get_object().get(entry),
+        AcroForm: reader.root_object[AcroForm].get(entry),
     }
 
 
@@ -571,8 +582,8 @@ def get_widget_states(stream, name):
     return [
         [annot.get("/AS"), annot.get("/V")]
         for page in PdfReader(BytesIO(stream)).pages
-        for annot in (each.get_object() for each in page.get("/Annots", []))
-        if annot.get("/Subtype") == "/Widget" and get_widget_key(annot, False) == name
+        for annot in (each.get_object() for each in page.get(Annots, []))
+        if annot.get(Subtype) == Widget and get_widget_key(annot, False) == name
     ]
 
 
@@ -582,8 +593,8 @@ def get_option_states(stream, name):
     return [
         [annot.get("/AS"), get_widget_field(annot).get("/V")]
         for page in PdfReader(BytesIO(stream)).pages
-        for annot in (each.get_object() for each in page.get("/Annots", []))
-        if annot.get("/Subtype") == "/Widget" and get_widget_key(annot, False) == name
+        for annot in (each.get_object() for each in page.get(Annots, []))
+        if annot.get(Subtype) == Widget and get_widget_key(annot, False) == name
     ]
 
 
@@ -592,15 +603,15 @@ def get_field_and_widgets(stream, name):
     reader = PdfReader(BytesIO(stream))
     field = next(
         each.get_object()
-        for each in reader.root_object["/AcroForm"]["/Fields"]
+        for each in reader.root_object[AcroForm][Fields]
         if each.get_object().get("/T") == name
     )
-    return field, [kid.get_object() for kid in field["/Kids"]]
+    return field, [kid.get_object() for kid in field[Kids]]
 
 
 def get_checkbox_field_states(stream):
     # the /AS and /V of each widget of the field "check", and the field's /V
-    field = find_widget(stream, "check")["/Parent"].get_object()
+    field = find_widget(stream, "check")[Parent].get_object()
     return get_widget_states(stream, "check") + [field.get("/V")]
 
 
@@ -612,9 +623,9 @@ def get_checkbox_and_radio_states(stream):
         annot = annot.get_object()
         if annot.get("/T") == "group":
             states["group"] = [annot.get("/AS"), annot.get("/V")]
-        elif annot.get("/Parent", {}).get("/T") == "group":
+        elif annot.get(Parent, {}).get("/T") == "group":
             states["outer.group"].append(annot.get("/AS"))
-            states["outer.group /V"] = annot["/Parent"].get("/V")
+            states["outer.group /V"] = annot[Parent].get("/V")
 
     return states
 
@@ -631,31 +642,30 @@ def assert_annotation_graph(
         for reference in page_annotations(page):
             annotation = reference.get_object()
             assert annotation["/P"].indirect_reference == page.indirect_reference
-            subtypes[annotation["/Subtype"]] += 1
-            if annotation["/Subtype"] == "/Widget":
+            subtypes[annotation[Subtype]] += 1
+            if annotation[Subtype] == Widget:
                 widgets[get_widget_key(annotation, use_full_widget_name)] = reference
-            elif annotation["/Subtype"] == "/Text":
+            elif annotation[Subtype] == "/Text":
                 notes[annotation["/Contents"]] = reference
-            elif annotation["/Subtype"] == "/Popup":
+            elif annotation[Subtype] == POPUP:
                 popups.append(reference)
-            elif annotation["/Subtype"] == "/Link":
+            elif annotation[Subtype] == "/Link":
                 assert annotation["/Dest"][0] == reader.pages[1].indirect_reference
 
     assert set(widgets) == expected_keys
     assert subtypes == {
-        "/Widget": len(expected_keys),
+        Widget: len(expected_keys),
         "/Text": 3,
-        "/Popup": 1,
+        POPUP: 1,
         "/Link": 1,
         "/Highlight": 1,
     }
-    assert set(notes) == {"keep note", "keep reply", "second page"}
-    note = notes["keep note"].get_object()
-    assert note["/Popup"].indirect_reference == popups[0]
-    assert note["/Popup"]["/Parent"].indirect_reference == notes["keep note"]
+    assert set(notes) == {KEEP_NOTE, "keep reply", "second page"}
+    note = notes[KEEP_NOTE].get_object()
+    assert note[POPUP].indirect_reference == popups[0]
+    assert note[POPUP][Parent].indirect_reference == notes[KEEP_NOTE]
     assert (
-        notes["keep reply"].get_object()["/IRT"].indirect_reference
-        == notes["keep note"]
+        notes["keep reply"].get_object()["/IRT"].indirect_reference == notes[KEEP_NOTE]
     )
     # The field tree must reference the same surviving widgets as the pages.
     assert_catalog_fields(stream, expected_keys)
@@ -678,7 +688,7 @@ def page_contents(pdf):
 def font_of_widget(reader, key):
     annotation = next(
         annot.get_object()
-        for annot in reader.pages[0]["/Annots"]
+        for annot in reader.pages[0][Annots]
         if annot.get_object().get("/T") == key
     )
     return reader.root_object[AcroForm][DR][Font][annotation["/DA"].split()[0]]
@@ -687,7 +697,7 @@ def font_of_widget(reader, key):
 def get_font_resources(stream):
     # the base font of each font resource of the AcroForm
     with Pdf.open(BytesIO(stream)) as pdf:
-        fonts = pdf.Root.AcroForm.get("/DR", {}).get("/Font", {})
+        fonts = pdf.Root.AcroForm.get("/DR", {}).get(Font, {})
         return {name: str(font.BaseFont)[1:] for name, font in fonts.items()}
 
 
@@ -697,7 +707,7 @@ def get_used_font_names(stream):
         return [
             bytes(annot.DA).decode("latin-1").split(" ")[0]
             for page in pdf.pages
-            for annot in page.get("/Annots", [])
+            for annot in page.get(Annots, [])
         ]
 
 
@@ -708,7 +718,7 @@ def split_default_appearances(stream):
         return [
             tuple(bytes(annot.DA).split(b" ", 1))
             for page in pdf.pages
-            for annot in page.get("/Annots", [])
+            for annot in page.get(Annots, [])
         ]
 
 
@@ -733,7 +743,7 @@ def get_own_fonts(stream):
     # font in its own /DR; names are bytes, as viewers compare them
     with Pdf.open(BytesIO(stream)) as pdf:
         result = []
-        annots = [annot for page in pdf.pages for annot in page.get("/Annots", [])]
+        annots = [annot for page in pdf.pages for annot in page.get(Annots, [])]
         for annot in annots:
             if annot.Subtype == Name.Widget:
                 continue
@@ -750,11 +760,11 @@ def get_own_fonts(stream):
 
 # the kind of resource that each operator uses, and the operand that names it
 RESOURCE_OPERANDS = {
-    "Tf": ("/Font", 0),
+    "Tf": (Font, 0),
     "Do": ("/XObject", 0),
     "gs": ("/ExtGState", 0),
-    "cs": ("/ColorSpace", 0),
-    "CS": ("/ColorSpace", 0),
+    "cs": (ColorSpace, 0),
+    "CS": (ColorSpace, 0),
     "scn": ("/Pattern", -1),
     "SCN": ("/Pattern", -1),
     "sh": ("/Shading", 0),
@@ -781,15 +791,7 @@ def get_resource_uses(stream):
         for scope in (each for page in pdf.pages for each in page.content_scopes()):
             resources = scope.resources if scope.resources is not None else {}
             for instruction in pikepdf.parse_content_stream(scope.content):
-                if isinstance(instruction, pikepdf.ContentStreamInlineImage):
-                    kind = "/ColorSpace"
-                    name = instruction.iimage.obj.get("/ColorSpace")
-                else:
-                    kind, index = RESOURCE_OPERANDS.get(
-                        str(instruction.operator), ("", 0)
-                    )
-                    operands = instruction.operands
-                    name = operands[index] if kind and operands else None
+                kind, name = _get_resource_name(instruction)
                 if isinstance(name, Name):
                     names = resources.get(kind, {})
                     result.append(
@@ -802,6 +804,16 @@ def get_resource_uses(stream):
                     )
 
     return sorted(result)
+
+
+def _get_resource_name(instruction):
+    # the kind of resource that a content stream instruction can name, and
+    # the operand that names it, if any
+    if isinstance(instruction, pikepdf.ContentStreamInlineImage):
+        return ColorSpace, instruction.iimage.obj.get(ColorSpace)
+    kind, index = RESOURCE_OPERANDS.get(str(instruction.operator), ("", 0))
+    operands = instruction.operands
+    return kind, operands[index] if kind and operands else None
 
 
 def rename_uses(uses, renamed):
@@ -857,6 +869,50 @@ requires_parsing_limit = pytest.mark.skipif(
     not hasattr(get_configuration(), "stream_parsing_work_maximum_count"),
     reason="pypdf has no limit of tokens per content stream",
 )
+
+
+def inject_write_failure(monkeypatch, failure):
+    # makes writing a PDF fail with "injected <failure> failure": "hook" in a
+    # queued font size change, "appearance" in generating an appearance,
+    # "write" by writing only part of the temporary file, "close" in flushing
+    # it, or else in moving it to its destination, where removing it then
+    # fails once, as when Windows treats it as read-only
+    error = OSError(f"injected {failure} failure")
+
+    def fail(*_args):
+        raise error
+
+    if failure == "hook":
+        monkeypatch.setattr("PyPDFForm.lib.hooks.update_text_field_font_size", fail)
+    elif failure == "appearance":
+        CacheControl.clear()
+        monkeypatch.setattr(AcroFormField, "generate_appearance", fail)
+    elif failure in ("write", "close"):
+        temporary_file = egress.NamedTemporaryFile
+
+        @contextmanager
+        def failing_temporary_file(**kwargs):
+            with temporary_file(**kwargs) as temporary:
+                if failure == "write":
+                    real_write = temporary.write
+                    monkeypatch.setattr(
+                        temporary, "write", lambda content: real_write(content[:10])
+                    )
+                else:
+                    monkeypatch.setattr(temporary.file, "flush", fail)
+                yield temporary
+
+        monkeypatch.setattr(egress, "NamedTemporaryFile", failing_temporary_file)
+    else:
+        monkeypatch.setattr(egress.os, "replace", fail)
+        real_unlink = os.unlink
+
+        def readonly_unlink(path):
+            # Exercise cleanup when Windows treats the temporary file as read-only.
+            monkeypatch.setattr(egress.os, "unlink", real_unlink)
+            raise PermissionError(path)
+
+        monkeypatch.setattr(egress.os, "unlink", readonly_unlink)
 
 
 def record_page_builds(monkeypatch, delay=0):
