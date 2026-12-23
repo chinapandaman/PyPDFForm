@@ -11,13 +11,15 @@ PyPDFForm is a project built with Python. This part of the documentation is spec
     make build-all
     ```
 
-    It installs [uv](https://docs.astral.sh/uv/) if needed, creates a virtual environment in `./venv`, and installs PyPDFForm in editable mode with its development dependencies.
+    It creates a virtual environment in `./venv` and installs PyPDFForm in editable mode with its development dependencies. If [uv](https://docs.astral.sh/uv/) is missing, it installs uv with `wget`. Without `wget`, [install uv](https://docs.astral.sh/uv/getting-started/installation/) first.
 
     To use your own virtual environment instead, activate it and install the development dependencies with your preferred package manager, such as uv:
 
     ```shell
     uv pip install -U -r pyproject.toml --all-extras
     ```
+
+    Outside the container, the `make` targets activate `./venv`. In your own environment, run the commands they wrap instead, such as `python -m scripts.viewers` for `make viewers`.
 
     Some commands also run tools that aren't Python packages. Install them with your system's package manager. `make build-all` lists any it can't find.
 

@@ -1,3 +1,8 @@
+# Stop at the first failure, so the optional-tool check at the end can't hide
+# it. pipefail also catches a failed uv download, which would otherwise pipe an
+# empty script to sh.
+set -eo pipefail
+
 if ! command -v uv &> /dev/null
 then
   echo "uv not found, installing..."
