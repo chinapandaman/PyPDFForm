@@ -13,6 +13,10 @@ on:
         description: Skip the test matrix and only build and check the distribution
         type: boolean
         default: false
+      macos:
+        description: Also run the test matrix on macOS
+        type: boolean
+        default: false
     outputs:
       dist-sha256:
         description: SHA-256 checksums of the files in the checked dist artifact
@@ -25,7 +29,16 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # TODO: once GitHub adds macOS runner capacity, expected January 2027,
+        # run macOS on every push and pull request again, on macos-latest, and
+        # remove the macos input, the info card in docs/dev_changes.md and the
+        # macOS note in docs/dev_release.md.
+        # Until then, macOS jobs can wait for a runner until they are
+        # cancelled, so only Create Release runs them, on macos-15, which gets
+        # a runner more often than macos-latest:
+        # https://github.com/orgs/community/discussions/211885
+        # macos-15-intel is no alternative: pikepdf has no Intel macOS wheels.
+        os: ${{ fromJSON(inputs.macos && '["ubuntu-latest", "windows-latest", "macos-15"]' || '["ubuntu-latest", "windows-latest"]') }}
         python-version: [3.11, 3.12, 3.13, 3.14, 3.15]
 
     steps:

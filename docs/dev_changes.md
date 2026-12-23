@@ -24,4 +24,7 @@ Additionally, your PR must pass these CI checks:
 * [Linting](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-linting.yml) on the source code.
 * [Tests](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-package.yml) will be run on three mainstream operating systems: `ubuntu`, `windows`, and `macos`, and across all Python versions PyPDFForm supports on each OS. The same workflow builds the sdist and wheel and checks them as described in [releasing](dev_release.md#deploy-process).
 
+???+ info "macOS tests"
+    For now, pull requests and pushes to `master` run the tests on `ubuntu` and `windows` only. GitHub is short of macOS runners, and macOS jobs can wait for a runner until they are cancelled. Until GitHub adds capacity, the `macos` jobs run only when a [release is created](dev_release.md).
+
 Once the CI is green and your code looks good, the PR will be merged into the master branch. They will be deployed on the next release.

@@ -15,6 +15,7 @@ The [Create Release](https://github.com/chinapandaman/PyPDFForm/actions/workflow
 
 * The commit must be on `master`, and its version must be the next patch, minor, or major version after the latest tag.
 * It first runs the [Tests](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-package.yml) and [Linting](https://github.com/chinapandaman/PyPDFForm/actions/workflows/python-linting.yml) workflows on that commit, and creates nothing if any of their jobs fail. This is the only time they run on it: the version bump commit skips CI when it is pushed, and Deploy doesn't run them again.
+* Its Tests run includes the macOS jobs, which pull requests and pushes to `master` [skip for now](dev_changes.md#merge-process). If GitHub cancels a macOS job because no runner picked it up, rerun the failed jobs.
 * It creates the version's tag at that commit before the release, and stops if the tag already points at another commit.
 * Rerunning it after the release exists creates nothing and succeeds.
 

@@ -8,6 +8,8 @@ on:
 jobs:
   tests:
     uses: ./.github/workflows/python-package.yml
+    with:
+      macos: true
 
   linting:
     uses: ./.github/workflows/python-linting.yml
