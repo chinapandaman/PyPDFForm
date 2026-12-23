@@ -25,7 +25,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # TODO: switch back to macos-latest once GitHub adds macOS runner
+        # capacity, expected January 2027. Until then, macos-latest jobs can
+        # wait for a runner until they are cancelled:
+        # https://github.com/orgs/community/discussions/211885
+        os: [ubuntu-latest, windows-latest, macos-15]
         python-version: [3.11, 3.12, 3.13, 3.14, 3.15]
 
     steps:
