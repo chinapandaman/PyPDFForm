@@ -5,13 +5,24 @@ PyPDFForm is a project built with Python. This part of the documentation is spec
 ## Setup
 
 === "Virtual Environment"
-    To get started, create a virtual environment and install the development dependencies using your preferred package manager.
+    To get started, run the following command in the project's root directory:
 
-    The command below uses [uv](https://docs.astral.sh/uv/):
+    ```shell
+    make build-all
+    ```
+
+    It installs [uv](https://docs.astral.sh/uv/) if needed, creates a virtual environment in `./venv`, and installs PyPDFForm in editable mode with its development dependencies.
+
+    To use your own virtual environment instead, activate it and install the development dependencies with your preferred package manager, such as uv:
 
     ```shell
     uv pip install -U -r pyproject.toml --all-extras
     ```
+
+    Some commands also run tools that aren't Python packages. Install them with your system's package manager. `make build-all` lists any it can't find.
+
+    * [Poppler](https://poppler.freedesktop.org/), for `make compare-pdf-diffs`, `make benchmark` and `make viewers`
+    * [ImageMagick](https://imagemagick.org/), for `make compare-pdf-diffs`
 === "Development Container"
     PyPDFForm also offers a development container. It uses the median of the five supported Python versions, currently Python 3.13. To build it, run the following command in the project's root directory:
 
@@ -24,6 +35,8 @@ PyPDFForm is a project built with Python. This part of the documentation is spec
     ```shell
     docker run -it --rm -p 8000:8000 -p 8080:8080 -v .:/pypdfform pypdfform-dev
     ```
+
+    The container includes Poppler and ImageMagick, which some commands run.
 
 ## Running tests
 

@@ -2,7 +2,7 @@
 """Render the viewer matrix and compare corpus pages before and after read().
 
 Run `make viewers` from the repository root. See docs/dev_test.md for the
-optional dependencies and how to review the output.
+requirements and how to review the output.
 """
 
 import shutil
@@ -284,7 +284,7 @@ def main():
         print("PDFium", import_module("pypdfium2").PDFIUM_INFO)
         print("MuPDF", import_module("pymupdf").VersionFitz)
     except ImportError as error:
-        msg = "Install pypdfium2 and PyMuPDF as described in docs/dev_test.md."
+        msg = "Install the development dependencies as described in docs/dev_intro.md."
         raise SystemExit(msg) from error
 
     TEMP.mkdir(exist_ok=True)

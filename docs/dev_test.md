@@ -120,18 +120,11 @@ To add a sample:
 
 ### Checking viewers
 
-To repeat the checks in the [viewer and renderer matrix](viewers.md), run `make viewers` by hand. It needs Poppler's `pdftoppm` and `pdftocairo` on your path and two optional Python packages. After [setup](dev_intro.md#setup), run `make check-zlib` and use the same environment as for tests. These are the package versions used for the published results.
+To repeat the checks in the [viewer and renderer matrix](viewers.md), run `make viewers` by hand. It needs Poppler and the development dependencies from [setup](dev_intro.md#setup). Run `make check-zlib` first and use the same environment as for tests. The published results used pypdfium2 5.15.2 and PyMuPDF 1.28.2.
 
-=== "Virtual Environment"
-    ```shell
-    uv pip install pypdfium2==5.15.2 PyMuPDF==1.28.2
-    make viewers
-    ```
-=== "Development Container"
-    ```shell
-    sudo uv pip install --system pypdfium2==5.15.2 PyMuPDF==1.28.2
-    make viewers
-    ```
+```shell
+make viewers
+```
 
 Keep Python's assertions on. The script prints the engine versions and writes to a new `temp/viewers-*` directory. It leaves the sample PDFs alone. `make clean-temp` removes all viewer runs along with the other temporary output. CI doesn't run these checks.
 

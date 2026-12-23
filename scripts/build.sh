@@ -19,3 +19,5 @@ uv pip install -U -r pyproject.toml --all-extras
 uv pip install -e .
 
 mkdir -p temp
+
+bash ./scripts/check_tools.sh
