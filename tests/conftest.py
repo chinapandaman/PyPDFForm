@@ -371,6 +371,14 @@ def _write_artifact(path, stream):
         f.write(stream)
 
 
+@pytest.fixture(autouse=True)
+def cli_width(monkeypatch):
+    # Rich wraps CLI messages to the width of the terminal that runs the
+    # tests, so pin the 80 columns of a run without one, such as in CI. Only
+    # during each test, so pytest still reports at the terminal's width.
+    monkeypatch.setenv("COLUMNS", "80")
+
+
 @pytest.fixture(scope="session")
 def standard_zlib():
     # expected PDFs hold the bytes that standard zlib produces
