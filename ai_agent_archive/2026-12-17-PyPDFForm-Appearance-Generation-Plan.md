@@ -49,8 +49,11 @@ for generate in (False, True):
     output = form.fill({"test": "First line\nSecond line"}).read()
     print(generate, repr(PdfWrapper(output).data["test"]))
     print("has appearance", "/AP" in find_widget(output, "test"))
-    print("untouched stream preserved", get_normal_appearance(source, "test_2")
-          == get_normal_appearance(output, "test_2"))
+    print(
+        "untouched stream preserved",
+        get_normal_appearance(source, "test_2")
+        == get_normal_appearance(output, "test_2"),
+    )
 ```
 
 ### Viewer sheets
