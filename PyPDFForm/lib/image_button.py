@@ -1,0 +1,464 @@
+# -*- coding: utf-8 -*-
+"""
+Builds the icon and the normal appearance of an image field.
+
+An image field is a pushbutton. When an image is imported into it, Acrobat
+gives it an icon (`/MK/I`), a Form XObject that paints the image, and a
+normal appearance (`/AP/N`) that paints the widget's background and border
+and then invokes that icon, fitted inside the widget. `build_icon` makes the
+icon for an image once, and `show_icon` gives a widget an appearance that
+shows it, so the widgets of a field can share one icon. Neither changes the
+page's content or resources.
+"""
+
+from decimal import Decimal
+from typing import Optional, cast
+
+from pypdf import PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    BooleanObject,
+    DictionaryObject,
+    FloatObject,
+    IndirectObject,
+    NameObject,
+    StreamObject,
+)
+
+from .constants import (
+    AP,
+    BC,
+    BG,
+    BS,
+    FB,
+    IF,
+    IX,
+    KEY_I,
+    MK,
+    RI,
+    SW,
+    A,
+    B,
+    BBox,
+    D,
+    Form,
+    Matrix,
+    N,
+    R,
+    Rect,
+    Resources,
+    S,
+    Subtype,
+    U,
+    W,
+    XObject,
+)
+from .constants import Type as PdfType
+from .image import get_draw_image_resolutions, get_image_dimensions
+from .pypdf_adapter import (
+    add_object,
+    clone_drawn_xobject,
+    get_array,
+    get_dictionary,
+    get_entry,
+    get_name,
+)
+from .reportlab_drawing import draw_page
+
+# the name the icon gives its image, and the name an appearance gives its icon
+_IMAGE_NAME = "/Im0"
+_ICON_NAME = "/FRM"
+# the decimal places of the numbers an icon or appearance writes, enough to
+# scale an icon thousands of pixels wide to a fraction of a point
+_ROUNDING = Decimal("0.000001")
+# the matrix of an appearance for each rotation of its widget (/MK/R), which
+# turns it counterclockwise on the page
+_ROTATIONS = {
+    0: (1, 0, 0, 1, 0, 0),
+    90: (0, 1, -1, 0, 0, 0),
+    180: (-1, 0, 0, -1, 0, 0),
+    270: (0, -1, 1, 0, 0, 0),
+}
+# the operators that set the fill and the stroke color, by number of components
+_FILL_COLOR = {1: b"g", 3: b"rg", 4: b"k"}
+_STROKE_COLOR = {1: b"G", 3: b"RG", 4: b"K"}
+# the dash pattern of a dashed border (/BS/S /D) without one (/BS/D)
+_DASH = (3.0,)
+# the gray levels of the upper left and lower right edges inside a beveled
+# (/B) and an inset (/I) border
+_BEVELS = {B: (1.0, 0.5), KEY_I: (0.5, 0.75)}
+
+
+def build_icon(writer: PdfWriter, image: bytes) -> IndirectObject:
+    """
+    Builds an icon that paints an image, owned by a writer.
+
+    The icon is a Form XObject the size of the image in pixels, as Acrobat
+    makes it, which paints the image upright. The image is encoded as when
+    it is drawn on a page: a JPEG keeps its data, and the alpha channel of
+    a PNG becomes a soft mask (`/SMask`). The icon refers only to objects of
+    its own, so widgets can share it.
+
+    Args:
+        writer (PdfWriter): The writer that owns the icon.
+        image (bytes): The image.
+
+    Returns:
+        IndirectObject: The writer-owned reference to the icon.
+
+    Raises:
+        OSError: If the data isn't a complete image, as
+            `get_image_dimensions` describes.
+    """
+    width, height = get_image_dimensions(image)
+    drawing = draw_page(
+        (1, 1),
+        [
+            {
+                "type": "image",
+                "stream": image,
+                "x": 0,
+                "y": 0,
+                "width": 1,
+                "height": 1,
+            }
+        ],
+        {},
+    )
+    icon = StreamObject()
+    icon.set_data(
+        _lines(
+            [
+                b"q",
+                _join(width, 0, 0, height, 0, 0, b"cm"),
+                _name(_IMAGE_NAME, b"Do"),
+                b"Q",
+            ]
+        )
+    )
+    icon.update(
+        {
+            NameObject(PdfType): NameObject(XObject),
+            NameObject(Subtype): NameObject(Form),
+            NameObject(BBox): _array(0, 0, width, height),
+            NameObject(Resources): _xobjects(
+                _IMAGE_NAME, clone_drawn_xobject(writer, drawing)
+            ),
+        }
+    )
+    return add_object(writer, icon.flate_encode())
+
+
+def show_icon(
+    writer: PdfWriter,
+    widget: DictionaryObject,
+    icon: IndirectObject,
+    preserve_aspect_ratio: bool,
+) -> None:
+    """
+    Gives a widget of an image field a normal appearance that shows an icon.
+
+    The appearance, owned by the writer, has the widget's size and rotation
+    (`/MK/R`). It paints the widget's background (`/MK/BG`) and border
+    (`/MK/BC` and `/BS`) and then the icon, stretched to fill the icon area
+    or, with `preserve_aspect_ratio`, scaled to fit it and centered. The
+    icon area is the widget less twice its border width, which is 1 when
+    `/BS` doesn't give one, even without a border color, as in Acrobat's
+    import into a widget without a border; it is the whole widget when
+    `/IF/FB` is true. The appearance clips the icon to that area, and to the
+    widget less its border width.
+
+    The widget gets the icon as `/MK/I`, a fit (`/IF`) that describes the
+    scaling, and this appearance alone, without a rollover or down
+    appearance or icon that could show an earlier image or placeholder. Its
+    other entries, such as its actions and flags, stay, and it gets no
+    value. The dictionaries that it can share with other widgets, its
+    `/AP`, `/MK` and `/IF`, are replaced with new ones.
+
+    Args:
+        writer (PdfWriter): The writer that owns the widget.
+        widget (DictionaryObject): The widget annotation.
+        icon (IndirectObject): The icon, which `build_icon` built for the
+            writer.
+        preserve_aspect_ratio (bool): Whether to scale the icon
+            proportionally, rather than stretch it.
+    """
+    characteristics = DictionaryObject(get_dictionary(widget, MK) or {})
+    fit = DictionaryObject(get_dictionary(characteristics, IF) or {})
+    # always scale, the default
+    fit.pop(SW, None)
+    if preserve_aspect_ratio:
+        # proportionally and centered, the defaults
+        fit.pop(S, None)
+        fit.pop(A, None)
+    else:
+        fit[NameObject(S)] = NameObject(A)
+    for each in (RI, IX):
+        characteristics.pop(each, None)
+    characteristics[NameObject(IF)] = fit
+    characteristics[NameObject(KEY_I)] = icon
+    widget[NameObject(MK)] = characteristics
+
+    rotation = _get_rotation(characteristics)
+    width, height = _get_size(widget)
+    if rotation in (90, 270):
+        width, height = height, width
+    style = get_dictionary(widget, BS)
+    border = _get_border_width(style)
+    if _fits_bounds(fit):
+        area = (0.0, 0.0, width, height)
+        clip = None
+    else:
+        area = (2 * border, 2 * border, width - 4 * border, height - 4 * border)
+        clip = (border, border, width - 2 * border, height - 2 * border)
+
+    # build_icon gives the icon a bounding box from the origin
+    icon_box = cast("ArrayObject", cast("DictionaryObject", icon.get_object())[BBox])
+    _, _, icon_width, icon_height = (float(each) for each in icon_box)
+    operations = [
+        *_paint_background(_get_color(characteristics, BG), width, height),
+        *_paint_border(style, _get_color(characteristics, BC), border, width, height),
+        *_paint_icon((icon_width, icon_height), area, clip, preserve_aspect_ratio),
+    ]
+    appearance = StreamObject()
+    appearance.set_data(_lines(operations))
+    appearance.update(
+        {
+            NameObject(PdfType): NameObject(XObject),
+            NameObject(Subtype): NameObject(Form),
+            NameObject(BBox): _array(0, 0, width, height),
+            NameObject(Matrix): _array(*_ROTATIONS[rotation]),
+            NameObject(Resources): _xobjects(_ICON_NAME, icon),
+        }
+    )
+    widget[NameObject(AP)] = DictionaryObject(
+        {NameObject(N): add_object(writer, appearance.flate_encode())}
+    )
+
+
+def _paint_background(
+    color: Optional[tuple[float, ...]], width: float, height: float
+) -> list[bytes]:
+    """Fill the widget with its background color, if it has one."""
+    if color is None:
+        return []
+    return [
+        b"q",
+        _join(*color, _FILL_COLOR[len(color)]),
+        _join(0, 0, width, height, b"re f"),
+        b"Q",
+    ]
+
+
+def _paint_border(
+    style: Optional[DictionaryObject],
+    color: Optional[tuple[float, ...]],
+    border: float,
+    width: float,
+    height: float,
+) -> list[bytes]:
+    """
+    Strokes the widget's border inside its edges, as its style (`/BS/S`) says.
+
+    A beveled or inset border also has an upper left and a lower right edge
+    of gray, as wide as the border, inside it.
+
+    Args:
+        style (Optional[DictionaryObject]): The border style (`/BS`), or
+            None for a solid border.
+        color (Optional[tuple[float, ...]]): The border color, or None for no
+            border.
+        border (float): The border width.
+        width (float): The width of the appearance.
+        height (float): The height of the appearance.
+
+    Returns:
+        list[bytes]: The operations.
+    """
+    if color is None or border <= 0:
+        return []
+    kind = (get_name(style, S) if style is not None else None) or S
+    half = border / 2
+    operations = [b"q", _join(*color, _STROKE_COLOR[len(color)]), _join(border, b"w")]
+    if kind == D:
+        dash = _get_dash(style)
+        operations.append(b"[" + _join(*dash) + b"] 0 d")
+    if kind == U:
+        operations.append(_join(0, half, b"m", width, half, b"l S"))
+    else:
+        operations.append(_join(half, half, width - border, height - border, b"re S"))
+    operations.append(b"Q")
+    if kind in _BEVELS:
+        light, dark = _BEVELS[kind]
+        outer, inner = border, 2 * border
+        right, top = width - outer, height - outer
+        inner_right, inner_top = width - inner, height - inner
+        operations += [
+            b"q",
+            _join(light, b"g"),
+            _join(outer, outer, b"m", outer, top, b"l", right, top, b"l"),
+            _join(inner_right, inner_top, b"l", inner, inner_top, b"l"),
+            _join(inner, inner, b"l f"),
+            _join(dark, b"g"),
+            _join(right, top, b"m", right, outer, b"l", outer, outer, b"l"),
+            _join(inner, inner, b"l", inner_right, inner, b"l"),
+            _join(inner_right, inner_top, b"l f"),
+            b"Q",
+        ]
+    return operations
+
+
+def _paint_icon(
+    icon_size: tuple[float, float],
+    area: tuple[float, float, float, float],
+    clip: Optional[tuple[float, float, float, float]],
+    preserve_aspect_ratio: bool,
+) -> list[bytes]:
+    """
+    Paints the icon in its area.
+
+    Args:
+        icon_size (tuple[float, float]): The width and height of the icon's
+            bounding box.
+        area (tuple[float, float, float, float]): The x, y, width and height
+            of the icon area.
+        clip (Optional[tuple[float, float, float, float]]): The x, y, width
+            and height of the box inside the border, or None for the whole
+            widget.
+        preserve_aspect_ratio (bool): Whether to scale the icon
+            proportionally, rather than stretch it.
+
+    Returns:
+        list[bytes]: The operations, none if the area is empty, as when the
+            border is wider than a quarter of the widget.
+    """
+    x, y, width, height = area
+    if width <= 0 or height <= 0:
+        return []
+    if preserve_aspect_ratio:
+        x, y, width, height = get_draw_image_resolutions(
+            {Rect: (x, y, x + width, y + height)}, True, *icon_size
+        )
+    icon_width, icon_height = icon_size
+    operations = [b"q"]
+    if clip is not None:
+        operations.append(_join(*clip, b"re W n"))
+    operations += [
+        _join(*area, b"re W n"),
+        _join(width / icon_width, 0, 0, height / icon_height, x, y, b"cm"),
+        _name(_ICON_NAME, b"Do"),
+        b"Q",
+    ]
+    return operations
+
+
+def _get_size(widget: DictionaryObject) -> tuple[float, float]:
+    """The width and height of a widget's rectangle, or 0 without one."""
+    numbers = _get_numbers(get_array(widget, Rect))
+    if numbers is None or len(numbers) != 4:
+        return 0.0, 0.0
+    x1, y1, x2, y2 = numbers
+    return abs(x2 - x1), abs(y2 - y1)
+
+
+def _get_rotation(characteristics: DictionaryObject) -> int:
+    """A widget's rotation (`/MK/R`), or 0 when it isn't a multiple of 90."""
+    value = _get_number(get_entry(characteristics, R))
+    rotation = 0.0 if value is None else value % 360
+    return int(rotation) if rotation in _ROTATIONS else 0
+
+
+def _get_border_width(style: Optional[DictionaryObject]) -> float:
+    """A widget's border width (`/BS/W`), 1 by default, or 0 if negative."""
+    value = _get_number(get_entry(style, W)) if style is not None else None
+    return 1.0 if value is None else max(value, 0.0)
+
+
+def _get_dash(style: Optional[DictionaryObject]) -> tuple[float, ...]:
+    """The dash pattern of a dashed border, or the default for an invalid one."""
+    value = get_entry(style, D) if style is not None else None
+    numbers = _get_numbers(value) if isinstance(value, ArrayObject) else None
+    if numbers is None or any(each < 0 for each in numbers):
+        return _DASH
+    # a pattern of zeros has no dashes to draw
+    if numbers and not any(numbers):
+        return _DASH
+    return numbers
+
+
+def _get_color(
+    characteristics: DictionaryObject, key: str
+) -> Optional[tuple[float, ...]]:
+    """A color of `/MK`, or None when it is transparent or isn't a color."""
+    numbers = _get_numbers(get_array(characteristics, key))
+    if numbers is None or len(numbers) not in _FILL_COLOR:
+        return None
+    return numbers
+
+
+def _fits_bounds(fit: DictionaryObject) -> bool:
+    """Whether an icon fits the full bounds of its widget (`/IF/FB true`)."""
+    value = get_entry(fit, FB)
+    return isinstance(value, BooleanObject) and bool(value.value)
+
+
+def _get_numbers(values: ArrayObject) -> Optional[tuple[float, ...]]:
+    """The numbers of an array, or None if it holds anything else."""
+    numbers = [_get_number(each.get_object()) for each in values]
+    if any(each is None for each in numbers):
+        return None
+    return tuple(cast("float", each) for each in numbers)
+
+
+def _get_number(value: object) -> Optional[float]:
+    """A PDF number as a float, or None for anything else, such as a boolean."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _xobjects(name: str, xobject: IndirectObject) -> DictionaryObject:
+    """Resources that name one XObject."""
+    return DictionaryObject(
+        {
+            NameObject(XObject): DictionaryObject({NameObject(name): xobject}),
+        }
+    )
+
+
+def _array(*values: float) -> ArrayObject:
+    """An array of numbers."""
+    return ArrayObject(FloatObject(_format(each)) for each in values)
+
+
+def _name(name: str, operator: bytes) -> bytes:
+    """An operation whose only operand is a name."""
+    return name.encode("ascii") + b" " + operator
+
+
+def _join(*operands: float | bytes) -> bytes:
+    """
+    Writes an operation, its operands and then its operator, separated by spaces.
+
+    Args:
+        *operands (float | bytes): The numbers, which are rounded to six
+            decimal places, and the operator, or several, as bytes.
+
+    Returns:
+        bytes: The operation.
+    """
+    return b" ".join(
+        each if isinstance(each, bytes) else _format(each).encode("ascii")
+        for each in operands
+    )
+
+
+def _format(value: float) -> str:
+    """A number as a PDF number, rounded to six decimal places."""
+    text = format(Decimal(value).quantize(_ROUNDING).normalize(), "f")
+    return "0" if text == "-0" else text
+
+
+def _lines(operations: list[bytes]) -> bytes:
+    """Content with one operation on each line."""
+    return b"".join(each + b"\n" for each in operations)

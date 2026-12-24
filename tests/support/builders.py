@@ -42,6 +42,7 @@ from PyPDFForm.lib.constants import (
     T,
     Type,
 )
+from PyPDFForm.lib.image_button import build_icon, show_icon
 from PyPDFForm.lib.patterns import get_widget_key
 
 # a name that PDF doesn't define, used as an entry and as an appearance state
@@ -323,6 +324,59 @@ def without_appearance(stream, name):
 
 
 # Image buttons and drawn images
+def with_image_icons(stream, images, preserve_aspect_ratio=False):
+    # shows an image, a path or its bytes, in each widget of the fields with
+    # these short names, "images" by name, with PyPDFForm's image button
+    # builder; each image gets one icon, which its widgets share
+    writer = pypdf_adapter.field_writer(stream)
+    icons = {}
+    for page in writer.pages:
+        for annot in page.get("/Annots", []):
+            widget = annot.get_object()
+            name = get_widget_key(widget, False)
+            if name not in images:
+                continue
+            if name not in icons:
+                image = images[name]
+                if not isinstance(image, bytes):
+                    with open(image, "rb") as f:
+                        image = f.read()
+                icons[name] = build_icon(writer, image)
+            show_icon(writer, widget, icons[name], preserve_aspect_ratio)
+    return pypdf_adapter.write_pdf(writer)
+
+
+def with_shared_button(stream, name, other):
+    # adds a field, "other", whose widget is a copy of the widget of this
+    # one, 100 points lower on the same page, that shares its appearance
+    # dictionary and appearance characteristics, /MK, with the fit /IF inside
+    def change(pdf):
+        widget = get_field(pdf, name)
+        widget.MK.IF = pdf.make_indirect(widget.MK.IF)
+        widget.MK = pdf.make_indirect(widget.MK)
+        widget.AP = pdf.make_indirect(widget.AP)
+        copy = Dictionary(dict(widget.items()))
+        copy.T = String(other)
+        x0, y0, x1, y1 = widget.Rect
+        copy.Rect = Array([x0, y0 - 100, x1, y1 - 100])
+        copy = pdf.make_indirect(copy)
+        copy.P.Annots.append(copy)
+        pdf.Root.AcroForm.Fields.append(copy)
+
+    return edit_pdf(stream, change)
+
+
+def with_icon_states(stream, name):
+    # gives an image button rollover and down icons, /MK/RI and /MK/IX, that
+    # paint a gray box, as a placeholder does
+    def change(pdf):
+        characteristics = get_field(pdf, name).MK
+        characteristics.RI = make_form(pdf, b"0.5 g 0 0 9 9 re f")
+        characteristics.IX = make_form(pdf, b"0.4 g 0 0 9 9 re f")
+
+    return edit_pdf(stream, change)
+
+
 def without_icon_use(stream, name):
     # the normal appearance of an image button paints a gray box, and its
     # resources still have the icon

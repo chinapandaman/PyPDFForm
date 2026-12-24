@@ -1333,6 +1333,40 @@ def _get_box(widget, area):
     return left + x, bottom + y, width, height
 
 
+# the matrix that turns a widget's appearance on the page for each rotation of
+# the widget, /MK/R, counterclockwise
+TURNS = {
+    0: (1, 0, 0, 1, 0, 0),
+    90: (0, 1, -1, 0, 0, 0),
+    180: (-1, 0, 0, -1, 0, 0),
+    270: (0, -1, 1, 0, 0, 0),
+}
+
+
+def _get_rotation(widget):
+    # a widget's rotation, /MK/R, in degrees counterclockwise from 0 to 270,
+    # or 0 for one that isn't a multiple of 90, which ISO 32000 requires
+    rotation = float(widget.get("/MK", Dictionary()).get("/R", 0)) % 360
+    return int(rotation) if rotation in TURNS else 0
+
+
+def _get_placement(widget, area, rotation):
+    # the matrix that paints an image in "area", (x, y, width, height) from
+    # the lower left corner of the widget in its own frame, which "rotation"
+    # turns counterclockwise on the page, or in the widget's rectangle
+    # without one
+    left, bottom, width, height = _get_box(widget, None)
+    if rotation in (90, 270):
+        width, height = height, width
+    x, y, image_width, image_height = (0, 0, width, height) if area is None else area
+    turn = TURNS[rotation]
+    turned_left, turned_bottom, _, _ = _get_bounds((0, 0, width, height), turn)
+    return _multiply(
+        _multiply((image_width, 0, 0, image_height, x, y), turn),
+        (1, 0, 0, 1, left - turned_left, bottom - turned_bottom),
+    )
+
+
 def _get_appearance_drawing(widget, appearance):
     # what an appearance stream of a widget draws on the page: its bounding
     # box, transformed by its matrix, fills the widget's rectangle and clips
@@ -1375,17 +1409,26 @@ def _assert_samples(image, color_space, components, size, expected, what):
     assert decode is None or [float(each) for each in decode] == [0, 1] * components, (
         f"{what} has a decode array"
     )
-    assert _read_stream(image) == expected, f"{what} has other pixels"
+    assert _read_samples(image) == expected, f"{what} has other pixels"
 
 
-def _assert_picture(is_hidden, painted, box, expected, keeps_alpha, what):
-    # an image that _follow found painted fills the box, upright, which its
+def _read_samples(image):
+    # the samples of an image XObject; a JPEG's as PIL decodes its data, which
+    # qpdf doesn't decode
+    filters = image.get("/Filter")
+    if isinstance(filters, Array):
+        filters = filters[-1] if len(filters) else None
+    if filters == Name.DCTDecode:
+        return pikepdf.PdfImage(image).as_pil_image().tobytes()
+    return _read_stream(image)
+
+
+def _assert_picture(is_hidden, painted, placed, expected, keeps_alpha, what):
+    # an image that _follow found painted with the matrix "placed", which its
     # clip holds, opaque and outside optional content that is off by
     # "is_hidden", which _get_visibility gave for its PDF, with the pixels of
     # the image file that _read_image read, and its alpha channel as a soft
     # mask if it has one and "keeps_alpha"
-    x, y, width, height = box
-    placed = (width, 0, 0, height, x, y)
     assert all(
         abs(actual - each) <= PLACEMENT_TOLERANCE
         for actual, each in zip(painted.matrix, placed, strict=True)
@@ -1394,11 +1437,12 @@ def _assert_picture(is_hidden, painted, box, expected, keeps_alpha, what):
     assert clip != UNMEASURED, f"{what} is clipped to a path the check can't measure"
     if clip is not None:
         left, bottom, right, top = clip
+        x0, y0, x1, y1 = _get_bounds((0, 0, 1, 1), placed)
         held = (
-            left <= x + PLACEMENT_TOLERANCE,
-            bottom <= y + PLACEMENT_TOLERANCE,
-            right >= x + width - PLACEMENT_TOLERANCE,
-            top >= y + height - PLACEMENT_TOLERANCE,
+            left <= x0 + PLACEMENT_TOLERANCE,
+            bottom <= y0 + PLACEMENT_TOLERANCE,
+            right >= x1 - PLACEMENT_TOLERANCE,
+            top >= y1 - PLACEMENT_TOLERANCE,
         )
         assert all(held), f"{what} is clipped to {_rounded(clip)}"
     assert not painted.transparency, (
@@ -1489,7 +1533,7 @@ def _assert_same_button(widget, original, name):
         {
             key: _plain(value, described)
             for key, value in each.get("/MK", Dictionary()).items()
-            if key not in ("/I", "/IF")
+            if key not in ("/I", "/IF", "/RI", "/IX")
         }
         for each in (widget, original)
     ]
@@ -1516,12 +1560,14 @@ def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
     # is still the same pushbutton and has an icon, /MK/I; its normal
     # appearance invokes the icon to paint the pixels of the image file, a
     # path or its bytes, in "area", (x, y, width, height) from the lower left
-    # corner of the widget, without clipping them, filling over them later,
-    # making them transparent or putting them in optional content that is
-    # off, with the image's alpha channel as a soft mask if "keeps_alpha"; the
-    # widget isn't in such optional content either, and any other appearance
-    # invokes the icon too; the fields, the annotations and what the pages
-    # draw are the template's
+    # corner of the widget in its own frame, which the template's rotation of
+    # the widget, /MK/R, turns on the page, without clipping them, filling
+    # over them later, making them transparent or putting them in optional
+    # content that is off, with the image's alpha channel as a soft mask if
+    # "keeps_alpha"; the widget isn't in such optional content either, any
+    # other appearance invokes the icon too, and any rollover or down icon is
+    # the icon; the fields, the annotations and what the pages draw are the
+    # template's
     expected = _read_image(image)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
@@ -1544,18 +1590,28 @@ def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
                 _get_widgets(page, name), _get_widgets(original, name), strict=True
             ):
                 _assert_same_button(widget, kept, name)
-                _assert_icon(visibility[0], widget, name, area, expected, keeps_alpha)
+                placed = _get_placement(widget, area, _get_rotation(kept))
+                _assert_icon(visibility[0], widget, name, placed, expected, keeps_alpha)
 
 
-def _assert_icon(is_hidden, widget, name, area, expected, keeps_alpha):
-    # "is_hidden" is what _get_visibility gave for the widget's PDF
+def _assert_icon(is_hidden, widget, name, placed, expected, keeps_alpha):
+    # "is_hidden" is what _get_visibility gave for the widget's PDF, and
+    # "placed" the matrix that paints the picture on the page
     assert "/OC" not in widget or not is_hidden(widget.OC), (
         f"{name} is in optional content that is off by default"
     )
-    icon = widget.get("/MK", Dictionary()).get("/I")
+    characteristics = widget.get("/MK", Dictionary())
+    icon = characteristics.get("/I")
     assert isinstance(icon, Stream), f"{name} has no icon"
     assert icon.is_indirect, f"the icon of {name} is direct"
     assert icon.get(Subtype) == Name.Form, f"the icon of {name} isn't a form"
+    for key in ("/RI", "/IX"):
+        if key in characteristics:
+            other = characteristics[key]
+            assert isinstance(other, Stream), f"the {key} icon of {name} isn't a form"
+            assert other.objgen == icon.objgen, (
+                f"the {key} icon of {name} isn't the icon"
+            )
     appearances = widget.get("/AP", Dictionary())
     assert "/N" in appearances, f"{name} has no normal appearance"
     for state in ("/N", "/R", "/D"):
@@ -1572,8 +1628,9 @@ def _assert_icon(is_hidden, widget, name, area, expected, keeps_alpha):
             f"{what} doesn't invoke the icon"
         )
         if state == "/N":
-            box = _get_box(widget, area)
-            _assert_picture(is_hidden, picture, box, expected, keeps_alpha, what)
+            _assert_picture(is_hidden, picture, placed, expected, keeps_alpha, what)
+            x0, y0, x1, y1 = _get_bounds((0, 0, 1, 1), placed)
+            box = (x0, y0, x1 - x0, y1 - y0)
             later = [each for at, each in drawing.fills if at > picture.step]
             assert UNMEASURED not in later, (
                 f"{what} fills a path over the picture that the check can't measure"
@@ -1581,6 +1638,44 @@ def _assert_icon(is_hidden, widget, name, area, expected, keeps_alpha):
             assert not any(_overlaps(each, box) for each in later), (
                 f"{what} fills over the picture"
             )
+
+
+def describe_widget_entries(stream, name, ignored=()):
+    # the entries of each widget of the field with this fully qualified name,
+    # in page order, but the "ignored" ones, as describe_annotations
+    # describes them
+    with Pdf.open(BytesIO(stream)) as pdf:
+        pages = {page.obj.objgen: index for index, page in enumerate(pdf.pages)}
+        return [
+            {
+                key: _describe(value, set(), pages)
+                for key, value in widget.items()
+                if key not in ignored
+            }
+            for page in pdf.pages
+            for widget in _get_widgets(page, name)
+        ]
+
+
+def get_appearance_operations(stream, name):
+    # the operations of the normal appearance of the only widget of the field
+    # with this fully qualified name, as (operator, operands), with numbers as
+    # floats, arrays as lists and other operands as text
+    with Pdf.open(BytesIO(stream)) as pdf:
+        (widget,) = [each for page in pdf.pages for each in _get_widgets(page, name)]
+        return [
+            (str(operator), [_get_operand(each) for each in operands])
+            for operands, operator in pikepdf.parse_content_stream(widget.AP.N)
+        ]
+
+
+def _get_operand(value):
+    # an operand as get_appearance_operations gives it
+    if isinstance(value, Array):
+        return [_get_operand(each) for each in value]
+    if isinstance(value, (int, float, Decimal)):
+        return float(value)
+    return str(value)
 
 
 def assert_drawn_image(stream, template, name, image, area=None):
@@ -1645,9 +1740,10 @@ def _assert_drawn_page(visibility, page, original, boxes, expected, number):
         key=lambda each: each.matrix[4:],
     )
     assert len(new) == len(boxes), f"page {number} paints {len(new)} new images"
-    for picture, box in zip(new, boxes, strict=True):
+    for picture, (x, y, width, height) in zip(new, boxes, strict=True):
         what = f"the image on page {number}"
-        _assert_picture(visibility[0], picture, box, expected, True, what)
+        placed = (width, 0, 0, height, x, y)
+        _assert_picture(visibility[0], picture, placed, expected, True, what)
 
 
 # Typer colors its output in GitHub Actions, which splits the text matched

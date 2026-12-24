@@ -123,6 +123,12 @@ W = "/W"
 H = "/H"
 TP = "/TP"
 IF = "/IF"
+# a widget's background color, in its appearance characteristics (/MK)
+BG = "/BG"
+# how a pushbutton's icon fits (/IF): when it scales, how, and whether it
+# fits the full bounds of the widget
+SW = "/SW"
+FB = "/FB"
 
 # javascript
 A = "/A"

@@ -39,6 +39,7 @@ from PyPDFForm.lib.patterns import get_widget_key, is_unchanged
 from PyPDFForm.lib.resource_names import ContentNames
 from PyPDFForm.lib.template import get_widgets_by_page
 from tests.support.builders import (
+    CUSTOM,
     add_content,
     add_extra_operands,
     add_free_text,
@@ -81,6 +82,8 @@ from tests.support.builders import (
     with_flipped_images,
     with_font_name,
     with_gray_rollover,
+    with_icon_states,
+    with_image_icons,
     with_marked_appearance,
     with_marked_drawing,
     with_names_of_same_text,
@@ -93,6 +96,7 @@ from tests.support.builders import (
     with_registered_groups,
     with_renamed_xobject,
     with_reversed_contents,
+    with_shared_button,
     with_unused_group,
     with_wrapped_contents,
     without_icon_use,
@@ -104,8 +108,10 @@ from tests.support.checks import (
     count_font_files,
     describe_annotations,
     describe_encryption,
+    describe_widget_entries,
     find_widget,
     font_of_widget,
+    get_appearance_operations,
     get_extensions,
     get_font_resources,
     get_link_targets,
@@ -3802,3 +3808,503 @@ def test_ppf_2345_drawn_image_check_rejects_icon_area(
             image,
             PPF_2345_ICON_AREA,
         )
+
+
+# where the image buttons of image_button_templates paint a stretched icon,
+# from the lower left corner of the widget: inside twice the border width,
+# which is 1 when /BS doesn't give it, or in the whole widget for ImageSign,
+# whose icon fits its full bounds (/IF/FB true)
+PPF_2346_ICON_AREAS = {
+    "acrobat": (2, 2, 226.626, 149.158),
+    "560": (0, 0, 159.101, 91.718),
+    "created": (2, 2, 296, 146),
+}
+# the appearance modes that writing a PDF can use
+PPF_2346_MODES = [{}, {"need_appearances": True}, {"generate_appearance_streams": True}]
+
+
+@pytest.mark.parametrize(
+    ("template", "image", "preserve_aspect_ratio", "area"),
+    [
+        ("acrobat", "sample_png_image.png", False, PPF_2346_ICON_AREAS["acrobat"]),
+        (
+            "acrobat",
+            "sample_transparent_png.png",
+            False,
+            PPF_2346_ICON_AREAS["acrobat"],
+        ),
+        ("acrobat", "sample_image.jpg", False, PPF_2346_ICON_AREAS["acrobat"]),
+        ("acrobat", "small_icon.png", False, PPF_2346_ICON_AREAS["acrobat"]),
+        ("560", "sample_png_image.png", False, PPF_2346_ICON_AREAS["560"]),
+        ("created", "sample_png_image.png", False, PPF_2346_ICON_AREAS["created"]),
+        # scaled to fit the icon area and centered in it
+        ("acrobat", "sample_png_image.png", True, (2, 12.84, 226.626, 127.477)),
+        (
+            "acrobat",
+            "sample_transparent_png.png",
+            True,
+            (2, 10.133, 226.626, 132.892),
+        ),
+        pytest.param(
+            "acrobat",
+            "vertical_image.jpg",
+            True,
+            (58.231, 2, 114.165, 149.158),
+            marks=pytest.mark.slow,
+        ),
+        ("acrobat", "small_icon.png", True, (40.734, 2, 149.158, 149.158)),
+        ("560", "sample_png_image.png", True, (0, 1.112, 159.101, 89.494)),
+        ("560", "small_icon.png", True, (33.692, 0, 91.718, 91.718)),
+        ("created", "sample_png_image.png", True, (20.222, 2, 259.556, 146)),
+    ],
+    ids=[
+        "acrobat-gradient",
+        "acrobat-transparent",
+        "acrobat-jpeg",
+        "acrobat-small-icon",
+        "560-gradient",
+        "created-gradient",
+        "acrobat-gradient-proportional",
+        "acrobat-transparent-proportional",
+        "acrobat-portrait-jpeg-proportional",
+        "acrobat-small-icon-proportional",
+        "560-gradient-proportional",
+        "560-small-icon-proportional",
+        "created-gradient-proportional",
+    ],
+)
+def test_ppf_2346_image_button_shows_icon(
+    image_button_templates,
+    image_samples,
+    template,
+    image,
+    preserve_aspect_ratio,
+    area,
+    assert_valid_appearances,
+    assert_page_ownership,
+):
+    # the button keeps its fields, annotations and page drawings and gets an
+    # icon that paints the image, upright, with a PNG's alpha channel as a
+    # soft mask, and a normal appearance that invokes it in the icon area,
+    # stretched or fitted; writing the PDF in each mode keeps them
+    stream, name = image_button_templates[template]
+    path = os.path.join(image_samples, image)
+    filled = with_image_icons(stream, {name: path}, preserve_aspect_ratio)
+
+    for each in [filled, *(PdfWrapper(filled, **o).read() for o in PPF_2346_MODES)]:
+        assert_image_button(each, stream, name, path, area)
+        assert_valid_appearances(each)
+        assert_page_ownership(each)
+    assert PdfWrapper(filled).data[name] is None
+
+
+@pytest.mark.parametrize("start", ["acrobat", "pypdfform"])
+def test_ppf_2346_image_button_replaces_icon(
+    issue_pdf_directory, sample_template_with_image_field, image_samples, start
+):
+    # showing another image in a button that Acrobat or PyPDFForm gave an
+    # icon replaces the icon and the appearance, so nothing of the first
+    # image is left under the transparent pixels of the second, and the fit
+    # follows the second
+    template = sample_template_with_image_field
+    first = os.path.join(image_samples, "sample_png_image.png")
+    second = os.path.join(image_samples, "sample_transparent_png.png")
+    if start == "acrobat":
+        with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+            filled = f.read()
+    else:
+        filled = with_image_icons(template, {"image_1": first}, True)
+    replaced = with_image_icons(filled, {"image_1": second})
+
+    assert_image_button(
+        replaced, template, "image_1", second, PPF_2346_ICON_AREAS["acrobat"]
+    )
+    with pikepdf.open(BytesIO(replaced)) as pdf:
+        assert dict(get_field(pdf, "image_1").MK.IF.items()) == {"/S": "/A"}
+
+
+def test_ppf_2346_image_button_keeps_other_entries(
+    image_button_templates, image_samples
+):
+    # the button keeps its chained Hide action, flags, rectangle and other
+    # entries, including ones that PDF doesn't define, and the entries of its
+    # appearance characteristics that don't describe the icon, and gets no
+    # value
+    stream, name = image_button_templates["560"]
+    template = with_field_entry(stream, name, CUSTOM, "kept")
+    template = with_field_entry(template, name, CUSTOM, "kept", inside=("/MK",))
+    image = os.path.join(image_samples, "sample_png_image.png")
+    filled = with_image_icons(template, {name: image})
+
+    assert describe_widget_entries(filled, name, ("/AP", "/MK")) == (
+        describe_widget_entries(template, name, ("/AP", "/MK"))
+    )
+    assert_image_button(filled, template, name, image, PPF_2346_ICON_AREAS["560"])
+    with pikepdf.open(BytesIO(filled)) as pdf:
+        widget = get_field(pdf, name)
+        assert str(widget.A.Next.S) == "/Hide"
+        assert str(widget.A.Next.T) == "LoadImage"
+        assert widget.MK.TP == 1
+        assert dict(widget.MK.IF.items()) == {"/FB": True, "/S": "/A"}
+        assert "/V" not in widget
+        assert "/DV" not in widget
+
+
+@pytest.mark.parametrize("filled", [["image_1"], ["image_1", "image_2"]])
+def test_ppf_2346_image_button_copies_shared_dictionaries(
+    sample_template_with_image_field, image_samples, filled
+):
+    # two buttons share their appearance dictionary, their appearance
+    # characteristics and the fit inside, which a proportional fit changes;
+    # showing an image in one leaves the other as it was, and each button
+    # that shows an image gets its own, once the PDFs it was built from are
+    # closed
+    template = with_shared_button(
+        sample_template_with_image_field, "image_1", "image_2"
+    )
+    images = {
+        "image_1": os.path.join(image_samples, "sample_png_image.png"),
+        "image_2": os.path.join(image_samples, "sample_transparent_png.png"),
+    }
+    areas = {
+        "image_1": (2, 12.84, 226.626, 127.477),
+        "image_2": (2, 10.133, 226.626, 132.892),
+    }
+    stream = with_image_icons(
+        template, {name: images[name] for name in filled}, preserve_aspect_ratio=True
+    )
+    gc.collect()
+
+    for name in filled:
+        assert_image_button(stream, template, name, images[name], areas[name])
+    if filled == ["image_1"]:
+        assert describe_widget_entries(stream, "image_2") == (
+            describe_widget_entries(template, "image_2")
+        )
+
+
+@pytest.mark.parametrize(
+    ("preserve_aspect_ratio", "upright", "turned"),
+    [
+        (False, PPF_2346_ICON_AREAS["acrobat"], (2, 2, 149.158, 226.626)),
+        (True, (2, 12.84, 226.626, 127.477), (2, 73.362, 149.158, 83.901)),
+    ],
+    ids=["stretched", "proportional"],
+)
+@pytest.mark.parametrize("rotation", [90, 180, 270, -90, 45])
+def test_ppf_2346_image_button_turns_with_widget(
+    sample_template_with_image_field,
+    image_samples,
+    rotation,
+    preserve_aspect_ratio,
+    upright,
+    turned,
+):
+    # the appearance turns the icon with the widget, /MK/R, so its area is
+    # inside the widget in the widget's own frame, which is 153.158 points
+    # wide when the widget turns a quarter; a rotation that isn't a multiple
+    # of 90 leaves it upright
+    template = with_field_entry(
+        sample_template_with_image_field, "image_1", "/R", rotation, inside=("/MK",)
+    )
+    image = os.path.join(image_samples, "sample_png_image.png")
+    filled = with_image_icons(template, {"image_1": image}, preserve_aspect_ratio)
+
+    area = turned if rotation % 180 == 90 else upright
+    assert_image_button(filled, template, "image_1", image, area)
+
+
+def test_ppf_2346_image_button_check_rejects_unturned_icon(
+    sample_template_with_image_field, image_samples
+):
+    # a widget that turns a quarter, with an appearance that doesn't
+    template = sample_template_with_image_field
+    image = os.path.join(image_samples, "sample_png_image.png")
+    filled = with_image_icons(template, {"image_1": image})
+    filled = with_field_entry(filled, "image_1", "/R", 90, inside=("/MK",))
+    turned = with_field_entry(template, "image_1", "/R", 90, inside=("/MK",))
+
+    with pytest.raises(AssertionError, match="the /N appearance of image_1 is painted"):
+        assert_image_button(filled, turned, "image_1", image, (2, 2, 149.158, 226.626))
+
+
+@pytest.mark.parametrize(
+    ("style", "area", "border"),
+    [
+        (
+            {"/S": pikepdf.Name.S, "/W": 3},
+            (6, 6, 288, 138),
+            [("w", [3]), ("re", [1.5, 1.5, 297, 147]), ("S", [])],
+        ),
+        (
+            {"/S": pikepdf.Name.D},
+            (2, 2, 296, 146),
+            [("w", [1]), ("d", [[3], 0]), ("re", [0.5, 0.5, 299, 149]), ("S", [])],
+        ),
+        (
+            {"/S": pikepdf.Name.D, "/D": [2, 1]},
+            (2, 2, 296, 146),
+            [("w", [1]), ("d", [[2, 1], 0]), ("re", [0.5, 0.5, 299, 149]), ("S", [])],
+        ),
+        (
+            {"/S": pikepdf.Name.D, "/D": []},
+            (2, 2, 296, 146),
+            [("w", [1]), ("d", [[], 0]), ("re", [0.5, 0.5, 299, 149]), ("S", [])],
+        ),
+        (
+            {"/S": pikepdf.Name.U, "/W": 2},
+            (4, 4, 292, 142),
+            [("w", [2]), ("m", [0, 1]), ("l", [300, 1]), ("S", [])],
+        ),
+        (
+            {"/S": pikepdf.Name.B, "/W": 2},
+            (4, 4, 292, 142),
+            [
+                ("w", [2]),
+                ("re", [1, 1, 298, 148]),
+                ("S", []),
+                ("Q", []),
+                ("q", []),
+                ("g", [1]),
+                ("m", [2, 2]),
+                ("l", [2, 148]),
+                ("l", [298, 148]),
+                ("l", [296, 146]),
+                ("l", [4, 146]),
+                ("l", [4, 4]),
+                ("f", []),
+                ("g", [0.5]),
+                ("m", [298, 148]),
+                ("l", [298, 2]),
+                ("l", [2, 2]),
+                ("l", [4, 4]),
+                ("l", [296, 4]),
+                ("l", [296, 146]),
+                ("f", []),
+            ],
+        ),
+        (
+            {"/S": pikepdf.Name.I, "/W": 1},
+            (2, 2, 296, 146),
+            [
+                ("w", [1]),
+                ("re", [0.5, 0.5, 299, 149]),
+                ("S", []),
+                ("Q", []),
+                ("q", []),
+                ("g", [0.5]),
+                ("m", [1, 1]),
+                ("l", [1, 149]),
+                ("l", [299, 149]),
+                ("l", [298, 148]),
+                ("l", [2, 148]),
+                ("l", [2, 2]),
+                ("f", []),
+                ("g", [0.75]),
+                ("m", [299, 149]),
+                ("l", [299, 1]),
+                ("l", [1, 1]),
+                ("l", [2, 2]),
+                ("l", [298, 2]),
+                ("l", [298, 148]),
+                ("f", []),
+            ],
+        ),
+        ({"/S": pikepdf.Name.S, "/W": 0}, (0, 0, 300, 150), None),
+    ],
+    ids=[
+        "solid",
+        "dashed",
+        "dash-pattern",
+        "empty-dash-pattern",
+        "underline",
+        "beveled",
+        "inset",
+        "no-width",
+    ],
+)
+def test_ppf_2346_image_button_paints_border(
+    image_button_templates, image_samples, style, area, border
+):
+    # the appearance fills the background, strokes the border in its style
+    # inside the widget's edges, with a lighter and a darker edge inside a
+    # beveled or inset one, and then paints the icon inside twice the
+    # border width
+    stream, name = image_button_templates["created"]
+    template = with_field_entry(stream, name, "/BS", pikepdf.Dictionary(style))
+    template = with_field_entry(template, name, "/BG", [1, 1, 0], inside=("/MK",))
+    image = os.path.join(image_samples, "sample_png_image.png")
+    filled = with_image_icons(template, {name: image})
+
+    assert_image_button(filled, template, name, image, area)
+    operations = get_appearance_operations(filled, name)
+    background = [("q", []), ("rg", [1, 1, 0]), ("re", [0, 0, 300, 150]), ("f", [])]
+    assert operations[:5] == [*background, ("Q", [])]
+    if border is None:
+        assert operations[5:7] == [("q", []), ("re", [0, 0, 300, 150])]
+    else:
+        stroke = [("q", []), ("RG", [0.1, 0.1, 0.1]), *border, ("Q", [])]
+        assert operations[5 : 5 + len(stroke)] == stroke
+
+
+@pytest.mark.parametrize(
+    ("fit", "preserve_aspect_ratio", "expected", "area"),
+    [
+        ({"/S": "/A"}, False, {"/S": "/A"}, PPF_2346_ICON_AREAS["acrobat"]),
+        ({"/S": "/A"}, True, {}, (2, 12.84, 226.626, 127.477)),
+        (
+            {"/SW": "/B", "/S": "/P", "/A": [0, 0], "/FB": True},
+            False,
+            {"/S": "/A", "/A": [0, 0], "/FB": True},
+            (0, 0, 230.626, 153.158),
+        ),
+        (
+            {"/SW": "/N", "/S": "/A", "/A": [1, 1], "/FB": False},
+            True,
+            {"/FB": False},
+            (2, 12.84, 226.626, 127.477),
+        ),
+    ],
+    ids=["stretched", "proportional", "stretched-full-bounds", "proportional-inset"],
+)
+def test_ppf_2346_image_button_describes_fit(
+    sample_template_with_image_field,
+    image_samples,
+    fit,
+    preserve_aspect_ratio,
+    expected,
+    area,
+):
+    # the fit, /MK/IF, says that the icon always scales (/SW), stretched (/S
+    # /A) or proportionally and centered, the defaults, and keeps whether it
+    # fits the full bounds (/FB), which the appearance follows
+    fit = pikepdf.Dictionary(
+        {
+            key: pikepdf.Name(value) if isinstance(value, str) else value
+            for key, value in fit.items()
+        }
+    )
+    template = with_field_entry(
+        sample_template_with_image_field, "image_1", "/IF", fit, inside=("/MK",)
+    )
+    image = os.path.join(image_samples, "sample_png_image.png")
+    filled = with_image_icons(template, {"image_1": image}, preserve_aspect_ratio)
+
+    assert_image_button(filled, template, "image_1", image, area)
+    with pikepdf.open(BytesIO(filled)) as pdf:
+        written = get_field(pdf, "image_1").MK.IF
+        assert {
+            key: [float(each) for each in value]
+            if isinstance(value, pikepdf.Array)
+            else value
+            for key, value in written.items()
+        } == expected
+
+
+def test_ppf_2346_image_button_drops_placeholder_states(
+    image_button_templates, image_samples
+):
+    # the created field's normal, rollover and down appearances share one
+    # stream, and it also has rollover and down icons; the button keeps only
+    # the new normal appearance, without those icons, so hovering or pressing
+    # it can't show the placeholder
+    stream, name = image_button_templates["created"]
+    template = with_icon_states(stream, name)
+    image = os.path.join(image_samples, "sample_png_image.png")
+    filled = with_image_icons(template, {name: image})
+
+    assert_image_button(filled, template, name, image, PPF_2346_ICON_AREAS["created"])
+    with (
+        pikepdf.open(BytesIO(template)) as before,
+        pikepdf.open(BytesIO(filled)) as pdf,
+    ):
+        original = get_field(before, name)
+        widget = get_field(pdf, name)
+        assert list(widget.AP.keys()) == ["/N"]
+        assert "/RI" not in widget.MK
+        assert "/IX" not in widget.MK
+        assert original.AP.R.objgen == original.AP.N.objgen == original.AP.D.objgen
+
+
+def test_ppf_2346_image_button_check_rejects_placeholder_icons(
+    image_button_templates, image_samples
+):
+    # rollover and down icons that paint a gray box, as a placeholder does
+    stream, name = image_button_templates["created"]
+    image = os.path.join(image_samples, "sample_png_image.png")
+    filled = with_icon_states(with_image_icons(stream, {name: image}), name)
+
+    with pytest.raises(AssertionError, match="the /RI icon of photo isn't the icon"):
+        assert_image_button(filled, stream, name, image, PPF_2346_ICON_AREAS["created"])
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "inside", "area", "operations"),
+    [
+        # a negative border width reads as 0, so the icon fills the widget
+        ("/W", -1, ("/BS",), (0, 0, 300, 150), [("re", [0, 0, 300, 150])]),
+        # a width that isn't a number reads as the default, 1
+        ("/W", True, ("/BS",), (2, 2, 296, 146), [("w", [1])]),
+        # an invalid dash pattern reads as the default
+        ("/D", [-1], ("/BS",), (2, 2, 296, 146), [("d", [[3], 0])]),
+        ("/D", [0, 0], ("/BS",), (2, 2, 296, 146), [("d", [[3], 0])]),
+        ("/D", ["/Dash"], ("/BS",), (2, 2, 296, 146), [("d", [[3], 0])]),
+        # a color of two components, or of names, is no color
+        ("/BC", [0, 1], ("/MK",), (2, 2, 296, 146), [("re", [1, 1, 298, 148])]),
+        ("/BC", ["/Red"], ("/MK",), (2, 2, 296, 146), [("re", [1, 1, 298, 148])]),
+        # a border so wide that no icon area is left paints no icon
+        ("/W", 40, ("/BS",), None, [("w", [40])]),
+    ],
+    ids=[
+        "negative-width",
+        "boolean-width",
+        "negative-dash",
+        "zero-dash",
+        "name-dash",
+        "two-component-color",
+        "name-color",
+        "no-icon-area",
+    ],
+)
+def test_ppf_2346_image_button_reads_invalid_entries(
+    image_button_templates, image_samples, key, value, inside, area, operations
+):
+    # the created field gets a dashed border of these entries; invalid ones
+    # read as their defaults or as none, and the appearance is still complete
+    stream, name = image_button_templates["created"]
+    template = with_field_entry(stream, name, "/S", pikepdf.Name.D, inside=("/BS",))
+    value = (
+        [pikepdf.Name(each) if isinstance(each, str) else each for each in value]
+        if isinstance(value, list)
+        else value
+    )
+    template = with_field_entry(template, name, key, value, inside=inside)
+    image = os.path.join(image_samples, "sample_png_image.png")
+    filled = with_image_icons(template, {name: image})
+
+    written = get_appearance_operations(filled, name)
+    assert all(each in written for each in operations)
+    if area is None:
+        assert ("Do", ["/FRM"]) not in written
+        with pikepdf.open(BytesIO(filled)) as pdf:
+            assert get_field(pdf, name).MK.I.Subtype == pikepdf.Name.Form
+    else:
+        assert_image_button(filled, template, name, image, area)
+
+
+def test_ppf_2346_image_button_without_rectangle(image_button_templates, image_samples):
+    # a widget without a rectangle gets an empty appearance that paints no
+    # icon
+    stream, name = image_button_templates["created"]
+
+    def change(pdf):
+        del get_field(pdf, name).Rect
+
+    template = edit_pdf(stream, change)
+    image = os.path.join(image_samples, "sample_png_image.png")
+    filled = with_image_icons(template, {name: image})
+
+    with pikepdf.open(BytesIO(filled)) as pdf:
+        appearance = get_field(pdf, name).AP.N
+        assert [float(each) for each in appearance.BBox] == [0, 0, 0, 0]
+    assert ("Do", ["/FRM"]) not in get_appearance_operations(filled, name)
