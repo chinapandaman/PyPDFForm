@@ -54,7 +54,7 @@ mkdir -p temp
 gh api https://github.com/user-attachments/files/36786910/sample_template_with_image_field.pdf > temp/sample_template_with_image_field.pdf
 ```
 
-The example checks the reference checksum and reproduces the original comparison at PyPDFForm 7.3.0 (`61846c49`). After C, uncomment the assignment to reproduce the Library row. The checksum identifies the uploaded file only. Compare generated output by its structure and rendering.
+The example checks the reference checksum and reproduces the original comparison at PyPDFForm 7.3.0 (`61846c49`). After C, uncomment the assignment so the `Library` output matches the **Current fill** column again. The checksum identifies the uploaded file only. Compare generated output by its structure and rendering.
 
 ```python
 from hashlib import sha256
@@ -146,7 +146,7 @@ For this PDF 1.7 template, [ISO 32000-1 §12.7.4.2.2](https://opensource.adobe.c
 
 - Record both baselines and confirm the sizing, transparency and viewer expectations below. Keeping drawing available still changes [documented behavior](../docs/fill.md#fill-image-field) for callers who omit the flag. Ask the maintainer [which version should ship the new default](../docs/dev_intro.md#issue-triage). If it requires a major release, mark C's commit and PR title with [`!`](../docs/dev_intro.md#writing-commit-messages).
 - In [test support](../tests/support/checks.py), inspect catalog and page membership, follow actual `Do` operands through local resources, compare the invoked Form with `/MK/I` and inspect placement and orientation. A reachable but unused image must fail. Check decoded RGB samples against the PNG and the soft mask separately against its alpha channel. Expect the Acrobat reference to lack the mask. Compare decoded page contents and existing page images independently.
-- Check the current drawing separately. Expect the button to be gone, the page to draw the supplied pixels at the field bounds and unrelated images to remain. The overlay must fail the button check and the Acrobat save must fail the drawing check. A blank template should pass neither. For automated tests, follow [fixture review](../docs/dev_test.md#reviewing-a-fixture-change) before committing the reference under a distinct name in `pdf_samples/input/`, or use a small synthetic equivalent checked against the upload. Tests must run offline from a clean checkout without Acrobat or files in `temp/`.
+- Check the current drawing separately. Expect the button to be gone, the page to draw the supplied pixels at the field bounds and unrelated images to remain. The current drawing must fail the button check and the Acrobat save must fail the drawing check. A blank template should pass neither. For automated tests, follow [fixture review](../docs/dev_test.md#reviewing-a-fixture-change) before committing the reference under a distinct name in `pdf_samples/input/`, or use a small synthetic equivalent checked against the upload. Tests must run offline from a clean checkout without Acrobat or files in `temp/`.
 
 ### Behavior to test
 
@@ -164,30 +164,44 @@ Check the RGBA gradient, [a second transparent PNG](../image_samples/sample_tran
 
 ## C. Change the fill path and its expectations together
 
-1. Declare `draw_on_page: bool = False` on `Image`. Extend the inherited `LOCAL_SETTINGS` and `SETTING_RULES` with the new name and its `Boolean()` rule. Register it in `TYPE_SPECIFIC_PROPERTIES` so the [widget checks](../PyPDFForm/lib/middleware/base.py) reject it on other widget types. Keep both settings across renames and rebuilds on the wrapper. Neither setting is stored in the PDF. A fresh wrapper starts with the defaults.
+1. Declare `draw_on_page: bool = False` on `Image`. Extend the inherited `LOCAL_SETTINGS` and `SETTING_RULES` with the new name and its `Boolean()` rule. Register it in `TYPE_SPECIFIC_PROPERTIES` so the [widget checks](../PyPDFForm/lib/middleware/base.py) reject it on other widget types. Keep both settings across renames and rebuilds on the wrapper. Neither setting is stored in the PDF. Reopening the bytes restores the defaults. When copying a form, `draw_on_page` follows `preserve_aspect_ratio` as described in D.
 2. Extend the [CLI fill schema and normalization](../PyPDFForm/cli/root.py) for nested image input only. Allow `draw_on_page` alongside `path` and `preserve_aspect_ratio`. Test omission, both booleans, invalid values and rejection on signatures. Keep the flat Python value schema and existing CLI path shorthand.
 3. In [filler.py](../PyPDFForm/lib/filler.py), handle `Image` with `draw_on_page=False` before the `Signature` branch because `Image` subclasses it. Use B for each matching occurrence in the working writer. Return `False` from `update_widget` for retained buttons. Only images selected for drawing and actual signatures enter `signature_image_handler`, `_detach_consumed` and the watermark pass. Read a supplied stream once per key for repeated occurrences.
 4. In [PdfWrapper.fill](../PyPDFForm/lib/wrapper.py), clear consumed input on retained buttons within the rollback boundary. `record_pdf_value` skips images. Test a closed source followed by an unrelated fill, explicit replacement, queued styles and a mixed fill with both image choices and a signature. Check widget identity and local settings through the rebuild triggered by drawing. Failed decoding or serialization must leave the previous PDF, references, settings and pending edits ready for retry.
 5. Keep the existing removal and page drawing assertions under explicit `True` in `tests/behavior/test_fill.py`, `test_cache.py`, `field_tree/test_parent_cycles.py` and the 2276 case in `tests/scenario/test_issues.py` where applicable. Add default retention checks and keep signature coverage. Review the 560 scenario and Python and CLI fill examples. Have the maintainer review visual differences and regenerate affected expected PDFs per [testing](../docs/dev_test.md#expected-pdf-environment) in the same change.
-6. Exercise both paths in all three appearance modes. Keep `image_and_text` on the default path. Update [benchmark.check_image](../scripts/benchmark.py) to require the retained widget, unchanged page drawings, correct icon pixels and transform, and a visible default-mode Poppler result inside the usable area. Keep full-rectangle drawing checks in regression tests. Document any [budget tradeoffs](../docs/dev_benchmark.md#break-a-budget-on-purpose), including Form counts.
-7. Show the migration examples above, replacement, transparency and the `need_appearances=True` limitation in the [fill guide](../docs/fill.md). Explain when to opt into page drawing in the [viewer matrix](../docs/viewers.md). Update the [accessibility caveat](../docs/basic.md#verification-status), [field graph invariant](../docs/dev_internals.md#invariants), [benchmark checks](../docs/dev_benchmark.md#checks) and affected docstrings.
+6. Exercise both paths in all three appearance modes. Keep `image_and_text` on the default path. Update [benchmark.check_image](../scripts/benchmark.py) to require the retained widget, unchanged page drawings, correct icon pixels and transform, and a visible default-mode Poppler result inside the usable area. Add `draw_image_and_text` with the same inputs and `draw_on_page=True`. Keep today's `check_image` logic for that task, including removal, full-rectangle placement, pixels and Poppler visibility. Check for `pdftoppm` when either task runs alone. This measures detachment, watermark merging and the widget rebuild that signatures also use. Document any [budget tradeoffs](../docs/dev_benchmark.md#break-a-budget-on-purpose), including Form counts.
+7. Show the migration examples above, replacement, transparency and the `need_appearances=True` limitation in the [fill guide](../docs/fill.md). Explain when to opt into page drawing in the [viewer matrix](../docs/viewers.md). Update the [accessibility caveat](../docs/basic.md#verification-status), [field graph invariant](../docs/dev_internals.md#invariants), [benchmark tasks](../docs/dev_benchmark.md#tasks) and [checks](../docs/dev_benchmark.md#checks), and affected docstrings.
 
 ### Compare the two fill paths
 
-The invoking checkout checks even a `--source` run. C's checker would reject the missing widget in master's output. Run each checkout's own checker with the same dependencies and settings. From the candidate root with standard zlib, use a fresh worktree and share the existing virtual environment.
+The invoking checkout checks even a `--source` run. C's checker would reject the missing widget in master's output. Run each checkout's own checker with the same dependencies and settings. `make compare-benchmarks` requires identical task names. Select the eight shared tasks on both sides and measure the new drawing task separately. From the candidate root with standard zlib, use a fresh worktree and share the existing virtual environment.
 
 ```shell
 git worktree add --detach ../PyPDFForm-before master
 ln -s "$PWD/venv" ../PyPDFForm-before/venv
 make -C ../PyPDFForm-before check-zlib
-make -C ../PyPDFForm-before benchmark ARGS="--output temp/master.json"
-make benchmark ARGS="--output temp/candidate.json"
+shared="--task style_fill_write --task image_and_text"
+shared="$shared --task extract_10 --task extract_50 --task extract_100"
+shared="$shared --task merge_10 --task merge_100 --task worker"
+make -C ../PyPDFForm-before benchmark ARGS="$shared --output temp/master.json"
+make benchmark ARGS="$shared --output temp/candidate.json"
+make benchmark ARGS="--task draw_image_and_text --output temp/drawing.json"
 make compare-benchmarks BEFORE=../PyPDFForm-before/temp/master.json AFTER=temp/candidate.json
 ```
+
+For C, compare `draw_image_and_text` by hand with master's `image_and_text`, which draws the same image. Report cold and warm time, peak memory, output size and operation and object counts alongside the shared comparison. Once both revisions include the drawing task, run the full suite on each.
 
 Save the comparison and any results you need before cleanup. Remove the link with `unlink ../PyPDFForm-before/venv`, then run `git worktree remove ../PyPDFForm-before`.
 
 ## D. Verify later edits and document copies
+
+Before filling, set both `draw_on_page` and `preserve_aspect_ratio` to `True` on `image_1`. Make each copy independently, check both settings and fill the copy without reassigning them. Verify the result after reopening and confirm the original keeps its settings and unfilled button.
+
+| Operation | Settings on the copy | Expected fill |
+| --- | --- | --- |
+| `PdfArray([pdf]).merge().pdf` | Both `True`. The merge copies the widgets. | Draw proportionally and remove the button. |
+| `PdfArray([pdf, PdfWrapper(template)]).merge().pdf` | Both `False` on `image_1` and `image_1-1`. The merge rebuilds widgets from PDF data. | Fill both keys. Keep both buttons and stretch each icon. |
+| `pdf.pages[0]` or `PdfWrapper(pdf.read())` | Both `False`. Each wrapper reads the PDF data. | Keep the button and stretch the icon. |
 
 For retained buttons, test multiple widget sizes on one field, separate fields sharing short keys, full names, shared appearances, incompatible types and unrelated annotations. After filling, rename, extract a page, merge two copies, replace just one icon and remove one field. Reopen after each operation. Check the other copy, page ownership, catalog links, actions, valid appearances and absence of residual page drawings. Include an encrypted round trip, generated text in the same form, and a no-op read/write. Use [shared assertions](../docs/dev_test.md#shared-assertions), the [copying rules](../docs/dev_internals.md#copying-between-documents) and corpus and sequence tests. Fix defects exposed within this scope.
 
