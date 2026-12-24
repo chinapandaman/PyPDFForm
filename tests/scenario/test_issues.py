@@ -42,6 +42,8 @@ from tests.support.builders import (
     add_content,
     add_extra_operands,
     add_free_text,
+    all_on_membership,
+    any_on_membership,
     build_named_destination_bytes,
     build_named_destination_link,
     build_named_destination_tables,
@@ -52,29 +54,40 @@ from tests.support.builders import (
     font_resources,
     get_field,
     graphics_state_resources,
+    hidden_group,
     hide_target_form,
     javascript,
     make_form,
     make_resource,
+    negated_membership,
     page_annotations,
     rename_font,
     save,
     set_default_appearance,
     set_flags,
+    shown_group,
     text_fields,
     under_parents,
     use_font,
+    viewed_off_group,
     with_appearance_block_last,
     with_appearance_content,
+    with_appearance_graphics_state,
     with_appended_appearance,
     with_copied_icon,
+    with_drawing_graphics_state,
     with_encryption,
     with_field_entry,
     with_flipped_images,
     with_font_name,
     with_gray_rollover,
+    with_marked_appearance,
+    with_marked_drawing,
     with_names_of_same_text,
     with_notes,
+    with_optional_icon,
+    with_optional_images,
+    with_optional_widget,
     with_page_content,
     with_raw_names,
     with_renamed_xobject,
@@ -3476,6 +3489,55 @@ def test_ppf_2345_image_checks_tell_fills_apart(
             partial(with_flipped_images, color_space="/DeviceRGB", size=(1920, 1080)),
             "the /N appearance of image_1 has other pixels",
         ),
+        (
+            partial(
+                with_appearance_graphics_state,
+                name="image_1",
+                parameters={"/ca": 0},
+            ),
+            "the /N appearance of image_1 is painted with /ca 0",
+        ),
+        (
+            partial(
+                with_appearance_graphics_state,
+                name="image_1",
+                parameters={},
+                soft_mask=True,
+            ),
+            "the /N appearance of image_1 is painted with /SMask",
+        ),
+        (
+            partial(
+                with_appearance_graphics_state,
+                name="image_1",
+                parameters={"/BM": pikepdf.Array([pikepdf.Name.Multiply])},
+            ),
+            "the /N appearance of image_1 is painted with /BM /Multiply",
+        ),
+        (
+            partial(with_optional_widget, name="image_1", membership=hidden_group),
+            "^image_1 is in optional content that is off by default",
+        ),
+        (
+            partial(with_optional_icon, name="image_1", membership=hidden_group),
+            "the /N appearance of image_1 is in optional content that is off",
+        ),
+        (
+            partial(with_marked_appearance, name="image_1", membership=hidden_group),
+            "the /N appearance of image_1 is in optional content that is off",
+        ),
+        (
+            partial(with_optional_icon, name="image_1", membership=all_on_membership),
+            "the /N appearance of image_1 is in optional content that is off",
+        ),
+        (
+            partial(with_optional_icon, name="image_1", membership=negated_membership),
+            "the /N appearance of image_1 is in optional content that is off",
+        ),
+        (
+            partial(with_optional_icon, name="image_1", membership=viewed_off_group),
+            "the /N appearance of image_1 is in optional content that is off",
+        ),
         (partial(with_page_content, number=1), "page 1 draws something else"),
         (
             partial(without_soft_masks, size=(190, 30)),
@@ -3494,6 +3556,15 @@ def test_ppf_2345_image_checks_tell_fills_apart(
         "background-last",
         "path-fill-last",
         "flipped",
+        "alpha",
+        "soft-mask",
+        "blend-mode",
+        "hidden-widget",
+        "hidden-icon",
+        "hidden-marked-content",
+        "hidden-all-on",
+        "hidden-expression",
+        "hidden-on-view",
         "page-content",
         "page-image-mask",
     ],
@@ -3589,6 +3660,18 @@ def test_ppf_2345_image_button_check_rejects_acrobat_save(
             partial(with_reversed_contents, number=1),
             "page 1 changes the graphics state before its drawing",
         ),
+        (
+            partial(with_drawing_graphics_state, number=1, parameters={"/ca": 0.5}),
+            "the image on page 1 is painted with /ca 0.5",
+        ),
+        (
+            partial(with_optional_images, size=(1920, 1080), membership=hidden_group),
+            "the image on page 1 is in optional content that is off by default",
+        ),
+        (
+            partial(with_marked_drawing, number=1, membership=hidden_group),
+            "the image on page 1 is in optional content that is off by default",
+        ),
     ],
     ids=[
         "flipped",
@@ -3599,6 +3682,9 @@ def test_ppf_2345_image_button_check_rejects_acrobat_save(
         "other-page-content",
         "clipped-drawing",
         "underneath",
+        "alpha",
+        "hidden-image",
+        "hidden-marked-content",
     ],
 )
 def test_ppf_2345_drawn_image_check_rejects_edits(
@@ -3613,15 +3699,37 @@ def test_ppf_2345_drawn_image_check_rejects_edits(
         assert_drawn_image(stream, sample_template_with_image_field, "image_1", image)
 
 
-def test_ppf_2345_image_button_check_allows_fill_beside_picture(
-    issue_pdf_directory, sample_template_with_image_field, image_samples
+@pytest.mark.parametrize(
+    "change",
+    [
+        partial(
+            with_appended_appearance,
+            name="image_1",
+            content=b"\n0 g 0 0 230.626 1 re f\n",
+        ),
+        partial(
+            with_appearance_graphics_state,
+            name="image_1",
+            parameters={
+                "/ca": 1,
+                "/CA": 0,
+                "/BM": pikepdf.Array([pikepdf.Name.Normal, pikepdf.Name.Multiply]),
+                "/SMask": pikepdf.Name("/None"),
+            },
+        ),
+        partial(with_optional_icon, name="image_1", membership=shown_group),
+        partial(with_optional_icon, name="image_1", membership=any_on_membership),
+    ],
+    ids=["fill-beside", "opaque-state", "shown-group", "any-on"],
+)
+def test_ppf_2345_image_button_check_allows_visible_picture(
+    issue_pdf_directory, sample_template_with_image_field, image_samples, change
 ):
     # a band filled along the bottom edge after the icon, as a border could
-    # be, leaves the picture visible
+    # be, an opaque graphics state with a stroking alpha of 0, and optional
+    # content that is visible by default all leave the picture visible
     with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
-        stream = with_appended_appearance(
-            f.read(), "image_1", b"\n0 g 0 0 230.626 1 re f\n"
-        )
+        stream = change(f.read())
 
     assert_image_button(
         stream,

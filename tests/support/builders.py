@@ -481,6 +481,175 @@ def without_soft_masks(stream, size):
     return edit_pdf(stream, change)
 
 
+def _last_contents(page):
+    # the last content stream of a page
+    contents = page.Contents
+    return contents if isinstance(contents, Stream) else contents[-1]
+
+
+def _add_resource(holder, kind, key, value):
+    # adds a resource to the resources of a page or Form XObject
+    if "/Resources" not in holder:
+        holder.Resources = Dictionary()
+    if kind not in holder.Resources:
+        holder.Resources[kind] = Dictionary()
+    holder.Resources[kind][key] = value
+
+
+def _make_graphics_state(pdf, parameters, soft_mask):
+    # an ExtGState with the parameters, and a soft mask that hides what is
+    # painted with it if "soft_mask"
+    state = Dictionary(Type=Name.ExtGState)
+    for key, value in parameters.items():
+        state[key] = value
+    if soft_mask:
+        # a transparency group of black luminosity, fully transparent
+        group = make_form(pdf, b"0 g 0 0 100 100 re f")
+        group.Group = Dictionary(S=Name.Transparency, CS=Name.DeviceGray)
+        state.SMask = Dictionary(Type=Name.Mask, S=Name.Luminosity, G=group)
+    return pdf.make_indirect(state)
+
+
+def with_appearance_graphics_state(stream, name, parameters, soft_mask=False):
+    # the normal appearance of a field's widget sets the parameters, and a
+    # soft mask that hides what it paints if "soft_mask", before its content
+    def change(pdf):
+        appearance = get_field(pdf, name).AP.N
+        state = _make_graphics_state(pdf, parameters, soft_mask)
+        _add_resource(appearance, "/ExtGState", "/GSCheck", state)
+        appearance.write(b"/GSCheck gs\n" + appearance.read_bytes())
+
+    return edit_pdf(stream, change)
+
+
+def with_drawing_graphics_state(stream, number, parameters):
+    # the last content stream of the page, counted from 1, sets the
+    # parameters before its content
+    def change(pdf):
+        page = pdf.pages[number - 1]
+        state = _make_graphics_state(pdf, parameters, soft_mask=False)
+        _add_resource(page.obj, "/ExtGState", "/GSCheck", state)
+        last = _last_contents(page)
+        last.write(b"/GSCheck gs\n" + last.read_bytes())
+
+    return edit_pdf(stream, change)
+
+
+def _make_group(pdf, shown, usage=None):
+    # a new optional content group, on in the default configuration if
+    # "shown" and off otherwise, with the usage dictionary if given
+    group = pdf.make_indirect(Dictionary(Type=Name.OCG, Name=String("check")))
+    if usage is not None:
+        group.Usage = usage
+    if "/OCProperties" not in pdf.Root:
+        pdf.Root.OCProperties = Dictionary(OCGs=Array(), D=Dictionary())
+    properties = pdf.Root.OCProperties
+    properties.OCGs.append(group)
+    key = "/ON" if shown else "/OFF"
+    if key not in properties.D:
+        properties.D[key] = Array()
+    properties.D[key].append(group)
+    return group
+
+
+def hidden_group(pdf):
+    # a new optional content group that is off by default
+    return _make_group(pdf, shown=False)
+
+
+def shown_group(pdf):
+    # a new optional content group that is on by default
+    return _make_group(pdf, shown=True)
+
+
+def all_on_membership(pdf):
+    # a new optional content membership dictionary that is visible only when
+    # a group that is on and one that is off both are
+    groups = Array([shown_group(pdf), hidden_group(pdf)])
+    return pdf.make_indirect(Dictionary(Type=Name.OCMD, OCGs=groups, P=Name.AllOn))
+
+
+def any_on_membership(pdf):
+    # a new optional content membership dictionary that is visible when a
+    # group that is on or one that is off is
+    groups = Array([shown_group(pdf), hidden_group(pdf)])
+    return pdf.make_indirect(Dictionary(Type=Name.OCMD, OCGs=groups, P=Name.AnyOn))
+
+
+def negated_membership(pdf):
+    # a new optional content membership dictionary whose visibility
+    # expression negates a group that is on
+    expression = Array([Name.Not, shown_group(pdf)])
+    return pdf.make_indirect(Dictionary(Type=Name.OCMD, VE=expression))
+
+
+def viewed_off_group(pdf):
+    # a new optional content group that is on by default, but that viewing
+    # turns off, by its usage for the /View event
+    usage = Dictionary(View=Dictionary(ViewState=Name.OFF))
+    group = _make_group(pdf, shown=True, usage=usage)
+    configuration = pdf.Root.OCProperties.D
+    if "/AS" not in configuration:
+        configuration.AS = Array()
+    configuration.AS.append(
+        Dictionary(Event=Name.View, OCGs=Array([group]), Category=Array([Name.View]))
+    )
+    return group
+
+
+def with_optional_icon(stream, name, membership):
+    # the icon of an image button belongs to the optional content that
+    # "membership" makes, a group or a membership dictionary
+    def change(pdf):
+        get_field(pdf, name).MK.I.OC = membership(pdf)
+
+    return edit_pdf(stream, change)
+
+
+def with_optional_widget(stream, name, membership):
+    # a field's widget belongs to the optional content that "membership"
+    # makes, a group or a membership dictionary
+    def change(pdf):
+        get_field(pdf, name).OC = membership(pdf)
+
+    return edit_pdf(stream, change)
+
+
+def with_optional_images(stream, size, membership):
+    # the image XObjects of the size, (width, height), belong to the optional
+    # content that "membership" makes, a group or a membership dictionary
+    def change(pdf):
+        optional = membership(pdf)
+        for obj in _get_images(pdf, size):
+            obj.OC = optional
+
+    return edit_pdf(stream, change)
+
+
+def with_marked_appearance(stream, name, membership):
+    # the content of the normal appearance of a field's widget is marked as
+    # the optional content that "membership" makes
+    def change(pdf):
+        appearance = get_field(pdf, name).AP.N
+        _add_resource(appearance, "/Properties", "/MCCheck", membership(pdf))
+        content = appearance.read_bytes()
+        appearance.write(b"/OC /MCCheck BDC\n" + content + b"\nEMC\n")
+
+    return edit_pdf(stream, change)
+
+
+def with_marked_drawing(stream, number, membership):
+    # the last content stream of the page, counted from 1, is marked as the
+    # optional content that "membership" makes
+    def change(pdf):
+        page = pdf.pages[number - 1]
+        _add_resource(page.obj, "/Properties", "/MCCheck", membership(pdf))
+        last = _last_contents(page)
+        last.write(b"/OC /MCCheck BDC\n" + last.read_bytes() + b"\nEMC\n")
+
+    return edit_pdf(stream, change)
+
+
 def color_resources(pdf):
     # resources with a color space /CS1, which is /DeviceRGB, and a pattern
     # /P1, which shades from red to blue

@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
+from typing import NamedTuple
 
 import pikepdf
 import pytest
@@ -878,6 +879,8 @@ FILLING_OPERATORS = {"f", "F", "f*", "B", "B*", "b", "b*", "sh"}
 # a clip that the image checks can't measure, such as one to a curve or to a
 # box that a matrix turns
 UNMEASURED = "unmeasured"
+# the blend modes that paint an image as it is
+NORMAL_BLEND = ("/Normal", "/Compatible")
 
 
 def _multiply(first, second):
@@ -969,20 +972,42 @@ def _plain(obj, described, seen=frozenset()):
     return result
 
 
+class _Graphics(NamedTuple):
+    # the parts of the graphics state that _follow tracks
+    matrix: tuple
+    # (left, bottom, right, top), None for none, or UNMEASURED
+    clip: object = None
+    # the fill alpha, which images use, whether a soft mask applies, and the
+    # blend mode
+    alpha: float = 1.0
+    masked: bool = False
+    blend: str = "/Normal"
+
+
+class _Painted(NamedTuple):
+    # an image that _follow finds painted
+    step: int  # the index of the instruction that paints it
+    image: Stream
+    matrix: tuple
+    # the Form XObjects that paint it, outermost first
+    forms: tuple
+    clip: object
+    # what makes it transparent where it is painted, such as "/ca 0"
+    transparency: tuple
+    # the optional content dictionaries that it belongs to
+    optional: tuple
+
+
 def _get_drawing(content, resources, matrix=IDENTITY, clip=None):
     # what a page or Form XObject draws, following the instructions of its
     # content and of each Form XObject that they paint, from the matrix and
     # the clip: each instruction, with the resources it names described; each
-    # image painted, as (the index of its instruction, the image, its matrix,
-    # the Form XObjects that paint it, outermost first, and its clip); and
-    # each area filled, as (the index of its instruction, the area); a clip
-    # or area is (left, bottom, right, top), None for all of the page, or
-    # UNMEASURED
-    steps = []
-    images = []
-    fills = []
-    _follow(content, resources, (matrix, clip), (), (steps, images, fills), {})
-    return steps, images, fills
+    # image painted, as a _Painted; and each area filled, as (the index of its
+    # instruction, the area); a clip or area is (left, bottom, right, top),
+    # None for all of the page, or UNMEASURED
+    drawing = ([], [], [])
+    _follow(content, resources, _Graphics(matrix, clip), ((), (), ()), drawing, {})
+    return drawing
 
 
 def _get_filled_area(path, clip):
@@ -993,10 +1018,14 @@ def _get_filled_area(path, clip):
     return _intersect(clip, *path[0])
 
 
-def _follow(content, resources, state, forms, drawing, described):
-    steps, images, fills = drawing
-    matrix, clip = state
+def _follow(content, resources, graphics, inherited, drawing, described):
+    # "inherited" is what the Form XObjects that paint the content add to what
+    # it paints: those Form XObjects, outermost first, transparency and
+    # optional content
+    steps, _, fills = drawing
     saved = []
+    # the optional content dictionary of each marked-content sequence, or None
+    marked = []
     # the boxes of the current path, as (corners, matrix), or UNMEASURED for
     # its other parts, and whether it becomes the clip where it ends
     path = []
@@ -1006,68 +1035,218 @@ def _follow(content, resources, state, forms, drawing, described):
             data = instruction.iimage.unparse()
             steps.append((INLINE_IMAGE, sha256(data).hexdigest()))
             continue
-        operator = str(instruction.operator)
-        operands = [_plain(each, described) for each in instruction.operands]
-        kind, index = RESOURCE_OPERANDS.get(operator, ("", 0))
-        name = instruction.operands[index] if kind and operands else None
-        resource = None
-        if isinstance(name, Name):
-            # the resource, not its name, which can differ between PDFs
-            resource = resources.get(kind, Dictionary()).get(name)
-            operands[index] = (
-                ("missing", get_name_bytes(name))
-                if resource is None
-                else _describe_resource(resource, described)
-            )
+        operator, operands, resource = _describe_instruction(
+            instruction, resources, described
+        )
         numbers = all(isinstance(each, float) for each in operands)
         if operator == "q":
-            saved.append((matrix, clip))
+            saved.append(graphics)
         elif operator == "Q" and saved:
-            matrix, clip = saved.pop()
+            graphics = saved.pop()
         elif operator == "cm" and numbers:
-            matrix = _multiply(tuple(operands), matrix)
+            matrix = _multiply(tuple(operands), graphics.matrix)
+            graphics = graphics._replace(matrix=matrix)
+        elif operator == "gs" and isinstance(resource, Dictionary):
+            graphics = _set_transparency(graphics, resource)
         elif operator == "re" and numbers and len(operands) == 4:
             x, y, width, height = operands
-            path.append(((x, y, x + width, y + height), matrix))
+            path.append(((x, y, x + width, y + height), graphics.matrix))
         elif operator in PATH_SEGMENT_OPERATORS:
             path.append(UNMEASURED)
         elif operator in ("W", "W*"):
             clipping = True
         elif operator in PATH_ENDING_OPERATORS:
             if operator in FILLING_OPERATORS:
-                fills.append((len(steps), _get_filled_area(path, clip)))
+                fills.append((len(steps), _get_filled_area(path, graphics.clip)))
             if clipping:
-                clip = _get_filled_area(path, clip)
+                graphics = graphics._replace(clip=_get_filled_area(path, graphics.clip))
             path, clipping = [], False
         elif operator == "sh":
-            fills.append((len(steps), clip))
+            fills.append((len(steps), graphics.clip))
+        elif operator in ("BMC", "BDC"):
+            marked.append(_get_marked_optional_content(instruction, resource))
+        elif operator == "EMC" and marked:
+            marked.pop()
         elif operator == "Do" and isinstance(resource, Stream):
-            steps.append((operator, operands, _rounded(matrix)))
-            if resource.get(Subtype) == Name.Image:
-                images.append((len(steps) - 1, resource, matrix, forms, clip))
-            elif resource.get(Subtype) == Name.Form and all(
-                form.objgen != resource.objgen for form in forms
-            ):
-                form_matrix = resource.get("/Matrix", IDENTITY)
-                inner = _multiply(tuple(float(each) for each in form_matrix), matrix)
-                bounds = resource.get("/BBox")
-                # a Form XObject clips what it paints to its bounding box
-                inner_clip = (
-                    UNMEASURED
-                    if bounds is None
-                    else _intersect(clip, [float(each) for each in bounds], inner)
-                )
-                _follow(
-                    resource,
-                    resource.get("/Resources", resources),
-                    (inner, inner_clip),
-                    (*forms, resource),
-                    drawing,
-                    described,
-                )
-                steps.append(("end of form",))
+            steps.append((operator, operands, _rounded(graphics.matrix)))
+            inside = _add_inherited(inherited, graphics, marked, resource)
+            _paint(resource, resources, graphics, inside, drawing, described)
             continue
         steps.append((operator, operands))
+
+
+def _describe_instruction(instruction, resources, described):
+    # the operator of an instruction, its operands as _plain describes them,
+    # with a resource that it names described in place of the name, which can
+    # differ between PDFs, and that resource, or None
+    operator = str(instruction.operator)
+    operands = [_plain(each, described) for each in instruction.operands]
+    kind, index = RESOURCE_OPERANDS.get(operator, ("", 0))
+    name = instruction.operands[index] if kind and operands else None
+    resource = None
+    if isinstance(name, Name):
+        resource = resources.get(kind, Dictionary()).get(name)
+        operands[index] = (
+            ("missing", get_name_bytes(name))
+            if resource is None
+            else _describe_resource(resource, described)
+        )
+    return operator, operands, resource
+
+
+def _add_inherited(inherited, graphics, marked, xobject):
+    # what an XObject painted with the graphics state, in the marked-content
+    # sequences, adds to what the content inherited
+    forms, transparency, optional = inherited
+    sequences = [each for each in marked if each is not None]
+    own = [xobject.OC] if "/OC" in xobject else []
+    return (
+        forms,
+        (*transparency, *_describe_transparency(graphics)),
+        (*optional, *sequences, *own),
+    )
+
+
+def _paint(xobject, resources, graphics, inside, drawing, described):
+    # follows painting an XObject with the graphics state, which the last
+    # instruction of the drawing did; "inside" is what it inherits, as
+    # _add_inherited gives it
+    steps, images, _ = drawing
+    forms, transparency, optional = inside
+    if xobject.get(Subtype) == Name.Image:
+        images.append(
+            _Painted(
+                len(steps) - 1,
+                xobject,
+                graphics.matrix,
+                forms,
+                graphics.clip,
+                transparency,
+                optional,
+            )
+        )
+    elif xobject.get(Subtype) == Name.Form and all(
+        form.objgen != xobject.objgen for form in forms
+    ):
+        form_matrix = xobject.get("/Matrix", IDENTITY)
+        matrix = _multiply(tuple(float(each) for each in form_matrix), graphics.matrix)
+        bounds = xobject.get("/BBox")
+        # a Form XObject clips what it paints to its bounding box; what makes
+        # it transparent is inherited, so its content starts without
+        clip = (
+            UNMEASURED
+            if bounds is None
+            else _intersect(graphics.clip, [float(each) for each in bounds], matrix)
+        )
+        _follow(
+            xobject,
+            xobject.get("/Resources", resources),
+            _Graphics(matrix, clip),
+            ((*forms, xobject), transparency, optional),
+            drawing,
+            described,
+        )
+        steps.append(("end of form",))
+
+
+def _get_marked_optional_content(instruction, resource):
+    # the optional content dictionary that a BMC or BDC instruction starts a
+    # marked-content sequence for, or None
+    operands = list(instruction.operands)
+    if len(operands) < 2 or operands[0] != Name.OC:
+        return None
+    properties = resource if resource is not None else operands[1]
+    return properties if isinstance(properties, Dictionary) else None
+
+
+def _set_transparency(graphics, parameters):
+    # the graphics state after setting the transparency of an ExtGState
+    changes = {}
+    if "/ca" in parameters:
+        changes["alpha"] = float(parameters["/ca"])
+    if "/SMask" in parameters:
+        mask = parameters["/SMask"]
+        changes["masked"] = not (isinstance(mask, Name) and mask == Name("/None"))
+    if "/BM" in parameters:
+        mode = parameters["/BM"]
+        if isinstance(mode, Array):
+            # the first blend mode that a viewer supports, as all are standard
+            mode = mode[0] if len(mode) else Name.Normal
+        changes["blend"] = str(mode)
+    return graphics._replace(**changes)
+
+
+def _describe_transparency(graphics):
+    # what makes images painted with the graphics state transparent
+    return (
+        *([f"/ca {graphics.alpha:g}"] if graphics.alpha != 1 else []),
+        *(["/SMask"] if graphics.masked else []),
+        *([f"/BM {graphics.blend}"] if graphics.blend not in NORMAL_BLEND else []),
+    )
+
+
+def _is_hidden(pdf, optional):
+    # whether an optional content group or membership dictionary hides what
+    # belongs to it in the PDF's default configuration, as a viewer opens it;
+    # without optional content properties, a PDF has no optional content
+    properties = pdf.Root.get("/OCProperties")
+    if properties is None:
+        return False
+    is_on = _get_group_states(properties.get("/D", Dictionary()))
+    if optional.get("/Type") != Name.OCMD:
+        return not is_on(optional)
+    if "/VE" in optional:
+        return not _evaluate_visibility(optional.VE, is_on)
+    groups = optional.get("/OCGs", Array())
+    states = [
+        is_on(each) for each in (groups if isinstance(groups, Array) else [groups])
+    ]
+    visible = {
+        "/AllOn": all(states),
+        "/AnyOff": not all(states),
+        "/AllOff": not any(states),
+    }.get(str(optional.get("/P", Name.AnyOn)), any(states))
+    # a membership dictionary without groups has no effect
+    return bool(states) and not visible
+
+
+def _get_group_states(configuration):
+    # whether an optional content group is on in the configuration: by its
+    # /ON, /OFF and /BaseState, and then by the state that viewing sets for
+    # it, in usage applications for the /View event and category
+    turned_on = {each.objgen for each in configuration.get("/ON", [])}
+    turned_off = {each.objgen for each in configuration.get("/OFF", [])}
+    off_by_default = configuration.get("/BaseState") == Name.OFF
+    viewed = {}
+    for application in configuration.get("/AS", []):
+        if application.get("/Event") != Name.View or Name.View not in list(
+            application.get("/Category", [])
+        ):
+            continue
+        for group in application.get("/OCGs", []):
+            usage = group.get("/Usage", Dictionary()).get("/View", Dictionary())
+            if "/ViewState" in usage:
+                viewed[group.objgen] = usage.ViewState == Name.ON
+
+    def is_on(group):
+        if group.objgen in viewed:
+            return viewed[group.objgen]
+        if group.objgen in turned_on:
+            return True
+        return not off_by_default and group.objgen not in turned_off
+
+    return is_on
+
+
+def _evaluate_visibility(expression, is_on):
+    # a visibility expression, an array that starts with /And, /Or or /Not,
+    # or a group, by whether each group is on
+    if not isinstance(expression, Array):
+        return is_on(expression)
+    values = [_evaluate_visibility(each, is_on) for each in list(expression)[1:]]
+    if expression[0] == Name.Not:
+        return not values[0]
+    return all(values) if expression[0] == Name.And else any(values)
 
 
 def _describe_resource(resource, described):
@@ -1143,17 +1322,18 @@ def _assert_samples(image, color_space, components, size, expected, what):
     assert _read_stream(image) == expected, f"{what} has other pixels"
 
 
-def _assert_picture(image, matrix, clip, box, expected, keeps_alpha, what):
-    # an image XObject painted with the matrix fills the box, upright, which
-    # the clip holds, with the pixels of the image file that _read_image
-    # read, and its alpha channel as a soft mask if it has one and
-    # "keeps_alpha"
+def _assert_picture(pdf, painted, box, expected, keeps_alpha, what):
+    # an image that _follow found painted in the PDF fills the box, upright,
+    # which its clip holds, opaque and outside optional content that is off,
+    # with the pixels of the image file that _read_image read, and its alpha
+    # channel as a soft mask if it has one and "keeps_alpha"
     x, y, width, height = box
     placed = (width, 0, 0, height, x, y)
     assert all(
         abs(actual - each) <= PLACEMENT_TOLERANCE
-        for actual, each in zip(matrix, placed, strict=True)
-    ), f"{what} is painted with {_rounded(matrix)}, not {_rounded(placed)}"
+        for actual, each in zip(painted.matrix, placed, strict=True)
+    ), f"{what} is painted with {_rounded(painted.matrix)}, not {_rounded(placed)}"
+    clip = painted.clip
     assert clip != UNMEASURED, f"{what} is clipped to a path the check can't measure"
     if clip is not None:
         left, bottom, right, top = clip
@@ -1164,6 +1344,13 @@ def _assert_picture(image, matrix, clip, box, expected, keeps_alpha, what):
             top >= y + height - PLACEMENT_TOLERANCE,
         )
         assert all(held), f"{what} is clipped to {_rounded(clip)}"
+    assert not painted.transparency, (
+        f"{what} is painted with {', '.join(painted.transparency)}"
+    )
+    assert not any(_is_hidden(pdf, each) for each in painted.optional), (
+        f"{what} is in optional content that is off by default"
+    )
+    image = painted.image
     rgb, alpha, size = expected
     _assert_samples(image, Name.DeviceRGB, 3, size, rgb, what)
     if keeps_alpha and alpha is not None:
@@ -1272,10 +1459,12 @@ def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
     # is still the same pushbutton and has an icon, /MK/I; its normal
     # appearance invokes the icon to paint the pixels of the image file, a
     # path or its bytes, in "area", (x, y, width, height) from the lower left
-    # corner of the widget, without clipping them or filling over them later,
-    # with the image's alpha channel as a soft mask if "keeps_alpha", and any
-    # other appearance invokes the icon too; the fields, the annotations and
-    # what the pages draw are the template's
+    # corner of the widget, without clipping them, filling over them later,
+    # making them transparent or putting them in optional content that is
+    # off, with the image's alpha channel as a soft mask if "keeps_alpha"; the
+    # widget isn't in such optional content either, and any other appearance
+    # invokes the icon too; the fields, the annotations and what the pages
+    # draw are the template's
     expected = _read_image(image)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
@@ -1294,10 +1483,13 @@ def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
                 _get_widgets(page, name), _get_widgets(original, name), strict=True
             ):
                 _assert_same_button(widget, kept, name)
-                _assert_icon(widget, name, area, expected, keeps_alpha)
+                _assert_icon(pdf, widget, name, area, expected, keeps_alpha)
 
 
-def _assert_icon(widget, name, area, expected, keeps_alpha):
+def _assert_icon(pdf, widget, name, area, expected, keeps_alpha):
+    assert "/OC" not in widget or not _is_hidden(pdf, widget.OC), (
+        f"{name} is in optional content that is off by default"
+    )
     icon = widget.get("/MK", Dictionary()).get("/I")
     assert isinstance(icon, Stream), f"{name} has no icon"
     assert icon.is_indirect, f"the icon of {name} is direct"
@@ -1312,14 +1504,14 @@ def _assert_icon(widget, name, area, expected, keeps_alpha):
         assert isinstance(appearance, Stream), f"{what} has appearance states"
         _, painted, fills = _get_appearance_drawing(widget, appearance)
         assert len(painted) == 1, f"{what} paints {len(painted)} images"
-        index, picture, matrix, forms, clip = painted[0]
-        assert any(form.objgen == icon.objgen for form in forms), (
+        picture = painted[0]
+        assert any(form.objgen == icon.objgen for form in picture.forms), (
             f"{what} doesn't invoke the icon"
         )
         if state == "/N":
             box = _get_box(widget, area)
-            _assert_picture(picture, matrix, clip, box, expected, keeps_alpha, what)
-            later = [each for at, each in fills if at > index]
+            _assert_picture(pdf, picture, box, expected, keeps_alpha, what)
+            later = [each for at, each in fills if at > picture.step]
             assert UNMEASURED not in later, (
                 f"{what} fills a path over the picture that the check can't measure"
             )
@@ -1333,7 +1525,8 @@ def assert_drawn_image(stream, template, name, image, area=None):
     # are gone, and each page that had them draws what it drew and then
     # paints the pixels of the image file, a path or its bytes, once for each
     # widget, in "area", (x, y, width, height) from the lower left corner of
-    # the widget, by default its rectangle, without clipping them, with the
+    # the widget, by default its rectangle, without clipping them, making them
+    # transparent or putting them in optional content that is off, with the
     # image's alpha channel as a soft mask; the other fields and annotations,
     # and what the other pages draw, are the template's
     expected = _read_image(image)
@@ -1349,10 +1542,10 @@ def assert_drawn_image(stream, template, name, image, area=None):
             zip(pdf.pages, before.pages, strict=True), 1
         ):
             boxes = [_get_box(each, area) for each in _get_widgets(original, name)]
-            _assert_drawn_page(page, original, sorted(boxes), expected, number)
+            _assert_drawn_page(pdf, page, original, sorted(boxes), expected, number)
 
 
-def _assert_drawn_page(page, original, boxes, expected, number):
+def _assert_drawn_page(pdf, page, original, boxes, expected, number):
     # a page draws what the original draws, after only saving the graphics
     # state, and then paints one image in each box, and nothing else
     steps, images, _ = _get_page_drawing(page)
@@ -1378,12 +1571,13 @@ def _assert_drawn_page(page, original, boxes, expected, number):
         step[0] in PAINTING_OPERATORS or step[0] == INLINE_IMAGE for step in steps[end:]
     ), f"page {number} paints something other than images"
     new = sorted(
-        (each for each in images if each[0] >= end), key=lambda each: each[2][4:]
+        (each for each in images if each.step >= end),
+        key=lambda each: each.matrix[4:],
     )
     assert len(new) == len(boxes), f"page {number} paints {len(new)} new images"
-    for (_, picture, matrix, _, clip), box in zip(new, boxes, strict=True):
+    for picture, box in zip(new, boxes, strict=True):
         what = f"the image on page {number}"
-        _assert_picture(picture, matrix, clip, box, expected, True, what)
+        _assert_picture(pdf, picture, box, expected, True, what)
 
 
 # Typer colors its output in GitHub Actions, which splits the text matched
