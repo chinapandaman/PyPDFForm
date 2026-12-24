@@ -2,6 +2,8 @@
 
 import os
 import re
+import struct
+import zlib
 from functools import partial
 from io import BytesIO
 
@@ -369,21 +371,85 @@ def with_shared_button(stream, name, other):
     return edit_pdf(stream, change)
 
 
-def color_key_png(mode):
-    # a 2 x 1 PNG, in "RGB", "L" or "P" mode, whose first pixel, red, white
-    # or the first palette entry, is transparent by its color (tRNS), and
-    # whose second is black, without an alpha channel
-    image = Image.new(mode, (2, 1))
-    if mode == "P":
-        image.putpalette([255, 0, 0, 0, 0, 0])
-        transparent, pixels = 0, [0, 1]
-    elif mode == "L":
-        transparent, pixels = 255, [255, 0]
+# the passes of Adam7 interlacing, as the column and row each starts from and
+# the step between its columns and its rows
+ADAM7 = (
+    (0, 0, 8, 8),
+    (4, 0, 8, 8),
+    (0, 4, 4, 8),
+    (2, 0, 4, 4),
+    (0, 2, 2, 4),
+    (1, 0, 2, 2),
+    (0, 1, 1, 2),
+)
+
+
+def color_key_png(rows, key, depth, interlace=False):
+    # a grayscale PNG, or an RGB one if its pixels are tuples, with "depth"
+    # bits a sample, whose pixels, rows from the top, are opaque but those of
+    # the transparent color "key" (tRNS), without an alpha channel; each
+    # scanline uses the Sub filter, which a decoder that gets the size of a
+    # pixel wrong undoes wrong, and "interlace" interlaces it with Adam7
+    channels = 3 if isinstance(key, tuple) else 1
+    width, height = len(rows[0]), len(rows)
+    step = max(1, channels * depth // 8)
+
+    def scanline(pixels):
+        samples = [
+            each for pixel in pixels for each in (pixel if channels == 3 else (pixel,))
+        ]
+        if depth == 16:
+            data = b"".join(each.to_bytes(2, "big") for each in samples)
+        else:
+            bits = "".join(format(each, f"0{depth}b") for each in samples)
+            bits += "0" * (-len(bits) % 8)
+            data = int(bits, 2).to_bytes(len(bits) // 8, "big")
+        return b"\x01" + bytes(
+            (each - (data[index - step] if index >= step else 0)) % 256
+            for index, each in enumerate(data)
+        )
+
+    if interlace:
+        lines = [
+            scanline([rows[y][x] for x in range(left, width, across)])
+            for left, top, across, down in ADAM7
+            if left < width
+            for y in range(top, height, down)
+        ]
     else:
-        transparent, pixels = (255, 0, 0), [(255, 0, 0), (0, 0, 0)]
-    image.putdata(pixels)
+        lines = [scanline(row) for row in rows]
+    header = struct.pack(
+        ">IIBBBBB", width, height, depth, 2 if channels == 3 else 0, 0, 0, interlace
+    )
+    key = struct.pack(f">{channels}H", *(key if channels == 3 else (key,)))
+    return b"".join(
+        [
+            b"\x89PNG\r\n\x1a\n",
+            _png_chunk(b"IHDR", header),
+            _png_chunk(b"tRNS", key),
+            _png_chunk(b"IDAT", zlib.compress(b"".join(lines))),
+            _png_chunk(b"IEND", b""),
+        ]
+    )
+
+
+def _png_chunk(kind, data):
+    return (
+        struct.pack(">I", len(data))
+        + kind
+        + data
+        + struct.pack(">I", zlib.crc32(kind + data))
+    )
+
+
+def palette_key_png():
+    # a 2 x 1 palette PNG whose first pixel, red, is the first palette entry,
+    # which is transparent (tRNS), and whose second is black
+    image = Image.new("P", (2, 1))
+    image.putpalette([255, 0, 0, 0, 0, 0])
+    image.putdata([0, 1])
     with BytesIO() as f:
-        image.save(f, format="PNG", transparency=transparent)
+        image.save(f, format="PNG", transparency=0)
         return f.getvalue()
 
 

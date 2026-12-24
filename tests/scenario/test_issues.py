@@ -64,6 +64,7 @@ from tests.support.builders import (
     make_resource,
     negated_membership,
     page_annotations,
+    palette_key_png,
     rename_font,
     save,
     set_default_appearance,
@@ -3822,6 +3823,57 @@ PPF_2346_ICON_AREAS = {
     "created": (2, 2, 296, 146),
 }
 # the appearance modes that writing a PDF can use
+# PNGs whose transparent pixels are marked by their color, by what each tests:
+# rows of pixels from the top, the color, the bit depth, whether the PNG is
+# interlaced, and the alpha of each pixel; each first pixel has the color, and
+# a near pixel differs from it only in the low or only in the high byte of a
+# 16-bit sample
+PPF_2346_K = (32768, 0, 0)
+PPF_2346_COLOR_KEYS = {
+    "gray-1-bit": ([[1, 0]], 1, 1, False, [0, 255]),
+    "gray-2-bit": ([[2, 0]], 2, 2, False, [0, 255]),
+    "gray-4-bit": ([[9, 0]], 9, 4, False, [0, 255]),
+    # bits beyond the bit depth, which a decoder masks off
+    "gray-2-bit-key-high-bits": ([[2, 0]], 0x0102, 2, False, [0, 255]),
+    "gray-8-bit": ([[128, 0]], 128, 8, False, [0, 255]),
+    "gray-16-bit": ([[32768, 0]], 32768, 16, False, [0, 255]),
+    "gray-16-bit-near-low": ([[32768, 32769]], 32768, 16, False, [0, 255]),
+    "gray-16-bit-near-high": ([[32768, 33024]], 32768, 16, False, [0, 255]),
+    "rgb-8-bit": ([[(255, 0, 0), (0, 0, 0)]], (255, 0, 0), 8, False, [0, 255]),
+    "rgb-16-bit": ([[PPF_2346_K, (0, 0, 0)]], PPF_2346_K, 16, False, [0, 255]),
+    "rgb-16-bit-near-low": (
+        [[PPF_2346_K, (32769, 0, 0)]],
+        PPF_2346_K,
+        16,
+        False,
+        [0, 255],
+    ),
+    "rgb-16-bit-near-high": (
+        [[PPF_2346_K, (32768, 256, 0)]],
+        PPF_2346_K,
+        16,
+        False,
+        [0, 255],
+    ),
+    "gray-2-bit-interlaced": (
+        [[2, 1, 2], [1, 2, 1], [2, 1, 2]],
+        2,
+        2,
+        True,
+        [0, 255, 0, 255, 0, 255, 0, 255, 0],
+    ),
+    "rgb-16-bit-interlaced": (
+        [
+            [PPF_2346_K, (32769, 0, 0), PPF_2346_K],
+            [(32768, 256, 0), PPF_2346_K, (0, 0, 0)],
+            [PPF_2346_K, (0, 0, 0), PPF_2346_K],
+        ],
+        PPF_2346_K,
+        16,
+        True,
+        [0, 255, 0, 255, 0, 255, 0, 255, 0],
+    ),
+}
 PPF_2346_MODES = [{}, {"need_appearances": True}, {"generate_appearance_streams": True}]
 
 
@@ -4318,19 +4370,49 @@ def test_ppf_2346_image_button_without_rectangle(image_button_templates, image_s
     assert ("Do", ["/FRM"]) not in get_appearance_operations(filled, name)
 
 
-@pytest.mark.parametrize("mode", ["RGB", "L", "P"])
+@pytest.mark.parametrize(
+    ("rows", "key", "depth", "interlace", "alpha"),
+    list(PPF_2346_COLOR_KEYS.values()),
+    ids=list(PPF_2346_COLOR_KEYS),
+)
 def test_ppf_2346_image_button_keeps_color_key_transparency(
-    sample_template_with_image_field, mode
+    sample_template_with_image_field, rows, key, depth, interlace, alpha
 ):
-    # a PNG whose transparent pixels are marked by their color or palette
-    # entry, without an alpha channel, gets a soft mask of those pixels, so
-    # the background shows through them
+    # a grayscale or RGB PNG whose transparent pixels are marked by their
+    # color, without an alpha channel, gets a soft mask that hides exactly the
+    # pixels whose samples, at the PNG's own bit depth, are the color's, so
+    # the background shows through them; Pillow reduces some of these samples
+    # before it compares them, so the mask is given here
     template = sample_template_with_image_field
-    image = color_key_png(mode)
+    image = color_key_png(rows, key, depth, interlace)
     filled = with_image_icons(template, {"image_1": image})
 
     assert_image_button(
-        filled, template, "image_1", image, PPF_2346_ICON_AREAS["acrobat"]
+        filled,
+        template,
+        "image_1",
+        image,
+        PPF_2346_ICON_AREAS["acrobat"],
+        alpha=bytes(alpha),
+    )
+
+
+def test_ppf_2346_image_button_keeps_palette_transparency(
+    sample_template_with_image_field,
+):
+    # a palette PNG whose first entry is transparent gets a soft mask that
+    # hides the pixel of that entry
+    template = sample_template_with_image_field
+    image = palette_key_png()
+    filled = with_image_icons(template, {"image_1": image})
+
+    assert_image_button(
+        filled,
+        template,
+        "image_1",
+        image,
+        PPF_2346_ICON_AREAS["acrobat"],
+        alpha=bytes([0, 255]),
     )
 
 

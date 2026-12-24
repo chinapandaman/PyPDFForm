@@ -1555,7 +1555,9 @@ def _describe_action(action):
     }
 
 
-def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
+def assert_image_button(
+    stream, template, name, image, area, keeps_alpha=True, alpha=None
+):
     # each widget of the field of the template with this fully qualified name
     # is still the same pushbutton and has an icon, /MK/I; its normal
     # appearance invokes the icon to paint the pixels of the image file, a
@@ -1564,11 +1566,14 @@ def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
     # the widget, /MK/R, turns on the page, without clipping them, filling
     # over them later, making them transparent or putting them in optional
     # content that is off, with the image's alpha channel as a soft mask if
-    # "keeps_alpha"; the widget isn't in such optional content either, any
-    # other appearance invokes the icon too, and any rollover or down icon is
-    # the icon; the fields, the annotations and what the pages draw are the
-    # template's
+    # "keeps_alpha", or the samples "alpha", for an image whose transparency
+    # Pillow reads wrong; the widget isn't in such optional content either,
+    # any other appearance invokes the icon too, and any rollover or down icon
+    # is the icon; the fields, the annotations and what the pages draw are
+    # the template's
     expected = _read_image(image)
+    if alpha is not None:
+        expected = expected[0], alpha, expected[2]
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
     assert _describe_membership(stream) == membership, (
