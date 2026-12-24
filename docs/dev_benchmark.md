@@ -88,11 +88,11 @@ Compare two versions:
 Measure both versions on the same machine, one right after the other. For example, to compare your branch with `master`:
 
 ```shell
-git worktree add ../PyPDFForm-before master
-make benchmark ARGS="--source ../PyPDFForm-before --output temp/before.json"
+git worktree add /tmp/PyPDFForm-before master
+make benchmark ARGS="--source /tmp/PyPDFForm-before --output temp/before.json"
 make benchmark ARGS="--output temp/after.json"
 make compare-benchmarks BEFORE=temp/before.json AFTER=temp/after.json
-git worktree remove ../PyPDFForm-before
+git worktree remove /tmp/PyPDFForm-before
 ```
 
 To compare with a release, use its tag instead of `master`, such as `v7.0.0`. The merge tasks need PyPDFForm 7.0.0 or later.
