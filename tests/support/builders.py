@@ -1698,7 +1698,7 @@ def without_test_name(stream, null):
 
 
 # Parent cycles
-def with_parent_cycle(stream, name):
+def with_parent_cycle(stream, name, own_kid=False):
     # the field's /DA is removed, and its parent is its own parent
     with Pdf.open(BytesIO(stream)) as pdf:
         for field in pdf.Root.AcroForm.Fields:
@@ -1707,6 +1707,11 @@ def with_parent_cycle(stream, name):
                 parent.Parent = parent
                 field.Parent = parent
                 del field["/DA"]
+                if own_kid:
+                    # and its own kid, so the cycle survives qpdf 12.4.4, which
+                    # removes the /Parent of a field in /Fields when that
+                    # parent doesn't list the field in its /Kids
+                    parent.Kids.append(parent)
 
         return save(pdf)
 

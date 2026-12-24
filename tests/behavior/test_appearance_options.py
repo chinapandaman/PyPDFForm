@@ -136,7 +136,7 @@ def test_generated_appearance_fallback_with_form_alignment(template_stream):
 def test_generated_appearance_fallback_with_parent_cycle(
     template_stream, assert_valid_appearances
 ):
-    template = with_parent_cycle(template_stream, "test")
+    template = with_parent_cycle(template_stream, "test", own_kid=True)
 
     output = PdfWrapper(template, generate_appearance_streams=True)
     output = output.fill({"test": "plain"}).read()
