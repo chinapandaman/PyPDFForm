@@ -90,8 +90,10 @@ from tests.support.builders import (
     with_optional_widget,
     with_page_content,
     with_raw_names,
+    with_registered_groups,
     with_renamed_xobject,
     with_reversed_contents,
+    with_unused_group,
     with_wrapped_contents,
     without_icon_use,
     without_soft_masks,
@@ -3543,6 +3545,10 @@ def test_ppf_2345_image_checks_tell_fills_apart(
             partial(without_soft_masks, size=(190, 30)),
             "page 1 draws something else",
         ),
+        (
+            partial(with_registered_groups, number=1, shown=False),
+            "page 1 changes which parts of its drawing are hidden",
+        ),
     ],
     ids=[
         "unused-icon",
@@ -3567,6 +3573,7 @@ def test_ppf_2345_image_checks_tell_fills_apart(
         "hidden-on-view",
         "page-content",
         "page-image-mask",
+        "hidden-watermark",
     ],
 )
 def test_ppf_2345_image_button_check_rejects_edits(
@@ -3672,6 +3679,10 @@ def test_ppf_2345_image_button_check_rejects_acrobat_save(
             partial(with_marked_drawing, number=1, membership=hidden_group),
             "the image on page 1 is in optional content that is off by default",
         ),
+        (
+            partial(with_registered_groups, number=1, shown=False),
+            "page 1 changes which parts of its drawing are hidden",
+        ),
     ],
     ids=[
         "flipped",
@@ -3685,6 +3696,7 @@ def test_ppf_2345_image_button_check_rejects_acrobat_save(
         "alpha",
         "hidden-image",
         "hidden-marked-content",
+        "hidden-watermark",
     ],
 )
 def test_ppf_2345_drawn_image_check_rejects_edits(
@@ -3741,19 +3753,33 @@ def test_ppf_2345_image_button_check_allows_visible_picture(
     )
 
 
-def test_ppf_2345_image_checks_ignore_resource_names(
-    issue_pdf_directory, sample_template_with_image_field, image_samples
+@pytest.mark.parametrize(
+    "change",
+    [
+        partial(
+            with_renamed_xobject,
+            number=1,
+            form="/wspe_X1",
+            old="/wspe_X1",
+            new="/New",
+        ),
+        partial(with_registered_groups, number=1, shown=True),
+        with_unused_group,
+    ],
+    ids=["renamed-xobject", "registered-groups", "unused-group"],
+)
+def test_ppf_2345_image_checks_allow_equivalent_edits(
+    issue_pdf_directory, sample_template_with_image_field, image_samples, change
 ):
     # a Form XObject that page 1 paints names the XObject that it paints
-    # differently, which draws the same
+    # differently, the catalog registers the optional content groups of the
+    # watermarks as on, or it registers a group that nothing belongs to as
+    # off, each of which draws the same
     template = sample_template_with_image_field
     image = os.path.join(image_samples, "sample_png_image.png")
-    rename = partial(
-        with_renamed_xobject, number=1, form="/wspe_X1", old="/wspe_X1", new="/New"
-    )
     with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
-        reference = rename(f.read())
-    drawn = rename(PdfWrapper(template).fill({"image_1": image}).read())
+        reference = change(f.read())
+    drawn = change(PdfWrapper(template).fill({"image_1": image}).read())
 
     assert_image_button(
         reference, template, "image_1", image, PPF_2345_ICON_AREA, keeps_alpha=False

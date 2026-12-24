@@ -535,12 +535,9 @@ def with_drawing_graphics_state(stream, number, parameters):
     return edit_pdf(stream, change)
 
 
-def _make_group(pdf, shown, usage=None):
-    # a new optional content group, on in the default configuration if
-    # "shown" and off otherwise, with the usage dictionary if given
-    group = pdf.make_indirect(Dictionary(Type=Name.OCG, Name=String("check")))
-    if usage is not None:
-        group.Usage = usage
+def _register_group(pdf, group, shown):
+    # registers an indirect optional content group in the catalog, on in the
+    # default configuration if "shown" and off otherwise
     if "/OCProperties" not in pdf.Root:
         pdf.Root.OCProperties = Dictionary(OCGs=Array(), D=Dictionary())
     properties = pdf.Root.OCProperties
@@ -549,7 +546,38 @@ def _make_group(pdf, shown, usage=None):
     if key not in properties.D:
         properties.D[key] = Array()
     properties.D[key].append(group)
+
+
+def _make_group(pdf, shown, usage=None):
+    # a new optional content group, on in the default configuration if
+    # "shown" and off otherwise, with the usage dictionary if given
+    group = pdf.make_indirect(Dictionary(Type=Name.OCG, Name=String("check")))
+    if usage is not None:
+        group.Usage = usage
+    _register_group(pdf, group, shown)
     return group
+
+
+def with_registered_groups(stream, number, shown):
+    # the optional content groups of the membership dictionaries of the Form
+    # XObjects that the page, counted from 1, paints become indirect and are
+    # registered in the catalog, on by default if "shown" and off otherwise
+    def change(pdf):
+        for xobject in pdf.pages[number - 1].Resources.XObject.values():
+            membership = xobject.get("/OC")
+            if membership is not None:
+                group = pdf.make_indirect(membership.OCGs)
+                membership.OCGs = group
+                xobject.OC = membership
+                _register_group(pdf, group, shown)
+
+    return edit_pdf(stream, change)
+
+
+def with_unused_group(stream):
+    # the catalog registers an optional content group that is off by default,
+    # which nothing belongs to
+    return edit_pdf(stream, hidden_group)
 
 
 def hidden_group(pdf):

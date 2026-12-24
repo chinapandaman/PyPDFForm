@@ -998,16 +998,36 @@ class _Painted(NamedTuple):
     optional: tuple
 
 
+class _Drawing(NamedTuple):
+    # what _get_drawing finds that a page or Form XObject draws
+    # each instruction, with the resources it names described
+    steps: list
+    # each image painted, as a _Painted
+    images: list
+    # each area filled, as (the index of its instruction, the area); a clip
+    # or area is (left, bottom, right, top), None for all of the page, or
+    # UNMEASURED
+    fills: list
+    # the optional content dictionaries of each instruction that belongs to
+    # any, as (its index, the dictionaries)
+    optional: list
+
+
 def _get_drawing(content, resources, matrix=IDENTITY, clip=None):
-    # what a page or Form XObject draws, following the instructions of its
-    # content and of each Form XObject that they paint, from the matrix and
-    # the clip: each instruction, with the resources it names described; each
-    # image painted, as a _Painted; and each area filled, as (the index of its
-    # instruction, the area); a clip or area is (left, bottom, right, top),
-    # None for all of the page, or UNMEASURED
-    drawing = ([], [], [])
+    # what a page or Form XObject draws, as a _Drawing, following the
+    # instructions of its content and of each Form XObject that they paint,
+    # from the matrix and the clip
+    drawing = _Drawing([], [], [], [])
     _follow(content, resources, _Graphics(matrix, clip), ((), (), ()), drawing, {})
     return drawing
+
+
+def _add_step(drawing, step, optional):
+    # adds an instruction, which belongs to the optional content dictionaries,
+    # to the drawing
+    if optional:
+        drawing.optional.append((len(drawing.steps), optional))
+    drawing.steps.append(step)
 
 
 def _get_filled_area(path, clip):
@@ -1022,7 +1042,7 @@ def _follow(content, resources, graphics, inherited, drawing, described):
     # "inherited" is what the Form XObjects that paint the content add to what
     # it paints: those Form XObjects, outermost first, transparency and
     # optional content
-    steps, _, fills = drawing
+    steps, fills = drawing.steps, drawing.fills
     saved = []
     # the optional content dictionary of each marked-content sequence, or None
     marked = []
@@ -1031,9 +1051,10 @@ def _follow(content, resources, graphics, inherited, drawing, described):
     path = []
     clipping = False
     for instruction in pikepdf.parse_content_stream(content):
+        optional = (*inherited[2], *(each for each in marked if each is not None))
         if isinstance(instruction, pikepdf.ContentStreamInlineImage):
             data = instruction.iimage.unparse()
-            steps.append((INLINE_IMAGE, sha256(data).hexdigest()))
+            _add_step(drawing, (INLINE_IMAGE, sha256(data).hexdigest()), optional)
             continue
         operator, operands, resource = _describe_instruction(
             instruction, resources, described
@@ -1068,11 +1089,12 @@ def _follow(content, resources, graphics, inherited, drawing, described):
         elif operator == "EMC" and marked:
             marked.pop()
         elif operator == "Do" and isinstance(resource, Stream):
-            steps.append((operator, operands, _rounded(graphics.matrix)))
             inside = _add_inherited(inherited, graphics, marked, resource)
+            step = (operator, operands, _rounded(graphics.matrix))
+            _add_step(drawing, step, inside[2])
             _paint(resource, resources, graphics, inside, drawing, described)
             continue
-        steps.append((operator, operands))
+        _add_step(drawing, (operator, operands), optional)
 
 
 def _describe_instruction(instruction, resources, described):
@@ -1111,7 +1133,7 @@ def _paint(xobject, resources, graphics, inside, drawing, described):
     # follows painting an XObject with the graphics state, which the last
     # instruction of the drawing did; "inside" is what it inherits, as
     # _add_inherited gives it
-    steps, images, _ = drawing
+    steps, images = drawing.steps, drawing.images
     forms, transparency, optional = inside
     if xobject.get(Subtype) == Name.Image:
         images.append(
@@ -1208,6 +1230,27 @@ def _is_hidden(pdf, optional):
     }.get(str(optional.get("/P", Name.AnyOn)), any(states))
     # a membership dictionary without groups has no effect
     return bool(states) and not visible
+
+
+def _get_hidden_steps(pdf, drawing):
+    # the indices of the instructions of a drawing in the PDF that optional
+    # content that is off when the PDF opens hides
+    return {
+        at
+        for at, optional in drawing.optional
+        if any(_is_hidden(pdf, each) for each in optional)
+    }
+
+
+def _assert_kept_visibility(pdf, drawing, before, kept, start, number):
+    # optional content hides the same instructions of the drawing in the PDF,
+    # from "start", as of the drawing "kept" in the PDF "before", each by its
+    # own catalog
+    end = start + len(kept.steps)
+    hidden = {at - start for at in _get_hidden_steps(pdf, drawing) if start <= at < end}
+    assert hidden == _get_hidden_steps(before, kept), (
+        f"page {number} changes which parts of its drawing are hidden"
+    )
 
 
 def _get_group_states(configuration):
@@ -1476,9 +1519,12 @@ def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
         for number, (page, original) in enumerate(
             zip(pdf.pages, before.pages, strict=True), 1
         ):
-            assert _get_page_drawing(page)[0] == _get_page_drawing(original)[0], (
+            drawing = _get_page_drawing(page)
+            original_drawing = _get_page_drawing(original)
+            assert drawing.steps == original_drawing.steps, (
                 f"page {number} draws something else"
             )
+            _assert_kept_visibility(pdf, drawing, before, original_drawing, 0, number)
             for widget, kept in zip(
                 _get_widgets(page, name), _get_widgets(original, name), strict=True
             ):
@@ -1502,7 +1548,8 @@ def _assert_icon(pdf, widget, name, area, expected, keeps_alpha):
         appearance = appearances[state]
         what = f"the {state} appearance of {name}"
         assert isinstance(appearance, Stream), f"{what} has appearance states"
-        _, painted, fills = _get_appearance_drawing(widget, appearance)
+        drawing = _get_appearance_drawing(widget, appearance)
+        painted, fills = drawing.images, drawing.fills
         assert len(painted) == 1, f"{what} paints {len(painted)} images"
         picture = painted[0]
         assert any(form.objgen == icon.objgen for form in picture.forms), (
@@ -1542,16 +1589,21 @@ def assert_drawn_image(stream, template, name, image, area=None):
             zip(pdf.pages, before.pages, strict=True), 1
         ):
             boxes = [_get_box(each, area) for each in _get_widgets(original, name)]
-            _assert_drawn_page(pdf, page, original, sorted(boxes), expected, number)
+            _assert_drawn_page(
+                (pdf, before), page, original, sorted(boxes), expected, number
+            )
 
 
-def _assert_drawn_page(pdf, page, original, boxes, expected, number):
-    # a page draws what the original draws, after only saving the graphics
-    # state, and then paints one image in each box, and nothing else
-    steps, images, _ = _get_page_drawing(page)
-    kept = _get_page_drawing(original)[0]
+def _assert_drawn_page(pdfs, page, original, boxes, expected, number):
+    # a page of the first of the PDFs draws what the original, of the
+    # second, draws, with the same parts hidden, after only saving the
+    # graphics state, and then paints one image in each box, and nothing else
+    pdf, before = pdfs
+    drawing, original_drawing = _get_page_drawing(page), _get_page_drawing(original)
+    steps, kept = drawing.steps, original_drawing.steps
     if not boxes:
         assert steps == kept, f"page {number} draws something else"
+        _assert_kept_visibility(pdf, drawing, before, original_drawing, 0, number)
         return
     start = next(
         (
@@ -1566,12 +1618,13 @@ def _assert_drawn_page(pdf, page, original, boxes, expected, number):
     assert all(step == ("q", []) for step in steps[:start]), (
         f"page {number} changes the graphics state before its drawing"
     )
+    _assert_kept_visibility(pdf, drawing, before, original_drawing, start, number)
     end = start + len(kept)
     assert not any(
         step[0] in PAINTING_OPERATORS or step[0] == INLINE_IMAGE for step in steps[end:]
     ), f"page {number} paints something other than images"
     new = sorted(
-        (each for each in images if each.step >= end),
+        (each for each in drawing.images if each.step >= end),
         key=lambda each: each.matrix[4:],
     )
     assert len(new) == len(boxes), f"page {number} paints {len(new)} new images"
