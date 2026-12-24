@@ -5,7 +5,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import ParseError, PdfReadError, PyPdfError
@@ -19,7 +19,7 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from .constants import Length
+from .constants import Length, Resources, XObject
 from .errors import OutputError, PyPDFFormError, UnsupportedFeatureError, translate
 
 
@@ -58,6 +58,34 @@ def field_writer(stream: bytes) -> PdfWriter:
         writer = PdfWriter(clone_from=reader)
         writer.reset_translation()
         return writer
+
+
+@reading_pdf()
+def clone_drawn_xobject(writer: PdfWriter, drawing: bytes) -> IndirectObject:
+    """
+    Clones the XObject that a disposable drawing paints into a writer.
+
+    The drawing is a one-page PDF, such as `reportlab_drawing.draw_page`
+    makes for one image, whose page paints a single XObject. The copy
+    includes the objects it refers to, such as an image's soft mask, and
+    stays valid once the drawing is closed. The writer then forgets which
+    objects it cloned from the drawing's reader, since a later reader can
+    have the same identity and would otherwise get those copies.
+
+    Args:
+        writer (PdfWriter): The writer that owns the copy.
+        drawing (bytes): The drawing.
+
+    Returns:
+        IndirectObject: The writer-owned reference to the copy.
+    """
+    with BytesIO(drawing) as source, PdfReader(source) as reader:
+        resources = cast("DictionaryObject", get_dictionary(reader.pages[0], Resources))
+        xobjects = cast("DictionaryObject", get_dictionary(resources, XObject))
+        original = cast("IndirectObject", xobjects.raw_get(next(iter(xobjects))))
+        copy = original.clone(writer)
+        writer.reset_translation(reader)
+        return copy
 
 
 def stored_bytes(stream: StreamObject) -> bytes:

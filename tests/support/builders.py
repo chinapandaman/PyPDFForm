@@ -2,6 +2,8 @@
 
 import os
 import re
+import struct
+import zlib
 from functools import partial
 from io import BytesIO
 
@@ -16,6 +18,7 @@ from pikepdf import (
     Stream,
     String,
 )
+from PIL import Image
 from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -42,6 +45,7 @@ from PyPDFForm.lib.constants import (
     T,
     Type,
 )
+from PyPDFForm.lib.image_button import build_icon, show_icon
 from PyPDFForm.lib.patterns import get_widget_key
 
 # a name that PDF doesn't define, used as an entry and as an appearance state
@@ -323,6 +327,143 @@ def without_appearance(stream, name):
 
 
 # Image buttons and drawn images
+def with_image_icons(stream, images, preserve_aspect_ratio=False):
+    # shows an image, a path or its bytes, in each widget of the fields with
+    # these short names, "images" by name, with PyPDFForm's image button
+    # builder; each image gets one icon, which its widgets share
+    writer = pypdf_adapter.field_writer(stream)
+    icons = {}
+    for page in writer.pages:
+        for annot in page.get("/Annots", []):
+            widget = annot.get_object()
+            name = get_widget_key(widget, False)
+            if name not in images:
+                continue
+            if name not in icons:
+                image = images[name]
+                if not isinstance(image, bytes):
+                    with open(image, "rb") as f:
+                        image = f.read()
+                icons[name] = build_icon(writer, image)
+            show_icon(writer, widget, icons[name], preserve_aspect_ratio)
+    return pypdf_adapter.write_pdf(writer)
+
+
+def with_shared_button(stream, name, other):
+    # adds a field, "other", whose widget is a copy of the widget of this
+    # one, 100 points lower on the same page, that shares its appearance
+    # dictionary, with an entry that PDF doesn't define, CUSTOM, and its
+    # appearance characteristics, /MK, with the fit /IF inside
+    def change(pdf):
+        widget = get_field(pdf, name)
+        widget.MK.IF = pdf.make_indirect(widget.MK.IF)
+        widget.MK = pdf.make_indirect(widget.MK)
+        widget.AP[CUSTOM] = String("kept")
+        widget.AP = pdf.make_indirect(widget.AP)
+        copy = Dictionary(dict(widget.items()))
+        copy.T = String(other)
+        x0, y0, x1, y1 = widget.Rect
+        copy.Rect = Array([x0, y0 - 100, x1, y1 - 100])
+        copy = pdf.make_indirect(copy)
+        copy.P.Annots.append(copy)
+        pdf.Root.AcroForm.Fields.append(copy)
+
+    return edit_pdf(stream, change)
+
+
+# the passes of Adam7 interlacing, as the column and row each starts from and
+# the step between its columns and its rows
+ADAM7 = (
+    (0, 0, 8, 8),
+    (4, 0, 8, 8),
+    (0, 4, 4, 8),
+    (2, 0, 4, 4),
+    (0, 2, 2, 4),
+    (1, 0, 2, 2),
+    (0, 1, 1, 2),
+)
+
+
+def color_key_png(rows, key, depth, interlace=False):
+    # a grayscale PNG, or an RGB one if its pixels are tuples, with "depth"
+    # bits a sample, whose pixels, rows from the top, are opaque but those of
+    # the transparent color "key" (tRNS), without an alpha channel; each
+    # scanline uses the Sub filter, which a decoder that gets the size of a
+    # pixel wrong undoes wrong, and "interlace" interlaces it with Adam7
+    def get_samples(pixel):
+        return pixel if isinstance(pixel, tuple) else (pixel,)
+
+    channels = len(get_samples(key))
+    width, height = len(rows[0]), len(rows)
+    step = max(1, channels * depth // 8)
+
+    def scanline(pixels):
+        samples = [each for pixel in pixels for each in get_samples(pixel)]
+        if depth == 16:
+            data = b"".join(each.to_bytes(2, "big") for each in samples)
+        else:
+            bits = "".join(format(each, f"0{depth}b") for each in samples)
+            bits += "0" * (-len(bits) % 8)
+            data = int(bits, 2).to_bytes(len(bits) // 8, "big")
+        return b"\x01" + bytes(
+            (each - (data[index - step] if index >= step else 0)) % 256
+            for index, each in enumerate(data)
+        )
+
+    # without interlacing, the image is one pass of every pixel
+    passes = ADAM7 if interlace else ((0, 0, 1, 1),)
+    lines = [
+        scanline([rows[y][x] for x in range(left, width, across)])
+        for left, top, across, down in passes
+        if left < width
+        for y in range(top, height, down)
+    ]
+    header = struct.pack(
+        ">IIBBBBB", width, height, depth, 2 if channels == 3 else 0, 0, 0, interlace
+    )
+    transparent = struct.pack(f">{channels}H", *get_samples(key))
+    return b"".join(
+        [
+            b"\x89PNG\r\n\x1a\n",
+            _png_chunk(b"IHDR", header),
+            _png_chunk(b"tRNS", transparent),
+            _png_chunk(b"IDAT", zlib.compress(b"".join(lines))),
+            _png_chunk(b"IEND", b""),
+        ]
+    )
+
+
+def _png_chunk(kind, data):
+    return (
+        struct.pack(">I", len(data))
+        + kind
+        + data
+        + struct.pack(">I", zlib.crc32(kind + data))
+    )
+
+
+def palette_key_png():
+    # a 2 x 1 palette PNG whose first pixel, red, is the first palette entry,
+    # which is transparent (tRNS), and whose second is black
+    image = Image.new("P", (2, 1))
+    image.putpalette([255, 0, 0, 0, 0, 0])
+    image.putdata([0, 1])
+    with BytesIO() as f:
+        image.save(f, format="PNG", transparency=0)
+        return f.getvalue()
+
+
+def with_icon_states(stream, name):
+    # gives an image button rollover and down icons, /MK/RI and /MK/IX, that
+    # paint a gray box, as a placeholder does
+    def change(pdf):
+        characteristics = get_field(pdf, name).MK
+        characteristics.RI = make_form(pdf, b"0.5 g 0 0 9 9 re f")
+        characteristics.IX = make_form(pdf, b"0.4 g 0 0 9 9 re f")
+
+    return edit_pdf(stream, change)
+
+
 def without_icon_use(stream, name):
     # the normal appearance of an image button paints a gray box, and its
     # resources still have the icon

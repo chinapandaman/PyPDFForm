@@ -7,13 +7,18 @@ calculating the resolutions for drawing an image on a PDF page, taking into
 account whether to preserve the aspect ratio.
 """
 
+import struct
+from functools import reduce
 from io import BytesIO
-from typing import Tuple
+from typing import List, Tuple
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from .cache import cached
 from .constants import Rect
+
+# the signature that starts a PNG, before its chunks
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 @cached
@@ -72,6 +77,118 @@ def get_image_dimensions(image_stream: bytes) -> Tuple[float, float]:
     with Image.open(BytesIO(image_stream)) as image:
         image.load()
         return image.size
+
+
+def add_alpha_channel(image_stream: bytes) -> bytes:
+    """
+    Gives an image that marks transparent pixels without an alpha channel one.
+
+    A grayscale or RGB PNG can mark a color as transparent (`tRNS`) without
+    an alpha channel. ReportLab's automatic masking ignores a transparent
+    color, so such an image is converted to RGBA and saved as a PNG, which
+    ReportLab draws with a soft mask. The color is matched at the PNG's own
+    bit depth, as `_get_color_key_alpha` describes. Another image that marks
+    transparent pixels without an alpha channel, such as a GIF, is converted
+    as Pillow reads it, except a palette PNG, whose transparent entries
+    ReportLab masks itself. Other images are returned unchanged.
+
+    Args:
+        image_stream (bytes): The image data as bytes.
+
+    Returns:
+        bytes: The image with an alpha channel, or the image data itself.
+    """
+    with Image.open(BytesIO(image_stream)) as image:
+        is_png = image.format == "PNG"
+        if (
+            "transparency" not in image.info
+            or "A" in image.getbands()
+            or (is_png and image.mode == "P")
+        ):
+            return image_stream
+        rgba = image.convert("RGBA")
+        if is_png:
+            rgba.putalpha(_get_color_key_alpha(image_stream, image))
+        with BytesIO() as buffer:
+            rgba.save(buffer, format="PNG")
+            return buffer.getvalue()
+
+
+def _get_color_key_alpha(image_stream: bytes, image: Image.Image) -> Image.Image:
+    """
+    Finds the pixels of a grayscale or RGB PNG that have its transparent color.
+
+    Pillow reduces a PNG's samples to 8 bits before it compares them with the
+    transparent color, which it doesn't reduce, so a 16-bit PNG, or one with
+    fewer than 8 bits a sample, gets the wrong pixels. Instead, a 16-bit
+    PNG's image data is decoded twice, into the high and the low byte of each
+    sample, and each byte is compared with the same byte of the color; a
+    sample of fewer bits keeps its value apart from others when Pillow
+    scales it to 8 bits, so the color is scaled the same way.
+
+    Args:
+        image_stream (bytes): The PNG.
+        image (Image.Image): The PNG, as Pillow opened it.
+
+    Returns:
+        Image.Image: The alpha channel, an 8-bit grayscale image that is 0
+            for each pixel of the transparent color and 255 for the others.
+    """
+    depth, interlace, key, data = _read_png(image_stream)
+    mode = "RGB" if len(key) == 3 else "L"
+    if depth == 16:
+        low = "RGB;16L" if mode == "RGB" else "L;16"
+        planes = [
+            (
+                Image.frombytes(mode, image.size, data, "zip", raw, interlace),
+                [each >> shift & 0xFF for each in key],
+            )
+            for raw, shift in ((f"{mode};16B", 8), (low, 0))
+        ]
+    else:
+        scale = 0xFF // ((1 << depth) - 1)
+        planes = [(image.convert(mode), [each * scale for each in key])]
+    # for each byte of each sample, 255 for each pixel whose byte isn't the
+    # color's; a pixel is opaque if any of its bytes isn't
+    others = [
+        band.point([0 if each == value else 0xFF for each in range(256)])
+        for plane, values in planes
+        for band, value in zip(plane.split(), values, strict=True)
+    ]
+    return reduce(ImageChops.lighter, others)
+
+
+def _read_png(image_stream: bytes) -> Tuple[int, int, List[int], bytes]:
+    """
+    Reads the header, transparent color and image data of a grayscale or RGB PNG.
+
+    Args:
+        image_stream (bytes): The PNG, which Pillow has read.
+
+    Returns:
+        Tuple[int, int, List[int], bytes]: Its bit depth and interlace
+            method (`IHDR`), the samples of its transparent color (`tRNS`),
+            one for a grayscale PNG and three for an RGB one, without bits
+            beyond the bit depth, and the image data of its `IDAT` chunks,
+            joined.
+    """
+    chunks: dict = {}
+    position = len(_PNG_SIGNATURE)
+    while position + 8 <= len(image_stream):
+        length, kind = struct.unpack_from(">I4s", image_stream, position)
+        chunks.setdefault(kind, []).append(
+            image_stream[position + 8 : position + 8 + length]
+        )
+        position += 12 + length
+    _, _, depth, color_type, _, _, interlace = struct.unpack_from(
+        ">IIBBBBB", chunks[b"IHDR"][0]
+    )
+    count = 3 if color_type == 2 else 1
+    key = [
+        each & ((1 << depth) - 1)
+        for each in struct.unpack_from(f">{count}H", chunks[b"tRNS"][0])
+    ]
+    return depth, interlace, key, b"".join(chunks[b"IDAT"])
 
 
 def get_draw_image_resolutions(
