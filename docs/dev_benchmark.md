@@ -23,6 +23,8 @@ Every task opens its inputs, does its work, and writes a file. Importing PyPDFFo
 
 By default, each task except `worker` runs in 5 processes, which gives 5 cold and 5 warm runs. `worker` runs 50 times in one process. Its first run is cold, and the other 49 are warm.
 
+Each run except those of `worker` starts with a garbage collection, which isn't timed. Without it, objects left over from importing PyPDFForm or from the cold run can make Python collect garbage during the next run, so its time would depend on how many objects other code created. A collection that the run's own work starts is still timed. `worker` doesn't collect between runs, so like a long-running process, it pays for the garbage of the runs before.
+
 ### Measurements
 
 | Measurement | Meaning |
@@ -95,7 +97,7 @@ git worktree remove ../PyPDFForm-before
 
 To compare with a release, use its tag instead of `master`, such as `v7.0.0`. The merge tasks need PyPDFForm 7.0.0 or later.
 
-The comparison stops if the machine, the CPUs the benchmark can use, Python, dependencies, inputs, settings, or tasks are different. The CPUs include container limits on Linux. Otherwise, it shows:
+The comparison stops if the machine, the CPUs the benchmark can use, Python, dependencies, inputs, settings, or tasks are different. The CPUs include container limits on Linux. Results saved before runs started with a garbage collection have different settings, so measure both versions again. Otherwise, it shows:
 
 * **Time and memory:** every result. A change is `within variation` if the two sets of runs overlap, and `higher` or `lower` if they don't.
 * **The memory of `worker`:** the memory after its last run, and how much it grew since run 2, its first warm run. A range would hide steady growth.
@@ -124,7 +126,7 @@ A budget is how much worse the new version may be than the old one. The comparis
 * `worker` uses its memory after the last run. Its cold time and memory aren't checked, because there is only one cold run.
 * Memory in use has no budget for the other tasks, because it moves too much by chance.
 * The limits are for the default number of runs. The comparison says so if there are fewer.
-* `extract_10` takes less than 0.3 seconds, so its time varies the most by chance. If only its time breaks a budget, run the benchmarks again.
+* `extract_10` takes less than 0.3 seconds, so its time varies the most by chance. If only its time breaks a budget, run the benchmarks again. A break that repeats is likely real, since a garbage collection that the run's own work starts is part of its cost.
 
 The budgets leave room for chance. [This page at `6025b5df`](https://github.com/chinapandaman/PyPDFForm/blob/6025b5df/docs/dev_benchmark.md#how-the-budgets-were-chosen) has the measurements they were chosen from, and [#2197](https://github.com/chinapandaman/PyPDFForm/pull/2197) the decisions.
 
@@ -165,7 +167,7 @@ Environments:
 
 ## Baseline
 
-These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. Time and memory are the median run, and the rest is the highest run. The range follows when the runs differ.
+These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. They were measured before runs started with a garbage collection, so newer results can differ from them. Time and memory are the median run, and the rest is the highest run. The range follows when the runs differ.
 
 | Environment | |
 | --- | --- |
