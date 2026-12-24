@@ -17,7 +17,23 @@ echo "alias clean='make clean-temp'" >> ~/.bashrc
 cat << "EOF" >> ~/.bashrc
 unalias compare 2> /dev/null
 compare() {
-  (trap "kill 0" SIGINT; make serve-files > /dev/null 2>&1 & make compare-pdf-diffs "$@" && echo "Finished comparing." & wait)
+  (
+    # The server ignores SIGINT as a background job, so Ctrl-C stops it here.
+    trap "kill 0" SIGINT
+    make serve-files > /dev/null 2>&1 &
+    make compare-pdf-diffs "$@"
+    status=$?
+    if [ "$status" -ne 0 ]; then
+      # Stops this call's server, but not the subshell, which returns the
+      # comparison's status.
+      trap "" TERM
+      kill 0
+      wait
+      exit "$status"
+    fi
+    echo "Finished comparing."
+    wait
+  )
 }
 EOF
 echo "alias corpus='make corpus'" >> ~/.bashrc
