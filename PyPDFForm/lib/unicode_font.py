@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, cast
 from unicodedata import bidirectional
 
 from fontTools.ttLib import TTFont, TTLibError
-from fontTools.unicodedata import script
 from pikepdf import Dictionary, Name, Pdf, PikepdfError, Stream
 
 from . import thai
@@ -23,6 +22,7 @@ from .constants import (
     TrueType,
     WinAnsiEncoding,
 )
+from .unicode_tables import unicode_scripts
 from .variable_text import TextFont, measured_font
 
 if TYPE_CHECKING:
@@ -102,9 +102,10 @@ class EmbeddedFonts:
         """Use full WinAnsi TrueType form resources, including merged and reopened ones."""
         if not multiline and ("\r" in text or "\n" in text):
             return None
-        if _JAMO.search(text) or any(
-            bidirectional(c) in ("R", "AL", "AN") or script(c) not in _SUPPORTED
-            for c in text
+        if (
+            _JAMO.search(text)
+            or any(bidirectional(c) in ("R", "AL", "AN") for c in text)
+            or not unicode_scripts(text) <= _SUPPORTED
         ):
             return None
         descriptor = font.get(FontDescriptor)
