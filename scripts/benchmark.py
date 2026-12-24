@@ -6,7 +6,8 @@ Measures complete PyPDFForm workflows, and compares two sets of measurements.
 run is cold, since the caches of the library are empty, and the next one is
 warm. The worker task repeats in one process instead. Each run opens its
 inputs, does its work, and writes its output to a file. Importing PyPDFForm
-isn't timed.
+isn't timed. Each run except the worker's starts with a garbage collection,
+which isn't timed either.
 
 Each distinct output is reopened and checked by this checkout, outside the
 measured process. The checks are assertions, so `run` stops if Python skips
@@ -25,6 +26,7 @@ Usage:
 """
 
 import argparse
+import gc
 import hashlib
 import json
 import math
@@ -339,6 +341,11 @@ def measure(name, source, runs):
         # new data each time
         turn_data = turn if name == WORKER else 0
         calls.update(parses=0, writes=0)
+        if name != WORKER:
+            # otherwise a collection that the imports or the last run made due
+            # can land in this run, and the worker keeps the garbage that a
+            # long-running process has
+            gc.collect()
         start = time.perf_counter()
         details = task(str(output), turn_data)
         seconds = time.perf_counter() - start
@@ -829,7 +836,13 @@ def run(args):
     results = {
         "environment": get_environment(),
         "source": get_source(source),
-        "settings": {"runs": args.runs, "repeats": args.repeats},
+        # so results measured without the collection before each run can't
+        # be compared with these
+        "settings": {
+            "runs": args.runs,
+            "repeats": args.repeats,
+            "collect_garbage": True,
+        },
         "inputs": build_inputs(),
         "tasks": {},
     }
