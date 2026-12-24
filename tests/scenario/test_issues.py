@@ -3,6 +3,7 @@
 import base64
 import gc
 import os
+import subprocess
 import sys
 import zlib
 from io import BytesIO
@@ -3274,3 +3275,27 @@ def test_ppf_2312_unreadable_font(
                 )
             else:
                 assert "/AP" not in field
+
+
+def test_ppf_2343_import_leaves_unicode_tables_unloaded(pytestconfig):
+    # A new process, since tests in this one may have loaded them already.
+    # This process already covers the import, so coverage doesn't trace it.
+    env = {**os.environ}
+    env.pop("COVERAGE_PROCESS_CONFIG", None)
+    env.pop("COVERAGE_PROCESS_START", None)
+    tables = ["fontTools.agl", "fontTools.encodings", "fontTools.unicodedata"]
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            f"import sys, PyPDFForm; print([m for m in {tables!r} if m in sys.modules])",
+        ],
+        cwd=pytestconfig.rootpath,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+
+    assert result.stdout == "[]\n"

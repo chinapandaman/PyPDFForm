@@ -8,8 +8,6 @@ from io import BytesIO
 from typing import Optional, TypeAlias, cast
 from warnings import catch_warnings, filterwarnings
 
-from fontTools.agl import toUnicode
-from fontTools.encodings.StandardEncoding import StandardEncoding
 from pikepdf import (
     AcroFormField,
     Annotation,
@@ -69,6 +67,7 @@ from .errors import OutputError, UnsupportedFeatureError, translate
 from .reportlab_fonts import STANDARD_FONTS
 from .resource_names import get_new_name
 from .unicode_font import EmbeddedFonts, generated_characters, outside_winansi
+from .unicode_tables import glyph_character, standard_encoding
 from .variable_text import (
     TextFont,
     draw_field_text,
@@ -135,7 +134,6 @@ _ENCODINGS = {
     name: tuple(bytes(range(256)).decode(codec, "replace"))
     for name, codec in ENCODING_CODECS.items()
 }
-_STANDARD_ENCODING = tuple(toUnicode(name) for name in StandardEncoding)
 _PRINTABLE_ASCII = tuple(chr(code) if 32 <= code < 127 else "" for code in range(256))
 _NO_CHARACTERS = ("",) * 256
 _SYMBOLIC_FONTS = {"/Symbol", "/ZapfDingbats"}
@@ -1104,7 +1102,7 @@ def _get_built_in_characters(font: Dictionary) -> tuple[str, ...]:
     ):
         return _NO_CHARACTERS
     if font.get(Subtype) == "/Type1" and base_font in _STANDARD_FONTS:
-        return _STANDARD_ENCODING
+        return standard_encoding()
     return _PRINTABLE_ASCII
 
 
@@ -1136,7 +1134,7 @@ def _apply_differences(
         if isinstance(item, int):
             code = int(item)
         elif isinstance(item, Name) and 0 <= code < len(characters):
-            characters[code] = toUnicode(str(item)[1:])
+            characters[code] = glyph_character(str(item)[1:])
             code += 1
         else:
             return None

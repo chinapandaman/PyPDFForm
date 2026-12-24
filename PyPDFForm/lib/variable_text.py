@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Mapping, Optional
 
-from fontTools.agl import UV2AGL
 from pikepdf import Array, Dictionary
 
 from . import thai
@@ -36,6 +35,7 @@ from .constants import (
 from .content_section import get_state_resets
 from .default_appearance import DrawingStyle
 from .reportlab_fonts import GlyphMetrics, get_standard_metrics
+from .unicode_tables import glyph_names
 
 _MAX_AUTO_SIZE = Decimal(12)
 _MIN_AUTO_SIZE = Decimal(4)
@@ -113,8 +113,9 @@ def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont
             for code in range(len(characters))
         ]
     elif standard is not None:
+        names = glyph_names()
         by_code = [
-            standard.widths.get(UV2AGL.get(ord(each), "")) if len(each) == 1 else None
+            standard.widths.get(names.get(ord(each), "")) if len(each) == 1 else None
             for each in characters
         ]
     else:
