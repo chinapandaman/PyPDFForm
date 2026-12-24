@@ -16,6 +16,7 @@ from pikepdf import (
     Stream,
     String,
 )
+from PIL import Image
 from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -349,11 +350,13 @@ def with_image_icons(stream, images, preserve_aspect_ratio=False):
 def with_shared_button(stream, name, other):
     # adds a field, "other", whose widget is a copy of the widget of this
     # one, 100 points lower on the same page, that shares its appearance
-    # dictionary and appearance characteristics, /MK, with the fit /IF inside
+    # dictionary, with an entry that PDF doesn't define, CUSTOM, and its
+    # appearance characteristics, /MK, with the fit /IF inside
     def change(pdf):
         widget = get_field(pdf, name)
         widget.MK.IF = pdf.make_indirect(widget.MK.IF)
         widget.MK = pdf.make_indirect(widget.MK)
+        widget.AP[CUSTOM] = String("kept")
         widget.AP = pdf.make_indirect(widget.AP)
         copy = Dictionary(dict(widget.items()))
         copy.T = String(other)
@@ -364,6 +367,24 @@ def with_shared_button(stream, name, other):
         pdf.Root.AcroForm.Fields.append(copy)
 
     return edit_pdf(stream, change)
+
+
+def color_key_png(mode):
+    # a 2 x 1 PNG, in "RGB", "L" or "P" mode, whose first pixel, red, white
+    # or the first palette entry, is transparent by its color (tRNS), and
+    # whose second is black, without an alpha channel
+    image = Image.new(mode, (2, 1))
+    if mode == "P":
+        image.putpalette([255, 0, 0, 0, 0, 0])
+        transparent, pixels = 0, [0, 1]
+    elif mode == "L":
+        transparent, pixels = 255, [255, 0]
+    else:
+        transparent, pixels = (255, 0, 0), [(255, 0, 0), (0, 0, 0)]
+    image.putdata(pixels)
+    with BytesIO() as f:
+        image.save(f, format="PNG", transparency=transparent)
+        return f.getvalue()
 
 
 def with_icon_states(stream, name):

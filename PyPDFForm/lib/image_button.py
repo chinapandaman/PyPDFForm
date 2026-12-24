@@ -11,7 +11,6 @@ shows it, so the widgets of a field can share one icon. Neither changes the
 page's content or resources.
 """
 
-from decimal import Decimal
 from typing import Optional, cast
 
 from pypdf import PdfWriter
@@ -54,7 +53,11 @@ from .constants import (
     XObject,
 )
 from .constants import Type as PdfType
-from .image import get_draw_image_resolutions, get_image_dimensions
+from .image import (
+    add_alpha_channel,
+    get_draw_image_resolutions,
+    get_image_dimensions,
+)
 from .pypdf_adapter import (
     add_object,
     clone_drawn_xobject,
@@ -68,9 +71,9 @@ from .reportlab_drawing import draw_page
 # the name the icon gives its image, and the name an appearance gives its icon
 _IMAGE_NAME = "/Im0"
 _ICON_NAME = "/FRM"
-# the decimal places of the numbers an icon or appearance writes, enough to
-# scale an icon thousands of pixels wide to a fraction of a point
-_ROUNDING = Decimal("0.000001")
+# the format of the numbers an icon or appearance writes: six decimal places,
+# enough to scale an icon thousands of pixels wide to a fraction of a point
+_NUMBER_FORMAT = ".6f"
 # the matrix of an appearance for each rotation of its widget (/MK/R), which
 # turns it counterclockwise on the page
 _ROTATIONS = {
@@ -96,8 +99,9 @@ def build_icon(writer: PdfWriter, image: bytes) -> IndirectObject:
     The icon is a Form XObject the size of the image in pixels, as Acrobat
     makes it, which paints the image upright. The image is encoded as when
     it is drawn on a page: a JPEG keeps its data, and the alpha channel of
-    a PNG becomes a soft mask (`/SMask`). The icon refers only to objects of
-    its own, so widgets can share it.
+    a PNG becomes a soft mask (`/SMask`), as do the transparent pixels of a
+    PNG without one, as `add_alpha_channel` describes. The icon refers only
+    to objects of its own, so widgets can share it.
 
     Args:
         writer (PdfWriter): The writer that owns the icon.
@@ -111,6 +115,7 @@ def build_icon(writer: PdfWriter, image: bytes) -> IndirectObject:
             `get_image_dimensions` describes.
     """
     width, height = get_image_dimensions(image)
+    image = add_alpha_channel(image)
     drawing = draw_page(
         (1, 1),
         [
@@ -164,16 +169,18 @@ def show_icon(
     or, with `preserve_aspect_ratio`, scaled to fit it and centered. The
     icon area is the widget less twice its border width, which is 1 when
     `/BS` doesn't give one, even without a border color, as in Acrobat's
-    import into a widget without a border; it is the whole widget when
-    `/IF/FB` is true. The appearance clips the icon to that area, and to the
-    widget less its border width.
+    import into a widget without a border. The appearance clips the icon to
+    that area, and to the widget less its border width. When `/IF/FB` is
+    true, the icon area is the whole widget, and the border is painted over
+    the icon, so it stays visible.
 
     The widget gets the icon as `/MK/I`, a fit (`/IF`) that describes the
-    scaling, and this appearance alone, without a rollover or down
-    appearance or icon that could show an earlier image or placeholder. Its
-    other entries, such as its actions and flags, stay, and it gets no
-    value. The dictionaries that it can share with other widgets, its
-    `/AP`, `/MK` and `/IF`, are replaced with new ones.
+    scaling, and this normal appearance, without a rollover or down
+    appearance (`/AP/R` and `/AP/D`) or icon (`/MK/RI` and `/MK/IX`) that
+    could show an earlier image or placeholder. Its other entries, such as
+    its actions and flags, and the other entries of its `/AP` and `/MK`,
+    stay, and it gets no value. The dictionaries that it can share with
+    other widgets, its `/AP`, `/MK` and `/IF`, are replaced with copies.
 
     Args:
         writer (PdfWriter): The writer that owns the widget.
@@ -199,12 +206,38 @@ def show_icon(
     characteristics[NameObject(KEY_I)] = icon
     widget[NameObject(MK)] = characteristics
 
+    appearances = DictionaryObject(get_dictionary(widget, AP) or {})
+    for each in (R, D):
+        appearances.pop(each, None)
+    appearance = _build_appearance(widget, icon, preserve_aspect_ratio)
+    appearances[NameObject(N)] = add_object(writer, appearance)
+    widget[NameObject(AP)] = appearances
+
+
+def _build_appearance(
+    widget: DictionaryObject, icon: IndirectObject, preserve_aspect_ratio: bool
+) -> StreamObject:
+    """
+    Builds the normal appearance that `show_icon` gives a widget.
+
+    Args:
+        widget (DictionaryObject): The widget annotation, whose `/MK` has
+            the fit (`/IF`) that `show_icon` gave it.
+        icon (IndirectObject): The icon, which `build_icon` built.
+        preserve_aspect_ratio (bool): Whether to scale the icon
+            proportionally, rather than stretch it.
+
+    Returns:
+        StreamObject: The appearance, compressed.
+    """
+    characteristics = cast("DictionaryObject", get_dictionary(widget, MK))
     rotation = _get_rotation(characteristics)
     width, height = _get_size(widget)
     if rotation in (90, 270):
         width, height = height, width
     style = get_dictionary(widget, BS)
     border = _get_border_width(style)
+    fit = cast("DictionaryObject", get_dictionary(characteristics, IF))
     if _fits_bounds(fit):
         area = (0.0, 0.0, width, height)
         clip = None
@@ -215,13 +248,13 @@ def show_icon(
     # build_icon gives the icon a bounding box from the origin
     icon_box = cast("ArrayObject", cast("DictionaryObject", icon.get_object())[BBox])
     _, _, icon_width, icon_height = (float(each) for each in icon_box)
-    operations = [
-        *_paint_background(_get_color(characteristics, BG), width, height),
-        *_paint_border(style, _get_color(characteristics, BC), border, width, height),
-        *_paint_icon((icon_width, icon_height), area, clip, preserve_aspect_ratio),
-    ]
+    background = _paint_background(_get_color(characteristics, BG), width, height)
+    edge = _paint_border(style, _get_color(characteristics, BC), border, width, height)
+    picture = _paint_icon((icon_width, icon_height), area, clip, preserve_aspect_ratio)
+    # an icon that fits the full bounds would cover the border
+    layers = (picture, edge) if clip is None else (edge, picture)
     appearance = StreamObject()
-    appearance.set_data(_lines(operations))
+    appearance.set_data(_lines([*background, *layers[0], *layers[1]]))
     appearance.update(
         {
             NameObject(PdfType): NameObject(XObject),
@@ -231,9 +264,7 @@ def show_icon(
             NameObject(Resources): _xobjects(_ICON_NAME, icon),
         }
     )
-    widget[NameObject(AP)] = DictionaryObject(
-        {NameObject(N): add_object(writer, appearance.flate_encode())}
-    )
+    return appearance.flate_encode()
 
 
 def _paint_background(
@@ -454,8 +485,20 @@ def _join(*operands: float | bytes) -> bytes:
 
 
 def _format(value: float) -> str:
-    """A number as a PDF number, rounded to six decimal places."""
-    text = format(Decimal(value).quantize(_ROUNDING).normalize(), "f")
+    """
+    Writes a number as a PDF number, rounded to six decimal places.
+
+    The number is formatted as a float, so a decimal context that the
+    caller set, such as a lower precision, doesn't change it.
+
+    Args:
+        value (float): The number.
+
+    Returns:
+        str: The number, without trailing zeros or a decimal point after
+            the last digit, and 0 for a negative number that rounds to it.
+    """
+    text = format(float(value), _NUMBER_FORMAT).rstrip("0").rstrip(".")
     return "0" if text == "-0" else text
 
 

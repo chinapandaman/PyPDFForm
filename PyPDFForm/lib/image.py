@@ -74,6 +74,30 @@ def get_image_dimensions(image_stream: bytes) -> Tuple[float, float]:
         return image.size
 
 
+def add_alpha_channel(image_stream: bytes) -> bytes:
+    """
+    Gives an image that marks transparent pixels without an alpha channel one.
+
+    A PNG can mark a color, or palette entries, as transparent (`tRNS`)
+    without an alpha channel. ReportLab's automatic masking ignores a
+    transparent color, so such an image is converted to RGBA and saved as a
+    PNG, which ReportLab draws with a soft mask. Other images are returned
+    unchanged.
+
+    Args:
+        image_stream (bytes): The image data as bytes.
+
+    Returns:
+        bytes: The image with an alpha channel, or the image data itself.
+    """
+    with Image.open(BytesIO(image_stream)) as image:
+        if "transparency" not in image.info or "A" in image.getbands():
+            return image_stream
+        with BytesIO() as buffer:
+            image.convert("RGBA").save(buffer, format="PNG")
+            return buffer.getvalue()
+
+
 def get_draw_image_resolutions(
     widget: dict,
     preserve_aspect_ratio: bool,

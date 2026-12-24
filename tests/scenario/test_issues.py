@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import zlib
+from decimal import localcontext
 from functools import partial
 from io import BytesIO
 from unittest.mock import patch
@@ -49,6 +50,7 @@ from tests.support.builders import (
     build_named_destination_link,
     build_named_destination_tables,
     change_widgets,
+    color_key_png,
     drop_page,
     drop_page_from_copies,
     edit_pdf,
@@ -3950,7 +3952,9 @@ def test_ppf_2346_image_button_keeps_other_entries(
         assert "/DV" not in widget
 
 
-@pytest.mark.parametrize("filled", [["image_1"], ["image_1", "image_2"]])
+@pytest.mark.parametrize(
+    "filled", [["image_1"], ["image_1", "image_2"]], ids=["one", "both"]
+)
 def test_ppf_2346_image_button_copies_shared_dictionaries(
     sample_template_with_image_field, image_samples, filled
 ):
@@ -3958,7 +3962,8 @@ def test_ppf_2346_image_button_copies_shared_dictionaries(
     # characteristics and the fit inside, which a proportional fit changes;
     # showing an image in one leaves the other as it was, and each button
     # that shows an image gets its own, once the PDFs it was built from are
-    # closed
+    # closed, which keeps the appearance dictionary's entry that PDF doesn't
+    # define
     template = with_shared_button(
         sample_template_with_image_field, "image_1", "image_2"
     )
@@ -3977,6 +3982,9 @@ def test_ppf_2346_image_button_copies_shared_dictionaries(
 
     for name in filled:
         assert_image_button(stream, template, name, images[name], areas[name])
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        for name in ("image_1", "image_2"):
+            assert str(get_field(pdf, name).AP.get(CUSTOM)) == "kept"
     if filled == ["image_1"]:
         assert describe_widget_entries(stream, "image_2") == (
             describe_widget_entries(template, "image_2")
@@ -4308,3 +4316,64 @@ def test_ppf_2346_image_button_without_rectangle(image_button_templates, image_s
         appearance = get_field(pdf, name).AP.N
         assert [float(each) for each in appearance.BBox] == [0, 0, 0, 0]
     assert ("Do", ["/FRM"]) not in get_appearance_operations(filled, name)
+
+
+@pytest.mark.parametrize("mode", ["RGB", "L", "P"])
+def test_ppf_2346_image_button_keeps_color_key_transparency(
+    sample_template_with_image_field, mode
+):
+    # a PNG whose transparent pixels are marked by their color or palette
+    # entry, without an alpha channel, gets a soft mask of those pixels, so
+    # the background shows through them
+    template = sample_template_with_image_field
+    image = color_key_png(mode)
+    filled = with_image_icons(template, {"image_1": image})
+
+    assert_image_button(
+        filled, template, "image_1", image, PPF_2346_ICON_AREAS["acrobat"]
+    )
+
+
+@pytest.mark.parametrize(
+    "style",
+    [{"/S": pikepdf.Name.S, "/W": 3}, {"/S": pikepdf.Name.B, "/W": 3}],
+    ids=["solid", "beveled"],
+)
+def test_ppf_2346_image_button_keeps_border_over_full_bounds(
+    image_button_templates, image_samples, style
+):
+    # an icon that fits the full bounds (/IF/FB true) fills the whole widget,
+    # and the appearance paints the border over it, so the border stays
+    # visible; the check measures only the solid border, which strokes, and
+    # not the beveled edges, which fill paths over the picture
+    stream, name = image_button_templates["created"]
+    template = with_field_entry(stream, name, "/BS", pikepdf.Dictionary(style))
+    template = with_field_entry(template, name, "/BC", [0, 0, 1], inside=("/MK",))
+    template = with_field_entry(template, name, "/FB", True, inside=("/MK", "/IF"))
+    image = os.path.join(image_samples, "sample_png_image.png")
+    filled = with_image_icons(template, {name: image})
+
+    operations = get_appearance_operations(filled, name)
+    painted = operations.index(("Do", ["/FRM"]))
+    assert operations.index(("RG", [0, 0, 1])) > painted
+    assert ("re", [1.5, 1.5, 297, 147]) in operations[painted:]
+    if style["/S"] == pikepdf.Name.S:
+        assert_image_button(filled, template, name, image, (0, 0, 300, 150))
+
+
+@pytest.mark.parametrize("precision", [8, 1])
+def test_ppf_2346_image_button_ignores_decimal_context(
+    sample_template_with_image_field, image_samples, precision
+):
+    # a lower decimal precision that the caller sets doesn't change the
+    # numbers that the icon and the appearance write
+    template = sample_template_with_image_field
+    image = os.path.join(image_samples, "sample_png_image.png")
+    with localcontext() as context:
+        context.prec = precision
+        filled = with_image_icons(template, {"image_1": image})
+
+    assert filled == with_image_icons(template, {"image_1": image})
+    assert_image_button(
+        filled, template, "image_1", image, PPF_2346_ICON_AREAS["acrobat"]
+    )
