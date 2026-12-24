@@ -873,6 +873,8 @@ INLINE_IMAGE = "inline image"
 PATH_ENDING_OPERATORS = {"n", "S", "s", "f", "F", "f*", "B", "B*", "b", "b*"}
 # the operators that add lines and curves to a path
 PATH_SEGMENT_OPERATORS = {"m", "l", "c", "v", "y", "h"}
+# the operators that fill an area: a path's, or the clip's for a shading
+FILLING_OPERATORS = {"f", "F", "f*", "B", "B*", "b", "b*", "sh"}
 # a clip that the image checks can't measure, such as one to a curve or to a
 # box that a matrix turns
 UNMEASURED = "unmeasured"
@@ -970,17 +972,29 @@ def _plain(obj, described, seen=frozenset()):
 def _get_drawing(content, resources, matrix=IDENTITY, clip=None):
     # what a page or Form XObject draws, following the instructions of its
     # content and of each Form XObject that they paint, from the matrix and
-    # the clip: each instruction, with the resources it names described, and
-    # each image painted, as (the index of its instruction, the image, its
-    # matrix, the Form XObjects that paint it, outermost first, and its clip,
-    # (left, bottom, right, top), None for none, or UNMEASURED)
+    # the clip: each instruction, with the resources it names described; each
+    # image painted, as (the index of its instruction, the image, its matrix,
+    # the Form XObjects that paint it, outermost first, and its clip); and
+    # each area filled, as (the index of its instruction, the area); a clip
+    # or area is (left, bottom, right, top), None for all of the page, or
+    # UNMEASURED
     steps = []
     images = []
-    _follow(content, resources, (matrix, clip), (), steps, images, {})
-    return steps, images
+    fills = []
+    _follow(content, resources, (matrix, clip), (), (steps, images, fills), {})
+    return steps, images, fills
 
 
-def _follow(content, resources, state, forms, steps, images, described):
+def _get_filled_area(path, clip):
+    # the area that filling the path paints within the clip; a single box,
+    # since the check doesn't measure other paths
+    if len(path) != 1 or path[0] == UNMEASURED:
+        return UNMEASURED
+    return _intersect(clip, *path[0])
+
+
+def _follow(content, resources, state, forms, drawing, described):
+    steps, images, fills = drawing
     matrix, clip = state
     saved = []
     # the boxes of the current path, as (corners, matrix), or UNMEASURED for
@@ -1020,14 +1034,13 @@ def _follow(content, resources, state, forms, steps, images, described):
         elif operator in ("W", "W*"):
             clipping = True
         elif operator in PATH_ENDING_OPERATORS:
+            if operator in FILLING_OPERATORS:
+                fills.append((len(steps), _get_filled_area(path, clip)))
             if clipping:
-                # a single box, since the check doesn't measure other paths
-                clip = (
-                    _intersect(clip, *path[0])
-                    if len(path) == 1 and path[0] != UNMEASURED
-                    else UNMEASURED
-                )
+                clip = _get_filled_area(path, clip)
             path, clipping = [], False
+        elif operator == "sh":
+            fills.append((len(steps), clip))
         elif operator == "Do" and isinstance(resource, Stream):
             steps.append((operator, operands, _rounded(matrix)))
             if resource.get(Subtype) == Name.Image:
@@ -1049,8 +1062,7 @@ def _follow(content, resources, state, forms, steps, images, described):
                     resource.get("/Resources", resources),
                     (inner, inner_clip),
                     (*forms, resource),
-                    steps,
-                    images,
+                    drawing,
                     described,
                 )
                 steps.append(("end of form",))
@@ -1163,6 +1175,19 @@ def _assert_picture(image, matrix, clip, box, expected, keeps_alpha, what):
         assert "/Mask" not in image, f"{what} has a mask"
 
 
+def _overlaps(area, box):
+    # whether a filled area, as _get_drawing gives it, covers more of the box,
+    # (x, y, width, height), than the tolerance in both directions
+    if area is None:
+        return True
+    left, bottom, right, top = area
+    x, y, width, height = box
+    return (
+        min(right, x + width) - max(left, x) > PLACEMENT_TOLERANCE
+        and min(top, y + height) - max(bottom, y) > PLACEMENT_TOLERANCE
+    )
+
+
 def _describe_membership(stream, removed=None):
     # the fully qualified names of the catalog's fields that describe_catalog
     # finds, and each page's annotations, by subtype and, for a widget, full
@@ -1247,10 +1272,10 @@ def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
     # is still the same pushbutton and has an icon, /MK/I; its normal
     # appearance invokes the icon to paint the pixels of the image file, a
     # path or its bytes, in "area", (x, y, width, height) from the lower left
-    # corner of the widget, without clipping them, with the image's alpha
-    # channel as a soft mask if "keeps_alpha", and any other appearance
-    # invokes the icon too; the fields, the annotations and what the pages
-    # draw are the template's
+    # corner of the widget, without clipping them or filling over them later,
+    # with the image's alpha channel as a soft mask if "keeps_alpha", and any
+    # other appearance invokes the icon too; the fields, the annotations and
+    # what the pages draw are the template's
     expected = _read_image(image)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
@@ -1285,15 +1310,22 @@ def _assert_icon(widget, name, area, expected, keeps_alpha):
         appearance = appearances[state]
         what = f"the {state} appearance of {name}"
         assert isinstance(appearance, Stream), f"{what} has appearance states"
-        _, painted = _get_appearance_drawing(widget, appearance)
+        _, painted, fills = _get_appearance_drawing(widget, appearance)
         assert len(painted) == 1, f"{what} paints {len(painted)} images"
-        _, picture, matrix, forms, clip = painted[0]
+        index, picture, matrix, forms, clip = painted[0]
         assert any(form.objgen == icon.objgen for form in forms), (
             f"{what} doesn't invoke the icon"
         )
         if state == "/N":
             box = _get_box(widget, area)
             _assert_picture(picture, matrix, clip, box, expected, keeps_alpha, what)
+            later = [each for at, each in fills if at > index]
+            assert UNMEASURED not in later, (
+                f"{what} fills a path over the picture that the check can't measure"
+            )
+            assert not any(_overlaps(each, box) for each in later), (
+                f"{what} fills over the picture"
+            )
 
 
 def assert_drawn_image(stream, template, name, image, area=None):
@@ -1321,10 +1353,10 @@ def assert_drawn_image(stream, template, name, image, area=None):
 
 
 def _assert_drawn_page(page, original, boxes, expected, number):
-    # a page draws what the original draws and then paints one image in each
-    # box, and nothing else
-    steps, images = _get_page_drawing(page)
-    kept, _ = _get_page_drawing(original)
+    # a page draws what the original draws, after only saving the graphics
+    # state, and then paints one image in each box, and nothing else
+    steps, images, _ = _get_page_drawing(page)
+    kept = _get_page_drawing(original)[0]
     if not boxes:
         assert steps == kept, f"page {number} draws something else"
         return
@@ -1337,14 +1369,14 @@ def _assert_drawn_page(page, original, boxes, expected, number):
         None,
     )
     assert start is not None, f"page {number} doesn't keep its drawing"
+    # a clip or other change before it could hide the original drawing
+    assert all(step == ("q", []) for step in steps[:start]), (
+        f"page {number} changes the graphics state before its drawing"
+    )
     end = start + len(kept)
     assert not any(
-        step[0] in PAINTING_OPERATORS or step[0] == INLINE_IMAGE
-        for step in steps[:start] + steps[end:]
+        step[0] in PAINTING_OPERATORS or step[0] == INLINE_IMAGE for step in steps[end:]
     ), f"page {number} paints something other than images"
-    assert all(index >= start for index, *_ in images), (
-        f"page {number} paints an image before its drawing"
-    )
     new = sorted(
         (each for each in images if each[0] >= end), key=lambda each: each[2][4:]
     )

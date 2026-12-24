@@ -379,6 +379,39 @@ def with_appearance_content(stream, name, old, new):
     return edit_pdf(stream, change)
 
 
+def with_appearance_block_last(stream, name, block):
+    # moves the bytes "block" of the normal appearance of a field's widget to
+    # its end
+    def change(pdf):
+        appearance = get_field(pdf, name).AP.N
+        content = appearance.read_bytes()
+        assert content.count(block) == 1
+        appearance.write(content.replace(block, b"") + block)
+
+    return edit_pdf(stream, change)
+
+
+def with_appended_appearance(stream, name, content):
+    # the normal appearance of a field's widget also draws the content at its
+    # end
+    def change(pdf):
+        appearance = get_field(pdf, name).AP.N
+        appearance.write(appearance.read_bytes() + content)
+
+    return edit_pdf(stream, change)
+
+
+def with_wrapped_contents(stream, number, before, after):
+    # the first content stream of the page, counted from 1, starts with the
+    # bytes "before" and ends with "after"
+    def change(pdf):
+        contents = pdf.pages[number - 1].Contents
+        first = contents if isinstance(contents, Stream) else contents[0]
+        first.write(before + first.read_bytes() + after)
+
+    return edit_pdf(stream, change)
+
+
 def with_renamed_xobject(stream, number, form, old, new):
     # the Form XObject "form" of the page, counted from 1, names the XObject
     # "old" that it paints "new" instead

@@ -64,7 +64,9 @@ from tests.support.builders import (
     text_fields,
     under_parents,
     use_font,
+    with_appearance_block_last,
     with_appearance_content,
+    with_appended_appearance,
     with_copied_icon,
     with_encryption,
     with_field_entry,
@@ -77,6 +79,7 @@ from tests.support.builders import (
     with_raw_names,
     with_renamed_xobject,
     with_reversed_contents,
+    with_wrapped_contents,
     without_icon_use,
     without_soft_masks,
 )
@@ -3451,6 +3454,25 @@ def test_ppf_2345_image_checks_tell_fills_apart(
             "the /N appearance of image_1 is clipped to a path the check can't measure",
         ),
         (
+            partial(
+                with_appearance_block_last,
+                name="image_1",
+                block=b"q\n0.501968 g\n0 0 230.626 153.158 re\nf\nQ\n",
+            ),
+            "the /N appearance of image_1 fills over the picture",
+        ),
+        (
+            partial(
+                with_appended_appearance,
+                name="image_1",
+                content=b"\n0 g 2 2 m 228.626 2 l 228.626 151.158 l h f\n",
+            ),
+            (
+                "the /N appearance of image_1 fills a path over the picture that the "
+                "check can't measure"
+            ),
+        ),
+        (
             partial(with_flipped_images, color_space="/DeviceRGB", size=(1920, 1080)),
             "the /N appearance of image_1 has other pixels",
         ),
@@ -3469,6 +3491,8 @@ def test_ppf_2345_image_checks_tell_fills_apart(
         "icon-bounds",
         "clip",
         "path-clip",
+        "background-last",
+        "path-fill-last",
         "flipped",
         "page-content",
         "page-image-mask",
@@ -3553,8 +3577,17 @@ def test_ppf_2345_image_button_check_rejects_acrobat_save(
         ),
         (partial(with_page_content, number=2), "page 2 draws something else"),
         (
+            partial(
+                with_wrapped_contents,
+                number=1,
+                before=b"q 0 0 1 1 re W n\n",
+                after=b"\nQ\n",
+            ),
+            "page 1 changes the graphics state before its drawing",
+        ),
+        (
             partial(with_reversed_contents, number=1),
-            "page 1 paints an image before its drawing",
+            "page 1 changes the graphics state before its drawing",
         ),
     ],
     ids=[
@@ -3564,6 +3597,7 @@ def test_ppf_2345_image_button_check_rejects_acrobat_save(
         "page-image-mask",
         "page-content",
         "other-page-content",
+        "clipped-drawing",
         "underneath",
     ],
 )
@@ -3577,6 +3611,26 @@ def test_ppf_2345_drawn_image_check_rejects_edits(
 
     with pytest.raises(AssertionError, match=message):
         assert_drawn_image(stream, sample_template_with_image_field, "image_1", image)
+
+
+def test_ppf_2345_image_button_check_allows_fill_beside_picture(
+    issue_pdf_directory, sample_template_with_image_field, image_samples
+):
+    # a band filled along the bottom edge after the icon, as a border could
+    # be, leaves the picture visible
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        stream = with_appended_appearance(
+            f.read(), "image_1", b"\n0 g 0 0 230.626 1 re f\n"
+        )
+
+    assert_image_button(
+        stream,
+        sample_template_with_image_field,
+        "image_1",
+        os.path.join(image_samples, "sample_png_image.png"),
+        PPF_2345_ICON_AREA,
+        keeps_alpha=False,
+    )
 
 
 def test_ppf_2345_image_checks_ignore_resource_names(
