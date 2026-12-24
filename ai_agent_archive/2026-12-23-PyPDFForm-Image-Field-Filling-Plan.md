@@ -39,7 +39,10 @@ from PyPDFForm import PdfWrapper
 
 template = Path("pdf_samples/input/sample_template_with_image_field.pdf")
 reference = (Path("temp") / template.name).read_bytes()
-assert sha256(reference).hexdigest() == "421086423f5e5a6daa5b8095d724ab34163c354c834794a8b48c0290fc72fc09"
+assert (
+    sha256(reference).hexdigest()
+    == "421086423f5e5a6daa5b8095d724ab34163c354c834794a8b48c0290fc72fc09"
+)
 png = Path("image_samples/sample_png_image.png")
 source = template.read_bytes()
 outputs = {
@@ -53,7 +56,9 @@ for name, data in outputs.items():
         fields = pdf.Root.AcroForm.Fields
         page = pdf.pages[0]
         print(
-            name, len(fields), len(page.Annots),
+            name,
+            len(fields),
+            len(page.Annots),
             PdfWrapper(data).data.get("image_1", "missing"),
             sorted(page.Resources.XObject.keys()),
         )
