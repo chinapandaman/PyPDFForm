@@ -18,11 +18,19 @@ Each step hands its evidence to the next issue. Keep the default change and its 
 
 ## Reproduce the difference
 
-Use [the template](../pdf_samples/input/sample_template_with_image_field.pdf) and [the gradient](../image_samples/sample_png_image.png). The supplied PNG matches the tracked PNG byte for byte. In Acrobat, click `image_1` on page 1, import the PNG, save a copy and reopen it. The maintainer's copy was `temp/sample_template_with_image_field.pdf` (SHA-256 `421086423f5e5a6daa5b8095d724ab34163c354c834794a8b48c0290fc72fc09`). The copy is local and disposable. Tests must work from a clean checkout.
+Use the [Acrobat-filled PDF](https://github.com/user-attachments/files/36786910/sample_template_with_image_field.pdf) from the [maintainer's comment on #2345](https://github.com/chinapandaman/PyPDFForm/issues/2345#issuecomment-8017695074) as the shared reference for all five steps. The maintainer opened [the blank template](../pdf_samples/input/sample_template_with_image_field.pdf) in Acrobat, clicked `image_1` on page 1 and imported [the gradient](../image_samples/sample_png_image.png). You can inspect and render the saved result without Acrobat.
 
-Run from the repository root after [selecting the runner](../AGENTS.md). This reads the local copy if present and writes nothing.
+The attachment and the blank template have the same filename. Keep the template in `pdf_samples/input/` unchanged. From the repository root, follow the [GitHub access and runner instructions](../AGENTS.md). If you don't already have the reference in `temp/`, download it with the GitHub CLI.
+
+```shell
+mkdir -p temp
+gh api https://github.com/user-attachments/files/36786910/sample_template_with_image_field.pdf > temp/sample_template_with_image_field.pdf
+```
+
+The example verifies the reference checksum and compares all three PDFs in memory. The checksum identifies the uploaded file only. Compare generated output by its structure and rendering.
 
 ```python
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 
@@ -30,12 +38,15 @@ import pikepdf
 from PyPDFForm import PdfWrapper
 
 template = Path("pdf_samples/input/sample_template_with_image_field.pdf")
-reference = Path("temp") / template.name
+reference = (Path("temp") / template.name).read_bytes()
+assert sha256(reference).hexdigest() == "421086423f5e5a6daa5b8095d724ab34163c354c834794a8b48c0290fc72fc09"
 png = Path("image_samples/sample_png_image.png")
 source = template.read_bytes()
-outputs = {"Template": source, "Library": PdfWrapper(source).fill({"image_1": png}).read()}
-if reference.exists():
-    outputs["Acrobat"] = reference.read_bytes()
+outputs = {
+    "Template": source,
+    "Library": PdfWrapper(source).fill({"image_1": png}).read(),
+    "Acrobat": reference,
+}
 
 for name, data in outputs.items():
     with pikepdf.open(BytesIO(data)) as pdf:
@@ -78,7 +89,7 @@ For this PDF 1.7 template, [ISO 32000-1 §12.7.4.2.2](https://opensource.adobe.c
 
 - Record the reproduction and confirm the proposed behavior below with the maintainer before changing public behavior. [Fill](../docs/fill.md#fill-image-field) explicitly promises removal, so flag the compatibility impact under [versioning](../docs/dev_intro.md#writing-commit-messages). Leave release decisions to maintainers.
 - In [test support](../tests/support/checks.py), inspect catalog and page membership, follow actual `Do` operands through local resources, compare the invoked Form with `/MK/I` and inspect decoded pixels, placement and orientation. A reachable but unused image must fail. Compare decoded page contents and existing page images independently.
-- Exercise the checks on a portable positive case and negative controls such as the empty template and an overlay. Use a small synthetic equivalent if the Acrobat file is unavailable. Follow [fixture review](../docs/dev_test.md#reviewing-a-fixture-change) before adding any third-party input. Keep the suite passing without permanently asserting the defect.
+- Validate the checks against the uploaded Acrobat PDF and negative controls such as the empty template and an overlay. For automated tests, follow [fixture review](../docs/dev_test.md#reviewing-a-fixture-change) before committing the reference under a distinct name in `pdf_samples/input/`, or use a small synthetic equivalent checked against the upload. Tests must run offline from a clean checkout without Acrobat or files in `temp/`.
 
 ### Proposed behavior to confirm
 
@@ -107,8 +118,8 @@ Test multiple widget sizes on one field, separate fields sharing short keys, ful
 
 ## E. Verify interoperability
 
-Compare the reference, candidate and a second fill with a visibly different image. Record OS, viewer versions, settings, pages and results. Check the gradient corners, margins, border, background, hover and press states, and print visibility. Render with annotations enabled and disabled to isolate the widget. Use Poppler and an independent renderer such as MuPDF or PDFium. Follow [viewer guidance](../docs/dev_test.md#checking-viewers) and add a focused image check since the existing sheets alone do not exercise this case.
+Compare the uploaded reference, candidate and a second fill with a visibly different image. Record OS, viewer versions, settings, pages and results. Check the gradient corners, margins, border, background and print visibility. Render with annotations enabled and disabled to isolate the widget. Use Poppler and an independent renderer such as MuPDF or PDFium. Follow [viewer guidance](../docs/dev_test.md#checking-viewers) and add a focused image check since the existing sheets alone do not exercise this case.
 
-Have the maintainer or a delegate open the candidate in Acrobat, replace the image through the button, save, reopen and verify it in PyPDFForm. Check read-only separately. Document unsupported or unverified interactions and any differences. Rendering alone cannot establish editability.
+Have the maintainer or a delegate open the candidate in Acrobat, check hover and press states, replace the image through the button, save, reopen and verify it in PyPDFForm. Check read-only separately. Document unsupported or unverified interactions and any differences. Rendering alone cannot establish editability.
 
 For implementation PRs, start with focused tests, then run `make test-all` (100% coverage) and `make linting`. Follow the [benchmark guide](../docs/dev_benchmark.md#when-to-compare) for affected changes. Keep generated samples and visual review with the maintainer unless delegated.
