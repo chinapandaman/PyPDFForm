@@ -390,14 +390,15 @@ def color_key_png(rows, key, depth, interlace=False):
     # the transparent color "key" (tRNS), without an alpha channel; each
     # scanline uses the Sub filter, which a decoder that gets the size of a
     # pixel wrong undoes wrong, and "interlace" interlaces it with Adam7
-    channels = 3 if isinstance(key, tuple) else 1
+    def get_samples(pixel):
+        return pixel if isinstance(pixel, tuple) else (pixel,)
+
+    channels = len(get_samples(key))
     width, height = len(rows[0]), len(rows)
     step = max(1, channels * depth // 8)
 
     def scanline(pixels):
-        samples = [
-            each for pixel in pixels for each in (pixel if channels == 3 else (pixel,))
-        ]
+        samples = [each for pixel in pixels for each in get_samples(pixel)]
         if depth == 16:
             data = b"".join(each.to_bytes(2, "big") for each in samples)
         else:
@@ -409,24 +410,23 @@ def color_key_png(rows, key, depth, interlace=False):
             for index, each in enumerate(data)
         )
 
-    if interlace:
-        lines = [
-            scanline([rows[y][x] for x in range(left, width, across)])
-            for left, top, across, down in ADAM7
-            if left < width
-            for y in range(top, height, down)
-        ]
-    else:
-        lines = [scanline(row) for row in rows]
+    # without interlacing, the image is one pass of every pixel
+    passes = ADAM7 if interlace else ((0, 0, 1, 1),)
+    lines = [
+        scanline([rows[y][x] for x in range(left, width, across)])
+        for left, top, across, down in passes
+        if left < width
+        for y in range(top, height, down)
+    ]
     header = struct.pack(
         ">IIBBBBB", width, height, depth, 2 if channels == 3 else 0, 0, 0, interlace
     )
-    key = struct.pack(f">{channels}H", *(key if channels == 3 else (key,)))
+    transparent = struct.pack(f">{channels}H", *get_samples(key))
     return b"".join(
         [
             b"\x89PNG\r\n\x1a\n",
             _png_chunk(b"IHDR", header),
-            _png_chunk(b"tRNS", key),
+            _png_chunk(b"tRNS", transparent),
             _png_chunk(b"IDAT", zlib.compress(b"".join(lines))),
             _png_chunk(b"IEND", b""),
         ]

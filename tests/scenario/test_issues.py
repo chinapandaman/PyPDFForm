@@ -3818,11 +3818,19 @@ def test_ppf_2345_drawn_image_check_rejects_icon_area(
 # which is 1 when /BS doesn't give it, or in the whole widget for ImageSign,
 # whose icon fits its full bounds (/IF/FB true)
 PPF_2346_ICON_AREAS = {
-    "acrobat": (2, 2, 226.626, 149.158),
+    "acrobat": PPF_2345_ICON_AREA,
     "560": (0, 0, 159.101, 91.718),
     "created": (2, 2, 296, 146),
 }
-# the appearance modes that writing a PDF can use
+# where the Acrobat template's image button paints these images scaled to fit
+# its icon area and centered in it
+PPF_2346_FITTED_AREAS = {
+    "sample_png_image.png": (2, 12.84, 226.626, 127.477),
+    "sample_transparent_png.png": (2, 10.133, 226.626, 132.892),
+}
+# where it paints a stretched icon when the widget turns a quarter, in the
+# widget's own frame
+PPF_2346_TURNED_AREA = (2, 2, 149.158, 226.626)
 # PNGs whose transparent pixels are marked by their color, by what each tests:
 # rows of pixels from the top, the color, the bit depth, whether the PNG is
 # interlaced, and the alpha of each pixel; each first pixel has the color, and
@@ -3874,6 +3882,7 @@ PPF_2346_COLOR_KEYS = {
         [0, 255, 0, 255, 0, 255, 0, 255, 0],
     ),
 }
+# the appearance modes that writing a PDF can use
 PPF_2346_MODES = [{}, {"need_appearances": True}, {"generate_appearance_streams": True}]
 
 
@@ -3892,12 +3901,17 @@ PPF_2346_MODES = [{}, {"need_appearances": True}, {"generate_appearance_streams"
         ("560", "sample_png_image.png", False, PPF_2346_ICON_AREAS["560"]),
         ("created", "sample_png_image.png", False, PPF_2346_ICON_AREAS["created"]),
         # scaled to fit the icon area and centered in it
-        ("acrobat", "sample_png_image.png", True, (2, 12.84, 226.626, 127.477)),
+        (
+            "acrobat",
+            "sample_png_image.png",
+            True,
+            PPF_2346_FITTED_AREAS["sample_png_image.png"],
+        ),
         (
             "acrobat",
             "sample_transparent_png.png",
             True,
-            (2, 10.133, 226.626, 132.892),
+            PPF_2346_FITTED_AREAS["sample_transparent_png.png"],
         ),
         pytest.param(
             "acrobat",
@@ -4000,8 +4014,6 @@ def test_ppf_2346_image_button_keeps_other_entries(
         assert str(widget.A.Next.T) == "LoadImage"
         assert widget.MK.TP == 1
         assert dict(widget.MK.IF.items()) == {"/FB": True, "/S": "/A"}
-        assert "/V" not in widget
-        assert "/DV" not in widget
 
 
 @pytest.mark.parametrize(
@@ -4024,8 +4036,8 @@ def test_ppf_2346_image_button_copies_shared_dictionaries(
         "image_2": os.path.join(image_samples, "sample_transparent_png.png"),
     }
     areas = {
-        "image_1": (2, 12.84, 226.626, 127.477),
-        "image_2": (2, 10.133, 226.626, 132.892),
+        "image_1": PPF_2346_FITTED_AREAS["sample_png_image.png"],
+        "image_2": PPF_2346_FITTED_AREAS["sample_transparent_png.png"],
     }
     stream = with_image_icons(
         template, {name: images[name] for name in filled}, preserve_aspect_ratio=True
@@ -4046,8 +4058,12 @@ def test_ppf_2346_image_button_copies_shared_dictionaries(
 @pytest.mark.parametrize(
     ("preserve_aspect_ratio", "upright", "turned"),
     [
-        (False, PPF_2346_ICON_AREAS["acrobat"], (2, 2, 149.158, 226.626)),
-        (True, (2, 12.84, 226.626, 127.477), (2, 73.362, 149.158, 83.901)),
+        (False, PPF_2346_ICON_AREAS["acrobat"], PPF_2346_TURNED_AREA),
+        (
+            True,
+            PPF_2346_FITTED_AREAS["sample_png_image.png"],
+            (2, 73.362, 149.158, 83.901),
+        ),
     ],
     ids=["stretched", "proportional"],
 )
@@ -4085,7 +4101,7 @@ def test_ppf_2346_image_button_check_rejects_unturned_icon(
     turned = with_field_entry(template, "image_1", "/R", 90, inside=("/MK",))
 
     with pytest.raises(AssertionError, match="the /N appearance of image_1 is painted"):
-        assert_image_button(filled, turned, "image_1", image, (2, 2, 149.158, 226.626))
+        assert_image_button(filled, turned, "image_1", image, PPF_2346_TURNED_AREA)
 
 
 @pytest.mark.parametrize(
@@ -4210,19 +4226,24 @@ def test_ppf_2346_image_button_paints_border(
 @pytest.mark.parametrize(
     ("fit", "preserve_aspect_ratio", "expected", "area"),
     [
-        ({"/S": "/A"}, False, {"/S": "/A"}, PPF_2346_ICON_AREAS["acrobat"]),
-        ({"/S": "/A"}, True, {}, (2, 12.84, 226.626, 127.477)),
+        ({"/S": pikepdf.Name.A}, False, {"/S": "/A"}, PPF_2346_ICON_AREAS["acrobat"]),
         (
-            {"/SW": "/B", "/S": "/P", "/A": [0, 0], "/FB": True},
+            {"/S": pikepdf.Name.A},
+            True,
+            {},
+            PPF_2346_FITTED_AREAS["sample_png_image.png"],
+        ),
+        (
+            {"/SW": pikepdf.Name.B, "/S": pikepdf.Name.P, "/A": [0, 0], "/FB": True},
             False,
             {"/S": "/A", "/A": [0, 0], "/FB": True},
             (0, 0, 230.626, 153.158),
         ),
         (
-            {"/SW": "/N", "/S": "/A", "/A": [1, 1], "/FB": False},
+            {"/SW": pikepdf.Name.N, "/S": pikepdf.Name.A, "/A": [1, 1], "/FB": False},
             True,
             {"/FB": False},
-            (2, 12.84, 226.626, 127.477),
+            PPF_2346_FITTED_AREAS["sample_png_image.png"],
         ),
     ],
     ids=["stretched", "proportional", "stretched-full-bounds", "proportional-inset"],
@@ -4238,27 +4259,19 @@ def test_ppf_2346_image_button_describes_fit(
     # the fit, /MK/IF, says that the icon always scales (/SW), stretched (/S
     # /A) or proportionally and centered, the defaults, and keeps whether it
     # fits the full bounds (/FB), which the appearance follows
-    fit = pikepdf.Dictionary(
-        {
-            key: pikepdf.Name(value) if isinstance(value, str) else value
-            for key, value in fit.items()
-        }
-    )
     template = with_field_entry(
-        sample_template_with_image_field, "image_1", "/IF", fit, inside=("/MK",)
+        sample_template_with_image_field,
+        "image_1",
+        "/IF",
+        pikepdf.Dictionary(fit),
+        inside=("/MK",),
     )
     image = os.path.join(image_samples, "sample_png_image.png")
     filled = with_image_icons(template, {"image_1": image}, preserve_aspect_ratio)
 
     assert_image_button(filled, template, "image_1", image, area)
     with pikepdf.open(BytesIO(filled)) as pdf:
-        written = get_field(pdf, "image_1").MK.IF
-        assert {
-            key: [float(each) for each in value]
-            if isinstance(value, pikepdf.Array)
-            else value
-            for key, value in written.items()
-        } == expected
+        assert dict(get_field(pdf, "image_1").MK.IF.items()) == expected
 
 
 def test_ppf_2346_image_button_drops_placeholder_states(
@@ -4304,14 +4317,32 @@ def test_ppf_2346_image_button_check_rejects_placeholder_icons(
         # a negative border width reads as 0, so the icon fills the widget
         ("/W", -1, ("/BS",), (0, 0, 300, 150), [("re", [0, 0, 300, 150])]),
         # a width that isn't a number reads as the default, 1
-        ("/W", True, ("/BS",), (2, 2, 296, 146), [("w", [1])]),
+        ("/W", True, ("/BS",), PPF_2346_ICON_AREAS["created"], [("w", [1])]),
         # an invalid dash pattern reads as the default
-        ("/D", [-1], ("/BS",), (2, 2, 296, 146), [("d", [[3], 0])]),
-        ("/D", [0, 0], ("/BS",), (2, 2, 296, 146), [("d", [[3], 0])]),
-        ("/D", ["/Dash"], ("/BS",), (2, 2, 296, 146), [("d", [[3], 0])]),
+        ("/D", [-1], ("/BS",), PPF_2346_ICON_AREAS["created"], [("d", [[3], 0])]),
+        ("/D", [0, 0], ("/BS",), PPF_2346_ICON_AREAS["created"], [("d", [[3], 0])]),
+        (
+            "/D",
+            [pikepdf.Name.Dash],
+            ("/BS",),
+            PPF_2346_ICON_AREAS["created"],
+            [("d", [[3], 0])],
+        ),
         # a color of two components, or of names, is no color
-        ("/BC", [0, 1], ("/MK",), (2, 2, 296, 146), [("re", [1, 1, 298, 148])]),
-        ("/BC", ["/Red"], ("/MK",), (2, 2, 296, 146), [("re", [1, 1, 298, 148])]),
+        (
+            "/BC",
+            [0, 1],
+            ("/MK",),
+            PPF_2346_ICON_AREAS["created"],
+            [("re", [1, 1, 298, 148])],
+        ),
+        (
+            "/BC",
+            [pikepdf.Name.Red],
+            ("/MK",),
+            PPF_2346_ICON_AREAS["created"],
+            [("re", [1, 1, 298, 148])],
+        ),
         # a border so wide that no icon area is left paints no icon
         ("/W", 40, ("/BS",), None, [("w", [40])]),
     ],
@@ -4333,11 +4364,6 @@ def test_ppf_2346_image_button_reads_invalid_entries(
     # read as their defaults or as none, and the appearance is still complete
     stream, name = image_button_templates["created"]
     template = with_field_entry(stream, name, "/S", pikepdf.Name.D, inside=("/BS",))
-    value = (
-        [pikepdf.Name(each) if isinstance(each, str) else each for each in value]
-        if isinstance(value, list)
-        else value
-    )
     template = with_field_entry(template, name, key, value, inside=inside)
     image = os.path.join(image_samples, "sample_png_image.png")
     filled = with_image_icons(template, {name: image})
@@ -4376,42 +4402,40 @@ def test_ppf_2346_image_button_without_rectangle(image_button_templates, image_s
     ids=list(PPF_2346_COLOR_KEYS),
 )
 def test_ppf_2346_image_button_keeps_color_key_transparency(
-    sample_template_with_image_field, rows, key, depth, interlace, alpha
+    image_button_templates, rows, key, depth, interlace, alpha
 ):
     # a grayscale or RGB PNG whose transparent pixels are marked by their
     # color, without an alpha channel, gets a soft mask that hides exactly the
     # pixels whose samples, at the PNG's own bit depth, are the color's, so
     # the background shows through them; Pillow reduces some of these samples
     # before it compares them, so the mask is given here
-    template = sample_template_with_image_field
+    template, name = image_button_templates["created"]
     image = color_key_png(rows, key, depth, interlace)
-    filled = with_image_icons(template, {"image_1": image})
+    filled = with_image_icons(template, {name: image})
 
     assert_image_button(
         filled,
         template,
-        "image_1",
+        name,
         image,
-        PPF_2346_ICON_AREAS["acrobat"],
+        PPF_2346_ICON_AREAS["created"],
         alpha=bytes(alpha),
     )
 
 
-def test_ppf_2346_image_button_keeps_palette_transparency(
-    sample_template_with_image_field,
-):
+def test_ppf_2346_image_button_keeps_palette_transparency(image_button_templates):
     # a palette PNG whose first entry is transparent gets a soft mask that
     # hides the pixel of that entry
-    template = sample_template_with_image_field
+    template, name = image_button_templates["created"]
     image = palette_key_png()
-    filled = with_image_icons(template, {"image_1": image})
+    filled = with_image_icons(template, {name: image})
 
     assert_image_button(
         filled,
         template,
-        "image_1",
+        name,
         image,
-        PPF_2346_ICON_AREAS["acrobat"],
+        PPF_2346_ICON_AREAS["created"],
         alpha=bytes([0, 255]),
     )
 

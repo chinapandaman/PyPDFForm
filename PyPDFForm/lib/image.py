@@ -83,12 +83,14 @@ def add_alpha_channel(image_stream: bytes) -> bytes:
     """
     Gives an image that marks transparent pixels without an alpha channel one.
 
-    A PNG can mark a color, or palette entries, as transparent (`tRNS`)
-    without an alpha channel. ReportLab's automatic masking ignores a
-    transparent color, so such an image is converted to RGBA and saved as a
-    PNG, which ReportLab draws with a soft mask. The transparent color of a
-    grayscale or RGB PNG is matched at the PNG's own bit depth, as
-    `_get_color_key_alpha` describes. Other images are returned unchanged.
+    A grayscale or RGB PNG can mark a color as transparent (`tRNS`) without
+    an alpha channel. ReportLab's automatic masking ignores a transparent
+    color, so such an image is converted to RGBA and saved as a PNG, which
+    ReportLab draws with a soft mask. The color is matched at the PNG's own
+    bit depth, as `_get_color_key_alpha` describes. Another image that marks
+    transparent pixels without an alpha channel, such as a GIF, is converted
+    as Pillow reads it, except a palette PNG, whose transparent entries
+    ReportLab masks itself. Other images are returned unchanged.
 
     Args:
         image_stream (bytes): The image data as bytes.
@@ -97,10 +99,15 @@ def add_alpha_channel(image_stream: bytes) -> bytes:
         bytes: The image with an alpha channel, or the image data itself.
     """
     with Image.open(BytesIO(image_stream)) as image:
-        if "transparency" not in image.info or "A" in image.getbands():
+        is_png = image.format == "PNG"
+        if (
+            "transparency" not in image.info
+            or "A" in image.getbands()
+            or (is_png and image.mode == "P")
+        ):
             return image_stream
         rgba = image.convert("RGBA")
-        if image.format == "PNG" and image.mode != "P":
+        if is_png:
             rgba.putalpha(_get_color_key_alpha(image_stream, image))
         with BytesIO() as buffer:
             rgba.save(buffer, format="PNG")
@@ -127,8 +134,8 @@ def _get_color_key_alpha(image_stream: bytes, image: Image.Image) -> Image.Image
         Image.Image: The alpha channel, an 8-bit grayscale image that is 0
             for each pixel of the transparent color and 255 for the others.
     """
-    depth, color_type, interlace, key, data = _read_png(image_stream)
-    mode = "RGB" if color_type == 2 else "L"
+    depth, interlace, key, data = _read_png(image_stream)
+    mode = "RGB" if len(key) == 3 else "L"
     if depth == 16:
         low = "RGB;16L" if mode == "RGB" else "L;16"
         planes = [
@@ -151,7 +158,7 @@ def _get_color_key_alpha(image_stream: bytes, image: Image.Image) -> Image.Image
     return reduce(ImageChops.lighter, others)
 
 
-def _read_png(image_stream: bytes) -> Tuple[int, int, int, List[int], bytes]:
+def _read_png(image_stream: bytes) -> Tuple[int, int, List[int], bytes]:
     """
     Reads the header, transparent color and image data of a grayscale or RGB PNG.
 
@@ -159,10 +166,11 @@ def _read_png(image_stream: bytes) -> Tuple[int, int, int, List[int], bytes]:
         image_stream (bytes): The PNG, which Pillow has read.
 
     Returns:
-        Tuple[int, int, int, List[int], bytes]: Its bit depth, color type and
-            interlace method (`IHDR`), the samples of its transparent color
-            (`tRNS`) without bits beyond the bit depth, and the image data
-            of its `IDAT` chunks, joined.
+        Tuple[int, int, List[int], bytes]: Its bit depth and interlace
+            method (`IHDR`), the samples of its transparent color (`tRNS`),
+            one for a grayscale PNG and three for an RGB one, without bits
+            beyond the bit depth, and the image data of its `IDAT` chunks,
+            joined.
     """
     chunks: dict = {}
     position = len(_PNG_SIGNATURE)
@@ -180,7 +188,7 @@ def _read_png(image_stream: bytes) -> Tuple[int, int, int, List[int], bytes]:
         each & ((1 << depth) - 1)
         for each in struct.unpack_from(f">{count}H", chunks[b"tRNS"][0])
     ]
-    return depth, color_type, interlace, key, b"".join(chunks[b"IDAT"])
+    return depth, interlace, key, b"".join(chunks[b"IDAT"])
 
 
 def get_draw_image_resolutions(

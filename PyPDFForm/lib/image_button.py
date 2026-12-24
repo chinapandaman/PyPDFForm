@@ -53,6 +53,7 @@ from .constants import (
     XObject,
 )
 from .constants import Type as PdfType
+from .errors import UnsupportedFeatureValueError
 from .image import (
     add_alpha_channel,
     get_draw_image_resolutions,
@@ -66,6 +67,7 @@ from .pypdf_adapter import (
     get_entry,
     get_name,
 )
+from .patterns import get_field_rect
 from .reportlab_drawing import draw_page
 
 # the name the icon gives its image, and the name an appearance gives its icon
@@ -130,28 +132,17 @@ def build_icon(writer: PdfWriter, image: bytes) -> IndirectObject:
         ],
         {},
     )
-    icon = StreamObject()
-    icon.set_data(
-        _lines(
-            [
-                b"q",
-                _join(width, 0, 0, height, 0, 0, b"cm"),
-                _name(_IMAGE_NAME, b"Do"),
-                b"Q",
-            ]
-        )
+    icon = _form(
+        (width, height),
+        [
+            b"q",
+            _join(width, 0, 0, height, 0, 0, b"cm"),
+            _invoke(_IMAGE_NAME),
+            b"Q",
+        ],
+        (_IMAGE_NAME, clone_drawn_xobject(writer, drawing)),
     )
-    icon.update(
-        {
-            NameObject(PdfType): NameObject(XObject),
-            NameObject(Subtype): NameObject(Form),
-            NameObject(BBox): _array(0, 0, width, height),
-            NameObject(Resources): _xobjects(
-                _IMAGE_NAME, clone_drawn_xobject(writer, drawing)
-            ),
-        }
-    )
-    return add_object(writer, icon.flate_encode())
+    return add_object(writer, icon)
 
 
 def show_icon(
@@ -209,20 +200,29 @@ def show_icon(
     appearances = DictionaryObject(get_dictionary(widget, AP) or {})
     for each in (R, D):
         appearances.pop(each, None)
-    appearance = _build_appearance(widget, icon, preserve_aspect_ratio)
+    appearance = _build_appearance(
+        widget, characteristics, _fits_bounds(fit), icon, preserve_aspect_ratio
+    )
     appearances[NameObject(N)] = add_object(writer, appearance)
     widget[NameObject(AP)] = appearances
 
 
 def _build_appearance(
-    widget: DictionaryObject, icon: IndirectObject, preserve_aspect_ratio: bool
+    widget: DictionaryObject,
+    characteristics: DictionaryObject,
+    full_bounds: bool,
+    icon: IndirectObject,
+    preserve_aspect_ratio: bool,
 ) -> StreamObject:
     """
     Builds the normal appearance that `show_icon` gives a widget.
 
     Args:
-        widget (DictionaryObject): The widget annotation, whose `/MK` has
-            the fit (`/IF`) that `show_icon` gave it.
+        widget (DictionaryObject): The widget annotation.
+        characteristics (DictionaryObject): The appearance characteristics
+            (`/MK`) that `show_icon` gave the widget.
+        full_bounds (bool): Whether the icon fits the full bounds of the
+            widget (`/IF/FB true`).
         icon (IndirectObject): The icon, which `build_icon` built.
         preserve_aspect_ratio (bool): Whether to scale the icon
             proportionally, rather than stretch it.
@@ -230,15 +230,13 @@ def _build_appearance(
     Returns:
         StreamObject: The appearance, compressed.
     """
-    characteristics = cast("DictionaryObject", get_dictionary(widget, MK))
     rotation = _get_rotation(characteristics)
     width, height = _get_size(widget)
     if rotation in (90, 270):
         width, height = height, width
-    style = get_dictionary(widget, BS)
+    style = get_dictionary(widget, BS) or DictionaryObject()
     border = _get_border_width(style)
-    fit = cast("DictionaryObject", get_dictionary(characteristics, IF))
-    if _fits_bounds(fit):
+    if full_bounds:
         area = (0.0, 0.0, width, height)
         clip = None
     else:
@@ -252,19 +250,13 @@ def _build_appearance(
     edge = _paint_border(style, _get_color(characteristics, BC), border, width, height)
     picture = _paint_icon((icon_width, icon_height), area, clip, preserve_aspect_ratio)
     # an icon that fits the full bounds would cover the border
-    layers = (picture, edge) if clip is None else (edge, picture)
-    appearance = StreamObject()
-    appearance.set_data(_lines([*background, *layers[0], *layers[1]]))
-    appearance.update(
-        {
-            NameObject(PdfType): NameObject(XObject),
-            NameObject(Subtype): NameObject(Form),
-            NameObject(BBox): _array(0, 0, width, height),
-            NameObject(Matrix): _array(*_ROTATIONS[rotation]),
-            NameObject(Resources): _xobjects(_ICON_NAME, icon),
-        }
+    layers = picture + edge if full_bounds else edge + picture
+    return _form(
+        (width, height),
+        background + layers,
+        (_ICON_NAME, icon),
+        _ROTATIONS[rotation],
     )
-    return appearance.flate_encode()
 
 
 def _paint_background(
@@ -282,7 +274,7 @@ def _paint_background(
 
 
 def _paint_border(
-    style: Optional[DictionaryObject],
+    style: DictionaryObject,
     color: Optional[tuple[float, ...]],
     border: float,
     width: float,
@@ -295,8 +287,8 @@ def _paint_border(
     of gray, as wide as the border, inside it.
 
     Args:
-        style (Optional[DictionaryObject]): The border style (`/BS`), or
-            None for a solid border.
+        style (DictionaryObject): The border style (`/BS`), empty for a
+            solid border.
         color (Optional[tuple[float, ...]]): The border color, or None for no
             border.
         border (float): The border width.
@@ -308,7 +300,7 @@ def _paint_border(
     """
     if color is None or border <= 0:
         return []
-    kind = (get_name(style, S) if style is not None else None) or S
+    kind = get_name(style, S) or S
     half = border / 2
     operations = [b"q", _join(*color, _STROKE_COLOR[len(color)]), _join(border, b"w")]
     if kind == D:
@@ -377,19 +369,19 @@ def _paint_icon(
     operations += [
         _join(*area, b"re W n"),
         _join(width / icon_width, 0, 0, height / icon_height, x, y, b"cm"),
-        _name(_ICON_NAME, b"Do"),
+        _invoke(_ICON_NAME),
         b"Q",
     ]
     return operations
 
 
 def _get_size(widget: DictionaryObject) -> tuple[float, float]:
-    """The width and height of a widget's rectangle, or 0 without one."""
-    numbers = _get_numbers(get_array(widget, Rect))
-    if numbers is None or len(numbers) != 4:
+    """The width and height of a widget's rectangle, or 0 without a valid one."""
+    try:
+        _, _, width, height = get_field_rect(widget)
+    except UnsupportedFeatureValueError:
         return 0.0, 0.0
-    x1, y1, x2, y2 = numbers
-    return abs(x2 - x1), abs(y2 - y1)
+    return width, height
 
 
 def _get_rotation(characteristics: DictionaryObject) -> int:
@@ -399,15 +391,15 @@ def _get_rotation(characteristics: DictionaryObject) -> int:
     return int(rotation) if rotation in _ROTATIONS else 0
 
 
-def _get_border_width(style: Optional[DictionaryObject]) -> float:
+def _get_border_width(style: DictionaryObject) -> float:
     """A widget's border width (`/BS/W`), 1 by default, or 0 if negative."""
-    value = _get_number(get_entry(style, W)) if style is not None else None
+    value = _get_number(get_entry(style, W))
     return 1.0 if value is None else max(value, 0.0)
 
 
-def _get_dash(style: Optional[DictionaryObject]) -> tuple[float, ...]:
+def _get_dash(style: DictionaryObject) -> tuple[float, ...]:
     """The dash pattern of a dashed border, or the default for an invalid one."""
-    value = get_entry(style, D) if style is not None else None
+    value = get_entry(style, D)
     numbers = _get_numbers(value) if isinstance(value, ArrayObject) else None
     if numbers is None or any(each < 0 for each in numbers):
         return _DASH
@@ -448,13 +440,38 @@ def _get_number(value: object) -> Optional[float]:
     return float(value)
 
 
-def _xobjects(name: str, xobject: IndirectObject) -> DictionaryObject:
-    """Resources that name one XObject."""
-    return DictionaryObject(
-        {
-            NameObject(XObject): DictionaryObject({NameObject(name): xobject}),
-        }
+def _form(
+    size: tuple[float, float],
+    operations: list[bytes],
+    xobject: tuple[str, IndirectObject],
+    matrix: Optional[tuple[float, ...]] = None,
+) -> StreamObject:
+    """
+    Builds a compressed Form XObject that paints with one named XObject.
+
+    Args:
+        size (tuple[float, float]): The width and height of its bounding box,
+            from the origin.
+        operations (list[bytes]): Its operations, one a line.
+        xobject (tuple[str, IndirectObject]): The name its resources give
+            the XObject, and the XObject.
+        matrix (Optional[tuple[float, ...]]): Its matrix, or None for none.
+
+    Returns:
+        StreamObject: The Form XObject.
+    """
+    name, value = xobject
+    form = StreamObject()
+    form.set_data(_lines(operations))
+    form[NameObject(PdfType)] = NameObject(XObject)
+    form[NameObject(Subtype)] = NameObject(Form)
+    form[NameObject(BBox)] = _array(0, 0, *size)
+    if matrix is not None:
+        form[NameObject(Matrix)] = _array(*matrix)
+    form[NameObject(Resources)] = DictionaryObject(
+        {NameObject(XObject): DictionaryObject({NameObject(name): value})}
     )
+    return form.flate_encode()
 
 
 def _array(*values: float) -> ArrayObject:
@@ -462,9 +479,9 @@ def _array(*values: float) -> ArrayObject:
     return ArrayObject(FloatObject(_format(each)) for each in values)
 
 
-def _name(name: str, operator: bytes) -> bytes:
-    """An operation whose only operand is a name."""
-    return name.encode("ascii") + b" " + operator
+def _invoke(name: str) -> bytes:
+    """An operation that paints the XObject with this name in the resources."""
+    return name.encode("ascii") + b" Do"
 
 
 def _join(*operands: float | bytes) -> bytes:

@@ -1353,12 +1353,11 @@ def _get_rotation(widget):
 def _get_placement(widget, area, rotation):
     # the matrix that paints an image in "area", (x, y, width, height) from
     # the lower left corner of the widget in its own frame, which "rotation"
-    # turns counterclockwise on the page, or in the widget's rectangle
-    # without one
+    # turns counterclockwise on the page
     left, bottom, width, height = _get_box(widget, None)
     if rotation in (90, 270):
         width, height = height, width
-    x, y, image_width, image_height = (0, 0, width, height) if area is None else area
+    x, y, image_width, image_height = area
     turn = TURNS[rotation]
     turned_left, turned_bottom, _, _ = _get_bounds((0, 0, width, height), turn)
     return _multiply(
