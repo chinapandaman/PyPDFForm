@@ -18,21 +18,24 @@ cat << "EOF" >> ~/.bashrc
 unalias compare 2> /dev/null
 compare() {
   (
+    # What make serve-files runs in the container, started directly so that $!
+    # is the server and nothing else in the caller's process group is stopped.
+    python -m http.server --directory . > /dev/null 2>&1 &
+    server=$!
     # The server ignores SIGINT as a background job, so Ctrl-C stops it here.
-    trap "kill 0" SIGINT
-    make serve-files > /dev/null 2>&1 &
+    trap 'kill "$server" 2> /dev/null; wait "$server"; exit 130' SIGINT
     make compare-pdf-diffs "$@"
     status=$?
     if [ "$status" -ne 0 ]; then
-      # Stops this call's server, but not the subshell, which returns the
-      # comparison's status.
-      trap "" TERM
-      kill 0
-      wait
+      kill "$server" 2> /dev/null
+      wait "$server"
       exit "$status"
     fi
     echo "Finished comparing."
-    wait
+    # Serves the files until Ctrl-C. The server exits at once when another one
+    # already has port 8000, and that isn't a failure of the comparison.
+    wait "$server"
+    exit 0
   )
 }
 EOF
