@@ -1241,10 +1241,10 @@ def _get_visibility(pdf):
     return is_hidden
 
 
-def _get_hidden_steps(pdf, drawing):
-    # the indices of the instructions of a drawing in the PDF that optional
-    # content that is off when the PDF opens hides
-    is_hidden = _get_visibility(pdf)
+def _get_hidden_steps(is_hidden, drawing):
+    # the indices of the instructions of a drawing that optional content that
+    # is off when its PDF opens hides, by "is_hidden", which _get_visibility
+    # gave for the PDF
     return {
         at
         for at, optional in drawing.optional
@@ -1252,13 +1252,16 @@ def _get_hidden_steps(pdf, drawing):
     }
 
 
-def _assert_kept_visibility(pdf, drawing, before, kept, start, number):
-    # optional content hides the same instructions of the drawing in the PDF,
-    # from "start", as of the drawing "kept" in the PDF "before", each by its
-    # own catalog
+def _assert_kept_visibility(visibility, drawing, kept, start, number):
+    # optional content hides the same instructions of the drawing, from
+    # "start", as of the drawing "kept", each by its own PDF's catalog;
+    # "visibility" is what _get_visibility gave for the drawing's PDF and for
+    # the kept drawing's
+    is_hidden, was_hidden = visibility
     end = start + len(kept.steps)
-    hidden = {at - start for at in _get_hidden_steps(pdf, drawing) if start <= at < end}
-    assert hidden == _get_hidden_steps(before, kept), (
+    hidden = _get_hidden_steps(is_hidden, drawing)
+    hidden = {at - start for at in hidden if start <= at < end}
+    assert hidden == _get_hidden_steps(was_hidden, kept), (
         f"page {number} changes which parts of its drawing are hidden"
     )
 
@@ -1375,11 +1378,12 @@ def _assert_samples(image, color_space, components, size, expected, what):
     assert _read_stream(image) == expected, f"{what} has other pixels"
 
 
-def _assert_picture(pdf, painted, box, expected, keeps_alpha, what):
-    # an image that _follow found painted in the PDF fills the box, upright,
-    # which its clip holds, opaque and outside optional content that is off,
-    # with the pixels of the image file that _read_image read, and its alpha
-    # channel as a soft mask if it has one and "keeps_alpha"
+def _assert_picture(is_hidden, painted, box, expected, keeps_alpha, what):
+    # an image that _follow found painted fills the box, upright, which its
+    # clip holds, opaque and outside optional content that is off by
+    # "is_hidden", which _get_visibility gave for its PDF, with the pixels of
+    # the image file that _read_image read, and its alpha channel as a soft
+    # mask if it has one and "keeps_alpha"
     x, y, width, height = box
     placed = (width, 0, 0, height, x, y)
     assert all(
@@ -1400,7 +1404,6 @@ def _assert_picture(pdf, painted, box, expected, keeps_alpha, what):
     assert not painted.transparency, (
         f"{what} is painted with {', '.join(painted.transparency)}"
     )
-    is_hidden = _get_visibility(pdf)
     assert not any(is_hidden(each) for each in painted.optional), (
         f"{what} is in optional content that is off by default"
     )
@@ -1527,6 +1530,7 @@ def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
     )
     assert_catalog_fields(stream, membership[0])
     with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(stream)) as pdf:
+        visibility = _get_visibility(pdf), _get_visibility(before)
         for number, (page, original) in enumerate(
             zip(pdf.pages, before.pages, strict=True), 1
         ):
@@ -1535,16 +1539,17 @@ def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
             assert drawing.steps == original_drawing.steps, (
                 f"page {number} draws something else"
             )
-            _assert_kept_visibility(pdf, drawing, before, original_drawing, 0, number)
+            _assert_kept_visibility(visibility, drawing, original_drawing, 0, number)
             for widget, kept in zip(
                 _get_widgets(page, name), _get_widgets(original, name), strict=True
             ):
                 _assert_same_button(widget, kept, name)
-                _assert_icon(pdf, widget, name, area, expected, keeps_alpha)
+                _assert_icon(visibility[0], widget, name, area, expected, keeps_alpha)
 
 
-def _assert_icon(pdf, widget, name, area, expected, keeps_alpha):
-    assert "/OC" not in widget or not _get_visibility(pdf)(widget.OC), (
+def _assert_icon(is_hidden, widget, name, area, expected, keeps_alpha):
+    # "is_hidden" is what _get_visibility gave for the widget's PDF
+    assert "/OC" not in widget or not is_hidden(widget.OC), (
         f"{name} is in optional content that is off by default"
     )
     icon = widget.get("/MK", Dictionary()).get("/I")
@@ -1568,7 +1573,7 @@ def _assert_icon(pdf, widget, name, area, expected, keeps_alpha):
         )
         if state == "/N":
             box = _get_box(widget, area)
-            _assert_picture(pdf, picture, box, expected, keeps_alpha, what)
+            _assert_picture(is_hidden, picture, box, expected, keeps_alpha, what)
             later = [each for at, each in drawing.fills if at > picture.step]
             assert UNMEASURED not in later, (
                 f"{what} fills a path over the picture that the check can't measure"
@@ -1596,24 +1601,26 @@ def assert_drawn_image(stream, template, name, image, area=None):
     )
     assert_catalog_fields(stream, remaining[0])
     with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(stream)) as pdf:
+        visibility = _get_visibility(pdf), _get_visibility(before)
         for number, (page, original) in enumerate(
             zip(pdf.pages, before.pages, strict=True), 1
         ):
             boxes = [_get_box(each, area) for each in _get_widgets(original, name)]
             _assert_drawn_page(
-                pdf, before, page, original, sorted(boxes), expected, number
+                visibility, page, original, sorted(boxes), expected, number
             )
 
 
-def _assert_drawn_page(pdf, before, page, original, boxes, expected, number):
-    # a page of the PDF draws what the original, of the PDF "before", draws,
-    # with the same parts hidden, after only saving the graphics state, and
-    # then paints one image in each box, and nothing else
+def _assert_drawn_page(visibility, page, original, boxes, expected, number):
+    # a page draws what the original draws, with the same parts hidden, after
+    # only saving the graphics state, and then paints one image in each box,
+    # and nothing else; "visibility" is what _get_visibility gave for the
+    # page's PDF and for the original's
     drawing, original_drawing = _get_page_drawing(page), _get_page_drawing(original)
     steps, kept = drawing.steps, original_drawing.steps
     if not boxes:
         assert steps == kept, f"page {number} draws something else"
-        _assert_kept_visibility(pdf, drawing, before, original_drawing, 0, number)
+        _assert_kept_visibility(visibility, drawing, original_drawing, 0, number)
         return
     start = next(
         (
@@ -1628,7 +1635,7 @@ def _assert_drawn_page(pdf, before, page, original, boxes, expected, number):
     assert all(step == ("q", []) for step in steps[:start]), (
         f"page {number} changes the graphics state before its drawing"
     )
-    _assert_kept_visibility(pdf, drawing, before, original_drawing, start, number)
+    _assert_kept_visibility(visibility, drawing, original_drawing, start, number)
     end = start + len(kept)
     assert not any(
         step[0] in PAINTING_OPERATORS or step[0] == INLINE_IMAGE for step in steps[end:]
@@ -1640,7 +1647,7 @@ def _assert_drawn_page(pdf, before, page, original, boxes, expected, number):
     assert len(new) == len(boxes), f"page {number} paints {len(new)} new images"
     for picture, box in zip(new, boxes, strict=True):
         what = f"the image on page {number}"
-        _assert_picture(pdf, picture, box, expected, True, what)
+        _assert_picture(visibility[0], picture, box, expected, True, what)
 
 
 # Typer colors its output in GitHub Actions, which splits the text matched
