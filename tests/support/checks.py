@@ -6,11 +6,14 @@ import re
 import time
 from collections import Counter
 from contextlib import contextmanager
+from decimal import Decimal
+from hashlib import sha256
 from io import BytesIO
 
 import pikepdf
 import pytest
 from pikepdf import AcroFormField, Array, Dictionary, Name, Pdf, Stream
+from PIL import Image
 from pypdf import PdfReader, PdfWriter, get_configuration
 from pypdf.generic import NameObject
 
@@ -834,6 +837,421 @@ def count_font_files(stream):
                 if isinstance(obj, Dictionary) and "/FontFile2" in obj
             }
         )
+
+
+# how far, in points, a picture may be from where an image check expects it;
+# Acrobat writes the scale of a button's icon with three or four significant
+# digits, which leaves the picture of #2345's reference 0.07 points short
+PLACEMENT_TOLERANCE = 0.1
+IDENTITY = (1, 0, 0, 1, 0, 0)
+# the entries of a stream that say how its data is stored
+STORAGE_ENTRIES = ("/Length", "/Filter", "/DecodeParms")
+# the operators that paint, besides Do, whose XObject is followed instead
+PAINTING_OPERATORS = {
+    "S",
+    "s",
+    "f",
+    "F",
+    "f*",
+    "B",
+    "B*",
+    "b",
+    "b*",
+    "sh",
+    "Tj",
+    "TJ",
+    "'",
+    '"',
+}
+INLINE_IMAGE = "inline image"
+
+
+def _multiply(first, second):
+    # the matrix that maps a point with "first" and then with "second"
+    a, b, c, d, e, f = first
+    g, h, i, j, k, m = second
+    return (
+        a * g + b * i,
+        a * h + b * j,
+        c * g + d * i,
+        c * h + d * j,
+        e * g + f * i + k,
+        e * h + f * j + m,
+    )
+
+
+def _rounded(matrix):
+    return tuple(round(each, 3) for each in matrix)
+
+
+def _plain(obj, described, seen=frozenset()):
+    # an object as plain values that don't depend on object numbers, on how
+    # its numbers are written or on how its streams are stored: a stream as
+    # its other entries and a digest of its decoded data, and "seen" for a
+    # reference back to an object being described; "described" keeps the
+    # indirect objects already described
+    if isinstance(obj, bool) or obj is None:
+        return obj
+    if isinstance(obj, (int, float, Decimal)):
+        return float(obj)
+    if obj.is_indirect:
+        if obj.objgen in seen:
+            return "seen"
+        if obj.objgen in described:
+            return described[obj.objgen]
+        seen = seen | {obj.objgen}
+    if isinstance(obj, Stream):
+        result = (
+            {
+                key: _plain(value, described, seen)
+                for key, value in obj.stream_dict.items()
+                if key not in STORAGE_ENTRIES
+            },
+            sha256(_read_stream(obj)).hexdigest(),
+        )
+    elif isinstance(obj, Dictionary):
+        result = {key: _plain(value, described, seen) for key, value in obj.items()}
+    elif isinstance(obj, Array):
+        result = [_plain(each, described, seen) for each in obj]
+    else:
+        return obj.unparse()
+    if obj.is_indirect:
+        described[obj.objgen] = result
+    return result
+
+
+def _get_drawing(content, resources, matrix=IDENTITY):
+    # what a page or Form XObject draws, following the instructions of its
+    # content and of each Form XObject that they paint, from the matrix: each
+    # instruction, with the resources it names described, and each image
+    # painted, as (the index of its instruction, the image, its matrix, the
+    # Form XObjects that paint it, outermost first)
+    steps = []
+    images = []
+    _follow(content, resources, matrix, (), steps, images, {})
+    return steps, images
+
+
+def _follow(content, resources, matrix, forms, steps, images, described):
+    saved = []
+    for instruction in pikepdf.parse_content_stream(content):
+        if isinstance(instruction, pikepdf.ContentStreamInlineImage):
+            data = instruction.iimage.unparse()
+            steps.append((INLINE_IMAGE, sha256(data).hexdigest()))
+            continue
+        operator = str(instruction.operator)
+        operands = [_plain(each, described) for each in instruction.operands]
+        kind, index = RESOURCE_OPERANDS.get(operator, ("", 0))
+        name = instruction.operands[index] if kind and operands else None
+        resource = None
+        if isinstance(name, Name):
+            # the resource, not its name, which can differ between PDFs
+            resource = resources.get(kind, Dictionary()).get(name)
+            operands[index] = (
+                ("missing", get_name_bytes(name))
+                if resource is None
+                else _describe_resource(resource, described)
+            )
+        if operator == "q":
+            saved.append(matrix)
+        elif operator == "Q" and saved:
+            matrix = saved.pop()
+        elif operator == "cm" and all(isinstance(each, float) for each in operands):
+            matrix = _multiply(tuple(operands), matrix)
+        elif operator == "Do" and isinstance(resource, Stream):
+            steps.append((operator, operands, _rounded(matrix)))
+            if resource.get(Subtype) == Name.Image:
+                images.append((len(steps) - 1, resource, matrix, forms))
+            elif resource.get(Subtype) == Name.Form and all(
+                form.objgen != resource.objgen for form in forms
+            ):
+                form_matrix = resource.get("/Matrix", IDENTITY)
+                _follow(
+                    resource,
+                    resource.get("/Resources", resources),
+                    _multiply(tuple(float(each) for each in form_matrix), matrix),
+                    (*forms, resource),
+                    steps,
+                    images,
+                    described,
+                )
+                steps.append(("end of form",))
+            continue
+        steps.append((operator, operands))
+
+
+def _describe_resource(resource, described):
+    # a resource as _plain describes it, but a Form XObject without its own
+    # resources, which are described where its content uses them
+    if isinstance(resource, Stream) and resource.get(Subtype) == Name.Form:
+        return (
+            {
+                key: _plain(value, described)
+                for key, value in resource.stream_dict.items()
+                if key not in (*STORAGE_ENTRIES, "/Resources")
+            },
+            sha256(_read_stream(resource)).hexdigest(),
+        )
+    return _plain(resource, described)
+
+
+def _get_page_drawing(page):
+    return _get_drawing(page, page.get("/Resources", Dictionary()))
+
+
+def _get_box(widget, area):
+    # "area", (x, y, width, height) from the lower left corner of the widget,
+    # on the page, or the widget's rectangle without one
+    x0, y0, x1, y1 = (float(each) for each in widget.Rect)
+    left, bottom = min(x0, x1), min(y0, y1)
+    if area is None:
+        return left, bottom, abs(x1 - x0), abs(y1 - y0)
+    x, y, width, height = area
+    return left + x, bottom + y, width, height
+
+
+def _get_appearance_drawing(widget, appearance):
+    # what an appearance stream of a widget draws on the page: its bounding
+    # box, transformed by its matrix, fills the widget's rectangle
+    x, y, width, height = _get_box(widget, None)
+    form_matrix = tuple(float(each) for each in appearance.get("/Matrix", IDENTITY))
+    x0, y0, x1, y1 = (float(each) for each in appearance.BBox)
+    corners = [
+        _multiply((1, 0, 0, 1, each_x, each_y), form_matrix)[4:]
+        for each_x in (x0, x1)
+        for each_y in (y0, y1)
+    ]
+    left = min(each[0] for each in corners)
+    bottom = min(each[1] for each in corners)
+    scale_x = width / (max(each[0] for each in corners) - left)
+    scale_y = height / (max(each[1] for each in corners) - bottom)
+    to_rect = (scale_x, 0, 0, scale_y, x - scale_x * left, y - scale_y * bottom)
+    return _get_drawing(
+        appearance,
+        appearance.get("/Resources", Dictionary()),
+        _multiply(form_matrix, to_rect),
+    )
+
+
+def _read_image(image):
+    # an image file, a path or its bytes, as its 8-bit RGB samples, its alpha
+    # samples, None without an alpha channel, and its size
+    with Image.open(BytesIO(image) if isinstance(image, bytes) else image) as each:
+        has_alpha = "A" in each.getbands() or "transparency" in each.info
+        rgba = each.convert("RGBA")
+    alpha = rgba.getchannel("A").tobytes() if has_alpha else None
+    return rgba.convert("RGB").tobytes(), alpha, rgba.size
+
+
+def _assert_samples(image, color_space, components, size, expected, what):
+    # an image XObject has these 8-bit samples in the color space, decoded as
+    # by default
+    assert (image.get("/Width"), image.get("/Height")) == size, (
+        f"{what} is {image.get('/Width')} x {image.get('/Height')}"
+    )
+    assert image.get("/ColorSpace") == color_space, f"{what} isn't {color_space}"
+    assert image.get("/BitsPerComponent") == 8, f"{what} isn't 8-bit"
+    decode = image.get("/Decode")
+    assert decode is None or [float(each) for each in decode] == [0, 1] * components, (
+        f"{what} has a decode array"
+    )
+    assert _read_stream(image) == expected, f"{what} has other pixels"
+
+
+def _assert_picture(image, matrix, box, expected, keeps_alpha, what):
+    # an image XObject painted with the matrix fills the box, upright, with
+    # the pixels of the image file that _read_image read, and its alpha
+    # channel as a soft mask if it has one and "keeps_alpha"
+    x, y, width, height = box
+    placed = (width, 0, 0, height, x, y)
+    assert all(
+        abs(actual - each) <= PLACEMENT_TOLERANCE
+        for actual, each in zip(matrix, placed, strict=True)
+    ), f"{what} is painted with {_rounded(matrix)}, not {_rounded(placed)}"
+    rgb, alpha, size = expected
+    _assert_samples(image, Name.DeviceRGB, 3, size, rgb, what)
+    if keeps_alpha and alpha is not None:
+        mask = image.get("/SMask")
+        assert isinstance(mask, Stream), f"{what} has no soft mask"
+        _assert_samples(mask, Name.DeviceGray, 1, size, alpha, f"the mask of {what}")
+    else:
+        assert "/SMask" not in image, f"{what} has a soft mask"
+        assert "/Mask" not in image, f"{what} has a mask"
+
+
+def _describe_membership(stream, removed=None):
+    # the fully qualified names of the catalog's fields that describe_catalog
+    # finds, and each page's annotations, by subtype and, for a widget, full
+    # name, without the field "removed"
+    fields = [each for each in describe_catalog(stream)["fields"] if each != removed]
+    with Pdf.open(BytesIO(stream)) as pdf:
+        pages = []
+        for page in pdf.pages:
+            members = [_describe_member(annot) for annot in page.get(Annots, [])]
+            pages.append([each for each in members if each != (Widget, removed)])
+    return sorted(fields), pages
+
+
+def _describe_member(annot):
+    if annot.get(Subtype) == Name.Widget:
+        return Widget, get_full_name(annot)
+    return str(annot.get(Subtype)), None
+
+
+def _get_widgets(page, name):
+    # the widgets of the field with this fully qualified name on a page
+    return [
+        annot
+        for annot in page.get(Annots, [])
+        if annot.get(Subtype) == Name.Widget and get_full_name(annot) == name
+    ]
+
+
+def _get_inherited(field, key):
+    # an entry of a field, or of the nearest of its parents that has it
+    while field is not None and key not in field:
+        field = field.get(Parent)
+    return None if field is None else field[key]
+
+
+def _assert_same_button(widget, original, name):
+    # a widget keeps the type, flags, rectangle, actions and appearance
+    # characteristics of a pushbutton, other than its icon and how it fits,
+    # and has no value
+    described = {}
+    for key in ("/FT", "/Ff"):
+        assert _plain(_get_inherited(widget, key), described) == _plain(
+            _get_inherited(original, key), described
+        ), f"{name} changed {key}"
+    for key in ("/F", "/Rect"):
+        assert _plain(widget.get(key), described) == _plain(
+            original.get(key), described
+        ), f"{name} changed {key}"
+    assert describe_actions(widget.get("/A")) == describe_actions(original.get("/A")), (
+        f"{name} changed its action"
+    )
+    assert _get_inherited(widget, "/V") is None, f"{name} has a value"
+    assert _get_inherited(widget, "/DV") is None, f"{name} has a default value"
+    characteristics = [
+        {
+            key: _plain(value, described)
+            for key, value in each.get("/MK", Dictionary()).items()
+            if key not in ("/I", "/IF")
+        }
+        for each in (widget, original)
+    ]
+    assert characteristics[0] == characteristics[1], f"{name} changed /MK"
+
+
+def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
+    # each widget of the field of the template with this fully qualified name
+    # is still the same pushbutton and has an icon, /MK/I; its normal
+    # appearance invokes the icon to paint the pixels of the image file, a
+    # path or its bytes, in "area", (x, y, width, height) from the lower left
+    # corner of the widget, with the image's alpha channel as a soft mask if
+    # "keeps_alpha", and any other appearance invokes the icon too; the
+    # fields, the annotations and what the pages draw are the template's
+    expected = _read_image(image)
+    membership = _describe_membership(template)
+    assert any((Widget, name) in page for page in membership[1]), f"no {name}"
+    assert _describe_membership(stream) == membership, (
+        "the fields or annotations changed"
+    )
+    assert_catalog_fields(stream, membership[0])
+    with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(stream)) as pdf:
+        for number, (page, original) in enumerate(
+            zip(pdf.pages, before.pages, strict=True), 1
+        ):
+            assert _get_page_drawing(page)[0] == _get_page_drawing(original)[0], (
+                f"page {number} draws something else"
+            )
+            for widget, kept in zip(
+                _get_widgets(page, name), _get_widgets(original, name), strict=True
+            ):
+                _assert_same_button(widget, kept, name)
+                _assert_icon(widget, name, area, expected, keeps_alpha)
+
+
+def _assert_icon(widget, name, area, expected, keeps_alpha):
+    icon = widget.get("/MK", Dictionary()).get("/I")
+    assert isinstance(icon, Stream), f"{name} has no icon"
+    assert icon.is_indirect, f"the icon of {name} is direct"
+    assert icon.get(Subtype) == Name.Form, f"the icon of {name} isn't a form"
+    appearances = widget.get("/AP", Dictionary())
+    assert "/N" in appearances, f"{name} has no normal appearance"
+    for state in ("/N", "/R", "/D"):
+        if state not in appearances:
+            continue
+        appearance = appearances[state]
+        what = f"the {state} appearance of {name}"
+        assert isinstance(appearance, Stream), f"{what} has appearance states"
+        _, painted = _get_appearance_drawing(widget, appearance)
+        assert len(painted) == 1, f"{what} paints {len(painted)} images"
+        _, picture, matrix, forms = painted[0]
+        assert any(form.objgen == icon.objgen for form in forms), (
+            f"{what} doesn't invoke the icon"
+        )
+        if state == "/N":
+            box = _get_box(widget, area)
+            _assert_picture(picture, matrix, box, expected, keeps_alpha, what)
+
+
+def assert_drawn_image(stream, template, name, image, area=None):
+    # the widgets of the field of the template with this fully qualified name
+    # are gone, and each page that had them draws what it drew and then
+    # paints the pixels of the image file, a path or its bytes, once for each
+    # widget, in "area", (x, y, width, height) from the lower left corner of
+    # the widget, by default its rectangle, with the image's alpha channel as
+    # a soft mask; the other fields and annotations, and what the other pages
+    # draw, are the template's
+    expected = _read_image(image)
+    membership = _describe_membership(template)
+    assert any((Widget, name) in page for page in membership[1]), f"no {name}"
+    remaining = _describe_membership(template, name)
+    assert _describe_membership(stream) == remaining, (
+        f"the fields or annotations aren't the template's without {name}"
+    )
+    assert_catalog_fields(stream, remaining[0])
+    with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(stream)) as pdf:
+        for number, (page, original) in enumerate(
+            zip(pdf.pages, before.pages, strict=True), 1
+        ):
+            boxes = [_get_box(each, area) for each in _get_widgets(original, name)]
+            _assert_drawn_page(page, original, sorted(boxes), expected, number)
+
+
+def _assert_drawn_page(page, original, boxes, expected, number):
+    # a page draws what the original draws and then paints one image in each
+    # box, and nothing else
+    steps, images = _get_page_drawing(page)
+    kept, _ = _get_page_drawing(original)
+    if not boxes:
+        assert steps == kept, f"page {number} draws something else"
+        return
+    start = next(
+        (
+            index
+            for index in range(len(steps) - len(kept) + 1)
+            if steps[index : index + len(kept)] == kept
+        ),
+        None,
+    )
+    assert start is not None, f"page {number} doesn't keep its drawing"
+    end = start + len(kept)
+    assert not any(
+        step[0] in PAINTING_OPERATORS or step[0] == INLINE_IMAGE
+        for step in steps[:start] + steps[end:]
+    ), f"page {number} paints something other than images"
+    assert all(index >= start for index, *_ in images), (
+        f"page {number} paints an image before its drawing"
+    )
+    new = sorted(
+        (each for each in images if each[0] >= end), key=lambda each: each[2][4:]
+    )
+    assert len(new) == len(boxes), f"page {number} paints {len(new)} new images"
+    for (_, picture, matrix, _), box in zip(new, boxes, strict=True):
+        what = f"the image on page {number}"
+        _assert_picture(picture, matrix, box, expected, True, what)
 
 
 # Typer colors its output in GitHub Actions, which splits the text matched

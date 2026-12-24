@@ -13,6 +13,7 @@ from pikepdf import (
     ObjectStreamMode,
     Pdf,
     Permissions,
+    Stream,
     String,
 )
 from pypdf import PageObject, PdfReader, PdfWriter
@@ -317,6 +318,102 @@ def without_appearance(stream, name):
     # removes the appearance of the widget of a field
     def change(pdf):
         del get_field(pdf, name).AP
+
+    return edit_pdf(stream, change)
+
+
+# Image buttons and drawn images
+def without_icon_use(stream, name):
+    # the normal appearance of an image button paints a gray box, and its
+    # resources still have the icon
+    def change(pdf):
+        get_field(pdf, name).AP.N.write(b"0.5 g 0 0 9 9 re f")
+
+    return edit_pdf(stream, change)
+
+
+def with_copied_icon(stream, name):
+    # the icon of an image button is a copy of the Form XObject that its
+    # normal appearance invokes
+    def change(pdf):
+        characteristics = get_field(pdf, name).MK
+        icon = characteristics.I
+        copy = pdf.make_stream(icon.read_bytes())
+        for key, value in icon.stream_dict.items():
+            if key not in ("/Length", "/Filter", "/DecodeParms"):
+                copy[key] = value
+        characteristics.I = copy
+
+    return edit_pdf(stream, change)
+
+
+def with_gray_rollover(stream, name):
+    # an image button has a rollover appearance that paints only a gray box,
+    # as a placeholder does
+    def change(pdf):
+        get_field(pdf, name).AP.R = make_form(pdf, b"0.5 g 0 0 9 9 re f")
+
+    return edit_pdf(stream, change)
+
+
+def with_field_entry(stream, name, key, value):
+    # sets an entry of a field
+    def change(pdf):
+        get_field(pdf, name)[key] = pdf_value(value)
+
+    return edit_pdf(stream, change)
+
+
+def with_page_content(stream, number):
+    # the page, counted from 1, also paints a box after its content
+    def change(pdf):
+        pdf.pages[number - 1].contents_add(pdf.make_stream(b"0 0 9 9 re f"))
+
+    return edit_pdf(stream, change)
+
+
+def with_reversed_contents(stream, number):
+    # the page, counted from 1, draws its content streams in reverse order
+    def change(pdf):
+        page = pdf.pages[number - 1]
+        page.Contents = Array(reversed(list(page.Contents)))
+
+    return edit_pdf(stream, change)
+
+
+def _get_images(pdf, size):
+    # the image XObjects of the size, (width, height)
+    return [
+        obj
+        for obj in pdf.objects
+        if isinstance(obj, Stream)
+        and obj.get(Subtype) == Name.Image
+        and (obj.get("/Width"), obj.get("/Height")) == size
+    ]
+
+
+def with_flipped_images(stream, color_space, size):
+    # the 8-bit images of the size, (width, height), in the color space,
+    # /DeviceRGB or /DeviceGray as soft masks are, are upside down
+    components = {"/DeviceRGB": 3, "/DeviceGray": 1}[color_space]
+
+    def change(pdf):
+        for obj in _get_images(pdf, size):
+            if obj.get("/ColorSpace") == color_space:
+                data = obj.read_bytes()
+                row = int(obj.Width) * components
+                rows = [data[index : index + row] for index in range(0, len(data), row)]
+                obj.write(b"".join(reversed(rows)))
+
+    return edit_pdf(stream, change)
+
+
+def without_soft_masks(stream, size):
+    # the images of the size, (width, height), have no soft masks
+    def change(pdf):
+        for obj in _get_images(pdf, size):
+            if "/SMask" in obj:
+                del obj.SMask
 
     return edit_pdf(stream, change)
 
