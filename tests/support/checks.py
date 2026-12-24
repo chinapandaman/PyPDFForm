@@ -998,6 +998,16 @@ class _Painted(NamedTuple):
     optional: tuple
 
 
+class _Inherited(NamedTuple):
+    # what the Form XObjects that paint some content add to what it paints
+    # the Form XObjects, outermost first
+    forms: tuple = ()
+    # what makes it transparent, as _describe_transparency describes it
+    transparency: tuple = ()
+    # the optional content dictionaries that it belongs to
+    optional: tuple = ()
+
+
 class _Drawing(NamedTuple):
     # what _get_drawing finds that a page or Form XObject draws
     # each instruction, with the resources it names described
@@ -1018,7 +1028,7 @@ def _get_drawing(content, resources, matrix=IDENTITY, clip=None):
     # instructions of its content and of each Form XObject that they paint,
     # from the matrix and the clip
     drawing = _Drawing([], [], [], [])
-    _follow(content, resources, _Graphics(matrix, clip), ((), (), ()), drawing, {})
+    _follow(content, resources, _Graphics(matrix, clip), _Inherited(), drawing, {})
     return drawing
 
 
@@ -1040,9 +1050,7 @@ def _get_filled_area(path, clip):
 
 def _follow(content, resources, graphics, inherited, drawing, described):
     # "inherited" is what the Form XObjects that paint the content add to what
-    # it paints: those Form XObjects, outermost first, transparency and
-    # optional content
-    steps, fills = drawing.steps, drawing.fills
+    # it paints, as an _Inherited
     saved = []
     # the optional content dictionary of each marked-content sequence, or None
     marked = []
@@ -1051,7 +1059,8 @@ def _follow(content, resources, graphics, inherited, drawing, described):
     path = []
     clipping = False
     for instruction in pikepdf.parse_content_stream(content):
-        optional = (*inherited[2], *(each for each in marked if each is not None))
+        # the optional content dictionaries that the instruction belongs to
+        optional = (*inherited.optional, *(each for each in marked if each is not None))
         if isinstance(instruction, pikepdf.ContentStreamInlineImage):
             data = instruction.iimage.unparse()
             _add_step(drawing, (INLINE_IMAGE, sha256(data).hexdigest()), optional)
@@ -1078,20 +1087,21 @@ def _follow(content, resources, graphics, inherited, drawing, described):
             clipping = True
         elif operator in PATH_ENDING_OPERATORS:
             if operator in FILLING_OPERATORS:
-                fills.append((len(steps), _get_filled_area(path, graphics.clip)))
+                area = _get_filled_area(path, graphics.clip)
+                drawing.fills.append((len(drawing.steps), area))
             if clipping:
                 graphics = graphics._replace(clip=_get_filled_area(path, graphics.clip))
             path, clipping = [], False
         elif operator == "sh":
-            fills.append((len(steps), graphics.clip))
+            drawing.fills.append((len(drawing.steps), graphics.clip))
         elif operator in ("BMC", "BDC"):
             marked.append(_get_marked_optional_content(instruction, resource))
         elif operator == "EMC" and marked:
             marked.pop()
         elif operator == "Do" and isinstance(resource, Stream):
-            inside = _add_inherited(inherited, graphics, marked, resource)
+            inside = _add_inherited(inherited, graphics, optional, resource)
             step = (operator, operands, _rounded(graphics.matrix))
-            _add_step(drawing, step, inside[2])
+            _add_step(drawing, step, inside.optional)
             _paint(resource, resources, graphics, inside, drawing, described)
             continue
         _add_step(drawing, (operator, operands), optional)
@@ -1116,39 +1126,34 @@ def _describe_instruction(instruction, resources, described):
     return operator, operands, resource
 
 
-def _add_inherited(inherited, graphics, marked, xobject):
-    # what an XObject painted with the graphics state, in the marked-content
-    # sequences, adds to what the content inherited
-    forms, transparency, optional = inherited
-    sequences = [each for each in marked if each is not None]
+def _add_inherited(inherited, graphics, optional, xobject):
+    # what an XObject painted with the graphics state, by an instruction that
+    # belongs to the optional content dictionaries, inherits, as an _Inherited
     own = [xobject.OC] if "/OC" in xobject else []
-    return (
-        forms,
-        (*transparency, *_describe_transparency(graphics)),
-        (*optional, *sequences, *own),
+    return inherited._replace(
+        transparency=(*inherited.transparency, *_describe_transparency(graphics)),
+        optional=(*optional, *own),
     )
 
 
 def _paint(xobject, resources, graphics, inside, drawing, described):
     # follows painting an XObject with the graphics state, which the last
-    # instruction of the drawing did; "inside" is what it inherits, as
-    # _add_inherited gives it
-    steps, images = drawing.steps, drawing.images
-    forms, transparency, optional = inside
+    # instruction of the drawing did; "inside" is what it inherits, as an
+    # _Inherited
     if xobject.get(Subtype) == Name.Image:
-        images.append(
+        drawing.images.append(
             _Painted(
-                len(steps) - 1,
+                len(drawing.steps) - 1,
                 xobject,
                 graphics.matrix,
-                forms,
+                inside.forms,
                 graphics.clip,
-                transparency,
-                optional,
+                inside.transparency,
+                inside.optional,
             )
         )
     elif xobject.get(Subtype) == Name.Form and all(
-        form.objgen != xobject.objgen for form in forms
+        form.objgen != xobject.objgen for form in inside.forms
     ):
         form_matrix = xobject.get("/Matrix", IDENTITY)
         matrix = _multiply(tuple(float(each) for each in form_matrix), graphics.matrix)
@@ -1164,11 +1169,11 @@ def _paint(xobject, resources, graphics, inside, drawing, described):
             xobject,
             xobject.get("/Resources", resources),
             _Graphics(matrix, clip),
-            ((*forms, xobject), transparency, optional),
+            inside._replace(forms=(*inside.forms, xobject)),
             drawing,
             described,
         )
-        steps.append(("end of form",))
+        drawing.steps.append(("end of form",))
 
 
 def _get_marked_optional_content(instruction, resource):
@@ -1207,38 +1212,43 @@ def _describe_transparency(graphics):
     )
 
 
-def _is_hidden(pdf, optional):
+def _get_visibility(pdf):
     # whether an optional content group or membership dictionary hides what
     # belongs to it in the PDF's default configuration, as a viewer opens it;
     # without optional content properties, a PDF has no optional content
     properties = pdf.Root.get("/OCProperties")
     if properties is None:
-        return False
+        return lambda optional: False
     is_on = _get_group_states(properties.get("/D", Dictionary()))
-    if optional.get("/Type") != Name.OCMD:
-        return not is_on(optional)
-    if "/VE" in optional:
-        return not _evaluate_visibility(optional.VE, is_on)
-    groups = optional.get("/OCGs", Array())
-    states = [
-        is_on(each) for each in (groups if isinstance(groups, Array) else [groups])
-    ]
-    visible = {
-        "/AllOn": all(states),
-        "/AnyOff": not all(states),
-        "/AllOff": not any(states),
-    }.get(str(optional.get("/P", Name.AnyOn)), any(states))
-    # a membership dictionary without groups has no effect
-    return bool(states) and not visible
+
+    def is_hidden(optional):
+        if optional.get("/Type") != Name.OCMD:
+            return not is_on(optional)
+        if "/VE" in optional:
+            return not _evaluate_visibility(optional.VE, is_on)
+        groups = optional.get("/OCGs", Array())
+        states = [
+            is_on(each) for each in (groups if isinstance(groups, Array) else [groups])
+        ]
+        visible = {
+            "/AllOn": all(states),
+            "/AnyOff": not all(states),
+            "/AllOff": not any(states),
+        }.get(str(optional.get("/P", Name.AnyOn)), any(states))
+        # a membership dictionary without groups has no effect
+        return bool(states) and not visible
+
+    return is_hidden
 
 
 def _get_hidden_steps(pdf, drawing):
     # the indices of the instructions of a drawing in the PDF that optional
     # content that is off when the PDF opens hides
+    is_hidden = _get_visibility(pdf)
     return {
         at
         for at, optional in drawing.optional
-        if any(_is_hidden(pdf, each) for each in optional)
+        if any(is_hidden(each) for each in optional)
     }
 
 
@@ -1390,7 +1400,8 @@ def _assert_picture(pdf, painted, box, expected, keeps_alpha, what):
     assert not painted.transparency, (
         f"{what} is painted with {', '.join(painted.transparency)}"
     )
-    assert not any(_is_hidden(pdf, each) for each in painted.optional), (
+    is_hidden = _get_visibility(pdf)
+    assert not any(is_hidden(each) for each in painted.optional), (
         f"{what} is in optional content that is off by default"
     )
     image = painted.image
@@ -1533,7 +1544,7 @@ def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
 
 
 def _assert_icon(pdf, widget, name, area, expected, keeps_alpha):
-    assert "/OC" not in widget or not _is_hidden(pdf, widget.OC), (
+    assert "/OC" not in widget or not _get_visibility(pdf)(widget.OC), (
         f"{name} is in optional content that is off by default"
     )
     icon = widget.get("/MK", Dictionary()).get("/I")
@@ -1549,7 +1560,7 @@ def _assert_icon(pdf, widget, name, area, expected, keeps_alpha):
         what = f"the {state} appearance of {name}"
         assert isinstance(appearance, Stream), f"{what} has appearance states"
         drawing = _get_appearance_drawing(widget, appearance)
-        painted, fills = drawing.images, drawing.fills
+        painted = drawing.images
         assert len(painted) == 1, f"{what} paints {len(painted)} images"
         picture = painted[0]
         assert any(form.objgen == icon.objgen for form in picture.forms), (
@@ -1558,7 +1569,7 @@ def _assert_icon(pdf, widget, name, area, expected, keeps_alpha):
         if state == "/N":
             box = _get_box(widget, area)
             _assert_picture(pdf, picture, box, expected, keeps_alpha, what)
-            later = [each for at, each in fills if at > picture.step]
+            later = [each for at, each in drawing.fills if at > picture.step]
             assert UNMEASURED not in later, (
                 f"{what} fills a path over the picture that the check can't measure"
             )
@@ -1590,15 +1601,14 @@ def assert_drawn_image(stream, template, name, image, area=None):
         ):
             boxes = [_get_box(each, area) for each in _get_widgets(original, name)]
             _assert_drawn_page(
-                (pdf, before), page, original, sorted(boxes), expected, number
+                pdf, before, page, original, sorted(boxes), expected, number
             )
 
 
-def _assert_drawn_page(pdfs, page, original, boxes, expected, number):
-    # a page of the first of the PDFs draws what the original, of the
-    # second, draws, with the same parts hidden, after only saving the
-    # graphics state, and then paints one image in each box, and nothing else
-    pdf, before = pdfs
+def _assert_drawn_page(pdf, before, page, original, boxes, expected, number):
+    # a page of the PDF draws what the original, of the PDF "before", draws,
+    # with the same parts hidden, after only saving the graphics state, and
+    # then paints one image in each box, and nothing else
     drawing, original_drawing = _get_page_drawing(page), _get_page_drawing(original)
     steps, kept = drawing.steps, original_drawing.steps
     if not boxes:
