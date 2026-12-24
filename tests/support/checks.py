@@ -483,9 +483,10 @@ def get_named_targets(stream):
     return result
 
 
-def describe_actions(action):
+def describe_actions(action, describe=None):
     # the JavaScript or type of the action and the ones after it, in the
-    # order they are performed, with "again" for one reached a second time
+    # order they are performed, with "again" for one reached a second time;
+    # "describe" describes each action instead, if given
     result = []
     seen = set()
     pending = [] if action is None else [action]
@@ -498,7 +499,11 @@ def describe_actions(action):
             result.append("again")
             continue
         seen.add(each.objgen)
-        result.append(str(each.get("/JS", each.get("/N", each.S))))
+        result.append(
+            describe(each)
+            if describe is not None
+            else str(each.get("/JS", each.get("/N", each.S)))
+        )
         if "/Next" in each:
             pending.append(each.Next)
     return result
@@ -864,6 +869,13 @@ PAINTING_OPERATORS = {
     '"',
 }
 INLINE_IMAGE = "inline image"
+# the operators that end a path, which a clipping operator makes the clip
+PATH_ENDING_OPERATORS = {"n", "S", "s", "f", "F", "f*", "B", "B*", "b", "b*"}
+# the operators that add lines and curves to a path
+PATH_SEGMENT_OPERATORS = {"m", "l", "c", "v", "y", "h"}
+# a clip that the image checks can't measure, such as one to a curve or to a
+# box that a matrix turns
+UNMEASURED = "unmeasured"
 
 
 def _multiply(first, second):
@@ -882,6 +894,41 @@ def _multiply(first, second):
 
 def _rounded(matrix):
     return tuple(round(each, 3) for each in matrix)
+
+
+def _get_bounds(box, matrix):
+    # the smallest box, (left, bottom, right, top), that holds the box, two
+    # corners (x0, y0, x1, y1), mapped with the matrix
+    x0, y0, x1, y1 = box
+    corners = [
+        _multiply((1, 0, 0, 1, x, y), matrix)[4:] for x in (x0, x1) for y in (y0, y1)
+    ]
+    return (
+        min(x for x, _ in corners),
+        min(y for _, y in corners),
+        max(x for x, _ in corners),
+        max(y for _, y in corners),
+    )
+
+
+def _intersect(clip, box, matrix):
+    # the clip, (left, bottom, right, top) or None for none, within the box,
+    # two corners (x0, y0, x1, y1), mapped with the matrix; UNMEASURED if the
+    # clip is, or if the matrix turns the box by other than right angles
+    a, b, c, d, _, _ = matrix
+    upright = abs(b) < 1e-9 and abs(c) < 1e-9
+    turned = abs(a) < 1e-9 and abs(d) < 1e-9
+    if clip == UNMEASURED or not (upright or turned):
+        return UNMEASURED
+    left, bottom, right, top = _get_bounds(box, matrix)
+    if clip is None:
+        return left, bottom, right, top
+    return (
+        max(clip[0], left),
+        max(clip[1], bottom),
+        min(clip[2], right),
+        min(clip[3], top),
+    )
 
 
 def _plain(obj, described, seen=frozenset()):
@@ -920,20 +967,26 @@ def _plain(obj, described, seen=frozenset()):
     return result
 
 
-def _get_drawing(content, resources, matrix=IDENTITY):
+def _get_drawing(content, resources, matrix=IDENTITY, clip=None):
     # what a page or Form XObject draws, following the instructions of its
-    # content and of each Form XObject that they paint, from the matrix: each
-    # instruction, with the resources it names described, and each image
-    # painted, as (the index of its instruction, the image, its matrix, the
-    # Form XObjects that paint it, outermost first)
+    # content and of each Form XObject that they paint, from the matrix and
+    # the clip: each instruction, with the resources it names described, and
+    # each image painted, as (the index of its instruction, the image, its
+    # matrix, the Form XObjects that paint it, outermost first, and its clip,
+    # (left, bottom, right, top), None for none, or UNMEASURED)
     steps = []
     images = []
-    _follow(content, resources, matrix, (), steps, images, {})
+    _follow(content, resources, (matrix, clip), (), steps, images, {})
     return steps, images
 
 
-def _follow(content, resources, matrix, forms, steps, images, described):
+def _follow(content, resources, state, forms, steps, images, described):
+    matrix, clip = state
     saved = []
+    # the boxes of the current path, as (corners, matrix), or UNMEASURED for
+    # its other parts, and whether it becomes the clip where it ends
+    path = []
+    clipping = False
     for instruction in pikepdf.parse_content_stream(content):
         if isinstance(instruction, pikepdf.ContentStreamInlineImage):
             data = instruction.iimage.unparse()
@@ -952,24 +1005,49 @@ def _follow(content, resources, matrix, forms, steps, images, described):
                 if resource is None
                 else _describe_resource(resource, described)
             )
+        numbers = all(isinstance(each, float) for each in operands)
         if operator == "q":
-            saved.append(matrix)
+            saved.append((matrix, clip))
         elif operator == "Q" and saved:
-            matrix = saved.pop()
-        elif operator == "cm" and all(isinstance(each, float) for each in operands):
+            matrix, clip = saved.pop()
+        elif operator == "cm" and numbers:
             matrix = _multiply(tuple(operands), matrix)
+        elif operator == "re" and numbers and len(operands) == 4:
+            x, y, width, height = operands
+            path.append(((x, y, x + width, y + height), matrix))
+        elif operator in PATH_SEGMENT_OPERATORS:
+            path.append(UNMEASURED)
+        elif operator in ("W", "W*"):
+            clipping = True
+        elif operator in PATH_ENDING_OPERATORS:
+            if clipping:
+                # a single box, since the check doesn't measure other paths
+                clip = (
+                    _intersect(clip, *path[0])
+                    if len(path) == 1 and path[0] != UNMEASURED
+                    else UNMEASURED
+                )
+            path, clipping = [], False
         elif operator == "Do" and isinstance(resource, Stream):
             steps.append((operator, operands, _rounded(matrix)))
             if resource.get(Subtype) == Name.Image:
-                images.append((len(steps) - 1, resource, matrix, forms))
+                images.append((len(steps) - 1, resource, matrix, forms, clip))
             elif resource.get(Subtype) == Name.Form and all(
                 form.objgen != resource.objgen for form in forms
             ):
                 form_matrix = resource.get("/Matrix", IDENTITY)
+                inner = _multiply(tuple(float(each) for each in form_matrix), matrix)
+                bounds = resource.get("/BBox")
+                # a Form XObject clips what it paints to its bounding box
+                inner_clip = (
+                    UNMEASURED
+                    if bounds is None
+                    else _intersect(clip, [float(each) for each in bounds], inner)
+                )
                 _follow(
                     resource,
                     resource.get("/Resources", resources),
-                    _multiply(tuple(float(each) for each in form_matrix), matrix),
+                    (inner, inner_clip),
                     (*forms, resource),
                     steps,
                     images,
@@ -981,17 +1059,15 @@ def _follow(content, resources, matrix, forms, steps, images, described):
 
 
 def _describe_resource(resource, described):
-    # a resource as _plain describes it, but a Form XObject without its own
-    # resources, which are described where its content uses them
+    # a resource as _plain describes it, but a Form XObject only by its other
+    # entries than its resources: _follow describes what its content draws,
+    # with the resources that it names
     if isinstance(resource, Stream) and resource.get(Subtype) == Name.Form:
-        return (
-            {
-                key: _plain(value, described)
-                for key, value in resource.stream_dict.items()
-                if key not in (*STORAGE_ENTRIES, "/Resources")
-            },
-            sha256(_read_stream(resource)).hexdigest(),
-        )
+        return {
+            key: _plain(value, described)
+            for key, value in resource.stream_dict.items()
+            if key not in (*STORAGE_ENTRIES, "/Resources")
+        }
     return _plain(resource, described)
 
 
@@ -1012,24 +1088,21 @@ def _get_box(widget, area):
 
 def _get_appearance_drawing(widget, appearance):
     # what an appearance stream of a widget draws on the page: its bounding
-    # box, transformed by its matrix, fills the widget's rectangle
+    # box, transformed by its matrix, fills the widget's rectangle and clips
+    # what it paints
     x, y, width, height = _get_box(widget, None)
     form_matrix = tuple(float(each) for each in appearance.get("/Matrix", IDENTITY))
-    x0, y0, x1, y1 = (float(each) for each in appearance.BBox)
-    corners = [
-        _multiply((1, 0, 0, 1, each_x, each_y), form_matrix)[4:]
-        for each_x in (x0, x1)
-        for each_y in (y0, y1)
-    ]
-    left = min(each[0] for each in corners)
-    bottom = min(each[1] for each in corners)
-    scale_x = width / (max(each[0] for each in corners) - left)
-    scale_y = height / (max(each[1] for each in corners) - bottom)
+    bounds = [float(each) for each in appearance.BBox]
+    left, bottom, right, top = _get_bounds(bounds, form_matrix)
+    scale_x = width / (right - left)
+    scale_y = height / (top - bottom)
     to_rect = (scale_x, 0, 0, scale_y, x - scale_x * left, y - scale_y * bottom)
+    matrix = _multiply(form_matrix, to_rect)
     return _get_drawing(
         appearance,
         appearance.get("/Resources", Dictionary()),
-        _multiply(form_matrix, to_rect),
+        matrix,
+        _intersect(None, bounds, matrix),
     )
 
 
@@ -1058,16 +1131,27 @@ def _assert_samples(image, color_space, components, size, expected, what):
     assert _read_stream(image) == expected, f"{what} has other pixels"
 
 
-def _assert_picture(image, matrix, box, expected, keeps_alpha, what):
-    # an image XObject painted with the matrix fills the box, upright, with
-    # the pixels of the image file that _read_image read, and its alpha
-    # channel as a soft mask if it has one and "keeps_alpha"
+def _assert_picture(image, matrix, clip, box, expected, keeps_alpha, what):
+    # an image XObject painted with the matrix fills the box, upright, which
+    # the clip holds, with the pixels of the image file that _read_image
+    # read, and its alpha channel as a soft mask if it has one and
+    # "keeps_alpha"
     x, y, width, height = box
     placed = (width, 0, 0, height, x, y)
     assert all(
         abs(actual - each) <= PLACEMENT_TOLERANCE
         for actual, each in zip(matrix, placed, strict=True)
     ), f"{what} is painted with {_rounded(matrix)}, not {_rounded(placed)}"
+    assert clip != UNMEASURED, f"{what} is clipped to a path the check can't measure"
+    if clip is not None:
+        left, bottom, right, top = clip
+        held = (
+            left <= x + PLACEMENT_TOLERANCE,
+            bottom <= y + PLACEMENT_TOLERANCE,
+            right >= x + width - PLACEMENT_TOLERANCE,
+            top >= y + height - PLACEMENT_TOLERANCE,
+        )
+        assert all(held), f"{what} is clipped to {_rounded(clip)}"
     rgb, alpha, size = expected
     _assert_samples(image, Name.DeviceRGB, 3, size, rgb, what)
     if keeps_alpha and alpha is not None:
@@ -1127,9 +1211,9 @@ def _assert_same_button(widget, original, name):
         assert _plain(widget.get(key), described) == _plain(
             original.get(key), described
         ), f"{name} changed {key}"
-    assert describe_actions(widget.get("/A")) == describe_actions(original.get("/A")), (
-        f"{name} changed its action"
-    )
+    assert describe_actions(widget.get("/A"), _describe_action) == describe_actions(
+        original.get("/A"), _describe_action
+    ), f"{name} changed its action"
     assert _get_inherited(widget, "/V") is None, f"{name} has a value"
     assert _get_inherited(widget, "/DV") is None, f"{name} has a default value"
     characteristics = [
@@ -1143,14 +1227,30 @@ def _assert_same_button(widget, original, name):
     assert characteristics[0] == characteristics[1], f"{name} changed /MK"
 
 
+def _describe_action(action):
+    # an action by its type and its other entries but the actions after it,
+    # with the fields that it names by their full names
+    described = {}
+    return {
+        key: (
+            describe_targets(value)
+            if key in ("/T", Fields)
+            else _plain(value, described)
+        )
+        for key, value in action.items()
+        if key != "/Next"
+    }
+
+
 def assert_image_button(stream, template, name, image, area, keeps_alpha=True):
     # each widget of the field of the template with this fully qualified name
     # is still the same pushbutton and has an icon, /MK/I; its normal
     # appearance invokes the icon to paint the pixels of the image file, a
     # path or its bytes, in "area", (x, y, width, height) from the lower left
-    # corner of the widget, with the image's alpha channel as a soft mask if
-    # "keeps_alpha", and any other appearance invokes the icon too; the
-    # fields, the annotations and what the pages draw are the template's
+    # corner of the widget, without clipping them, with the image's alpha
+    # channel as a soft mask if "keeps_alpha", and any other appearance
+    # invokes the icon too; the fields, the annotations and what the pages
+    # draw are the template's
     expected = _read_image(image)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
@@ -1187,13 +1287,13 @@ def _assert_icon(widget, name, area, expected, keeps_alpha):
         assert isinstance(appearance, Stream), f"{what} has appearance states"
         _, painted = _get_appearance_drawing(widget, appearance)
         assert len(painted) == 1, f"{what} paints {len(painted)} images"
-        _, picture, matrix, forms = painted[0]
+        _, picture, matrix, forms, clip = painted[0]
         assert any(form.objgen == icon.objgen for form in forms), (
             f"{what} doesn't invoke the icon"
         )
         if state == "/N":
             box = _get_box(widget, area)
-            _assert_picture(picture, matrix, box, expected, keeps_alpha, what)
+            _assert_picture(picture, matrix, clip, box, expected, keeps_alpha, what)
 
 
 def assert_drawn_image(stream, template, name, image, area=None):
@@ -1201,9 +1301,9 @@ def assert_drawn_image(stream, template, name, image, area=None):
     # are gone, and each page that had them draws what it drew and then
     # paints the pixels of the image file, a path or its bytes, once for each
     # widget, in "area", (x, y, width, height) from the lower left corner of
-    # the widget, by default its rectangle, with the image's alpha channel as
-    # a soft mask; the other fields and annotations, and what the other pages
-    # draw, are the template's
+    # the widget, by default its rectangle, without clipping them, with the
+    # image's alpha channel as a soft mask; the other fields and annotations,
+    # and what the other pages draw, are the template's
     expected = _read_image(image)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
@@ -1249,9 +1349,9 @@ def _assert_drawn_page(page, original, boxes, expected, number):
         (each for each in images if each[0] >= end), key=lambda each: each[2][4:]
     )
     assert len(new) == len(boxes), f"page {number} paints {len(new)} new images"
-    for (_, picture, matrix, _), box in zip(new, boxes, strict=True):
+    for (_, picture, matrix, _, clip), box in zip(new, boxes, strict=True):
         what = f"the image on page {number}"
-        _assert_picture(picture, matrix, box, expected, True, what)
+        _assert_picture(picture, matrix, clip, box, expected, True, what)
 
 
 # Typer colors its output in GitHub Actions, which splits the text matched

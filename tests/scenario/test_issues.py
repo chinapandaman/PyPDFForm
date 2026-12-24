@@ -64,6 +64,7 @@ from tests.support.builders import (
     text_fields,
     under_parents,
     use_font,
+    with_appearance_content,
     with_copied_icon,
     with_encryption,
     with_field_entry,
@@ -74,6 +75,7 @@ from tests.support.builders import (
     with_notes,
     with_page_content,
     with_raw_names,
+    with_renamed_xobject,
     with_reversed_contents,
     without_icon_use,
     without_soft_masks,
@@ -3411,6 +3413,44 @@ def test_ppf_2345_image_checks_tell_fills_apart(
             "image_1 has a value",
         ),
         (
+            partial(
+                with_field_entry,
+                name="image_1",
+                key="/S",
+                value=pikepdf.Name.ResetForm,
+                inside=("/A",),
+            ),
+            "image_1 changed its action",
+        ),
+        (
+            partial(
+                with_field_entry,
+                name="image_1",
+                key="/BBox",
+                value=pikepdf.Array([0, 0, 1, 1]),
+                inside=("/MK", "/I"),
+            ),
+            r"the /N appearance of image_1 is clipped to \(172\.41, 60\.97, 172\.528",
+        ),
+        (
+            partial(
+                with_appearance_content,
+                name="image_1",
+                old=b"2 2 226.626 149.158 re",
+                new=b"2 2 1 1 re",
+            ),
+            r"the /N appearance of image_1 is clipped to \(172\.41, 60\.97, 173\.41",
+        ),
+        (
+            partial(
+                with_appearance_content,
+                name="image_1",
+                old=b"2 2 226.626 149.158 re",
+                new=b"2 2 m 228.626 2 l 228.626 151.158 l h",
+            ),
+            "the /N appearance of image_1 is clipped to a path the check can't measure",
+        ),
+        (
             partial(with_flipped_images, color_space="/DeviceRGB", size=(1920, 1080)),
             "the /N appearance of image_1 has other pixels",
         ),
@@ -3425,6 +3465,10 @@ def test_ppf_2345_image_checks_tell_fills_apart(
         "copied-icon",
         "placeholder-rollover",
         "value",
+        "action-type",
+        "icon-bounds",
+        "clip",
+        "path-clip",
         "flipped",
         "page-content",
         "page-image-mask",
@@ -3533,6 +3577,26 @@ def test_ppf_2345_drawn_image_check_rejects_edits(
 
     with pytest.raises(AssertionError, match=message):
         assert_drawn_image(stream, sample_template_with_image_field, "image_1", image)
+
+
+def test_ppf_2345_image_checks_ignore_resource_names(
+    issue_pdf_directory, sample_template_with_image_field, image_samples
+):
+    # a Form XObject that page 1 paints names the XObject that it paints
+    # differently, which draws the same
+    template = sample_template_with_image_field
+    image = os.path.join(image_samples, "sample_png_image.png")
+    rename = partial(
+        with_renamed_xobject, number=1, form="/wspe_X1", old="/wspe_X1", new="/New"
+    )
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        reference = rename(f.read())
+    drawn = rename(PdfWrapper(template).fill({"image_1": image}).read())
+
+    assert_image_button(
+        reference, template, "image_1", image, PPF_2345_ICON_AREA, keeps_alpha=False
+    )
+    assert_drawn_image(drawn, template, "image_1", image)
 
 
 def test_ppf_2345_drawn_image_check_rejects_icon_area(

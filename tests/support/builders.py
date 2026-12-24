@@ -356,10 +356,40 @@ def with_gray_rollover(stream, name):
     return edit_pdf(stream, change)
 
 
-def with_field_entry(stream, name, key, value):
-    # sets an entry of a field
+def with_field_entry(stream, name, key, value, inside=()):
+    # sets an entry of a field, or of the object that the entries "inside"
+    # lead to from the field, such as ("/A",) for its action
     def change(pdf):
-        get_field(pdf, name)[key] = pdf_value(value)
+        obj = get_field(pdf, name)
+        for each in inside:
+            obj = obj[each]
+        obj[key] = pdf_value(value)
+
+    return edit_pdf(stream, change)
+
+
+def with_appearance_content(stream, name, old, new):
+    # replaces the bytes "old" in the normal appearance of a field's widget
+    def change(pdf):
+        appearance = get_field(pdf, name).AP.N
+        content = appearance.read_bytes()
+        assert old in content
+        appearance.write(content.replace(old, new))
+
+    return edit_pdf(stream, change)
+
+
+def with_renamed_xobject(stream, number, form, old, new):
+    # the Form XObject "form" of the page, counted from 1, names the XObject
+    # "old" that it paints "new" instead
+    def change(pdf):
+        drawing = pdf.pages[number - 1].Resources.XObject[form]
+        xobjects = drawing.Resources.XObject
+        xobjects[new] = xobjects[old]
+        del xobjects[old]
+        content = drawing.read_bytes()
+        assert f"{old} Do".encode() in content
+        drawing.write(content.replace(f"{old} Do".encode(), f"{new} Do".encode()))
 
     return edit_pdf(stream, change)
 
