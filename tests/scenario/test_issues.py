@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import zlib
+from functools import partial
 from io import BytesIO
 from unittest.mock import patch
 
@@ -41,6 +42,8 @@ from tests.support.builders import (
     add_content,
     add_extra_operands,
     add_free_text,
+    all_on_membership,
+    any_on_membership,
     build_named_destination_bytes,
     build_named_destination_link,
     build_named_destination_tables,
@@ -51,25 +54,53 @@ from tests.support.builders import (
     font_resources,
     get_field,
     graphics_state_resources,
+    hidden_group,
     hide_target_form,
     javascript,
     make_form,
     make_resource,
+    negated_membership,
     page_annotations,
     rename_font,
     save,
     set_default_appearance,
     set_flags,
+    shown_group,
     text_fields,
     under_parents,
     use_font,
+    viewed_off_group,
+    with_appearance_block_last,
+    with_appearance_content,
+    with_appearance_graphics_state,
+    with_appended_appearance,
+    with_copied_icon,
+    with_drawing_graphics_state,
     with_encryption,
+    with_field_entry,
+    with_flipped_images,
     with_font_name,
+    with_gray_rollover,
+    with_marked_appearance,
+    with_marked_drawing,
     with_names_of_same_text,
     with_notes,
+    with_optional_icon,
+    with_optional_images,
+    with_optional_widget,
+    with_page_content,
     with_raw_names,
+    with_registered_groups,
+    with_renamed_xobject,
+    with_reversed_contents,
+    with_unused_group,
+    with_wrapped_contents,
+    without_icon_use,
+    without_soft_masks,
 )
 from tests.support.checks import (
+    assert_drawn_image,
+    assert_image_button,
     count_font_files,
     describe_annotations,
     describe_encryption,
@@ -3299,3 +3330,475 @@ def test_ppf_2343_import_leaves_unicode_tables_unloaded(pytestconfig):
     )
 
     assert result.stdout == "[]\n"
+
+
+# where Acrobat paints image_1's icon in the PDF of #2345, from the widget's
+# lower left corner: two points inside its edges
+PPF_2345_ICON_AREA = (2, 2, 226.626, 149.158)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"need_appearances": True}, {"generate_appearance_streams": True}],
+    ids=["default", "need-appearances", "generate-appearance-streams"],
+)
+def test_ppf_2345_acrobat_keeps_image_button(
+    issue_pdf_directory, sample_template_with_image_field, image_samples, options
+):
+    # Acrobat imported the PNG into image_1 and kept the button, whose icon has
+    # the PNG's pixels without its alpha channel, and no value; writing the
+    # PDF in each appearance mode keeps it
+    image = os.path.join(image_samples, "sample_png_image.png")
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        reference = f.read()
+    obj = PdfWrapper(reference, **options)
+
+    for stream in (reference, obj.read()):
+        assert_image_button(
+            stream,
+            sample_template_with_image_field,
+            "image_1",
+            image,
+            PPF_2345_ICON_AREA,
+            keeps_alpha=False,
+        )
+    reader = PdfReader(BytesIO(reference))
+    assert len(reader.root_object["/AcroForm"]["/Fields"]) == 7
+    assert len(reader.pages[0]["/Annots"]) == 4
+    assert obj.data["image_1"] is None
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"need_appearances": True}, {"generate_appearance_streams": True}],
+    ids=["default", "need-appearances", "generate-appearance-streams"],
+)
+def test_ppf_2345_fill_draws_image_on_page(
+    sample_template_with_image_field, image_samples, options
+):
+    # filling image_1 removes the button and draws the PNG, with its alpha
+    # channel, over the button's rectangle, and keeps the appearance setting
+    image = os.path.join(image_samples, "sample_png_image.png")
+    obj = PdfWrapper(sample_template_with_image_field, **options)
+    stream = obj.fill({"image_1": image}).read()
+
+    assert_drawn_image(stream, sample_template_with_image_field, "image_1", image)
+    reader = PdfReader(BytesIO(stream))
+    acroform = reader.root_object["/AcroForm"]
+    assert len(acroform["/Fields"]) == 6
+    assert len(reader.pages[0]["/Annots"]) == 3
+    assert bool(acroform.get("/NeedAppearances")) is ("need_appearances" in options)
+    assert "image_1" not in PdfWrapper(stream).widgets
+
+
+def test_ppf_2345_image_checks_tell_fills_apart(
+    issue_pdf_directory, sample_template_with_image_field, image_samples
+):
+    # the Acrobat save fails the drawing check, the current fill fails the
+    # button check, and the blank template fails both
+    template = sample_template_with_image_field
+    image = os.path.join(image_samples, "sample_png_image.png")
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        reference = f.read()
+    drawn = PdfWrapper(template).fill({"image_1": image}).read()
+
+    for stream in (reference, template):
+        with pytest.raises(AssertionError, match="the template's without image_1"):
+            assert_drawn_image(stream, template, "image_1", image)
+    with pytest.raises(AssertionError, match="the fields or annotations changed"):
+        assert_image_button(drawn, template, "image_1", image, PPF_2345_ICON_AREA)
+    with pytest.raises(AssertionError, match="image_1 has no icon"):
+        assert_image_button(template, template, "image_1", image, PPF_2345_ICON_AREA)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            partial(without_icon_use, name="image_1"),
+            "the /N appearance of image_1 paints 0 images",
+        ),
+        (
+            partial(with_copied_icon, name="image_1"),
+            "the /N appearance of image_1 doesn't invoke the icon",
+        ),
+        (
+            partial(with_gray_rollover, name="image_1"),
+            "the /R appearance of image_1 paints 0 images",
+        ),
+        (
+            partial(with_field_entry, name="image_1", key="/V", value="image"),
+            "image_1 has a value",
+        ),
+        (
+            partial(
+                with_field_entry,
+                name="image_1",
+                key="/S",
+                value=pikepdf.Name.ResetForm,
+                inside=("/A",),
+            ),
+            "image_1 changed its action",
+        ),
+        (
+            partial(
+                with_field_entry,
+                name="image_1",
+                key="/BBox",
+                value=pikepdf.Array([0, 0, 1, 1]),
+                inside=("/MK", "/I"),
+            ),
+            r"the /N appearance of image_1 is clipped to \(172\.41, 60\.97, 172\.528",
+        ),
+        (
+            partial(
+                with_appearance_content,
+                name="image_1",
+                old=b"2 2 226.626 149.158 re",
+                new=b"2 2 1 1 re",
+            ),
+            r"the /N appearance of image_1 is clipped to \(172\.41, 60\.97, 173\.41",
+        ),
+        (
+            partial(
+                with_appearance_content,
+                name="image_1",
+                old=b"2 2 226.626 149.158 re",
+                new=b"2 2 m 228.626 2 l 228.626 151.158 l h",
+            ),
+            "the /N appearance of image_1 is clipped to a path the check can't measure",
+        ),
+        (
+            partial(
+                with_appearance_block_last,
+                name="image_1",
+                block=b"q\n0.501968 g\n0 0 230.626 153.158 re\nf\nQ\n",
+            ),
+            "the /N appearance of image_1 fills over the picture",
+        ),
+        (
+            partial(
+                with_appended_appearance,
+                name="image_1",
+                content=b"\n0 g 2 2 m 228.626 2 l 228.626 151.158 l h f\n",
+            ),
+            (
+                "the /N appearance of image_1 fills a path over the picture that the "
+                "check can't measure"
+            ),
+        ),
+        (
+            partial(with_flipped_images, color_space="/DeviceRGB", size=(1920, 1080)),
+            "the /N appearance of image_1 has other pixels",
+        ),
+        (
+            partial(
+                with_appearance_graphics_state,
+                name="image_1",
+                parameters={"/ca": 0},
+            ),
+            "the /N appearance of image_1 is painted with /ca 0",
+        ),
+        (
+            partial(
+                with_appearance_graphics_state,
+                name="image_1",
+                parameters={},
+                soft_mask=True,
+            ),
+            "the /N appearance of image_1 is painted with /SMask",
+        ),
+        (
+            partial(
+                with_appearance_graphics_state,
+                name="image_1",
+                parameters={"/BM": pikepdf.Array([pikepdf.Name.Multiply])},
+            ),
+            "the /N appearance of image_1 is painted with /BM /Multiply",
+        ),
+        (
+            partial(with_optional_widget, name="image_1", membership=hidden_group),
+            "^image_1 is in optional content that is off by default",
+        ),
+        (
+            partial(with_optional_icon, name="image_1", membership=hidden_group),
+            "the /N appearance of image_1 is in optional content that is off",
+        ),
+        (
+            partial(with_marked_appearance, name="image_1", membership=hidden_group),
+            "the /N appearance of image_1 is in optional content that is off",
+        ),
+        (
+            partial(with_optional_icon, name="image_1", membership=all_on_membership),
+            "the /N appearance of image_1 is in optional content that is off",
+        ),
+        (
+            partial(with_optional_icon, name="image_1", membership=negated_membership),
+            "the /N appearance of image_1 is in optional content that is off",
+        ),
+        (
+            partial(with_optional_icon, name="image_1", membership=viewed_off_group),
+            "the /N appearance of image_1 is in optional content that is off",
+        ),
+        (partial(with_page_content, number=1), "page 1 draws something else"),
+        (
+            partial(without_soft_masks, size=(190, 30)),
+            "page 1 draws something else",
+        ),
+        (
+            partial(with_registered_groups, number=1, shown=False),
+            "page 1 changes which parts of its drawing are hidden",
+        ),
+    ],
+    ids=[
+        "unused-icon",
+        "copied-icon",
+        "placeholder-rollover",
+        "value",
+        "action-type",
+        "icon-bounds",
+        "clip",
+        "path-clip",
+        "background-last",
+        "path-fill-last",
+        "flipped",
+        "alpha",
+        "soft-mask",
+        "blend-mode",
+        "hidden-widget",
+        "hidden-icon",
+        "hidden-marked-content",
+        "hidden-all-on",
+        "hidden-expression",
+        "hidden-on-view",
+        "page-content",
+        "page-image-mask",
+        "hidden-watermark",
+    ],
+)
+def test_ppf_2345_image_button_check_rejects_edits(
+    issue_pdf_directory,
+    sample_template_with_image_field,
+    image_samples,
+    change,
+    message,
+):
+    # each edit of the Acrobat save breaks something that the check requires
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        stream = change(f.read())
+
+    with pytest.raises(AssertionError, match=message):
+        assert_image_button(
+            stream,
+            sample_template_with_image_field,
+            "image_1",
+            os.path.join(image_samples, "sample_png_image.png"),
+            PPF_2345_ICON_AREA,
+            keeps_alpha=False,
+        )
+
+
+@pytest.mark.parametrize(
+    ("expectations", "message"),
+    [
+        ({"keeps_alpha": True}, "the /N appearance of image_1 has no soft mask"),
+        (
+            {"area": (0, 0, 230.626, 153.158)},
+            "the /N appearance of image_1 is painted with",
+        ),
+    ],
+    ids=["alpha", "area"],
+)
+def test_ppf_2345_image_button_check_rejects_acrobat_save(
+    issue_pdf_directory,
+    sample_template_with_image_field,
+    image_samples,
+    expectations,
+    message,
+):
+    # Acrobat dropped the alpha channel and painted the icon inside the edges
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        stream = f.read()
+
+    with pytest.raises(AssertionError, match=message):
+        assert_image_button(
+            stream,
+            sample_template_with_image_field,
+            "image_1",
+            os.path.join(image_samples, "sample_png_image.png"),
+            **{"area": PPF_2345_ICON_AREA, "keeps_alpha": False, **expectations},
+        )
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            partial(with_flipped_images, color_space="/DeviceRGB", size=(1920, 1080)),
+            "the image on page 1 has other pixels",
+        ),
+        (
+            partial(with_flipped_images, color_space="/DeviceGray", size=(1920, 1080)),
+            "the mask of the image on page 1 has other pixels",
+        ),
+        (
+            partial(without_soft_masks, size=(1920, 1080)),
+            "the image on page 1 has no soft mask",
+        ),
+        (
+            partial(without_soft_masks, size=(190, 30)),
+            "page 1 doesn't keep its drawing",
+        ),
+        (
+            partial(with_page_content, number=1),
+            "page 1 paints something other than images",
+        ),
+        (partial(with_page_content, number=2), "page 2 draws something else"),
+        (
+            partial(
+                with_wrapped_contents,
+                number=1,
+                before=b"q 0 0 1 1 re W n\n",
+                after=b"\nQ\n",
+            ),
+            "page 1 changes the graphics state before its drawing",
+        ),
+        (
+            partial(with_reversed_contents, number=1),
+            "page 1 changes the graphics state before its drawing",
+        ),
+        (
+            partial(with_drawing_graphics_state, number=1, parameters={"/ca": 0.5}),
+            "the image on page 1 is painted with /ca 0.5",
+        ),
+        (
+            partial(with_optional_images, size=(1920, 1080), membership=hidden_group),
+            "the image on page 1 is in optional content that is off by default",
+        ),
+        (
+            partial(with_marked_drawing, number=1, membership=hidden_group),
+            "the image on page 1 is in optional content that is off by default",
+        ),
+        (
+            partial(with_registered_groups, number=1, shown=False),
+            "page 1 changes which parts of its drawing are hidden",
+        ),
+    ],
+    ids=[
+        "flipped",
+        "flipped-mask",
+        "no-mask",
+        "page-image-mask",
+        "page-content",
+        "other-page-content",
+        "clipped-drawing",
+        "underneath",
+        "alpha",
+        "hidden-image",
+        "hidden-marked-content",
+        "hidden-watermark",
+    ],
+)
+def test_ppf_2345_drawn_image_check_rejects_edits(
+    sample_template_with_image_field, image_samples, change, message
+):
+    # each edit of the current fill breaks something that the check requires
+    image = os.path.join(image_samples, "sample_png_image.png")
+    obj = PdfWrapper(sample_template_with_image_field).fill({"image_1": image})
+    stream = change(obj.read())
+
+    with pytest.raises(AssertionError, match=message):
+        assert_drawn_image(stream, sample_template_with_image_field, "image_1", image)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        partial(
+            with_appended_appearance,
+            name="image_1",
+            content=b"\n0 g 0 0 230.626 1 re f\n",
+        ),
+        partial(
+            with_appearance_graphics_state,
+            name="image_1",
+            parameters={
+                "/ca": 1,
+                "/CA": 0,
+                "/BM": pikepdf.Array([pikepdf.Name.Normal, pikepdf.Name.Multiply]),
+                "/SMask": pikepdf.Name("/None"),
+            },
+        ),
+        partial(with_optional_icon, name="image_1", membership=shown_group),
+        partial(with_optional_icon, name="image_1", membership=any_on_membership),
+    ],
+    ids=["fill-beside", "opaque-state", "shown-group", "any-on"],
+)
+def test_ppf_2345_image_button_check_allows_visible_picture(
+    issue_pdf_directory, sample_template_with_image_field, image_samples, change
+):
+    # a band filled along the bottom edge after the icon, as a border could
+    # be, an opaque graphics state with a stroking alpha of 0, and optional
+    # content that is visible by default all leave the picture visible
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        stream = change(f.read())
+
+    assert_image_button(
+        stream,
+        sample_template_with_image_field,
+        "image_1",
+        os.path.join(image_samples, "sample_png_image.png"),
+        PPF_2345_ICON_AREA,
+        keeps_alpha=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        partial(
+            with_renamed_xobject,
+            number=1,
+            form="/wspe_X1",
+            old="/wspe_X1",
+            new="/New",
+        ),
+        partial(with_registered_groups, number=1, shown=True),
+        with_unused_group,
+    ],
+    ids=["renamed-xobject", "registered-groups", "unused-group"],
+)
+def test_ppf_2345_image_checks_allow_equivalent_edits(
+    issue_pdf_directory, sample_template_with_image_field, image_samples, change
+):
+    # a Form XObject that page 1 paints names the XObject that it paints
+    # differently, the catalog registers the optional content groups of the
+    # watermarks as on, or it registers a group that nothing belongs to as
+    # off, each of which draws the same
+    template = sample_template_with_image_field
+    image = os.path.join(image_samples, "sample_png_image.png")
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        reference = change(f.read())
+    drawn = change(PdfWrapper(template).fill({"image_1": image}).read())
+
+    assert_image_button(
+        reference, template, "image_1", image, PPF_2345_ICON_AREA, keeps_alpha=False
+    )
+    assert_drawn_image(drawn, template, "image_1", image)
+
+
+def test_ppf_2345_drawn_image_check_rejects_icon_area(
+    sample_template_with_image_field, image_samples
+):
+    # the current fill draws over the whole rectangle, not the icon area
+    image = os.path.join(image_samples, "sample_png_image.png")
+    obj = PdfWrapper(sample_template_with_image_field).fill({"image_1": image})
+
+    with pytest.raises(AssertionError, match="the image on page 1 is painted with"):
+        assert_drawn_image(
+            obj.read(),
+            sample_template_with_image_field,
+            "image_1",
+            image,
+            PPF_2345_ICON_AREA,
+        )

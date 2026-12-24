@@ -13,6 +13,7 @@ from pikepdf import (
     ObjectStreamMode,
     Pdf,
     Permissions,
+    Stream,
     String,
 )
 from pypdf import PageObject, PdfReader, PdfWriter
@@ -317,6 +318,362 @@ def without_appearance(stream, name):
     # removes the appearance of the widget of a field
     def change(pdf):
         del get_field(pdf, name).AP
+
+    return edit_pdf(stream, change)
+
+
+# Image buttons and drawn images
+def without_icon_use(stream, name):
+    # the normal appearance of an image button paints a gray box, and its
+    # resources still have the icon
+    def change(pdf):
+        get_field(pdf, name).AP.N.write(b"0.5 g 0 0 9 9 re f")
+
+    return edit_pdf(stream, change)
+
+
+def with_copied_icon(stream, name):
+    # the icon of an image button is a copy of the Form XObject that its
+    # normal appearance invokes
+    def change(pdf):
+        characteristics = get_field(pdf, name).MK
+        icon = characteristics.I
+        copy = pdf.make_stream(icon.read_bytes())
+        for key, value in icon.stream_dict.items():
+            if key not in ("/Length", "/Filter", "/DecodeParms"):
+                copy[key] = value
+        characteristics.I = copy
+
+    return edit_pdf(stream, change)
+
+
+def with_gray_rollover(stream, name):
+    # an image button has a rollover appearance that paints only a gray box,
+    # as a placeholder does
+    def change(pdf):
+        get_field(pdf, name).AP.R = make_form(pdf, b"0.5 g 0 0 9 9 re f")
+
+    return edit_pdf(stream, change)
+
+
+def with_field_entry(stream, name, key, value, inside=()):
+    # sets an entry of a field, or of the object that the entries "inside"
+    # lead to from the field, such as ("/A",) for its action
+    def change(pdf):
+        obj = get_field(pdf, name)
+        for each in inside:
+            obj = obj[each]
+        obj[key] = pdf_value(value)
+
+    return edit_pdf(stream, change)
+
+
+def with_appearance_content(stream, name, old, new):
+    # replaces the bytes "old" in the normal appearance of a field's widget
+    def change(pdf):
+        appearance = get_field(pdf, name).AP.N
+        content = appearance.read_bytes()
+        assert old in content
+        appearance.write(content.replace(old, new))
+
+    return edit_pdf(stream, change)
+
+
+def with_appearance_block_last(stream, name, block):
+    # moves the bytes "block" of the normal appearance of a field's widget to
+    # its end
+    def change(pdf):
+        appearance = get_field(pdf, name).AP.N
+        content = appearance.read_bytes()
+        assert content.count(block) == 1
+        appearance.write(content.replace(block, b"") + block)
+
+    return edit_pdf(stream, change)
+
+
+def with_appended_appearance(stream, name, content):
+    # the normal appearance of a field's widget also draws the content at its
+    # end
+    def change(pdf):
+        appearance = get_field(pdf, name).AP.N
+        appearance.write(appearance.read_bytes() + content)
+
+    return edit_pdf(stream, change)
+
+
+def with_wrapped_contents(stream, number, before, after):
+    # the first content stream of the page, counted from 1, starts with the
+    # bytes "before" and ends with "after"
+    def change(pdf):
+        contents = pdf.pages[number - 1].Contents
+        first = contents if isinstance(contents, Stream) else contents[0]
+        first.write(before + first.read_bytes() + after)
+
+    return edit_pdf(stream, change)
+
+
+def with_renamed_xobject(stream, number, form, old, new):
+    # the Form XObject "form" of the page, counted from 1, names the XObject
+    # "old" that it paints "new" instead
+    def change(pdf):
+        drawing = pdf.pages[number - 1].Resources.XObject[form]
+        xobjects = drawing.Resources.XObject
+        xobjects[new] = xobjects[old]
+        del xobjects[old]
+        content = drawing.read_bytes()
+        assert f"{old} Do".encode() in content
+        drawing.write(content.replace(f"{old} Do".encode(), f"{new} Do".encode()))
+
+    return edit_pdf(stream, change)
+
+
+def with_page_content(stream, number):
+    # the page, counted from 1, also paints a box after its content
+    def change(pdf):
+        pdf.pages[number - 1].contents_add(pdf.make_stream(b"0 0 9 9 re f"))
+
+    return edit_pdf(stream, change)
+
+
+def with_reversed_contents(stream, number):
+    # the page, counted from 1, draws its content streams in reverse order
+    def change(pdf):
+        page = pdf.pages[number - 1]
+        page.Contents = Array(reversed(list(page.Contents)))
+
+    return edit_pdf(stream, change)
+
+
+def _get_images(pdf, size):
+    # the image XObjects of the size, (width, height)
+    return [
+        obj
+        for obj in pdf.objects
+        if isinstance(obj, Stream)
+        and obj.get(Subtype) == Name.Image
+        and (obj.get("/Width"), obj.get("/Height")) == size
+    ]
+
+
+def with_flipped_images(stream, color_space, size):
+    # the 8-bit images of the size, (width, height), in the color space,
+    # /DeviceRGB or /DeviceGray as soft masks are, are upside down
+    components = {"/DeviceRGB": 3, "/DeviceGray": 1}[color_space]
+
+    def change(pdf):
+        for obj in _get_images(pdf, size):
+            if obj.get("/ColorSpace") == color_space:
+                data = obj.read_bytes()
+                row = int(obj.Width) * components
+                rows = [data[index : index + row] for index in range(0, len(data), row)]
+                obj.write(b"".join(reversed(rows)))
+
+    return edit_pdf(stream, change)
+
+
+def without_soft_masks(stream, size):
+    # the images of the size, (width, height), have no soft masks
+    def change(pdf):
+        for obj in _get_images(pdf, size):
+            if "/SMask" in obj:
+                del obj.SMask
+
+    return edit_pdf(stream, change)
+
+
+def _last_contents(page):
+    # the last content stream of a page
+    contents = page.Contents
+    return contents if isinstance(contents, Stream) else contents[-1]
+
+
+def _add_resource(holder, kind, key, value):
+    # adds a resource to the resources of a page or Form XObject
+    if "/Resources" not in holder:
+        holder.Resources = Dictionary()
+    if kind not in holder.Resources:
+        holder.Resources[kind] = Dictionary()
+    holder.Resources[kind][key] = value
+
+
+def _make_graphics_state(pdf, parameters, soft_mask):
+    # an ExtGState with the parameters, and a soft mask that hides what is
+    # painted with it if "soft_mask"
+    state = Dictionary(Type=Name.ExtGState)
+    for key, value in parameters.items():
+        state[key] = value
+    if soft_mask:
+        # a transparency group of black luminosity, fully transparent
+        group = make_form(pdf, b"0 g 0 0 100 100 re f")
+        group.Group = Dictionary(S=Name.Transparency, CS=Name.DeviceGray)
+        state.SMask = Dictionary(Type=Name.Mask, S=Name.Luminosity, G=group)
+    return pdf.make_indirect(state)
+
+
+def with_appearance_graphics_state(stream, name, parameters, soft_mask=False):
+    # the normal appearance of a field's widget sets the parameters, and a
+    # soft mask that hides what it paints if "soft_mask", before its content
+    def change(pdf):
+        appearance = get_field(pdf, name).AP.N
+        state = _make_graphics_state(pdf, parameters, soft_mask)
+        _add_resource(appearance, "/ExtGState", "/GSCheck", state)
+        appearance.write(b"/GSCheck gs\n" + appearance.read_bytes())
+
+    return edit_pdf(stream, change)
+
+
+def with_drawing_graphics_state(stream, number, parameters):
+    # the last content stream of the page, counted from 1, sets the
+    # parameters before its content
+    def change(pdf):
+        page = pdf.pages[number - 1]
+        state = _make_graphics_state(pdf, parameters, soft_mask=False)
+        _add_resource(page.obj, "/ExtGState", "/GSCheck", state)
+        last = _last_contents(page)
+        last.write(b"/GSCheck gs\n" + last.read_bytes())
+
+    return edit_pdf(stream, change)
+
+
+def _register_group(pdf, group, shown):
+    # registers an indirect optional content group in the catalog, on in the
+    # default configuration if "shown" and off otherwise
+    if "/OCProperties" not in pdf.Root:
+        pdf.Root.OCProperties = Dictionary(OCGs=Array(), D=Dictionary())
+    properties = pdf.Root.OCProperties
+    properties.OCGs.append(group)
+    key = "/ON" if shown else "/OFF"
+    if key not in properties.D:
+        properties.D[key] = Array()
+    properties.D[key].append(group)
+
+
+def _make_group(pdf, shown, usage=None):
+    # a new optional content group, on in the default configuration if
+    # "shown" and off otherwise, with the usage dictionary if given
+    group = pdf.make_indirect(Dictionary(Type=Name.OCG, Name=String("check")))
+    if usage is not None:
+        group.Usage = usage
+    _register_group(pdf, group, shown)
+    return group
+
+
+def with_registered_groups(stream, number, shown):
+    # the optional content groups of the membership dictionaries of the Form
+    # XObjects that the page, counted from 1, paints become indirect and are
+    # registered in the catalog, on by default if "shown" and off otherwise
+    def change(pdf):
+        for xobject in pdf.pages[number - 1].Resources.XObject.values():
+            membership = xobject.get("/OC")
+            if membership is not None:
+                group = pdf.make_indirect(membership.OCGs)
+                membership.OCGs = group
+                xobject.OC = membership
+                _register_group(pdf, group, shown)
+
+    return edit_pdf(stream, change)
+
+
+def with_unused_group(stream):
+    # the catalog registers an optional content group that is off by default,
+    # which nothing belongs to
+    return edit_pdf(stream, hidden_group)
+
+
+def hidden_group(pdf):
+    # a new optional content group that is off by default
+    return _make_group(pdf, shown=False)
+
+
+def shown_group(pdf):
+    # a new optional content group that is on by default
+    return _make_group(pdf, shown=True)
+
+
+def all_on_membership(pdf):
+    # a new optional content membership dictionary that is visible only when
+    # a group that is on and one that is off both are
+    groups = Array([shown_group(pdf), hidden_group(pdf)])
+    return pdf.make_indirect(Dictionary(Type=Name.OCMD, OCGs=groups, P=Name.AllOn))
+
+
+def any_on_membership(pdf):
+    # a new optional content membership dictionary that is visible when a
+    # group that is on or one that is off is
+    groups = Array([shown_group(pdf), hidden_group(pdf)])
+    return pdf.make_indirect(Dictionary(Type=Name.OCMD, OCGs=groups, P=Name.AnyOn))
+
+
+def negated_membership(pdf):
+    # a new optional content membership dictionary whose visibility
+    # expression negates a group that is on
+    expression = Array([Name.Not, shown_group(pdf)])
+    return pdf.make_indirect(Dictionary(Type=Name.OCMD, VE=expression))
+
+
+def viewed_off_group(pdf):
+    # a new optional content group that is on by default, but that viewing
+    # turns off, by its usage for the /View event
+    usage = Dictionary(View=Dictionary(ViewState=Name.OFF))
+    group = _make_group(pdf, shown=True, usage=usage)
+    configuration = pdf.Root.OCProperties.D
+    if "/AS" not in configuration:
+        configuration.AS = Array()
+    configuration.AS.append(
+        Dictionary(Event=Name.View, OCGs=Array([group]), Category=Array([Name.View]))
+    )
+    return group
+
+
+def with_optional_icon(stream, name, membership):
+    # the icon of an image button belongs to the optional content that
+    # "membership" makes, a group or a membership dictionary
+    def change(pdf):
+        get_field(pdf, name).MK.I.OC = membership(pdf)
+
+    return edit_pdf(stream, change)
+
+
+def with_optional_widget(stream, name, membership):
+    # a field's widget belongs to the optional content that "membership"
+    # makes, a group or a membership dictionary
+    def change(pdf):
+        get_field(pdf, name).OC = membership(pdf)
+
+    return edit_pdf(stream, change)
+
+
+def with_optional_images(stream, size, membership):
+    # the image XObjects of the size, (width, height), belong to the optional
+    # content that "membership" makes, a group or a membership dictionary
+    def change(pdf):
+        optional = membership(pdf)
+        for obj in _get_images(pdf, size):
+            obj.OC = optional
+
+    return edit_pdf(stream, change)
+
+
+def with_marked_appearance(stream, name, membership):
+    # the content of the normal appearance of a field's widget is marked as
+    # the optional content that "membership" makes
+    def change(pdf):
+        appearance = get_field(pdf, name).AP.N
+        _add_resource(appearance, "/Properties", "/MCCheck", membership(pdf))
+        content = appearance.read_bytes()
+        appearance.write(b"/OC /MCCheck BDC\n" + content + b"\nEMC\n")
+
+    return edit_pdf(stream, change)
+
+
+def with_marked_drawing(stream, number, membership):
+    # the last content stream of the page, counted from 1, is marked as the
+    # optional content that "membership" makes
+    def change(pdf):
+        page = pdf.pages[number - 1]
+        _add_resource(page.obj, "/Properties", "/MCCheck", membership(pdf))
+        last = _last_contents(page)
+        last.write(b"/OC /MCCheck BDC\n" + last.read_bytes() + b"\nEMC\n")
 
     return edit_pdf(stream, change)
 
