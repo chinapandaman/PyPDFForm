@@ -120,6 +120,24 @@ def get_xmp(stream, key):
         return pdf.open_metadata().get(key)
 
 
+def _assert_same_bytes(actual, expected, message):
+    # compares outside an assert expression and reports only where the bytes
+    # first differ: on CI, pytest explains a failing == of two byte strings
+    # with a full diff, which for an image's samples doesn't finish on Python
+    # 3.11 to 3.13
+    if actual != expected:
+        pairs = zip(actual, expected, strict=False)
+        at = next(
+            (index for index, (a, b) in enumerate(pairs) if a != b),
+            min(len(actual), len(expected)),
+        )
+        msg = (
+            f"{message}: they first differ at byte {at}, "
+            f"of {len(actual)} bytes and {len(expected)} expected"
+        )
+        raise AssertionError(msg)
+
+
 def assert_same_pdf(
     actual, expected, standard_zlib, timestamped=False, encrypted=False
 ):
@@ -140,7 +158,7 @@ def assert_same_pdf(
         if not timestamped and not encrypted:
             # a timestamped or encrypted PDF only keeps its length between
             # runs, since AES encryption is random
-            assert actual == expected
+            _assert_same_bytes(actual, expected, "the PDF has other bytes")
 
 
 def assert_page_ownership(stream):
@@ -1437,7 +1455,7 @@ def _assert_samples(image, color_space, components, size, expected, what):
     assert decode is None or [float(each) for each in decode] == [0, 1] * components, (
         f"{what} has a decode array"
     )
-    assert _read_samples(image) == expected, f"{what} has other pixels"
+    _assert_same_bytes(_read_samples(image), expected, f"{what} has other pixels")
 
 
 def _read_samples(image):
@@ -1485,8 +1503,10 @@ def _assert_picture(is_hidden, painted, placed, expected, keeps_alpha, what):
     if image.get("/ColorSpace") == Name.DeviceGray:
         # an image whose pixels are gray can have only their gray samples
         gray = rgb[::3]
-        assert rgb == bytes(each for each in gray for _ in range(3)), (
-            f"{what} has gray pixels"
+        _assert_same_bytes(
+            rgb,
+            bytes(each for each in gray for _ in range(3)),
+            f"{what} has gray pixels",
         )
         _assert_samples(image, Name.DeviceGray, 1, size, gray, what)
     else:

@@ -49,6 +49,8 @@ jobs:
 
   check-lowest-compatibility:
     runs-on: ubuntu-latest
+    # as for the Tests workflow's test matrix
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

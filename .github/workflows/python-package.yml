@@ -22,9 +22,19 @@ on:
         description: SHA-256 checksums of the files in the checked dist artifact
         value: ${{ jobs.distribution.outputs.sha256 }}
 
+concurrency:
+  # a push to a pull request cancels the runs of its earlier pushes; every
+  # other run, including one that another workflow calls, has a group of its
+  # own
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
     if: ${{ !inputs.distribution-only }}
+    # a passing job takes under 15 minutes; without a limit, a hung one holds
+    # its runner for 6 hours
+    timeout-minutes: 30
 
     runs-on: ${{ matrix.os }}
     strategy:
