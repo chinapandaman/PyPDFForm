@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `TextMarkupAnnotation` class and its subclasses,
 which are used to represent text markup annotations in a PDF document.

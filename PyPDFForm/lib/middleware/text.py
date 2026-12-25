@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module representing a text field widget.
 
@@ -6,8 +5,6 @@ This module defines the Text class, which is a subclass of the
 Widget class. It represents a text field form field in a PDF document,
 allowing users to enter text.
 """
-
-from typing import Optional
 
 from .base import Widget
 from .rules import FONT_RULES, Boolean, Integer, TextValue, ValueRule
@@ -94,13 +91,13 @@ class Text(Widget[str | int | float]):
             }
         )
 
-        self.font: Optional[str] = None
-        self.font_size: Optional[float] = None
-        self.font_color: Optional[tuple] = None
-        self.comb: Optional[bool] = None
-        self.alignment: Optional[int] = None
-        self.multiline: Optional[bool] = None
-        self.max_length: Optional[int] = None
+        self.font: str | None = None
+        self.font_size: float | None = None
+        self.font_color: tuple | None = None
+        self.comb: bool | None = None
+        self.alignment: int | None = None
+        self.multiline: bool | None = None
+        self.max_length: int | None = None
 
     @property
     def value(self) -> str | None:

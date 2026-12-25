@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 # https://github.com/chinapandaman/PyPDFForm/issues/1142
 # https://github.com/chinapandaman/PyPDFForm/pull/1154
 

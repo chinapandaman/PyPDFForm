@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module provides shared helpers for PyPDFForm CLI commands.
 
@@ -11,11 +10,12 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import SpooledTemporaryFile
-from typing import Annotated, Any, Iterator, NoReturn
+from typing import Annotated, Any, NoReturn
 
 import typer
 import yaml
@@ -422,7 +422,7 @@ def load_data_file(data: Path, schema: dict, param_hint: str) -> Any:
     """
     input_kind = _input_file_kind(data)
     try:
-        with open(data, "r", encoding="utf-8") as f:
+        with open(data, encoding="utf-8") as f:
             input_data = yaml.safe_load(f) if input_kind == "YAML" else json.load(f)
     except (OSError, ValueError, yaml.YAMLError) as exc:
         cli_bad_parameter(

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Read-only field discovery for one parsed PDF, independent of middleware."""
 
 from collections.abc import Iterator, Mapping

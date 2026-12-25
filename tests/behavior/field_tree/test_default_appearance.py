@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import decimal
 from enum import Enum
 from io import BytesIO

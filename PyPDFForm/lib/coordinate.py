@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module for generating coordinate grids on PDFs.
 
@@ -8,7 +7,6 @@ for debugging and precisely positioning elements when filling or drawing on PDF 
 """
 
 from math import ceil, isfinite
-from typing import Tuple
 
 from .constants import (
     COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO,
@@ -138,7 +136,7 @@ def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
 
 
 def generate_coordinate_grid(
-    pdf: bytes, color: Tuple[float, float, float], margin: float
+    pdf: bytes, color: tuple[float, float, float], margin: float
 ) -> bytes:
     """
     Generates a coordinate grid overlay on a PDF document.

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Keep a PDF's encryption when PyPDFForm writes it.
 
@@ -31,7 +30,7 @@ Encrypting in a write that happens anyway is much faster than reading the
 finished output back in to encrypt it.
 """
 
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 from pypdf import PasswordType, PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, BooleanObject, DictionaryObject, StreamObject
@@ -51,7 +50,7 @@ from .constants import (
 from .pypdf_adapter import add_object, get_entry, read_pdf, stored_bytes, write_pdf
 
 
-def get_encryption(reader: PdfReader) -> Optional[bytes]:
+def get_encryption(reader: PdfReader) -> bytes | None:
     """
     Gets a PDF's encryption, so it can be kept when the PDF is written.
 

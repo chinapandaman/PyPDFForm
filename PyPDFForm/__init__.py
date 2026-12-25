@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 PyPDFForm provides Python APIs and CLI commands for working with PDF forms.
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Errors raised by PyPDFForm.
 
@@ -27,9 +26,10 @@ is also an instance of the original error's class, as `translating` describes,
 with the original as its cause.
 """
 
+from collections.abc import Iterator
 from contextlib import contextmanager
-from functools import lru_cache
-from typing import Any, Iterator, Type
+from functools import cache
+from typing import Any
 
 
 class PyPDFFormError(Exception):
@@ -137,8 +137,8 @@ class _TranslatedError:
         ORIGINAL (type): The class of the original error.
     """
 
-    CATEGORY: Type[Exception] = Exception
-    ORIGINAL: Type[Exception] = Exception
+    CATEGORY: type[Exception] = Exception
+    ORIGINAL: type[Exception] = Exception
 
     def __str__(self) -> str:
         """
@@ -169,7 +169,7 @@ class _TranslatedError:
         )
 
 
-@lru_cache(maxsize=None)
+@cache
 def translated_class(category: type, original: type) -> type:
     """
     Gives the class of a category that is also a class of another library's error.
@@ -205,7 +205,7 @@ def _create_translated(category: type, original: type, args: tuple) -> Exception
 
 
 def translate(
-    category: Type[PyPDFFormError], error: Exception, message: str
+    category: type[PyPDFFormError], error: Exception, message: str
 ) -> PyPDFFormError:
     """
     Gives an error of a category for an error another library raised.
@@ -231,7 +231,7 @@ def translate(
 
 
 @contextmanager
-def translating(category: Type[PyPDFFormError], subject: str) -> Iterator[None]:
+def translating(category: type[PyPDFFormError], subject: str) -> Iterator[None]:
     """
     Raises an `OSError` from the block again as an error of a category.
 

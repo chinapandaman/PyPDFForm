@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module for handling PDF form templates.
 
@@ -9,15 +8,11 @@ specific patterns for identifying and constructing different types of widgets.
 """
 
 from collections import defaultdict
+from collections.abc import Sequence
 from copy import deepcopy
 from typing import (
-    Dict,
-    List,
     Literal,
     NamedTuple,
-    Optional,
-    Sequence,
-    Tuple,
     cast,
     overload,
 )
@@ -210,7 +205,7 @@ def set_on_open_javascript(pdf: bytes, script: str) -> bytes:
 def build_widgets(
     pdf_stream: bytes | PdfWriter,
     use_full_widget_name: bool,
-) -> Dict[str | None, WidgetType]:
+) -> dict[str | None, WidgetType]:
     """
     Builds an independent dictionary of widgets from a PDF stream.
 
@@ -237,7 +232,7 @@ def build_widgets(
     return deepcopy(widgets)
 
 
-_WidgetCache = Tuple[Dict[str | None, WidgetType], Dict[str | None, Dict[type, None]]]
+_WidgetCache = tuple[dict[str | None, WidgetType], dict[str | None, dict[type, None]]]
 
 
 @cached
@@ -281,8 +276,8 @@ def _inspect_widgets(graph: FieldGraph, use_full_widget_name: bool) -> _WidgetCa
     """
     results = {}
     radios = {}
-    types: Dict[str | None, Dict[type, None]] = defaultdict(dict)
-    indices: Dict[int, int] = defaultdict(int)
+    types: dict[str | None, dict[type, None]] = defaultdict(dict)
+    indices: dict[int, int] = defaultdict(int)
     for occurrence in graph.widgets:
         node = occurrence.widget
         key = node.full_key if use_full_widget_name else node.short_key
@@ -301,7 +296,7 @@ def _inspect_widgets(graph: FieldGraph, use_full_widget_name: bool) -> _WidgetCa
 
 def get_widget_positions(
     pdf_stream: bytes, use_full_widget_name: bool = False
-) -> Dict[str | None, tuple[int, int]]:
+) -> dict[str | None, tuple[int, int]]:
     """
     Gets where the widget that each key gives access to is in a PDF.
 
@@ -353,7 +348,7 @@ def get_keyed_widgets(
             widget, in page order.
     """
     result = []
-    indices: Dict[int, int] = defaultdict(int)
+    indices: dict[int, int] = defaultdict(int)
     for occurrence in graph.widgets:
         node = occurrence.widget
         key = node.full_key if use_full_widget_name else node.short_key
@@ -369,8 +364,8 @@ def _process_widget(
     widget: DictionaryObject,
     key: str | None,
     page_number: int,
-    radios: Dict[str | None, Radio],
-    acroform: Optional[DictionaryObject],
+    radios: dict[str | None, Radio],
+    acroform: DictionaryObject | None,
     index: int,
 ) -> WidgetType | None:
     """
@@ -456,7 +451,7 @@ def _populate_common_properties(
 def _populate_style_properties(
     widget: DictionaryObject,
     _widget: Text | Dropdown,
-    acroform: Optional[DictionaryObject],
+    acroform: DictionaryObject | None,
 ) -> None:
     """
     Populates the font, font size, and font color of a text field or dropdown.
@@ -516,7 +511,7 @@ def _handle_radio_widget(
     widget: DictionaryObject,
     key: str | None,
     _widget: Radio,
-    radios: Dict[str | None, Radio],
+    radios: dict[str | None, Radio],
 ) -> None:
     """
     Handles the logic for radio widgets, including aggregating multiple options.
@@ -564,7 +559,7 @@ def _handle_radio_widget(
         radio.read_value(radio.number_of_options - 1)
 
 
-def get_widgets_by_page(pdf: bytes) -> Dict[int, List[dict]]:
+def get_widgets_by_page(pdf: bytes) -> dict[int, list[dict]]:
     """
     Retrieves widgets from a PDF stream, organized by page number.
 
@@ -581,7 +576,7 @@ def get_widgets_by_page(pdf: bytes) -> Dict[int, List[dict]]:
     """
     pdf_file = read_pdf(pdf)
 
-    result: Dict[int, List[dict]] = {i: [] for i in range(1, len(pdf_file.pages) + 1)}
+    result: dict[int, list[dict]] = {i: [] for i in range(1, len(pdf_file.pages) + 1)}
     for occurrence in FieldGraph.discover(pdf_file).widgets:
         node = occurrence.widget
         with naming_field(field_label(node.short_key)):
@@ -611,8 +606,8 @@ def construct_widget(widget: DictionaryObject, key: str | None) -> WidgetType | 
 
 
 def _group_annotations_by_page(
-    annotations: List[AnnotationTypes],
-) -> Dict[int, List[AnnotationTypes]]:
+    annotations: list[AnnotationTypes],
+) -> dict[int, list[AnnotationTypes]]:
     """
     Groups annotations by their page number.
 
@@ -633,7 +628,7 @@ def _group_annotations_by_page(
 
 def _get_annotation_properties(
     annotation: AnnotationTypes,
-    page_references: List[IndirectObject],
+    page_references: list[IndirectObject],
 ) -> dict:
     """
     Builds the PDF dictionary of an annotation for a target PDF.
@@ -659,7 +654,7 @@ def _get_annotation_properties(
 
 def create_annotations(
     template: bytes,
-    annotations: List[AnnotationTypes],
+    annotations: list[AnnotationTypes],
 ) -> bytes:
     """
     Creates and adds annotations to a PDF template.
@@ -711,7 +706,7 @@ def create_annotations(
     return write_pdf(writer)
 
 
-def count_widget_occurrences(template: bytes) -> Dict[str | None, int]:
+def count_widget_occurrences(template: bytes) -> dict[str | None, int]:
     """
     Counts the widgets of each key, as renaming by index counts them.
 
@@ -725,7 +720,7 @@ def count_widget_occurrences(template: bytes) -> Dict[str | None, int]:
     Returns:
         Dict[str | None, int]: The number of widgets with each key.
     """
-    result: Dict[str | None, int] = defaultdict(int)
+    result: dict[str | None, int] = defaultdict(int)
     for occurrence in FieldGraph.from_stream(template).widgets:
         node = occurrence.widget
         if get_widget_type(node.obj) is not None:
@@ -736,7 +731,7 @@ def count_widget_occurrences(template: bytes) -> Dict[str | None, int]:
 
 def get_key_types(
     pdf_stream: bytes, use_full_widget_name: bool
-) -> Dict[str | None, Dict[type, None]]:
+) -> dict[str | None, dict[type, None]]:
     """
     Gets the types of the widgets of each key, in page order.
 
@@ -792,15 +787,15 @@ class _Rename(NamedTuple):
     annot: DictionaryObject
     position: int
     update: KeyUpdate
-    widget_index: Optional[int]
+    widget_index: int | None
     kind: type
 
 
 def update_widget_keys(
     template: bytes,
-    widgets: Dict[str | None, WidgetType],
-    updates: List[KeyUpdate],
-) -> Tuple[bytes, List[Tuple[str, str, type]]]:
+    widgets: dict[str | None, WidgetType],
+    updates: list[KeyUpdate],
+) -> tuple[bytes, list[tuple[str, str, type]]]:
     """
     Updates the keys of widgets in a PDF template.
 
@@ -837,9 +832,9 @@ def update_widget_keys(
 
 def _apply_widget_key_updates(
     writer: PdfWriter,
-    widgets: Dict[str | None, WidgetType],
-    updates: List[KeyUpdate],
-) -> List[Tuple[str, str, type]]:
+    widgets: dict[str | None, WidgetType],
+    updates: list[KeyUpdate],
+) -> list[tuple[str, str, type]]:
     """
     Applies queued widget key updates to matching annotations.
 
@@ -882,7 +877,7 @@ def _apply_widget_key_updates(
             widgets of one field different new keys. Nothing is written. It
             is also a `ValueError`.
     """
-    lookup: Dict[str, Dict[Optional[int], int]] = {}
+    lookup: dict[str, dict[int | None, int]] = {}
     for position, update in enumerate(updates):
         # a radio group renames all its options, whatever the index
         index = (
@@ -905,10 +900,10 @@ def _apply_widget_key_updates(
 
 def _find_renames(
     writer: PdfWriter,
-    widgets: Dict[str | None, WidgetType],
-    updates: List[KeyUpdate],
-    lookup: Dict[str, Dict[Optional[int], int]],
-) -> List[_Rename]:
+    widgets: dict[str | None, WidgetType],
+    updates: list[KeyUpdate],
+    lookup: dict[str, dict[int | None, int]],
+) -> list[_Rename]:
     """
     Matches the widgets of a PDF with queued renames, in page order.
 
@@ -952,8 +947,8 @@ def _match_rename(
     kind: type,
     widget: WidgetType,
     index: int,
-    positions: Dict[Optional[int], int],
-) -> Optional[Tuple[int, Optional[int]]]:
+    positions: dict[int | None, int],
+) -> tuple[int, int | None] | None:
     """
     Matches a widget with the rename queued for its key and occurrence index.
 
@@ -980,7 +975,7 @@ def _match_rename(
     return positions[index], index
 
 
-def _check_one_key_per_field(renames: List[_Rename]) -> None:
+def _check_one_key_per_field(renames: list[_Rename]) -> None:
     """
     Checks that the renames of each field give it one new key.
 
@@ -996,7 +991,7 @@ def _check_one_key_per_field(renames: List[_Rename]) -> None:
         InvalidInputError: If updates give widgets of one field different new
             keys. It is also a `ValueError`.
     """
-    by_field: Dict[int, _Rename] = {}
+    by_field: dict[int, _Rename] = {}
     for rename in renames:
         # dictionaries are recognized by identity, as `get_widget_key` does
         field = id(get_widget_field(rename.annot))

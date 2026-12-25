@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module provides a collection of utility functions used throughout the PyPDFForm library.
 
@@ -12,7 +11,7 @@ It includes functions for:
 """
 
 from collections.abc import Callable, Container, Sequence
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypeGuard, cast
+from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
@@ -119,7 +118,7 @@ def has_name(obj: DictionaryObject) -> bool:
 def map_page_references(
     source_pages: Sequence[PageObject],
     writer_pages: Sequence[PageObject],
-) -> Dict[int, IndirectObject]:
+) -> dict[int, IndirectObject]:
     """
     Maps source pages to the writer pages that take their place.
 
@@ -194,8 +193,8 @@ class PageSplitter:
     def __init__(
         self,
         pdf: bytes,
-        get_full_name: Optional[Callable[[DictionaryObject], str]] = None,
-        page_fonts: "Optional[PageFonts]" = None,
+        get_full_name: Callable[[DictionaryObject], str] | None = None,
+        page_fonts: "PageFonts | None" = None,
     ) -> None:
         """
         Reads a PDF to split.
@@ -265,7 +264,7 @@ class PageSplitter:
 
 def get_form_font_dictionary(
     pdf: PdfReader | PdfWriter | SourceCopies,
-) -> Optional[DictionaryObject]:
+) -> DictionaryObject | None:
     """
     Gets the dictionary of a PDF's AcroForm fonts, its `/DR` `/Font`.
 
@@ -279,13 +278,13 @@ def get_form_font_dictionary(
         Optional[DictionaryObject]: The dictionary, or None when the PDF has
             none.
     """
-    fonts: Optional[DictionaryObject] = pdf.root_object
+    fonts: DictionaryObject | None = pdf.root_object
     for key in (AcroForm, DR, Font):
         fonts = get_dictionary(fonts, key) if fonts is not None else None
     return fonts
 
 
-def get_form_fonts(pdf: PdfReader | PdfWriter | SourceCopies) -> Dict[str, PdfObject]:
+def get_form_fonts(pdf: PdfReader | PdfWriter | SourceCopies) -> dict[str, PdfObject]:
     """
     Gets the font resources of a PDF's AcroForm, its `/DR` fonts.
 
@@ -313,7 +312,7 @@ def _guard_fonts(
     source: SourceCopies,
     plan: ClonePlan,
     page_number: int | None,
-    names: Optional[Container[str]] = None,
+    names: Container[str] | None = None,
 ) -> None:
     """Check references in the form fonts selected for extraction or merge."""
     for name, font in get_form_fonts(source).items():
@@ -334,7 +333,7 @@ def _guard_extensions(
 def _copy_form_fonts(
     sources: Sequence[SourceCopies],
     output: PdfWriter,
-    names: Optional[Container[str]] = None,
+    names: Container[str] | None = None,
 ) -> None:
     """
     Copies the AcroForm font resources of PDFs into an output PDF.
@@ -351,7 +350,7 @@ def _copy_form_fonts(
             Defaults to all of them.
     """
     fonts = DictionaryObject()
-    copies: Dict[bytes, IndirectObject] = {}
+    copies: dict[bytes, IndirectObject] = {}
     for source in sources:
         for name, font in get_form_fonts(source).items():
             if name in fonts or (names is not None and name not in names):
@@ -368,7 +367,7 @@ def _copy_form_fonts(
 
 
 def _copy_font(
-    font: PdfObject, output: PdfWriter, copies: Dict[bytes, IndirectObject]
+    font: PdfObject, output: PdfWriter, copies: dict[bytes, IndirectObject]
 ) -> IndirectObject:
     """
     Copies a font into an output PDF, once for each content.
@@ -418,7 +417,7 @@ def _copy_extensions(sources: Sequence[SourceCopies], output: PdfWriter) -> None
             which the extensions are copied through.
         output (PdfWriter): The output PDF, which has no `/Extensions`.
     """
-    kept: Dict[str, Dict[Optional[int], tuple]] = {}
+    kept: dict[str, dict[int | None, tuple]] = {}
     arrays = set()
     for source in sources:
         extensions = get_dictionary(source.root_object, Extensions)
@@ -439,7 +438,7 @@ def _copy_extensions(sources: Sequence[SourceCopies], output: PdfWriter) -> None
         output.root_object[NameObject(Extensions)] = result
 
 
-def _keep_highest_levels(entries: Dict[Optional[int], tuple], value: PdfObject) -> None:
+def _keep_highest_levels(entries: dict[int | None, tuple], value: PdfObject) -> None:
     """
     Keeps the highest entry for each extension of one developer prefix.
 
@@ -837,7 +836,7 @@ def _merged_version_boundaries(reader: PdfReader) -> list[IndirectObject]:
 
 def get_kept_versions(
     merged: bytes, sources: Sequence[bytes], with_form: bool = False
-) -> List[Optional[str]]:
+) -> list[str | None]:
     """
     Gets the lowest PDF version for what a merged PDF keeps of each source.
 

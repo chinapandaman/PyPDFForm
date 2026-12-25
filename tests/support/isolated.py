@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Run one existing pytest case under Linux resource limits."""
 
 import faulthandler

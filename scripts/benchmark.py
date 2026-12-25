@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Measures complete PyPDFForm workflows, and compares two sets of measurements.
 

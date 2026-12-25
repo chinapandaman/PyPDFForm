@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Reads the corpus samples with pikepdf, without PyPDFForm.
 

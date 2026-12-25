@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module containing functions to fill PDF forms.
 
@@ -8,11 +7,12 @@ checkboxes, radio buttons, dropdowns, images, and signatures. The module also
 supports making the filled form read-only to prevent further modifications.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from io import BytesIO
 from itertools import pairwise
-from typing import Any, Dict, List, Mapping, Set, TypedDict, cast
+from typing import Any, TypedDict, cast
 
 from pypdf import PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NameObject
@@ -150,7 +150,7 @@ class FillImages:
     writer: PdfWriter
     reads: ImageReads
     icons: dict[str | None, IndirectObject] = dataclass_field(default_factory=dict)
-    to_draw: Dict[int, list[_ImagePlacement]] = dataclass_field(default_factory=dict)
+    to_draw: dict[int, list[_ImagePlacement]] = dataclass_field(default_factory=dict)
 
     def icon(self, key: str | None, middleware: Image) -> IndirectObject:
         """Builds the icon of the image supplied for a key, the first time it is needed.
@@ -279,7 +279,7 @@ def update_widget(
     occurrence: WidgetOccurrence,
     widget: WidgetType,
     key: str | None,
-    radio_options: Dict[str | None, List[WidgetOccurrence]],
+    radio_options: dict[str | None, list[WidgetOccurrence]],
     images: FillImages,
     generate_appearance_streams: bool,
     readonly: bool,
@@ -351,7 +351,7 @@ def update_widget(
 
 def handle_image_drawing(
     result: bytes,
-    images_to_draw: Dict[int, list[_ImagePlacement]],
+    images_to_draw: dict[int, list[_ImagePlacement]],
 ) -> bytes:
     """Merges prepared images and signatures with the filled PDF.
 
@@ -378,10 +378,10 @@ def handle_image_drawing(
 
 def fill(
     template: bytes | PdfWriter,
-    widgets: Dict[str | None, WidgetType],
+    widgets: dict[str | None, WidgetType],
     generate_appearance_streams: bool,
     use_full_widget_name: bool,
-    supplied: Set[str | None],
+    supplied: set[str | None],
     readonly: bool = False,
     reads: ImageReads | None = None,
 ) -> tuple[bytes, bytes | None]:
@@ -445,7 +445,7 @@ def fill(
         for key, widget in widgets.items()
     }
 
-    radio_options: Dict[str | None, List[WidgetOccurrence]] = {}
+    radio_options: dict[str | None, list[WidgetOccurrence]] = {}
     images = FillImages(out, ImageReads() if reads is None else reads)
     graph = FieldGraph.discover(out)
     consumed = {}
@@ -481,9 +481,9 @@ def fill(
 
 
 def _fill_radio_groups(
-    radio_options: Dict[str | None, List[WidgetOccurrence]],
-    widgets: Dict[str | None, WidgetType],
-    supplied: Set[str | None],
+    radio_options: dict[str | None, list[WidgetOccurrence]],
+    widgets: dict[str | None, WidgetType],
+    supplied: set[str | None],
 ) -> None:
     """Apply each selection once all pages have contributed their options."""
     for key, options in radio_options.items():

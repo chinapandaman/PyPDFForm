@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Render the viewer matrix and image fields, and compare corpus pages.
 
 The corpus comparison renders each sample before and after read(). Run

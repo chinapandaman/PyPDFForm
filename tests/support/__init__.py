@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import pytest
 
 # the support modules assert, so pytest rewrites them to report the values

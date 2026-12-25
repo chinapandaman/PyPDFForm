@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This script extracts Python code snippets from the documentation files (specifically those listed
 under the 'User Guide' in mkdocs.yml) and runs pyright on them to ensure type correctness.
@@ -35,7 +34,7 @@ def setup_artifact_dir(artifact_dir):
 
 def get_user_guide_docs(mkdocs_path):
     """Extracts User Guide document paths from mkdocs.yml after sanitizing custom tags."""
-    with open(mkdocs_path, "r") as f:
+    with open(mkdocs_path) as f:
         content = f.read()
 
     content = re.sub(r"!!python/name:[\w\.]+", "null", content)
@@ -96,7 +95,7 @@ def extract_snippets(user_guide_docs, artifact_dir):
         if not os.path.exists(doc_path):
             continue
 
-        with open(doc_path, "r") as f:
+        with open(doc_path) as f:
             lines = f.readlines()
 
         snippet_idx = _extract_snippets_from_file(

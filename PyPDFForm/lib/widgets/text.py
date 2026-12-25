@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `TextField` and `TextWidget` classes, which are used to
 represent and manipulate text fields within PDF documents.
@@ -11,7 +10,6 @@ functionality for interacting with text form fields in PDFs.
 """
 
 from dataclasses import dataclass
-from typing import Optional, Tuple, Type
 
 from ..errors import InvalidInputValueError
 from ..middleware.rules import Color, Number
@@ -116,20 +114,20 @@ class TextField(Field):
         },
     )
 
-    _widget_class: Type[Widget] = TextWidget
+    _widget_class: type[Widget] = TextWidget
 
-    width: Optional[float] = None
-    height: Optional[float] = None
-    max_length: Optional[int] = None
-    comb: Optional[bool] = None
-    font: Optional[str] = None
-    font_size: Optional[float] = None
-    font_color: Optional[Tuple[float, ...]] = None
-    bg_color: Optional[Tuple[float, ...]] = None
-    border_color: Optional[Tuple[float, ...]] = None
-    border_width: Optional[float] = None
-    alignment: Optional[int] = None
-    multiline: Optional[bool] = None
+    width: float | None = None
+    height: float | None = None
+    max_length: int | None = None
+    comb: bool | None = None
+    font: str | None = None
+    font_size: float | None = None
+    font_color: tuple[float, ...] | None = None
+    bg_color: tuple[float, ...] | None = None
+    border_color: tuple[float, ...] | None = None
+    border_width: float | None = None
+    alignment: int | None = None
+    multiline: bool | None = None
 
     def check_combination(self, subject: str) -> None:
         """

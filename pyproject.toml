@@ -126,8 +126,11 @@ select = [
     "TC",
     "YTT",
     "W",
-    "UP007",
+    "UP",
 ]
+# UP042 would make PdfVersion and DocumentEvent StrEnums, which changes how
+# they print in CLI options.
+ignore = ["UP042"]
 
 [tool.ruff.lint.pycodestyle]
 # Match Pylint while keeping the formatter at 88 columns.

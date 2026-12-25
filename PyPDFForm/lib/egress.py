@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Prepare PDF output and publish serialized PDFs to filesystem paths.
 
@@ -16,7 +15,7 @@ import os
 import stat
 from contextlib import suppress
 from tempfile import NamedTemporaryFile
-from typing import Dict, Optional, cast
+from typing import cast
 
 from pypdf import PdfWriter
 from pypdf.generic import (
@@ -189,7 +188,7 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
     return result
 
 
-def _get_shown_texts(writer: PdfWriter) -> Dict[Position, Optional[str]]:
+def _get_shown_texts(writer: PdfWriter) -> dict[Position, str | None]:
     """
     Reads displayed text by position, skipping password fields.
 
@@ -215,7 +214,7 @@ def _get_shown_texts(writer: PdfWriter) -> Dict[Position, Optional[str]]:
     return shown
 
 
-def _get_shown_text(widget: DictionaryObject, _type: type) -> Optional[str]:
+def _get_shown_text(widget: DictionaryObject, _type: type) -> str | None:
     """
     Reads the text that a text field or dropdown widget shows.
 
@@ -293,7 +292,7 @@ def _remove_unsupported_appearances(pdf: bytes, drawn: frozenset[Position]) -> b
 
 
 def _can_generator_draw(
-    widget: DictionaryObject, acroform: Optional[DictionaryObject]
+    widget: DictionaryObject, acroform: DictionaryObject | None
 ) -> bool:
     """
     Checks whether qpdf's appearance of a widget shows what its field shows.
@@ -319,7 +318,7 @@ def _can_generator_draw(
 
 
 def _can_generator_draw_value(
-    widget: DictionaryObject, _type: type, acroform: Optional[DictionaryObject]
+    widget: DictionaryObject, _type: type, acroform: DictionaryObject | None
 ) -> bool:
     """
     Checks whether qpdf draws the value of a text field or dropdown as shown.
@@ -358,8 +357,8 @@ def _can_generator_draw_value(
 
 
 def _get_generator_encoding(
-    widget: DictionaryObject, acroform: Optional[DictionaryObject]
-) -> Optional[str]:
+    widget: DictionaryObject, acroform: DictionaryObject | None
+) -> str | None:
     """
     Gets the Python codec of the encoding qpdf drew a widget's value in.
 
@@ -385,7 +384,7 @@ def _get_generator_encoding(
     defaults = get_dictionary(acroform, DR) if acroform is not None else None
     active_codec = None
     qpdf_codec = "ascii"
-    saved: list[Optional[str]] = []
+    saved: list[str | None] = []
     for operator, operand in font_operations(content):
         if operator == b"Tj":
             return _get_drawn_codec(active_codec, qpdf_codec)
@@ -404,10 +403,10 @@ def _get_generator_encoding(
 
 
 def _find_font(
-    resources: Optional[DictionaryObject],
-    defaults: Optional[DictionaryObject],
+    resources: DictionaryObject | None,
+    defaults: DictionaryObject | None,
     operand: bytes,
-) -> Optional[DictionaryObject]:
+) -> DictionaryObject | None:
     """
     Finds the font a `Tf` selects.
 
@@ -427,7 +426,7 @@ def _find_font(
 
 def _read_shown_appearance(
     widget: DictionaryObject,
-) -> tuple[Optional[DictionaryObject], bytes]:
+) -> tuple[DictionaryObject | None, bytes]:
     """
     Reads the resources and content of the appearance a widget shows.
 
@@ -443,7 +442,7 @@ def _read_shown_appearance(
     return resources, stream.get_data() if stream is not None else b""
 
 
-def _get_drawn_codec(active_codec: Optional[str], qpdf_codec: str) -> Optional[str]:
+def _get_drawn_codec(active_codec: str | None, qpdf_codec: str) -> str | None:
     """
     Gets the codec of a value qpdf drew, from the fonts at its `Tj`.
 
@@ -462,8 +461,8 @@ def _get_drawn_codec(active_codec: Optional[str], qpdf_codec: str) -> Optional[s
 
 
 def _get_state_codec(
-    resources: Optional[DictionaryObject], operand: bytes, active_codec: Optional[str]
-) -> Optional[str]:
+    resources: DictionaryObject | None, operand: bytes, active_codec: str | None
+) -> str | None:
     """
     Gets the codec of the font in use after a `gs`.
 
@@ -499,7 +498,7 @@ def _resource_name(operand: bytes) -> str:
     return NameObject.unnumber(operand).decode("utf-8", "surrogateescape")
 
 
-def _font_codec(font: object) -> Optional[str]:
+def _font_codec(font: object) -> str | None:
     """
     Gets the codec for a font selected by `Tf` or `gs`.
 
@@ -516,8 +515,8 @@ def _font_codec(font: object) -> Optional[str]:
 
 
 def _resource(
-    resources: Optional[DictionaryObject], category: str, name: str
-) -> Optional[DictionaryObject]:
+    resources: DictionaryObject | None, category: str, name: str
+) -> DictionaryObject | None:
     """
     Looks up a dictionary in an appearance or form resource category.
 
@@ -535,7 +534,7 @@ def _resource(
 
 
 def _resolve_entry(
-    widget: DictionaryObject, key: str, acroform: Optional[DictionaryObject]
+    widget: DictionaryObject, key: str, acroform: DictionaryObject | None
 ) -> object:
     """
     Resolves an inheritable entry, reading a `/Parent` cycle as no entry.
@@ -556,7 +555,7 @@ def _resolve_entry(
 
 
 def sync_acroform_fields(
-    pdf: bytes, encryption: Optional[bytes] = None, keep_unchanged: bool = False
+    pdf: bytes, encryption: bytes | None = None, keep_unchanged: bool = False
 ) -> bytes:
     """
     Adds the fields of page widget annotations to the AcroForm `/Fields` array.
@@ -739,7 +738,7 @@ def _repair_appearance(writer: PdfWriter, widget: DictionaryObject) -> None:
         del widget[AP]
         return
 
-    changes: Dict[str, Optional[DictionaryObject]] = {}
+    changes: dict[str, DictionaryObject | None] = {}
     if not _repair_normal_states(writer, widget, normal, changes):
         del widget[AP]
         return
@@ -780,7 +779,7 @@ def _repair_normal_states(
     writer: PdfWriter,
     widget: DictionaryObject,
     normal: DictionaryObject | ArrayObject,
-    changes: Dict[str, Optional[DictionaryObject]],
+    changes: dict[str, DictionaryObject | None],
 ) -> bool:
     """
     Repairs the normal appearance of a widget when it doesn't select a state.
@@ -820,7 +819,7 @@ def _repair_button_states(
     widget: DictionaryObject,
     _type: type,
     normal: DictionaryObject | ArrayObject,
-    changes: Dict[str, Optional[DictionaryObject]],
+    changes: dict[str, DictionaryObject | None],
 ) -> None:
     """
     Repairs the normal appearance states and appearance state of a button.
@@ -877,7 +876,7 @@ def _is_equivalent_array(
     return True
 
 
-def _get_inherited_name(widget: DictionaryObject) -> Optional[NameObject]:
+def _get_inherited_name(widget: DictionaryObject) -> NameObject | None:
     """
     Gets the value a checkbox inherits, as `get_checkbox_value` reads it.
 
@@ -898,7 +897,7 @@ def _get_inherited_name(widget: DictionaryObject) -> Optional[NameObject]:
 def _replace_appearance(
     widget: DictionaryObject,
     appearance: DictionaryObject,
-    changes: Dict[str, Optional[DictionaryObject]],
+    changes: dict[str, DictionaryObject | None],
 ) -> None:
     """
     Gives a widget a new appearance dictionary with changed entries.
@@ -1078,7 +1077,7 @@ def _create_empty_appearance(
     return add_object(writer, stream)
 
 
-def _get_stream_states(entry: object) -> Optional[DictionaryObject]:
+def _get_stream_states(entry: object) -> DictionaryObject | None:
     """
     Gets a rollover or down appearance without its states that aren't streams.
 

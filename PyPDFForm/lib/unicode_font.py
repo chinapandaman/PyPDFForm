@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Use an embedded TrueType file for text outside WinAnsi in an appearance."""
 
 import re

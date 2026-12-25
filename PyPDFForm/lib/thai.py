@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Thai line breaks and contextual glyphs for generated field appearances."""
 
 import re

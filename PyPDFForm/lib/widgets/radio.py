@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `RadioGroup` and `RadioWidget` classes, which are used
 to represent and manipulate radio button groups within PDF documents.
@@ -11,7 +10,6 @@ specific functionality for interacting with radio button form fields in PDFs.
 """
 
 from dataclasses import dataclass
-from typing import List, Optional, Type
 
 from ..errors import InvalidInputValueError
 from ..middleware.radio import Radio
@@ -39,8 +37,8 @@ class RadioWidget(CheckBoxWidget):
         self,
         name: str,
         page_number: int,
-        x: List[float],
-        y: List[float],
+        x: list[float],
+        y: list[float],
         **kwargs,
     ) -> None:
         """
@@ -102,11 +100,11 @@ class RadioGroup(CheckBoxField):
     }
     NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
 
-    _widget_class: Type[Widget] = RadioWidget
+    _widget_class: type[Widget] = RadioWidget
 
-    x: List[float]
-    y: List[float]
-    shape: Optional[str] = None
+    x: list[float]
+    y: list[float]
+    shape: str | None = None
 
     def check_combination(self, subject: str) -> None:
         """

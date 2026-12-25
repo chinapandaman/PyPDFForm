@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module representing a dropdown widget.
 
@@ -12,13 +11,16 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, NamedTuple, Optional, Sequence
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pypdf.generic import ArrayObject, TextStringObject
 
 from ..errors import InvalidInputValueError, field_label
 from .base import PreparedValue, PropertyUpdate, Widget
 from .rules import FONT_RULES, Choice, Choices, Selection, nullable
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 class AddedOption(NamedTuple):
@@ -194,9 +196,9 @@ class Dropdown(Widget[int]):
             }
         )
 
-        self.font: Optional[str] = None
-        self.font_size: Optional[float] = None
-        self.font_color: Optional[tuple] = None
+        self.font: str | None = None
+        self.font_size: float | None = None
+        self.font_color: tuple | None = None
         self.choices: Sequence[Choice] | None = None
 
     def __setattr__(self, name: str, value: Any) -> None:

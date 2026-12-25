@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Rules for the values of widget properties and of placement arguments.
 

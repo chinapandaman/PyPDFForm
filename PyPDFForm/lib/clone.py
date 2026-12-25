@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Copy pages, annotations and form catalogs into a destination PDF.
 
@@ -9,9 +8,9 @@ only the annotations needed in the destination. All edits happen on working
 copies so one reader can supply independent outputs.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, NoReturn, Optional, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.generic import (
@@ -83,7 +82,7 @@ class ParentCycleError(UnsupportedFeatureValueError):
             the field has no name or `get_full_name` wasn't given.
     """
 
-    full_name_message: Optional[str] = None
+    full_name_message: str | None = None
 
 
 class SourceCopies:
@@ -119,7 +118,7 @@ class SourceCopies:
         """
         super().__init__()
         self.reader = reader
-        self._copies: Dict[int, Optional[PdfObject]] = {}
+        self._copies: dict[int, PdfObject | None] = {}
 
     @property
     def root_object(self) -> DictionaryObject:
@@ -146,7 +145,7 @@ class SourceCopies:
         """
         return IndirectObject(reference.idnum, reference.generation, self)
 
-    def get_object(self, reference: IndirectObject) -> Optional[PdfObject]:
+    def get_object(self, reference: IndirectObject) -> PdfObject | None:
         """
         Gets the working copy of a source object, making it on first use.
 
@@ -230,7 +229,7 @@ class SourceCopies:
             ),
         )
 
-    def copy(self, value: Any, reference: Optional[IndirectObject] = None) -> Any:
+    def copy(self, value: Any, reference: IndirectObject | None = None) -> Any:
         """
         Copies a source value, pointing its references at this map.
 
@@ -269,7 +268,7 @@ class SourceCopies:
         return value
 
     def _copy_attributes(
-        self, value: PdfObject, result: PdfObject, reference: Optional[IndirectObject]
+        self, value: PdfObject, result: PdfObject, reference: IndirectObject | None
     ) -> None:
         """Keep backend attributes but point the copy's reference at this map."""
         result.__dict__.update(vars(value))
@@ -310,9 +309,9 @@ class NamedDestinations:
         """
         super().__init__()
         self._reader = reader
-        self._tables: Optional[
-            tuple[Dict[str, Any], Dict[bytes, Any], Dict[str, Any]]
-        ] = None
+        self._tables: tuple[dict[str, Any], dict[bytes, Any], dict[str, Any]] | None = (
+            None
+        )
 
     def get(self, name: Any) -> Any:
         """
@@ -342,7 +341,7 @@ class NamedDestinations:
 
     def _read_tables(
         self,
-    ) -> tuple[Dict[str, Any], Dict[bytes, Any], Dict[str, Any]]:
+    ) -> tuple[dict[str, Any], dict[bytes, Any], dict[str, Any]]:
         """
         Reads the destinations of the catalog's `/Dests` and of its name tree.
 
@@ -358,7 +357,7 @@ class NamedDestinations:
         return names, strings, texts
 
     @staticmethod
-    def _read_dests(dests: Optional[DictionaryObject]) -> Dict[str, Any]:
+    def _read_dests(dests: DictionaryObject | None) -> dict[str, Any]:
         """
         Reads the destinations of the catalog's `/Dests` dictionary.
 
@@ -368,7 +367,7 @@ class NamedDestinations:
         Returns:
             Dict[str, Any]: The destinations, by name without its slash.
         """
-        names: Dict[str, Any] = {}
+        names: dict[str, Any] = {}
         if dests is None:
             return names
         for key in dests:
@@ -379,8 +378,8 @@ class NamedDestinations:
 
     @staticmethod
     def _read_name_tree(
-        tree: Optional[DictionaryObject],
-    ) -> tuple[Dict[bytes, Any], Dict[str, Any]]:
+        tree: DictionaryObject | None,
+    ) -> tuple[dict[bytes, Any], dict[str, Any]]:
         """
         Reads the destinations of the catalog's name tree.
 
@@ -392,8 +391,8 @@ class NamedDestinations:
                 original bytes of each string and by the text of each string
                 that pypdf decodes.
         """
-        strings: Dict[bytes, Any] = {}
-        texts: Dict[str, Any] = {}
+        strings: dict[bytes, Any] = {}
+        texts: dict[str, Any] = {}
         stack = [tree.raw_get(Dests)] if tree is not None and Dests in tree else []
         seen = set()
         while stack:
@@ -411,7 +410,7 @@ class NamedDestinations:
 
     @staticmethod
     def _read_names(
-        entries: ArrayObject, strings: Dict[bytes, Any], texts: Dict[str, Any]
+        entries: ArrayObject, strings: dict[bytes, Any], texts: dict[str, Any]
     ) -> None:
         """
         Reads the destinations of one node of the name tree.
@@ -496,12 +495,12 @@ class ClonePlan:
         self,
         source: SourceCopies,
         writer: PdfWriter,
-        page_references: Dict[int, IndirectObject],
-        select: Optional[Callable[[DictionaryObject], bool]] = None,
-        get_full_name: Optional[Callable[[DictionaryObject], str]] = None,
+        page_references: dict[int, IndirectObject],
+        select: Callable[[DictionaryObject], bool] | None = None,
+        get_full_name: Callable[[DictionaryObject], str] | None = None,
         *,
         input_number: int | None = None,
-        destinations: Optional[NamedDestinations] = None,
+        destinations: NamedDestinations | None = None,
     ) -> None:
         """
         Plan the transfer of one source PDF into a writer.
@@ -536,7 +535,7 @@ class ClonePlan:
         self._get_full_name = get_full_name
         self._pages = set(page_references)
         self._references = dict(page_references)
-        self._visited: Dict[int, Any] = {}
+        self._visited: dict[int, Any] = {}
 
         forbidden = set()
         root = reader.trailer.raw_get(Root)
@@ -555,15 +554,15 @@ class ClonePlan:
             forbidden.update(self._get_ancestors(page))
         forbidden |= self._excluded_pages
 
-        self.annotations: List[List[tuple[int, Any]]] = []
+        self.annotations: list[list[tuple[int, Any]]] = []
         self._dropped = self._select_annotations(select)
         self._kept_fields = self._selected_ancestors()
-        self._excluded_fields: Dict[int, bool] = {}
-        self._field_names: Optional[Dict[str, IndirectObject]] = None
+        self._excluded_fields: dict[int, bool] = {}
+        self._field_names: dict[str, IndirectObject] | None = None
         self._forbidden = (forbidden | self._dropped) - set(self._references)
 
     def _select_annotations(
-        self, select: Optional[Callable[[DictionaryObject], bool]]
+        self, select: Callable[[DictionaryObject], bool] | None
     ) -> set[int]:
         """Collect annotations by page and return the IDs of dropped annotations."""
         kept = set()
@@ -594,7 +593,7 @@ class ClonePlan:
     def _copy_annotation(
         self,
         annot: Any,
-        select: Optional[Callable[[DictionaryObject], bool]],
+        select: Callable[[DictionaryObject], bool] | None,
         kept: set[int],
         dropped: set[int],
     ) -> tuple[Any, Any, bool]:
@@ -734,7 +733,7 @@ class ClonePlan:
     def _is_selected(
         self,
         annot: DictionaryObject,
-        select: Optional[Callable[[DictionaryObject], bool]],
+        select: Callable[[DictionaryObject], bool] | None,
     ) -> bool:
         """
         Checks whether an annotation of a selected page is cloned.
@@ -864,7 +863,7 @@ class ClonePlan:
             self._index_field_names(self._field_names)
         return self._field_names.get(name)
 
-    def _index_field_names(self, field_names: Dict[str, IndirectObject]) -> None:
+    def _index_field_names(self, field_names: dict[str, IndirectObject]) -> None:
         """
         Indexes the source fields by their fully qualified names.
 
@@ -1050,8 +1049,8 @@ class ClonePlan:
     @staticmethod
     def _renumber_states(
         field: DictionaryObject,
-        kids: List[DictionaryObject],
-        keep: List[int],
+        kids: list[DictionaryObject],
+        keep: list[int],
         page_number: int,
     ) -> None:
         """
@@ -1086,7 +1085,7 @@ class ClonePlan:
         }
         ClonePlan._renumber_values(field, states, page_number)
 
-        copies: Dict[int, tuple[DictionaryObject, DictionaryObject]] = {}
+        copies: dict[int, tuple[DictionaryObject, DictionaryObject]] = {}
         for kid in kids:
             if AS in kid and kid[AS] in states:
                 kid[NameObject(AS)] = states[cast("NameObject", kid[AS])]
@@ -1098,7 +1097,7 @@ class ClonePlan:
     @staticmethod
     def _renumber_values(
         field: DictionaryObject,
-        states: Dict[NameObject, NameObject],
+        states: dict[NameObject, NameObject],
         page_number: int,
     ) -> None:
         """
@@ -1132,8 +1131,8 @@ class ClonePlan:
     @staticmethod
     def _rename_appearances(
         appearances: DictionaryObject,
-        states: Dict[NameObject, NameObject],
-        copies: Dict[int, tuple[DictionaryObject, DictionaryObject]],
+        states: dict[NameObject, NameObject],
+        copies: dict[int, tuple[DictionaryObject, DictionaryObject]],
     ) -> DictionaryObject:
         """
         Copies a kid's appearance dictionary with renamed state dictionaries.
@@ -1238,7 +1237,7 @@ class ClonePlan:
                 or a field to prune has a `/Parent` cycle before an entry it
                 inherits.
         """
-        stack: List[tuple[Any, str]] = [(root, path)]
+        stack: list[tuple[Any, str]] = [(root, path)]
         while stack:
             obj, path = stack.pop()
             if id(obj) in self._visited:
@@ -1259,7 +1258,7 @@ class ClonePlan:
         path: str,
         page_number: int | None,
         skip: Iterable[str],
-    ) -> List[tuple[Any, str]]:
+    ) -> list[tuple[Any, str]]:
         """
         Applies the plan to a dictionary and its entries.
 
@@ -1300,7 +1299,7 @@ class ClonePlan:
 
     def _guard_array(
         self, obj: ArrayObject, path: str, page_number: int | None
-    ) -> List[tuple[Any, str]]:
+    ) -> list[tuple[Any, str]]:
         """
         Applies the plan to an array and its items.
 
@@ -1334,7 +1333,7 @@ class ClonePlan:
         obj[:] = kept
         return children
 
-    def clone_annotations(self) -> List[List[Any]]:
+    def clone_annotations(self) -> list[list[Any]]:
         """
         Guards and clones the selected annotations of each source page.
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Builds the synthetic corpus samples and refreshes pdf_samples/corpus.json.
 

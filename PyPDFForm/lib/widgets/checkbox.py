@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `CheckBoxField` and `CheckBoxWidget` classes, which are
 used to represent and manipulate checkbox form fields within PDF documents.
@@ -11,7 +10,6 @@ functionality for interacting with checkbox form fields in PDFs.
 """
 
 from dataclasses import dataclass
-from typing import Optional, Tuple, Type
 
 from ..middleware.checkbox import Checkbox
 from ..middleware.rules import Color, Number, OneOf
@@ -80,11 +78,11 @@ class CheckBoxField(Field):
     }
     NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
 
-    _widget_class: Type[Widget] = CheckBoxWidget
+    _widget_class: type[Widget] = CheckBoxWidget
 
-    size: Optional[float] = None
-    button_style: Optional[str] = None
-    tick_color: Optional[Tuple[float, ...]] = None
-    bg_color: Optional[Tuple[float, ...]] = None
-    border_color: Optional[Tuple[float, ...]] = None
-    border_width: Optional[float] = None
+    size: float | None = None
+    button_style: str | None = None
+    tick_color: tuple[float, ...] | None = None
+    bg_color: tuple[float, ...] | None = None
+    border_color: tuple[float, ...] | None = None
+    border_width: float | None = None

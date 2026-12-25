@@ -1,7 +1,6 @@
-# -*- coding: utf-8 -*-
 """Rename form and content resources with qpdf before pypdf rewrites their names."""
 
-from typing import Dict, List, Set, Tuple, TypeGuard, cast
+from typing import TypeGuard, cast
 
 from pikepdf import Array, Dictionary, Name, Pdf, String
 
@@ -87,12 +86,12 @@ def rename_resources(stream: bytes) -> bytes:
 
 def _get_new_names(
     content: ContentNames,
-    undecodable: Dict[str, List[str]],
-    fonts: Dict[str, object],
-    form_names: Set[str],
-    own_undecodable: List[str],
-    content_fonts: List[str],
-) -> Dict[str, Dict[str, str]]:
+    undecodable: dict[str, list[str]],
+    fonts: dict[str, object],
+    form_names: set[str],
+    own_undecodable: list[str],
+    content_fonts: list[str],
+) -> dict[str, dict[str, str]]:
     """
     Gets a new name for each resource whose name isn't decodable.
 
@@ -111,7 +110,7 @@ def _get_new_names(
         Dict[str, Dict[str, str]]: The new name of each resource, by its old
             name, for each kind.
     """
-    renamed: Dict[str, Dict[str, str]] = {}
+    renamed: dict[str, dict[str, str]] = {}
     for kind, each in undecodable.items():
         renamed[kind] = {}
         for name in each:
@@ -132,7 +131,7 @@ def _get_new_names(
     return renamed
 
 
-def _get_acroform_fonts(file: Pdf) -> Dict[str, object]:
+def _get_acroform_fonts(file: Pdf) -> dict[str, object]:
     """
     Gets the fonts of a PDF's AcroForm, its `/DR` fonts.
 
@@ -150,8 +149,8 @@ def _get_acroform_fonts(file: Pdf) -> Dict[str, object]:
 
 
 def _get_default_appearances(
-    file: Pdf, names: Set[str]
-) -> List[Tuple[Dictionary, List[str], List[str]]]:
+    file: Pdf, names: set[str]
+) -> list[tuple[Dictionary, list[str], list[str]]]:
     """
     Gets the default appearances of the form, the fonts they name, and the fonts of annotations.
 
@@ -225,9 +224,9 @@ def _is_annotation(obj: Dictionary) -> bool:
 
 def _rename_form_fonts(
     file: Pdf,
-    fonts: Dict[str, object],
-    used: List[Tuple[Dictionary, List[str], List[str]]],
-    renamed: Dict[str, str],
+    fonts: dict[str, object],
+    used: list[tuple[Dictionary, list[str], list[str]]],
+    renamed: dict[str, str],
 ) -> None:
     """
     Renames fonts of the AcroForm and of annotations, and the default appearances that name them.
@@ -265,7 +264,7 @@ def _rename_form_fonts(
 
 
 def _rename_resource_fonts(
-    resources: Dictionary, renamed: Dict[str, str]
+    resources: Dictionary, renamed: dict[str, str]
 ) -> Dictionary:
     """
     Gets a copy of a resource dictionary with its fonts renamed.
@@ -286,7 +285,7 @@ def _rename_resource_fonts(
     return result
 
 
-def _get_form_dictionaries(file: Pdf) -> List[Dictionary]:
+def _get_form_dictionaries(file: Pdf) -> list[Dictionary]:
     """
     Gets the dictionaries whose `/DA` can name a font of the AcroForm.
 
@@ -305,7 +304,7 @@ def _get_form_dictionaries(file: Pdf) -> List[Dictionary]:
     Returns:
         List[Dictionary]: The dictionaries.
     """
-    pending: List[object] = []
+    pending: list[object] = []
     acroform = _get(cast("Dictionary", file.Root), AcroForm)
     if isinstance(acroform, Dictionary):
         pending.extend([acroform, *_get_array(acroform, Fields)])
@@ -313,7 +312,7 @@ def _get_form_dictionaries(file: Pdf) -> List[Dictionary]:
         pending.extend(_get_array(page.obj, Annots))
 
     result = []
-    seen: Set[Tuple[int, int]] = set()
+    seen: set[tuple[int, int]] = set()
     while pending:
         node = pending.pop()
         if _is_new(node, seen):
@@ -338,7 +337,7 @@ def _get_array(obj: Dictionary, key: str) -> Array:
     return value if isinstance(value, Array) else Array()
 
 
-def _get_own_font_names(obj: object) -> List[str]:
+def _get_own_font_names(obj: object) -> list[str]:
     """
     Gets the names of the fonts in a dictionary's own resources (`/DR`).
 
@@ -374,7 +373,7 @@ def _get(obj: Dictionary, key: str) -> object:
     return obj[key]
 
 
-def _is_new(node: object, seen: Set[Tuple[int, int]]) -> TypeGuard[Dictionary]:
+def _is_new(node: object, seen: set[tuple[int, int]]) -> TypeGuard[Dictionary]:
     """
     Checks whether a node of a field tree is a dictionary not reached before.
 

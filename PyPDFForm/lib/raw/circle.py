@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Contains the RawCircle class, which represents a circle that can be drawn
 directly onto a PDF page at specified coordinates and radius.

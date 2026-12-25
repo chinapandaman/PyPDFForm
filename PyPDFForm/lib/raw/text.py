@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Contains the RawText class, which represents a text element
 that can be drawn directly onto a PDF page without relying on existing form fields.

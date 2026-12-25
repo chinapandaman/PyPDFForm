@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `RubberStampAnnotation` class, which is used to represent
 a rubber stamp annotation in a PDF document.
@@ -8,7 +7,6 @@ annotation, such as its location, dimensions, content, and the stamp name.
 """
 
 from dataclasses import dataclass
-from typing import Optional
 
 from pypdf.generic import NameObject
 
@@ -82,7 +80,7 @@ class RubberStampAnnotation(Annotation):
     }
     NULLABLE_ARGUMENTS = frozenset({"name"})
 
-    name: Optional[str] = None
+    name: str | None = None
 
     def get_specific_properties(self) -> dict:
         """

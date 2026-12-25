@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Page geometry, content parsing limits and resource reuse for pypdf overlays."""
 
 from typing import Any, cast

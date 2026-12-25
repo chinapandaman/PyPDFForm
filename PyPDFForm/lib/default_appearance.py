@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module for reading and changing the default appearance (`/DA`) of variable
 text fields.
@@ -34,7 +33,7 @@ from collections.abc import Callable, Iterator
 from contextlib import suppress
 from decimal import Decimal
 from fractions import Fraction
-from typing import Dict, List, NamedTuple, Optional, Tuple
+from typing import NamedTuple
 
 from pypdf.generic import NameObject, encode_pdfdocencoding
 
@@ -129,7 +128,7 @@ class _Operation(NamedTuple):
 
     operator: str
     end: int
-    operands: List[_Token]
+    operands: list[_Token]
 
 
 def _tokenize(
@@ -157,7 +156,7 @@ def _tokenize(
             innermost open array or dictionary.
     """
     # the bracket that opened each array or dictionary, and where it starts
-    containers: List[tuple[str, int]] = []
+    containers: list[tuple[str, int]] = []
     position = 0
     while position < len(default_appearance):
         match = _TOKEN_PATTERN.match(default_appearance, position)
@@ -187,7 +186,7 @@ def _tokenize(
         raise UnsupportedFeatureValueError(msg)
 
 
-def _closes_other(match: re.Match[str], containers: List[tuple[str, int]]) -> bool:
+def _closes_other(match: re.Match[str], containers: list[tuple[str, int]]) -> bool:
     """
     Checks whether a token is a bracket that doesn't close the innermost container.
 
@@ -209,7 +208,7 @@ def _closes_other(match: re.Match[str], containers: List[tuple[str, int]]) -> bo
 def _skip_unexpected(
     default_appearance: str,
     position: int,
-    match: Optional[re.Match[str]],
+    match: re.Match[str] | None,
     change: str,
     relaxed: bool,
 ) -> int:
@@ -240,8 +239,8 @@ def _skip_unexpected(
 
 
 def _read_token(
-    match: re.Match[str], start: int, end: int, containers: List[tuple[str, int]]
-) -> Optional[_Token]:
+    match: re.Match[str], start: int, end: int, containers: list[tuple[str, int]]
+) -> _Token | None:
     """
     Reads a token outside any container, and follows arrays and dictionaries.
 
@@ -274,7 +273,7 @@ def _read_token(
 
 def _match_bad_hex(
     default_appearance: str, position: int, change: str
-) -> Optional[re.Match[str]]:
+) -> re.Match[str] | None:
     """
     Matches a hexadecimal string with characters that aren't hex digits.
 
@@ -362,7 +361,7 @@ def _get_word_kind(text: str) -> str:
 
 def _parse(
     default_appearance: str, change: str, relaxed: bool = False
-) -> List[_Operation]:
+) -> list[_Operation]:
     """
     Reads the operations of a default appearance string.
 
@@ -460,8 +459,8 @@ def _has_color_operands(operation: _Operation) -> bool:
 
 
 def _get_font_operations(
-    default_appearance: str, operations: List[_Operation], change: str
-) -> List[_Operation]:
+    default_appearance: str, operations: list[_Operation], change: str
+) -> list[_Operation]:
     """
     Gets the `Tf` operations of a default appearance string.
 
@@ -496,7 +495,7 @@ def _get_font_operations(
     return result
 
 
-def _replace(default_appearance: str, replacements: List[tuple]) -> str:
+def _replace(default_appearance: str, replacements: list[tuple]) -> str:
     """
     Replaces parts of a default appearance string.
 
@@ -542,7 +541,7 @@ def _decode(default_appearance: object) -> str | None:
 
 def _read_operations(
     default_appearance: object, relaxed: bool = False
-) -> Tuple[str, List[_Operation]]:
+) -> tuple[str, list[_Operation]]:
     """
     Reads a resolved `/DA` value and its operations, without raising.
 
@@ -566,7 +565,7 @@ def _read_operations(
 def _rewrite(
     default_appearance: object,
     change: str,
-    get_replacements: Callable[[str, List[_Operation]], List[tuple]],
+    get_replacements: Callable[[str, list[_Operation]], list[tuple]],
     relaxed: bool = False,
 ) -> str | bytes:
     """
@@ -721,8 +720,8 @@ def _get_name(default_appearance: object, name: str) -> str:
 
 
 def _get_named_fonts(
-    default_appearance: object, text: str, operations: List[_Operation]
-) -> List[Tuple[_Token, str]]:
+    default_appearance: object, text: str, operations: list[_Operation]
+) -> list[tuple[_Token, str]]:
     """
     Gets the font of each `Tf` operation with a font name and a size.
 
@@ -750,7 +749,7 @@ def _get_named_fonts(
     ]
 
 
-def rename_fonts(default_appearance: object, renamed: Dict[str, str]) -> str | bytes:
+def rename_fonts(default_appearance: object, renamed: dict[str, str]) -> str | bytes:
     """
     Renames fonts in a default appearance.
 
@@ -773,7 +772,7 @@ def rename_fonts(default_appearance: object, renamed: Dict[str, str]) -> str | b
             as `_check_font_name` describes, or the `/DA` can't be read.
     """
 
-    def get_replacements(text: str, operations: List[_Operation]) -> List[tuple]:
+    def get_replacements(text: str, operations: list[_Operation]) -> list[tuple]:
         result = [
             (font.start, font.end, renamed[name])
             for font, name in _get_named_fonts(default_appearance, text, operations)
@@ -809,8 +808,8 @@ def change_font_size(default_appearance: object, font_size: float) -> str | byte
 
 
 def _get_color_replacements(
-    default_appearance: str, operations: List[_Operation], color: str
-) -> List[tuple]:
+    default_appearance: str, operations: list[_Operation], color: str
+) -> list[tuple]:
     """
     Gets the replacements that change the fill color of a default appearance.
 
@@ -900,9 +899,9 @@ class TextStyle(NamedTuple):
         font_color (Optional[tuple]): The fill color, as an RGB tuple.
     """
 
-    font: Optional[str]
-    font_size: Optional[float]
-    font_color: Optional[tuple]
+    font: str | None
+    font_size: float | None
+    font_color: tuple | None
 
 
 def read_default_appearance(default_appearance: object) -> TextStyle:
@@ -963,8 +962,8 @@ class TextColors(NamedTuple):
             isn't a resource.
     """
 
-    operations: List[str]
-    resources: List[Tuple[str, str]]
+    operations: list[str]
+    resources: list[tuple[str, str]]
 
 
 class DrawingStyle(NamedTuple):
@@ -985,7 +984,7 @@ class DrawingStyle(NamedTuple):
     colors: TextColors
 
 
-def read_drawing_style(default_appearance: object) -> Optional[DrawingStyle]:
+def read_drawing_style(default_appearance: object) -> DrawingStyle | None:
     """
     Reads how a default appearance draws text, for drawing the text with it.
 
@@ -1043,7 +1042,7 @@ def read_text_colors(default_appearance: object) -> TextColors:
     return _get_colors(default_appearance, text, operations)
 
 
-def sets_fill_color_space(colors: List[str]) -> bool:
+def sets_fill_color_space(colors: list[str]) -> bool:
     """
     Tells whether color operations set the fill color space.
 
@@ -1061,7 +1060,7 @@ def sets_fill_color_space(colors: List[str]) -> bool:
 
 
 def _get_colors(
-    default_appearance: object, text: str, operations: List[_Operation]
+    default_appearance: object, text: str, operations: list[_Operation]
 ) -> TextColors:
     """
     Gets the color operations of a default appearance and what they name.
@@ -1091,8 +1090,8 @@ def _get_colors(
 
 
 def _get_color_resources(
-    default_appearance: object, text: str, operations: List[_Operation]
-) -> List[Tuple[str, str]]:
+    default_appearance: object, text: str, operations: list[_Operation]
+) -> list[tuple[str, str]]:
     """
     Gets the color spaces and patterns that a default appearance names.
 
@@ -1117,7 +1116,7 @@ def _get_color_resources(
     return resources
 
 
-def read_font_names(default_appearance: object) -> List[str]:
+def read_font_names(default_appearance: object) -> list[str]:
     """
     Reads the names of the fonts that a default appearance names.
 

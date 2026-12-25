@@ -1,11 +1,10 @@
-# -*- coding: utf-8 -*-
 """Own qpdf documents, their serialization and appearance generation."""
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from decimal import Decimal
 from io import BytesIO
-from typing import Optional, TypeAlias, cast
+from typing import TypeAlias, cast
 from warnings import catch_warnings, filterwarnings
 
 from pikepdf import (
@@ -150,7 +149,7 @@ _COLOR_RESOURCE_TYPES = (Name, Array, Dictionary, Stream)
 
 
 def generate_appearances(
-    data: bytes, shown: Mapping[Position, Optional[str]]
+    data: bytes, shown: Mapping[Position, str | None]
 ) -> tuple[bytes, frozenset[Position]]:
     """
     Generates the appearances of the widgets that need one.
@@ -240,7 +239,7 @@ def _draw_text(
     pdf: Pdf,
     field: AcroFormField,
     annot: Dictionary,
-    text: Optional[str],
+    text: str | None,
     acroform: object,
     fonts: EmbeddedFonts,
 ) -> bool:
@@ -374,7 +373,7 @@ def _get_unicode_font_name(normal: Stream | None) -> str:
 
 
 def _get_box(
-    annot: Dictionary, normal: Optional[Stream]
+    annot: Dictionary, normal: Stream | None
 ) -> tuple[Decimal, Decimal, Decimal, Decimal]:
     """
     Gets the bounding box a widget's appearance draws in.
@@ -396,7 +395,7 @@ def _get_box(
     return Decimal(0), Decimal(0), right - left, top - bottom
 
 
-def _read_box(value: object) -> Optional[tuple[Decimal, Decimal, Decimal, Decimal]]:
+def _read_box(value: object) -> tuple[Decimal, Decimal, Decimal, Decimal] | None:
     """
     Reads a rectangle, such as a `/BBox` or `/Rect`.
 
@@ -423,8 +422,8 @@ def _read_box(value: object) -> Optional[tuple[Decimal, Decimal, Decimal, Decima
 def _write_text(
     pdf: Pdf,
     annot: Dictionary,
-    normal: Optional[Stream],
-    data: Optional[bytes],
+    normal: Stream | None,
+    data: bytes | None,
     content: bytes,
     used: list[tuple[str, Name, object]],
     box: tuple[Decimal, Decimal, Decimal, Decimal],
@@ -468,7 +467,7 @@ def _draw_spliced(
     pdf: Pdf,
     field: AcroFormField,
     annot: Dictionary,
-    text: Optional[str],
+    text: str | None,
     acroform: object,
 ) -> bool:
     """
@@ -621,8 +620,8 @@ def copy_dictionary(value: object) -> Dictionary:
 
 
 def _find_color_resources(
-    normal: Optional[Stream], acroform: object, names: list[tuple[str, str]]
-) -> Optional[list[tuple[str, Name, object]]]:
+    normal: Stream | None, acroform: object, names: list[tuple[str, str]]
+) -> list[tuple[str, Name, object]] | None:
     """
     Finds the color spaces and patterns that a default appearance names.
 
@@ -675,7 +674,7 @@ def _add_resources(stream: Stream, used: list[tuple[str, Name, object]]) -> None
     stream[Resources] = resources
 
 
-def _draw(field: AcroFormField, annotation: Annotation, text: Optional[str]) -> None:
+def _draw(field: AcroFormField, annotation: Annotation, text: str | None) -> None:
     """
     Draws a widget with qpdf, with a temporary value of the text it shows.
 
@@ -712,7 +711,7 @@ def _draw(field: AcroFormField, annotation: Annotation, text: Optional[str]) -> 
                 owner[V] = original
 
 
-def _needs_drawing(annot: Dictionary, text: Optional[str], acroform: object) -> bool:
+def _needs_drawing(annot: Dictionary, text: str | None, acroform: object) -> bool:
     """
     Checks whether the appearance a widget shows is missing or shows other text.
 
@@ -741,7 +740,7 @@ def _needs_drawing(annot: Dictionary, text: Optional[str], acroform: object) -> 
     return "".join(text.split()) != "".join(drawn.split())
 
 
-def _get_shown_appearance(annot: Dictionary) -> Optional[Stream]:
+def _get_shown_appearance(annot: Dictionary) -> Stream | None:
     """
     Gets the stream a widget shows, as qpdf finds the one it draws in.
 
@@ -789,7 +788,7 @@ def _set_shown_appearance(annot: Dictionary, stream: Stream) -> None:
     annot[AP] = appearance
 
 
-def _get_drawn_text(normal: Stream, acroform: object) -> Optional[str]:
+def _get_drawn_text(normal: Stream, acroform: object) -> str | None:
     """
     Reads the text an appearance shows in its variable text sections.
 
@@ -898,7 +897,7 @@ def _get_font_characters(
 
 def _decode_operands(
     characters: _CharacterMap | None, instruction: _Instruction
-) -> Optional[str]:
+) -> str | None:
     """
     Reads the text that a text-showing operation shows.
 
@@ -919,7 +918,7 @@ def _decode_operands(
     return _decode(characters, strings)
 
 
-def _decode(characters: _CharacterMap, strings: Array) -> Optional[str]:
+def _decode(characters: _CharacterMap, strings: Array) -> str | None:
     """
     Reads the text that the strings of a text-showing operator show.
 
@@ -991,8 +990,8 @@ def _sets_font(normal: Stream, name: object) -> bool:
 
 
 def _find_font(
-    normal: Optional[Stream], acroform: object, font_name: Name
-) -> Optional[Dictionary]:
+    normal: Stream | None, acroform: object, font_name: Name
+) -> Dictionary | None:
     """
     Finds the font that an appearance names, as `_find_resource` finds it.
 
@@ -1010,12 +1009,12 @@ def _find_font(
 
 
 def _find_resource(
-    normal: Optional[Stream],
+    normal: Stream | None,
     acroform: object,
     category: str,
     name: Name,
     kinds: tuple[type, ...],
-) -> Optional[object]:
+) -> object | None:
     """
     Finds a resource that an appearance names.
 
@@ -1044,7 +1043,7 @@ def _find_resource(
     return None
 
 
-def _get_characters(font: Optional[Dictionary]) -> Optional[list[str]]:
+def _get_characters(font: Dictionary | None) -> list[str] | None:
     """
     Gets the characters that the codes of a font show.
 
@@ -1106,9 +1105,7 @@ def _get_built_in_characters(font: Dictionary) -> tuple[str, ...]:
     return _PRINTABLE_ASCII
 
 
-def _apply_differences(
-    characters: list[str], differences: object
-) -> Optional[list[str]]:
+def _apply_differences(characters: list[str], differences: object) -> list[str] | None:
     """
     Gives the codes that an encoding's `/Differences` lists their glyphs' characters.
 

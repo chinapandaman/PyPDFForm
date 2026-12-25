@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import os
 from copy import deepcopy
 from io import BytesIO

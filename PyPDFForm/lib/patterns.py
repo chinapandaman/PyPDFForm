@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines patterns and utility functions for interacting with PDF form fields.
 
@@ -9,17 +8,13 @@ for updating these widgets, and resolves the entries that a field inherits from
 its ancestors and the AcroForm, such as its default appearance and flags.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from typing import (
     TYPE_CHECKING,
     Any,
-    List,
     Literal,
     NamedTuple,
-    Optional,
-    Sequence,
-    Tuple,
     cast,
     overload,
 )
@@ -236,7 +231,7 @@ def is_state_name(state: object) -> bool:
     return isinstance(state, str) and state.startswith("/")
 
 
-def _get_on_states(annot: DictionaryObject) -> List[NameObject]:
+def _get_on_states(annot: DictionaryObject) -> list[NameObject]:
     """
     Gets the appearance states that check a checkbox or select a radio button.
 
@@ -256,7 +251,7 @@ def _get_on_states(annot: DictionaryObject) -> List[NameObject]:
     ]
 
 
-def get_on_state(annot: DictionaryObject) -> Optional[NameObject]:
+def get_on_state(annot: DictionaryObject) -> NameObject | None:
     """
     Gets the appearance state that checks a checkbox or selects a radio button.
 
@@ -512,7 +507,7 @@ def read_dropdown(annot: DictionaryObject) -> Dropdown:
     return dropdown
 
 
-def get_selected_option(annot: DictionaryObject) -> Optional[DropdownOption]:
+def get_selected_option(annot: DictionaryObject) -> DropdownOption | None:
     """
     Gets the option that a dropdown annotation selects, as `read_dropdown` reads it.
 
@@ -604,7 +599,7 @@ def clear_variable_text(annot: DictionaryObject) -> None:
     annot[NameObject(AP)] = copy
 
 
-def get_shown_appearance(annot: DictionaryObject) -> Optional[StreamObject]:
+def get_shown_appearance(annot: DictionaryObject) -> StreamObject | None:
     """
     Gets the stream a text field or dropdown widget shows.
 
@@ -624,7 +619,7 @@ def get_shown_appearance(annot: DictionaryObject) -> Optional[StreamObject]:
 
 def _find_shown_appearance(
     annot: DictionaryObject,
-) -> tuple[Optional[DictionaryObject], Optional[PdfObject]]:
+) -> tuple[DictionaryObject | None, PdfObject | None]:
     """
     Finds the entry of the stream a widget shows in its appearance (`/AP`).
 
@@ -664,7 +659,7 @@ def has_format_action(annot: DictionaryObject) -> bool:
             format (`/F`) or keystroke (`/K`) action in its additional
             actions (`/AA`).
     """
-    node: Optional[DictionaryObject] = annot
+    node: DictionaryObject | None = annot
     seen: set[int] = set()
     while node is not None and id(node) not in seen:
         seen.add(id(node))
@@ -841,7 +836,7 @@ def get_text_field_alignment(widget: DictionaryObject) -> int | None:
 
 
 def get_text_field_style(
-    widget: DictionaryObject, acroform: Optional[DictionaryObject]
+    widget: DictionaryObject, acroform: DictionaryObject | None
 ) -> TextStyle:
     """
     Reads the font, font size, and font color of a text field or dropdown.
@@ -994,7 +989,7 @@ def update_annotation_name(annot: DictionaryObject, val: str) -> None:
     get_widget_field(annot)[NameObject(T)] = TextStringObject(val)
 
 
-def get_field_rect(annot: DictionaryObject) -> Tuple[float, float, float, float]:
+def get_field_rect(annot: DictionaryObject) -> tuple[float, float, float, float]:
     """
     Retrieves the normalized rectangular bounding box of a field annotation.
 
@@ -1065,7 +1060,7 @@ class InheritedEntry(NamedTuple):
 
 
 def resolve_inherited_entry(
-    widget: DictionaryObject, key: str, acroform: Optional[DictionaryObject]
+    widget: DictionaryObject, key: str, acroform: DictionaryObject | None
 ) -> InheritedEntry:
     """
     Resolves an inheritable field entry, such as `/DA`, for a widget.

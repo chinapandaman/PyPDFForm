@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `SignatureField` and `SignatureWidget` classes, which are
 used to describe and construct signature form fields.
@@ -16,7 +15,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, List, Optional, Type
+from typing import TYPE_CHECKING
 
 from pypdf.generic import (
     ArrayObject,
@@ -61,6 +60,8 @@ from ..reportlab_drawing import field_page
 from .base import REQUIRED_FIELD_ARGUMENTS, Field
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pypdf import PdfWriter
 
 
@@ -123,10 +124,10 @@ class SignatureWidget:
 
     @staticmethod
     def build_widget_watermarks(
-        widgets: List[SignatureWidget],
+        widgets: list[SignatureWidget],
         stream: bytes,
         annotation_builder: Callable[[PdfWriter, SignatureWidget], IndirectObject],
-    ) -> List[bytes]:
+    ) -> list[bytes]:
         """
         Builds page-aligned carrier PDFs from widget annotation objects.
 
@@ -302,8 +303,8 @@ class SignatureWidget:
 
     @classmethod
     def bulk_watermarks(
-        cls, widgets: List[SignatureWidget], stream: bytes
-    ) -> List[bytes]:
+        cls, widgets: list[SignatureWidget], stream: bytes
+    ) -> list[bytes]:
         """
         Constructs widgets in page-aligned carrier PDFs.
 
@@ -342,7 +343,7 @@ class SignatureField(Field):
     }
     NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
 
-    _widget_class: Type[SignatureWidget] = SignatureWidget
+    _widget_class: type[SignatureWidget] = SignatureWidget
 
-    width: Optional[float] = None
-    height: Optional[float] = None
+    width: float | None = None
+    height: float | None = None

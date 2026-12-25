@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines widget hooks that allow for dynamic modification of PDF form fields.
 
@@ -12,7 +11,7 @@ and behavior.
 
 import sys
 from collections.abc import Callable, Mapping
-from typing import Any, NamedTuple, Optional, TextIO, cast
+from typing import Any, NamedTuple, TextIO, cast
 
 from pypdf import PdfWriter
 from pypdf.generic import (
@@ -186,7 +185,7 @@ def trigger_widget_hooks(
     widgets: Mapping[str | None, WidgetType],
     use_full_widget_name: bool,
     generate_appearance_streams: bool = False,
-    cleared: Optional[list[ClearedSelection]] = None,
+    cleared: list[ClearedSelection] | None = None,
 ) -> bytes:
     """
     Triggers widget hooks to apply dynamic changes to PDF form fields.
@@ -248,7 +247,7 @@ def apply_widget_hooks(
     widgets: Mapping[str | None, WidgetType],
     use_full_widget_name: bool,
     generate_appearance_streams: bool,
-    cleared: Optional[list[ClearedSelection]],
+    cleared: list[ClearedSelection] | None,
 ) -> None:
     """Apply the queued hooks to a working writer without serializing it."""
     acroform = get_dictionary(output.root_object, AcroForm) or DictionaryObject()
@@ -388,7 +387,7 @@ def _read_selections(targets: list[_HookTarget]) -> dict[int, _Selection]:
 def _move_selections(
     selections: dict[int, _Selection],
     targets: list[_HookTarget],
-    cleared: Optional[list[ClearedSelection]],
+    cleared: list[ClearedSelection] | None,
 ) -> None:
     """
     Moves the selection of each dropdown field once, as `_move_dropdown_selection` does.
@@ -1100,11 +1099,9 @@ def update_field_hidden(annot: DictionaryObject, val: bool) -> None:
         val (bool): True to hide the field, False to make it visible.
     """
     annot[NameObject(F)] = NumberObject(
-        (
-            int(annot.get(NameObject(F), 0)) | HIDDEN
-            if val
-            else int(annot.get(NameObject(F), 0)) & ~HIDDEN
-        )
+        int(annot.get(NameObject(F), 0)) | HIDDEN
+        if val
+        else int(annot.get(NameObject(F), 0)) & ~HIDDEN
     )
 
 

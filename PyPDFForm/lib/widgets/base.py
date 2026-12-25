@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the base classes for all form fields and widgets in PyPDFForm.
 
@@ -15,7 +14,6 @@ Classes:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional
 
 from ..middleware.base import Widget as MiddlewareWidget
 from ..middleware.rules import Arguments, FieldName, Integer
@@ -55,8 +53,8 @@ class Widget:
         self,
         name: str,
         page_number: int,
-        x: float | List[float],
-        y: float | List[float],
+        x: float | list[float],
+        y: float | list[float],
         **kwargs,
     ) -> None:
         """
@@ -108,7 +106,7 @@ class Widget:
         return [self.acro_form_params]
 
     @staticmethod
-    def bulk_watermarks(widgets: List[Widget], stream: bytes) -> List[bytes]:
+    def bulk_watermarks(widgets: list[Widget], stream: bytes) -> list[bytes]:
         """
         Generates watermarks for multiple widgets in bulk.
 
@@ -200,8 +198,8 @@ class Field(Arguments):
     page_number: int
     x: float
     y: float
-    required: Optional[bool] = None
-    tooltip: Optional[str] = None
+    required: bool | None = None
+    tooltip: str | None = None
 
     def describe(self, index: int) -> str:
         """

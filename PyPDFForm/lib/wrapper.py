@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Public operations stay with their shared state and rollback logic.
 # pylint: disable=too-many-lines
 """
@@ -22,7 +21,7 @@ that merges them when sliced or merged.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import copy, deepcopy
@@ -35,15 +34,8 @@ from typing import (
     TYPE_CHECKING,
     Any,
     BinaryIO,
-    Callable,
-    Collection,
-    Dict,
-    Iterator,
-    List,
     NamedTuple,
-    Sequence,
     TextIO,
-    Tuple,
     TypedDict,
     Unpack,
     cast,
@@ -419,7 +411,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
     def _from_merged(
         self,
         stream: bytes,
-        fonts_without_metrics: Dict[str, bytes],
+        fonts_without_metrics: dict[str, bytes],
         encryption: bytes | None,
         inputs: Sequence[PdfWrapper],
         streams: Sequence[bytes],
@@ -544,9 +536,9 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
     @staticmethod
     def _register_fonts(
         other: PdfWrapper,
-        font_resources: Dict[Tuple[str, bytes], str],
-        font_register_events: List[Tuple[str, bytes]],
-        fonts_without_metrics: Dict[str, bytes],
+        font_resources: dict[tuple[str, bytes], str],
+        font_register_events: list[tuple[str, bytes]],
+        fonts_without_metrics: dict[str, bytes],
     ) -> None:
         """
         Registers custom fonts on a wrapper created from another one.
@@ -646,7 +638,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
         return result
 
-    def _read_queued_scripts(self) -> List[Tuple[str | None, int, str]]:
+    def _read_queued_scripts(self) -> list[tuple[str | None, int, str]]:
         """
         Reads the queued scripts that are readable objects, leaving them queued.
 
@@ -684,7 +676,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
         return result
 
-    def _install_scripts(self, scripts: List[Tuple[str | None, int, str]]) -> None:
+    def _install_scripts(self, scripts: list[tuple[str | None, int, str]]) -> None:
         """Give each queued script its own reader without changing shared lists."""
         copied = set()
         for key, index, text in scripts:
@@ -1822,7 +1814,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         return self
 
     def generate_coordinate_grid(
-        self, color: Tuple[float, float, float] = (1, 0, 0), margin: float = 100
+        self, color: tuple[float, float, float] = (1, 0, 0), margin: float = 100
     ) -> PdfWrapper:
         """
         Generates a coordinate grid on the PDF, useful for debugging layout issues.
@@ -2286,7 +2278,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
         return self
 
-    def remove_fields(self, keys: List[str]) -> PdfWrapper:
+    def remove_fields(self, keys: list[str]) -> PdfWrapper:
         """
         Removes form fields from the PDF by their keys.
 
@@ -2466,7 +2458,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
     @staticmethod
     def _check_renamed_types(
-        stream: bytes, renamed: List[Tuple[str, str, type]]
+        stream: bytes, renamed: list[tuple[str, str, type]]
     ) -> None:
         """
         Checks that each new key covers fields of one type once renamed.
@@ -2641,7 +2633,7 @@ class MergeResult(NamedTuple):
     """
 
     pdf: PdfWrapper
-    names: List[dict]
+    names: list[dict]
 
 
 # Lists of the same PDF share a lock so concurrent requests build a page
@@ -3114,7 +3106,7 @@ def _get_unresolved_font(widget: Any, hook: str, change: Any) -> str | None:
     return font
 
 
-def _describe_by_input(names: List[List[str]]) -> str:
+def _describe_by_input(names: list[list[str]]) -> str:
     """
     Describes the names of fields of each input, for an error.
 

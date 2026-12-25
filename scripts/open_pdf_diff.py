@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Generates and opens a visual diff of two PDF files.
 

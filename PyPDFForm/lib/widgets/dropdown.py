@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `DropdownField` and `DropdownWidget` classes, which are
 used to represent and manipulate dropdown form fields within PDF documents.
@@ -11,7 +10,6 @@ specific functionality for interacting with dropdown form fields in PDFs.
 """
 
 from dataclasses import dataclass
-from typing import List, Optional, Tuple, Type
 
 from ..middleware.dropdown import Dropdown, DropdownOption
 from ..middleware.rules import Choice, Choices, Color, Number
@@ -112,15 +110,15 @@ class DropdownField(Field):
         frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS - {"options"}
     )
 
-    _widget_class: Type[Widget] = DropdownWidget
+    _widget_class: type[Widget] = DropdownWidget
 
-    options: Optional[List[Choice]] = None
-    width: Optional[float] = None
-    height: Optional[float] = None
+    options: list[Choice] | None = None
+    width: float | None = None
+    height: float | None = None
     # pylint: disable=R0801
-    font: Optional[str] = None
-    font_size: Optional[float] = None
-    font_color: Optional[Tuple[float, ...]] = None
-    bg_color: Optional[Tuple[float, ...]] = None
-    border_color: Optional[Tuple[float, ...]] = None
-    border_width: Optional[float] = None
+    font: str | None = None
+    font_size: float | None = None
+    font_color: tuple[float, ...] | None = None
+    bg_color: tuple[float, ...] | None = None
+    border_color: tuple[float, ...] | None = None
+    border_width: float | None = None

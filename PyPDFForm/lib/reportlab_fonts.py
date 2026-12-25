@@ -1,9 +1,9 @@
-# -*- coding: utf-8 -*-
 """Manage temporary names in ReportLab's process-wide font registry."""
 
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from io import BytesIO
-from typing import Generator, Mapping, NamedTuple, Optional
+from typing import NamedTuple
 from uuid import uuid4
 
 from reportlab.pdfbase.pdfmetrics import (
@@ -41,7 +41,7 @@ def check_font_name(name: str) -> None:
     getFont(name)
 
 
-def get_standard_metrics(font: str) -> Optional[GlyphMetrics]:
+def get_standard_metrics(font: str) -> GlyphMetrics | None:
     """
     Gets the metrics ReportLab has for a standard 14 font.
 

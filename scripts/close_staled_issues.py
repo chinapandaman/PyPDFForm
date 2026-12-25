@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Closes issues that have been waiting for their reporter for too long.
 

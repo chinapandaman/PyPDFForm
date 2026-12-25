@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-
-
 from PyPDFForm import BlankPage, Fields, PdfWrapper, RawElements
 
 

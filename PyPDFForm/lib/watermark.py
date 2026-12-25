@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module related to adding watermarks to a PDF.
 
@@ -10,7 +9,6 @@ and to copy specific widgets from the watermarks to the original PDF.
 
 from collections import defaultdict
 from collections.abc import Callable
-from typing import Dict, List, Optional
 
 from pypdf.generic import DictionaryObject
 
@@ -27,8 +25,8 @@ from .utils import append_annotations, map_page_references
 
 
 def create_watermarks_and_draw(
-    pdf: bytes, to_draw: List[dict], font_mapping: Optional[Dict[str, str]] = None
-) -> List[bytes]:
+    pdf: bytes, to_draw: list[dict], font_mapping: dict[str, str] | None = None
+) -> list[bytes]:
     """
     Creates a watermark PDF for each page of the input PDF based on the drawing instructions.
 
@@ -73,7 +71,7 @@ def create_watermarks_and_draw(
 
 def merge_watermarks_with_pdf(
     pdf: bytes,
-    watermarks: List[bytes],
+    watermarks: list[bytes],
 ) -> bytes:
     """
     Merges the generated watermarks with the original PDF content.
@@ -115,8 +113,8 @@ def _select_widgets(keys: set[str]) -> Callable[[DictionaryObject], bool]:
 
 def copy_watermark_widgets(
     pdf: bytes,
-    watermarks: List[bytes],
-    keys: List[str],
+    watermarks: list[bytes],
+    keys: list[str],
 ) -> bytes:
     """
     Copies specific widgets from the watermarks to the original PDF.
