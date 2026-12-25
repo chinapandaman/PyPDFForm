@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 from pikepdf import Pdf
+from reportlab.pdfgen.canvas import Canvas
 
 from PyPDFForm import CacheControl, PdfWrapper
 from PyPDFForm.lib.cache import cache, cached
@@ -148,7 +149,9 @@ def test_cache_preserves_output(
 def test_cache_counts_decoded_image(monkeypatch, image_samples):
     CacheControl.clear()
     stream = (Path(image_samples) / "small_icon.png").read_bytes()
-    canvas = Mock()
+    canvas = Canvas(BytesIO())
+    # draws the image and records the reader it was given
+    canvas.drawImage = Mock(wraps=canvas.drawImage)
 
     def draw():
         draw_image(canvas, stream=stream, x=0, y=0, width=48, height=48)

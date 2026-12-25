@@ -1706,19 +1706,21 @@ def assert_drawn_image(stream, template, name, image, area=None, alpha=None):
         for number, (page, original) in enumerate(
             zip(pdf.pages, before.pages, strict=True), 1
         ):
-            boxes = [_get_box(each, area) for each in _get_widgets(original, name)]
-            _assert_drawn_page(
-                visibility, page, original, sorted(boxes), expected, number
-            )
+            drawings = [
+                (_get_box(each, area), expected)
+                for each in _get_widgets(original, name)
+            ]
+            _assert_drawn_page(visibility, page, original, drawings, number)
 
 
-def assert_drawn_raw_image(stream, template, number, box, image, alpha=None):
+def assert_drawn_raw_images(stream, template, number, drawings):
     # page "number" of the PDF draws what the template's draws and then
-    # paints the pixels of the image file, a path or its bytes, in "box",
-    # (x, y, width, height) on the page, as assert_drawn_image describes, with
-    # its alpha channel as a soft mask, or the samples "alpha"; the fields,
-    # the annotations and what the other pages draw are the template's
-    expected = _read_image(image, alpha)
+    # paints each of "drawings", (box, image, alpha): the pixels of the image
+    # file, a path or its bytes, in the box, (x, y, width, height) on the
+    # page, as assert_drawn_image describes, with its alpha channel as a soft
+    # mask of its own size, or the samples "alpha" unless they are None; the
+    # fields, the annotations and what the other pages draw are the template's
+    expected = [(box, _read_image(image, alpha)) for box, image, alpha in drawings]
     membership = _describe_membership(template)
     assert _describe_membership(stream) == membership, (
         "the fields or annotations changed"
@@ -1729,18 +1731,19 @@ def assert_drawn_raw_image(stream, template, number, box, image, alpha=None):
         for each, (page, original) in enumerate(
             zip(pdf.pages, before.pages, strict=True), 1
         ):
-            boxes = [box] if each == number else []
-            _assert_drawn_page(visibility, page, original, boxes, expected, each)
+            painted = expected if each == number else []
+            _assert_drawn_page(visibility, page, original, painted, each)
 
 
-def _assert_drawn_page(visibility, page, original, boxes, expected, number):
+def _assert_drawn_page(visibility, page, original, drawings, number):
     # a page draws what the original draws, with the same parts hidden, after
-    # only saving the graphics state, and then paints one image in each box,
-    # and nothing else; "visibility" is what _get_visibility gave for the
-    # page's PDF and for the original's
+    # only saving the graphics state, and then paints the image of each of
+    # "drawings", (box, image), in its box, where the image is what
+    # _read_image read, and nothing else; "visibility" is what _get_visibility
+    # gave for the page's PDF and for the original's
     drawing, original_drawing = _get_page_drawing(page), _get_page_drawing(original)
     steps, kept = drawing.steps, original_drawing.steps
-    if not boxes:
+    if not drawings:
         assert steps == kept, f"page {number} draws something else"
         _assert_kept_visibility(visibility, drawing, original_drawing, 0, number)
         return
@@ -1766,8 +1769,10 @@ def _assert_drawn_page(visibility, page, original, boxes, expected, number):
         (each for each in drawing.images if each.step >= end),
         key=lambda each: each.matrix[4:],
     )
-    assert len(new) == len(boxes), f"page {number} paints {len(new)} new images"
-    for picture, (x, y, width, height) in zip(new, boxes, strict=True):
+    assert len(new) == len(drawings), f"page {number} paints {len(new)} new images"
+    for picture, ((x, y, width, height), expected) in zip(
+        new, sorted(drawings, key=lambda each: each[0]), strict=True
+    ):
         what = f"the image on page {number}"
         placed = (width, 0, 0, height, x, y)
         _assert_picture(visibility[0], picture, placed, expected, True, what)

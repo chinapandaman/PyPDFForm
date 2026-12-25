@@ -453,6 +453,15 @@ def palette_key_png():
         return f.getvalue()
 
 
+def rgba_png(rows):
+    # an RGBA PNG whose pixels, rows from the top, are these (r, g, b, a)
+    image = Image.new("RGBA", (len(rows[0]), len(rows)))
+    image.putdata([pixel for row in rows for pixel in row])
+    with BytesIO() as f:
+        image.save(f, format="PNG")
+        return f.getvalue()
+
+
 def with_icon_states(stream, name):
     # gives an image button rollover and down icons, /MK/RI and /MK/IX, that
     # paint a gray box, as a placeholder does

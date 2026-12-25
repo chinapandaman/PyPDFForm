@@ -8,6 +8,7 @@ from io import BytesIO
 
 from reportlab.lib.colors import Color
 from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase.pdfdoc import PDFImageXObject
 from reportlab.pdfgen.canvas import Canvas
 
 from .cache import cached
@@ -284,7 +285,8 @@ def draw_image(canvas: Canvas, **kwargs) -> None:
     Draws an image on the given canvas, scaling it to fit within the specified width and height.
 
     The image's alpha channel becomes a soft mask, as do the transparent
-    pixels of an image without one, as `_get_image_reader` describes.
+    pixels of an image without one, as `_get_image_reader` describes. The
+    mask has the image's size, as `_keep_mask_size` describes.
 
     Args:
         canvas (Canvas): The ReportLab Canvas object to draw on.
@@ -304,11 +306,48 @@ def draw_image(canvas: Canvas, **kwargs) -> None:
     width = kwargs["width"]
     height = kwargs["height"]
 
+    reader = _get_image_reader(image_stream)
     canvas.drawImage(
-        _get_image_reader(image_stream),
+        reader,
         coordinate_x,
         coordinate_y,
         width=width,
         height=height,
         mask="auto",
     )
+    _keep_mask_size(canvas, reader)
+
+
+def _keep_mask_size(canvas: Canvas, reader: ImageReader) -> None:
+    """
+    Gives the image a canvas drew last a soft mask of its own size.
+
+    ReportLab names a soft mask after its samples alone, so an image whose
+    alpha samples are those of an image of another size drawn before it on
+    the canvas refers to that image's mask, which hides the wrong pixels.
+    Such an image gets a mask of its own instead, which later images of its
+    size and samples share. Other images keep the mask that ReportLab gave
+    them.
+
+    Args:
+        canvas (Canvas): The canvas that drew the image.
+        reader (ImageReader): The image's reader.
+    """
+    alpha = getattr(reader, "_dataA", None)
+    if alpha is None:
+        return
+    document = canvas._doc  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue]  # noqa: SLF001 # pylint: disable=W0212
+    objects = document.idToObject
+    # drawImage records the name of each image it draws, the last one last
+    drawn = canvas._formsinuse[-1]  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue]  # noqa: SLF001 # pylint: disable=W0212
+    image = objects[document.getXObjectName(drawn)]
+    shared = image.smask.name
+    size = image.width, image.height
+    if (objects[shared].width, objects[shared].height) == size:
+        return
+    # only a name for ReportLab: a mask isn't a resource of the page
+    name = f"{shared}.{size[0]}x{size[1]}"
+    mask = objects.get(name)
+    if mask is None:
+        mask = PDFImageXObject(name, alpha)
+    image.smask = document.Reference(mask, name)

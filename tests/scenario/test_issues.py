@@ -65,6 +65,7 @@ from tests.support.builders import (
     negated_membership,
     page_annotations,
     palette_key_png,
+    rgba_png,
     rename_font,
     save,
     set_default_appearance,
@@ -107,7 +108,7 @@ from tests.support.builders import (
 )
 from tests.support.checks import (
     assert_drawn_image,
-    assert_drawn_raw_image,
+    assert_drawn_raw_images,
     assert_image_button,
     count_font_files,
     describe_annotations,
@@ -4529,21 +4530,64 @@ def test_ppf_2360_signature_keeps_color_key_transparency(pdf_samples, case):
     )
 
 
-@pytest.mark.parametrize("case", PPF_2360_REPORTED)
+@pytest.mark.parametrize("rotation", [0, 180])
+@pytest.mark.parametrize(
+    ("rows", "key", "depth", "interlace", "alpha"),
+    list(PPF_2346_COLOR_KEYS.values()),
+    ids=list(PPF_2346_COLOR_KEYS),
+)
 def test_ppf_2360_draw_keeps_color_key_transparency(
-    sample_template_with_image_field, case
+    sample_template_with_image_field, rows, key, depth, interlace, alpha, rotation
 ):
-    # drawing such a PNG on a page draws it with the same soft mask and
-    # leaves the fields alone
+    # drawing such a PNG on a page, upright or turned half a turn, draws it
+    # with the same soft mask and leaves the fields alone; turning the PNG
+    # saves it again, which must not match the color against the samples
+    # that Pillow reduced, and reverses its pixels and its mask
     template = sample_template_with_image_field
-    rows, key, depth, interlace, alpha = PPF_2346_COLOR_KEYS[case]
     image = color_key_png(rows, key, depth, interlace)
     stream = (
         PdfWrapper(template)
-        .draw([RawElements.RawImage(image, 1, 100, 100, 200, 100)])
+        .draw([RawElements.RawImage(image, 1, 100, 100, 200, 100, rotation=rotation)])
+        .read()
+    )
+    if rotation:
+        rows, alpha = [row[::-1] for row in reversed(rows)], alpha[::-1]
+    turned = color_key_png(rows, key, depth, interlace)
+
+    assert_drawn_raw_images(
+        stream, template, 1, [((100, 100, 200, 100), turned, bytes(alpha))]
+    )
+
+
+def test_ppf_2360_draw_keeps_each_mask_size(sample_template_with_image_field):
+    # images whose alpha samples are the same, 00 ff, but whose sizes aren't
+    # each get a soft mask of their own size: a 2 x 1 PNG whose transparent
+    # color is its left pixel, then two 1 x 2 RGBA PNGs whose top pixel is
+    # transparent, which share a mask; each image has other color samples, so
+    # ReportLab doesn't take one image for another
+    template = sample_template_with_image_field
+    rows, key, depth, interlace, _ = PPF_2346_COLOR_KEYS["rgb-8-bit"]
+    drawings = [
+        ((100, 100, 200, 100), color_key_png(rows, key, depth, interlace), None),
+        ((100, 300, 100, 200), rgba_png([[(0, 255, 0, 0)], [(0, 0, 255, 255)]]), None),
+        (
+            (300, 300, 100, 200),
+            rgba_png([[(255, 0, 0, 0)], [(255, 255, 255, 255)]]),
+            None,
+        ),
+    ]
+    stream = (
+        PdfWrapper(template)
+        .draw([RawElements.RawImage(image, 1, *box) for box, image, _ in drawings])
         .read()
     )
 
-    assert_drawn_raw_image(
-        stream, template, 1, (100, 100, 200, 100), image, alpha=bytes(alpha)
-    )
+    assert_drawn_raw_images(stream, template, 1, drawings)
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        masks = sorted(
+            (int(each.Width), int(each.Height), each.SMask.objgen)
+            for each in pdf.pages[0].Resources.XObject.values()
+            if each.get("/Subtype") == pikepdf.Name.Image
+        )
+    assert [each[:2] for each in masks] == [(1, 2), (1, 2), (2, 1)]
+    assert masks[0][2] == masks[1][2] != masks[2][2]

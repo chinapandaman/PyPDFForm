@@ -31,6 +31,11 @@ def rotate_image(image_stream: bytes, rotation: float | int) -> bytes:
     parameter ensures that the entire rotated image is visible, even if it extends
     beyond the original image boundaries.
 
+    An image that marks transparent pixels without an alpha channel is given
+    one first, as `add_alpha_channel` describes. Pillow reduces a PNG's
+    samples to 8 bits when it reads them but keeps its transparent color, so
+    the rotated PNG it saves would mark other pixels transparent.
+
     Args:
         image_stream (bytes): The image data as bytes.
         rotation (float | int): The rotation angle in degrees. Positive values
@@ -39,7 +44,7 @@ def rotate_image(image_stream: bytes, rotation: float | int) -> bytes:
     Returns:
         bytes: The rotated image data as bytes.
     """
-    buff = BytesIO(image_stream)
+    buff = BytesIO(add_alpha_channel(image_stream))
     image = Image.open(buff)
 
     rotated_buff = BytesIO()
