@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Render the viewer matrix and compare corpus pages before and after read().
+"""Render the viewer matrix and image fields, and compare corpus pages.
 
-Run `make viewers` from the repository root. See docs/dev_test.md for the
+The corpus comparison renders each sample before and after read(). Run
+`make viewers` from the repository root. See docs/dev_test.md for the
 requirements and how to review the output.
 """
 
@@ -11,16 +12,20 @@ import tempfile
 from importlib import import_module
 from io import BytesIO
 from pathlib import Path
+from typing import NamedTuple
 
 import pikepdf
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageStat
 
-from PyPDFForm import Fields, PdfWrapper
-from tests.support.builders import change_widgets
+from PyPDFForm import Fields, PdfArray, PdfWrapper
+from tests.support.builders import change_widgets, with_repeated_widget
 from tests.support.checks import (
+    assert_drawn_image,
+    assert_image_button,
     assert_round_trip,
     assert_valid_appearances,
     assert_widgets_match_output,
+    get_full_name,
 )
 from tests.support.corpus import ROOT, SAMPLES, load_manifest, sample_path
 
@@ -34,6 +39,14 @@ FILLED = Path(SAMPLES, "sample_template_filled.pdf")
 FONT = Path(ROOT, "font_samples/LiberationSerif-BoldItalic.ttf")
 TEMP = Path(ROOT, "temp")
 PRINT_THRESHOLD = 64
+IMAGE_TEMPLATE = Path(SAMPLES, "sample_template_with_image_field.pdf")
+# Acrobat's save of IMAGE_TEMPLATE after importing GRADIENT into image_1 (#2345)
+ACROBAT_IMAGE = Path(SAMPLES, "scenario/issues/PPF-2345.pdf")
+GRADIENT = Path(ROOT, "image_samples/sample_png_image.png")
+TRANSPARENT = Path(ROOT, "image_samples/sample_transparent_png.png")
+PORTRAIT = Path(ROOT, "image_samples/vertical_image.jpg")
+# Acrobat shows the icon of image_1 two points inside the edges of its widget
+ICON_INSET = 2
 
 
 def filled_cases(options):
@@ -132,7 +145,7 @@ def malformed_cases():
         yield f"{appearance}-{state or 'absent'}", stream
 
 
-def poppler(stream, page, scale):
+def poppler(stream, page, scale, annotations=True):
     command = [
         "pdftoppm",
         "-f",
@@ -142,6 +155,7 @@ def poppler(stream, page, scale):
         "-singlefile",
         "-r",
         str(72 * scale),
+        *([] if annotations else ["-hide-annotations"]),
         "-",
     ]
     ppm = subprocess.check_output(command, input=stream)
@@ -149,7 +163,7 @@ def poppler(stream, page, scale):
         return image.convert("RGB")
 
 
-def pdfium_page(stream, page, scale, printing=False):
+def pdfium_page(stream, page, scale, printing=False, annotations=True):
     pdfium = import_module("pypdfium2")
     with pdfium.PdfDocument(stream) as doc:
         doc.init_forms()
@@ -160,19 +174,21 @@ def pdfium_page(stream, page, scale, printing=False):
             widget_page.flatten(pdfium.raw.FLAT_PRINT)
             widget_page.close()
             widget_page = doc[page - 1]
+        drawn = annotations and not printing
         bitmap = widget_page.render(
             scale=scale,
             optimize_mode="print" if printing else None,
-            may_draw_forms=not printing,
-            draw_annots=not printing,
+            may_draw_forms=drawn,
+            draw_annots=drawn,
         )
         return bitmap.to_pil().convert("RGB")
 
 
-def mupdf_page(stream, page, scale):
+def mupdf_page(stream, page, scale, annotations=True):
     mupdf = import_module("pymupdf")
     with mupdf.open(stream=stream, filetype="pdf") as doc:
-        return doc[page - 1].get_pixmap(dpi=72 * scale).pil_image().convert("RGB")
+        pixmap = doc[page - 1].get_pixmap(dpi=72 * scale, annots=annotations)
+        return pixmap.pil_image().convert("RGB")
 
 
 def differs(before, after, *, threshold=None):
@@ -240,6 +256,314 @@ def appearances(directory):
             render(directory / f"{name}-{mode}", output, 2, box)
 
 
+class ImageCase(NamedTuple):
+    """An image fill, where it shows on the page and how it should look."""
+
+    name: str
+    # what the PDF checks compare the output with, and the form before filling
+    # as written in the same mode, which the renderings compare it with
+    template: bytes
+    before: bytes
+    after: bytes
+    image: Path
+    page: int = 1
+    names: tuple[str, ...] = ("image_1",)
+    draw: bool = False
+    ratio: bool = False
+    keeps_alpha: bool = True
+
+
+def image_cases(options):
+    """Yield the image fills of the image sheets in one appearance mode."""
+    template = IMAGE_TEMPLATE.read_bytes()
+    blank = PdfWrapper(template, **options).read()
+
+    def fill(stream, image, draw=False, ratio=False, key="image_1"):
+        form = PdfWrapper(stream, **options)
+        form.widgets[key].draw_on_page = draw
+        form.widgets[key].preserve_aspect_ratio = ratio
+        return form.fill({key: str(image)})
+
+    for name, image, draw, ratio in [
+        ("button", GRADIENT, False, False),
+        ("button-ratio", GRADIENT, False, True),
+        ("button-transparent", TRANSPARENT, False, False),
+        ("page", GRADIENT, True, False),
+        ("page-ratio", GRADIENT, True, True),
+    ]:
+        after = fill(template, image, draw, ratio).read()
+        yield ImageCase(name, template, blank, after, image, draw=draw, ratio=ratio)
+
+    # Fill again after reopening, and fill Acrobat's save.
+    first = fill(template, GRADIENT).read()
+    after = fill(first, PORTRAIT, ratio=True).read()
+    yield ImageCase("button-refill", template, blank, after, PORTRAIT, ratio=True)
+    acrobat = ACROBAT_IMAGE.read_bytes()
+    before = PdfWrapper(acrobat, **options).read()
+    after = fill(acrobat, TRANSPARENT).read()
+    yield ImageCase("acrobat-refill", template, before, after, TRANSPARENT)
+
+    # The copy of the filled page that a merge names image_1-1, and one icon
+    # shown by two widgets of different sizes.
+    filled = fill(template, GRADIENT).pages[0]
+    after = PdfArray([filled, filled]).merge().pdf.read()
+    page = PdfWrapper(template, **options).pages[0]
+    merged = PdfArray([page, page]).merge().pdf.read()
+    yield ImageCase("button-copy", merged, merged, after, GRADIENT, 2, ("image_1-1",))
+    sizes = with_repeated_widget(template, "image_1", 200, (115, 190))
+    before = PdfWrapper(sizes, **options).read()
+    yield ImageCase(
+        "button-sizes", sizes, before, fill(sizes, GRADIENT).read(), GRADIENT
+    )
+
+    # A field that PyPDFForm creates has a border and no background. This one
+    # is over the text on the page.
+    field = Fields.ImageField("image_2", 1, 170, 260, width=230, height=150)
+    created = PdfWrapper(template).bulk_create_fields([field]).read()
+    before = PdfWrapper(created, **options).read()
+    after = fill(created, GRADIENT, key="image_2").read()
+    yield ImageCase("button-created", created, before, after, GRADIENT, 1, ("image_2",))
+
+
+def image_area(width, height, size, case):
+    """Where a widget of this size should show an image of this pixel size."""
+    inset = 0 if case.draw else ICON_INSET
+    x, y, width, height = inset, inset, width - 2 * inset, height - 2 * inset
+    if case.ratio:
+        scale = min(width / size[0], height / size[1])
+        x += (width - size[0] * scale) / 2
+        y += (height - size[1] * scale) / 2
+        width, height = size[0] * scale, size[1] * scale
+    return x, y, width, height
+
+
+def image_widgets(stream, case):
+    """Yield the page height, rectangle and characteristics of each widget."""
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        page = pdf.pages[case.page - 1]
+        top = float(page.mediabox[3])
+        for annotation in page.get("/Annots", []):
+            if get_full_name(annotation) in case.names:
+                x0, y0, x1, y1 = (float(each) for each in annotation.Rect)
+                yield top, (x0, y0, x1, y1), annotation.get("/MK", {})
+
+
+def rgb(color):
+    """Turn a gray or RGB color of a widget into Pillow's."""
+    values = [round(255 * float(each)) for each in color]
+    return tuple(values * 3 if len(values) == 1 else values)
+
+
+def pixels(top, box):
+    """Turn (x0, y0, x1, y1) on a page into a pixel box at 144 dpi."""
+    x0, y0, x1, y1 = box
+    return tuple(round(2 * each) for each in (x0, top - y1, x1, top - y0))
+
+
+def check_image(case, options):
+    """Check the PDF, as the tests do, before rendering it."""
+    with Image.open(case.image) as image:
+        size = image.size
+    for name in case.names:
+        if case.draw:
+            # The drawn cases have one widget.
+            ((_, (x0, y0, x1, y1), _),) = image_widgets(case.template, case)
+            area = image_area(x1 - x0, y1 - y0, size, case)
+            assert_drawn_image(case.after, case.template, name, case.image, area)
+        else:
+            assert_image_button(
+                case.after,
+                case.template,
+                name,
+                case.image,
+                lambda width, height: image_area(width, height, size, case),
+                keeps_alpha=case.keeps_alpha,
+            )
+    fields = PdfWrapper(case.after).widgets
+    assert all((name in fields) is not case.draw for name in case.names)
+    with pikepdf.open(BytesIO(case.after)) as pdf:
+        flag = pdf.Root.AcroForm.get("/NeedAppearances", False)
+        assert bool(flag) is ("need_appearances" in options), "lost the setting"
+    assert_valid_appearances(case.after)
+
+
+def paint_button(image, top, rectangle, characteristics):
+    """Paint the background and border of a button, which is one point or none."""
+    left, upper, right, lower = pixels(top, rectangle)
+    ImageDraw.Draw(image).rectangle(
+        (left, upper, right - 1, lower - 1),
+        fill=rgb(characteristics.BG) if "/BG" in characteristics else None,
+        outline=rgb(characteristics.BC) if "/BC" in characteristics else None,
+        width=2,
+    )
+
+
+def expected_image(case, background, shown):
+    """Paint the image over the page without the fields where it should show."""
+    expected = background.convert("RGBA")
+    with Image.open(case.image) as source:
+        picture = source.convert("RGBA")
+    if not case.keeps_alpha:
+        picture.putalpha(255)
+    for top, (x0, y0, x1, y1), characteristics in image_widgets(case.before, case):
+        if not case.draw:
+            if not shown:
+                continue
+            paint_button(expected, top, (x0, y0, x1, y1), characteristics)
+        x, y, width, height = image_area(x1 - x0, y1 - y0, picture.size, case)
+        box = pixels(top, (x0 + x, y0 + y, x0 + x + width, y0 + y + height))
+        size = (box[2] - box[0], box[3] - box[1])
+        expected.alpha_composite(picture.resize(size, reducing_gap=3), box[:2])
+    return expected.convert("RGB")
+
+
+IMAGE_PATHS = {
+    "Poppler screen": lambda stream, page: poppler(stream, page, 2),
+    "Poppler print": lambda stream, page: poppler(
+        subprocess.check_output(["pdftocairo", "-pdf", "-", "-"], input=stream),
+        page,
+        2,
+    ),
+    "PDFium screen": lambda stream, page: pdfium_page(stream, page, 2),
+    "PDFium print": lambda stream, page: pdfium_page(stream, page, 2, printing=True),
+    "MuPDF screen": lambda stream, page: mupdf_page(stream, page, 2),
+    "Poppler hidden": lambda stream, page: poppler(stream, page, 2, False),
+    "PDFium hidden": lambda stream, page: pdfium_page(
+        stream, page, 2, annotations=False
+    ),
+    "MuPDF hidden": lambda stream, page: mupdf_page(stream, page, 2, False),
+}
+
+
+def mean_difference(image, expected, boxes):
+    """Average the channel differences in the boxes, from 0 to 255."""
+    total = area = 0
+    for box in boxes:
+        stat = ImageStat.Stat(
+            ImageChops.difference(image.crop(box), expected.crop(box))
+        )
+        size = (box[2] - box[0]) * (box[3] - box[1])
+        total += sum(stat.mean) / len(stat.mean) * size
+        area += size
+    return total / area
+
+
+def changed_outside(before, after, boxes):
+    """Tell whether anything changed outside the boxes."""
+    if before.size != after.size:
+        return True
+    masked = [before.copy(), after.copy()]
+    for image in masked:
+        for box in boxes:
+            ImageDraw.Draw(image).rectangle(box, fill="black")
+    return ImageChops.difference(*masked).getbbox() is not None
+
+
+def render_image(case):
+    """Crop each rendering path and compare it with the expected picture.
+
+    Return the crops, the difference inside the fields for each path, and the
+    paths that changed anything outside them.
+    """
+    widgets = list(image_widgets(case.before, case))
+    top = widgets[0][0]
+    boxes = [pixels(top, box) for _, box, _ in widgets]
+    # Leave out the antialiased edges of the fields outside them.
+    grown = [
+        pixels(top, (x0 - 2, y0 - 2, x1 + 2, y1 + 2))
+        for _, (x0, y0, x1, y1), _ in widgets
+    ]
+    left, bottom, right, upper = (
+        function(box[index] for _, box, _ in widgets)
+        for function, index in ((min, 0), (min, 1), (max, 2), (max, 3))
+    )
+    crop = pixels(top, (left - 8, bottom - 8, right + 8, upper + 8))
+
+    background = poppler(case.before, case.page, 2, annotations=False)
+    shown = expected_image(case, background, shown=True)
+    hidden = shown if case.draw else expected_image(case, background, shown=False)
+    crops, differences, changed = {"Expected": shown.crop(crop)}, {}, []
+    for label, render_path in IMAGE_PATHS.items():
+        after = render_path(case.after, case.page)
+        expected = hidden if label.endswith("hidden") else shown
+        differences[label] = mean_difference(after, expected, boxes)
+        if changed_outside(render_path(case.before, case.page), after, grown):
+            changed.append(label)
+        crops[label] = after.crop(crop)
+    return crops, differences, changed
+
+
+def save_sheet(path, columns):
+    """Save the crops with a column for each mode and a row for each path."""
+    labels = ["Expected", *IMAGE_PATHS]
+    width, height = next(iter(columns.values()))["Expected"].size
+    sheet = Image.new(
+        "RGB",
+        (130 + len(columns) * (width + 2), 24 + len(labels) * (height + 2)),
+        "#eeeeee",
+    )
+    draw = ImageDraw.Draw(sheet)
+    for index, label in enumerate(labels):
+        y = 24 + index * (height + 2)
+        draw.text((8, y + height // 2), label, fill="black", anchor="lm")
+    for column, (mode, crops) in enumerate(columns.items()):
+        x = 130 + column * (width + 2)
+        draw.text((x + width // 2, 12), mode, fill="black", anchor="mm")
+        for index, label in enumerate(labels):
+            sheet.paste(crops[label], (x, 24 + index * (height + 2)))
+    sheet.save(path)
+
+
+def compare_images(directory, report, name, cases):
+    """Save the sheet and PDFs of one image fill in each mode and report it."""
+    columns, differences, changed = {}, {}, []
+    for mode, case in cases.items():
+        directory.joinpath(f"{name}-{mode}.pdf").write_bytes(case.after)
+        columns[mode], differences[mode], paths = render_image(case)
+        changed += [f"{path} ({mode})" for path in paths]
+    save_sheet(directory / f"{name}.png", columns)
+
+    print(name, file=report)
+    print(f"    {'':16}" + "".join(f"{mode:>11}" for mode in cases), file=report)
+    for label in IMAGE_PATHS:
+        values = "".join(f"{differences[mode][label]:11.1f}" for mode in cases)
+        print(f"    {label:16}{values}", file=report)
+    print(
+        f"    Changed outside the field: {', '.join(changed) or 'nothing'}", file=report
+    )
+
+
+def image_fields(directory):
+    """Render each image fill in each mode next to the picture it should show."""
+    directory = directory / "images"
+    directory.mkdir()
+    template = IMAGE_TEMPLATE.read_bytes()
+    reference = ImageCase(
+        "acrobat",
+        template,
+        template,
+        ACROBAT_IMAGE.read_bytes(),
+        GRADIENT,
+        keeps_alpha=False,
+    )
+    check_image(reference, {})
+    cases = {"acrobat": {"input": reference}}
+    for mode, options in MODES.items():
+        print(f"Filling image fields with {mode} appearances", flush=True)
+        for case in image_cases(options):
+            check_image(case, options)
+            cases.setdefault(case.name, {})[mode] = case
+    with (directory / "images.txt").open("w", encoding="utf-8") as report:
+        print(
+            "Average difference from the expected picture inside the fields, "
+            "from 0 to 255",
+            file=report,
+        )
+        for name, columns in cases.items():
+            print("Rendering", name, flush=True)
+            compare_images(directory, report, name, columns)
+
+
 def compare_corpus(directory):
     """Report every changed screen page. A difference calls for visual review."""
     engines = {"Poppler": poppler, "PDFium": pdfium_page, "MuPDF": mupdf_page}
@@ -291,8 +615,9 @@ def main():
     directory = Path(tempfile.mkdtemp(prefix="viewers-", dir=TEMP))
     print("Writing to", directory, flush=True)
     appearances(directory)
+    image_fields(directory)
     compare_corpus(directory)
-    print("Review the PNGs and corpus.txt in", directory)
+    print("Review the PNGs, images/ and corpus.txt in", directory)
 
 
 if __name__ == "__main__":

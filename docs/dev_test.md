@@ -131,7 +131,8 @@ Keep Python's assertions on. The script prints the engine versions and writes to
 1. **Check the filled fields.** Each PNG in the top directory shows the same area of the accompanying PDF in five rows at 144 dpi. Compare them with the [filled field results](#filled-fields). The suffixes `default`, `need` and `generated` correspond to the three [appearance settings](basic.md#handling-appearance-streams). Look for the displayed dropdown label, the weight and slant of the font, the second line, alignment and comb spacing. Compare `existing` on page 1 with `untouched` on page 2. The script checks that the supplied values survive reopening and that the output passes `assert_valid_appearances`.
 2. **Check printing.** In `visibility`, the labels are part of the page. Look below each label for the field value, and expect `not on screen` only in the two print rows. Check every print row yourself: the script reports a PDFium screen and print difference only when the page sizes differ or a pixel's grayscale difference reaches 64 out of 255, which can miss light colors, such as a yellow fill disappearing in print. To check how `pdftocairo -pdf` handles fractional page sizes, compare `korean-default.pdf` with a copy whose page size is 595 × 842 points, rendering each before and after printing with `pdftoppm -r 144`.
 3. **Check [malformed appearances](#missing-or-invalid-appearances).** Compare each `input` with the three outputs on page 2. For example, `states-Missing-input.pdf` has no normal appearance for the text field and selects a nonexistent checkbox state. In the default output, expect `test2` and a checked box in every row. Some renderers report errors for the malformed inputs or the invalid font reference in `ko.pdf`.
-4. **Review the corpus.** For each sample, `corpus.txt` lists the one-based pages whose screen pixels changed after `PdfWrapper(source).read()` at 72 dpi in each engine. This comparison has no threshold. Review the paired images under `changes/`. An empty list means the pixels matched. Both images can still have the same defect.
+4. **Check [image fields](#image-fields).** Each PNG in `images/` shows one fill of an [image field](fill.md#fill-image-field) on its page, with a column for each appearance setting. `acrobat` shows `scenario/issues/PPF-2345.pdf`, which Acrobat saved after importing `sample_png_image.png`. The `Expected` row paints the image file where it belongs, two points inside a button's edges over its background, or over the whole field on the page. The next rows are Poppler, PDFium and MuPDF on screen and Poppler and PDFium in print. In the last three rows the engines hide annotations, so a button should disappear and a drawn image should remain. `images.txt` gives each row's average difference from `Expected` inside the fields, from 0 to 255, and the rows that changed anything outside them. Before rendering, the script checks each PDF as the tests do.
+5. **Review the corpus.** For each sample, `corpus.txt` lists the one-based pages whose screen pixels changed after `PdfWrapper(source).read()` at 72 dpi in each engine. This comparison has no threshold. Review the paired images under `changes/`. An empty list means the pixels matched. Both images can still have the same defect.
 
 The table lists every difference across the 77 pages of the 43 samples on Linux at `a730e652`.
 
@@ -205,6 +206,22 @@ After `PdfWrapper(...).read()`:
 * In a separate check with the custom value `/On` and no `/AP`, all three modes wrote `/V /On` and `/AS /On`. PDFium still showed an empty box on screen and nothing in print. Poppler and MuPDF showed a check.
 * With no `/AS`, the output had no `/AP`, and no renderer drew a check.
 * With no `/N` and `/AS /Yes`, the output looked like the row with no `/AP` and `/AS /Yes`.
+
+#### Image fields
+
+These checks ran on macOS 26.7.5 with PyPDFForm at `df520fed` on December 25, 2026, with Poppler 26.12.0, PDFium 161.0.8216.0 (pypdfium2 5.16.0) and MuPDF 1.28.2 (PyMuPDF 1.28.2). Apple CoreGraphics was checked separately, by rendering page 1 at 72 dpi with `sips`.
+
+| Field | Poppler | PDFium | MuPDF | CoreGraphics |
+| --- | --- | --- | --- | --- |
+| Button by default and with `generate_appearance_streams=True` | Image | Image | Image | Image |
+| Button with `need_appearances=True` | Background and border only | Image, drawn by PDFium | Empty field with a border | Image |
+| Image drawn with `draw_on_page`, in every mode | Image | Image | Image | Image |
+
+* The fills stretched the gradient, kept its proportions, used `sample_transparent_png.png` and refilled the field with `vertical_image.jpg` after reopening. They also filled Acrobat's save, the copy that a merge names `image_1-1`, one field with widgets of two sizes, and a field created with a border and no background, over the page's text. The drawn image was stretched and kept its proportions.
+* In default and generated modes, each rendering path differed from `Expected` by at most 3.0 out of 255 for the photo and 1.0 for the others. Nothing changed outside the fields. Acrobat's save showed the gradient without its transparency, as expected, within 1.2.
+* With annotations hidden, every button disappeared in all three engines and every drawn image remained.
+* With `need_appearances=True`, PDFium drew the icon itself, about one point inside the field's edges instead of two. It put an image that keeps its proportions in the lower-left corner instead of the center. For such an image, the icon fit (`/MK/IF`) has no alignment (`/A`), whose default is the center. In a separate check, `/A [0.5 0.5]` made PDFium center it. CoreGraphics drew the stored appearance in every mode.
+* Poppler and PDFium showed the same picture in print as on screen. MuPDF print, Acrobat, browser viewers and interactive editing were unverified.
 
 ### Operation sequences
 
