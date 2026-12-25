@@ -73,10 +73,13 @@ class ImageReads:
         positions (dict[int, tuple[Any, Any]]): Each reader that was read, by
             its id, and its position before it was read, as `get_position`
             gives it.
+        given (dict[int, bytes]): What each reader gave the first time it was
+            read, by its id, whichever key it was read for.
     """
 
     streams: dict[str | None, bytes] = dataclass_field(default_factory=dict)
     positions: dict[int, tuple[Any, Any]] = dataclass_field(default_factory=dict)
+    given: dict[int, bytes] = dataclass_field(default_factory=dict)
 
     def read(self, key: str | None, middleware: Signature | Image) -> bytes:
         """Reads the image supplied for a key, the first time it is needed.
@@ -94,12 +97,15 @@ class ImageReads:
         """
         if key not in self.streams:
             value = middleware.value
-            if readable(value) and id(value) not in self.positions:
+            is_reader = readable(value)
+            if is_reader and id(value) not in self.positions:
                 self.positions[id(value)] = (value, get_position(value))
             with translating(
                 InvalidInputError, field_label(middleware.name, middleware)
             ):
                 self.streams[key] = cast("bytes", middleware.stream)
+            if is_reader:
+                self.given.setdefault(id(value), self.streams[key])
         return self.streams[key]
 
     def rewind(self, widgets: Mapping[str | None, WidgetType]) -> None:
@@ -107,8 +113,9 @@ class ImageReads:
 
         It is for a fill that failed, once the widgets are restored, so the
         fill can be tried again. A reader that can't be moved back, such as a
-        pipe, can't be read again, so a widget whose value it still is gets
-        the image that was read from it, in a new reader.
+        pipe, can't be read again, so each image or signature widget whose
+        value it is gets what it gave, in a new reader of its own, also when
+        the fill read it for another key.
 
         Args:
             widgets (Mapping[str | None, WidgetType]): The widgets, by key.
@@ -118,10 +125,12 @@ class ImageReads:
             for each, (value, position) in self.positions.items()
             if set_position(value, position)
         }
-        for key, stream in self.streams.items():
-            value = getattr(widgets.get(key), "value", None)
-            if id(value) in self.positions and id(value) not in moved:
-                cast("Signature", widgets[key]).__dict__["_value"] = BytesIO(stream)
+        for widget in widgets.values():
+            if not isinstance(widget, Signature):
+                continue
+            each = id(widget.value)
+            if each in self.given and each not in moved:
+                widget.__dict__["_value"] = BytesIO(self.given[each])
 
 
 @dataclass

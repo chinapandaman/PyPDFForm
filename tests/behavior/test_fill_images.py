@@ -421,16 +421,16 @@ READER_FIELDS = {
 }
 
 
-def _reader_form(kind):
-    # a form with two fields of a kind, "a" before "b"; a signature fills
-    # the whole field, as an image does
+def _reader_form(kind, names=("a", "b")):
+    # a form with a field of a kind for each name, in that order, 150 points
+    # apart; a signature fills the whole field, as an image does
     field, draw = READER_FIELDS[kind]
     created = (
         PdfWrapper(BlankPage())
         .bulk_create_fields(
             [
-                field("a", 1, 100, 400, width=200, height=100),
-                field("b", 1, 100, 200, width=200, height=100),
+                field(name, 1, 100, 400 - 150 * index, width=200, height=100)
+                for index, name in enumerate(names)
             ]
         )
         .read()
@@ -496,6 +496,35 @@ def test_failed_fill_rewinds_pending_reader(image_samples, kind, seekable, failu
         # and "a" shows the image, with the rest as after filling only "b"
         reference = _reader_form(kind)[1].fill({"b": other}).read()
         _assert_reader_filled(kind, stream, reference, image)
+
+
+@pytest.mark.parametrize("seekable", [True, False], ids=["seekable", "pipe"])
+@pytest.mark.parametrize("kind", list(READER_FIELDS))
+def test_failed_fill_restores_reader_read_for_other_key(image_samples, kind, seekable):
+    # the reader assigned to "a" is supplied for "b" too, and "a" gets other
+    # bytes, in a fill that fails on "c" after reading it for "b"; "a" gets
+    # back what the reader gave, not the image the fill read for "a", so a
+    # retry that doesn't assign "a" again fills it with the reader's image
+    icon = Path(image_samples, "small_icon.png").read_bytes()
+    other = Path(image_samples, "sample_png_image.png").read_bytes()
+    created, obj = _reader_form(kind, ("a", "b", "c"))
+    reader = _CountingReader(icon) if seekable else _Pipe(icon)
+    obj.widgets["a"].value = reader
+
+    with pytest.raises(InvalidInputError, match="field 'c'"):
+        obj.fill({"a": other, "b": reader, "c": b"broken"})
+
+    value = obj.widgets["a"].value
+    if seekable:
+        assert value is reader
+        assert reader.reads == 1
+        assert reader.tell() == 0
+    else:
+        assert isinstance(value, BytesIO)
+        assert value.getvalue() == icon
+    assert obj.widgets["b"].value is None
+    stream = obj.fill({}).read()
+    _assert_reader_filled(kind, stream, created, icon)
 
 
 @pytest.mark.parametrize("kind", list(READER_FIELDS))
