@@ -55,7 +55,7 @@ The packages in `_lib/` are layers. Each one imports only from the layers above 
 
 Put new code in the layer whose description fits it. Within `operations/` and `wrapper/`, name a module after the User Guide page it implements, as the tests do, such as `fill.py` or `prepare.py`. Code that serves several operations belongs in `pdf/` or `appearance/`, not in one of them. Consult the maintainer before adding a package, since the layer check must list it.
 
-`_cli/` uses the Python API from `PyPDFForm`. It may also use the internal names on an allow-list, which `make linting` checks name by name. Adding a name to the list is part of the review of the change that needs it.
+`_cli/` uses the Python API from `PyPDFForm`. It may also use internal names, but only through `_cli/internals.py`, which imports each of them by name, never a whole module, and lists them in `__all__`. `make linting` fails any other import from `_cli/` into `_lib/`. Adding a name to `_cli/internals.py` is part of the review of the change that needs it.
 
 ### Backends
 
