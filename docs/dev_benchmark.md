@@ -234,7 +234,7 @@ These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chi
 
 The caches share a budget of 32 MiB of estimated data, and each function keeps at most eight results. Each live wrapper can also hold its last unencrypted output outside that budget. The process tracks these outputs by weak reference, so clearing or disabling caches releases them without keeping any wrapper or output alive.
 
-Use `cached` in `lib/cache.py` only for results whose data won't grow after insertion. The cache charges the estimated size of each key and result together, including in-memory streams and four bytes per Pillow pixel. An object shared by entries is charged in each. The estimate doesn't bound process memory.
+The [Code Standard](dev_code.md#caching) says which results to cache with `cached` and how the cache estimates their size.
 
 Page extraction applies the eight-result limit to groups keyed by source PDF and registered resource names. The cache charges the source once per group and adds each page as it is built. If another page would put the group over budget, the cache keeps the pages it has and skips caching that page.
 

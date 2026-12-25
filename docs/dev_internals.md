@@ -1,6 +1,6 @@
 # Internals
 
-This page describes PyPDFForm's internal design. Follow it when your change affects one of these areas.
+This page describes PyPDFForm's internal design. Follow it when your change affects one of these areas. The [Code Standard](dev_code.md) describes where code goes and how it is written, including the [backend adapters](dev_code.md#backends) and [backend errors](dev_code.md#backend-errors).
 
 ## Queued properties and output
 
@@ -29,24 +29,7 @@ A failure after staging restores the previous PDF, version, font registrations, 
 
 Use `_read_for_write()`. It calls the public `read()`, so subclass overrides apply, and keeps the staged output open until the destination accepts the bytes. Keep every fallible step, including checking the write result, inside that block, and let exceptions propagate so nothing is published. If a step changes other state, change it on the working wrapper and publish it on success. Test failures before and after the hooks, check retained widget references and the stored PDF, then retry and reopen the result.
 
-## Backend adapters
-
-Keep decisions about fields, page selection and rollback in the operation that owns them. Put changes for a particular engine in its adapter and exercise them through the affected operation.
-
-* `lib/reportlab_drawing.py` takes page dimensions and drawing instructions or field parameters, and returns one page as bytes. It owns the canvas, image decoding, colors and AcroForm defaults. Group instructions by page before calling it, and use `field_page` with no fields for an empty page. Font lookup, measurement and registration belong in `lib/reportlab_fonts.py`.
-* `lib/pypdf_adapter.py` opens readers, clones inputs, resolves entries, compares stored content and writes bytes. Use `field_writer` when the source can close as soon as cloning finishes. Use the public `root_object` for the catalog and `add_object` for a new object owned by the destination writer. For references between documents, follow the [copying rules](#copying-between-documents). Overlay merging and grid parsing limits belong in `lib/pypdf_drawing.py`, and pypdf's encryption internals in `lib/encryption.py`.
-* `lib/pikepdf_adapter.py` opens and saves qpdf documents, decrypts input and [generates appearances](#generated-appearances). Keep every object inside its document's context, save before leaving it and return bytes. `lib/pikepdf_fonts.py` and `lib/resource_names.py` handle resource names that pypdf would rewrite.
-
-### Backend errors
-
-* Catch only known backend errors, at the operation that can classify them.
-* Include lazy parsing inside `reading_pdf` when loading a form or inspecting its widgets.
-* Preserve the original type with `errors.translate`, and raise from the original exception.
-* Keep a save failure classified as `OutputError` when it crosses a read boundary.
-
-Test both catch paths, the cause, retry behavior and the CLI diagnostic, with the [lowest dependency versions](dev_test.md#lowest-dependency-versions) and the current ones. Reopen output to check references, appearance states and encryption.
-
-### Generated appearances
+## Generated appearances
 
 Filling and widget hooks empty a changed field's old value with `patterns.clear_variable_text`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `lib/egress.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `lib/pikepdf_adapter.py` redraws those whose appearance is missing or shows other text. `_draw_text` draws multiline text and text outside WinAnsi, and qpdf draws the rest. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
 
@@ -134,14 +117,3 @@ Private entries on copied fields travel with those fields. Extraction and multi-
 3. Define which entries it inherits and which belong to individual widgets.
 4. Test repeated widgets of one field and separate fields with equal keys. After edits, check the catalog and page annotations independently, including unrelated fields that lack middleware.
 5. Run the [corpus and operation sequence checks](dev_test.md#corpus).
-
-## Checking types
-
-PyPDFForm uses annotations for internal checks. The installed package has no `py.typed` marker and makes no typing guarantee to callers.
-
-`make linting` runs `pyright .` with the settings in `pyproject.toml`, which are stricter for `PyPDFForm/lib`. It also checks [these examples](https://github.com/chinapandaman/PyPDFForm/blob/master/scripts/check_types.py) of internal types. Each invalid example names the diagnostic Pyright must report, and the check fails if Pyright stops reporting it. Keep a valid example next to each invalid one. Use `pyright scripts/check_types.py` for a focused check.
-
-When typing PDF objects:
-
-* Use `Mapping[str, PdfObject]` for lookups that also work on plain copies of annotation dictionaries. Use `DictionaryObject` when an operation writes to the object or depends on its identity.
-* Narrow backend values before indexing them. Where a backend returns a generic object for a known entry, keep the cast next to the lookup.

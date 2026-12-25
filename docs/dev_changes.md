@@ -4,16 +4,14 @@ When submitting a pull request, follow these guidelines for a smooth review proc
 
 ## Code changes
 
-PyPDFForm welcomes contributions from developers of all levels and doesn't enforce strict coding rules.
-
-That said, your PR should follow these conventions:
+PyPDFForm welcomes contributions from developers of all levels. Your PR should follow these conventions:
 
 * Try to submit small, incremental changes. For large changes, request a feature branch in your issue and open your PR against that branch, as they will likely need revision before merging into master.
-* Ensure your changes pass all linters. PyPDFForm uses rules from [pylint](https://www.pylint.org/), [ruff](https://docs.astral.sh/ruff/), and [pyright](https://microsoft.github.io/pyright/#/). Run `linting` inside the development container to check. See [checking types](dev_internals.md#checking-types) for the Pyright checks.
+* Follow the [Code Standard](dev_code.md), and ensure your changes pass all [linters](dev_code.md#checks). Run `linting` inside the development container to check.
 * Your changes must pass all tests and have 100% coverage. You can read more about testing [here](dev_test.md).
 * If your change affects how PDFs are opened, filled, styled, merged, split, or written, or how caching works, [compare its benchmarks](dev_benchmark.md#when-to-compare) with `master` and put the result in the PR description.
-* Update the User Guide when a change affects how users use the Python API or CLI. Keep wording simple and avoid explaining intuitive behavior or internal implementation details. Update affected docstrings in the same style as the rest of the codebase.
-* If your change affects queued properties and output, backend adapters, custom fonts, the field graph or copying between documents, follow [Internals](dev_internals.md).
+* Update the User Guide when a change affects how users use the Python API or CLI. Keep wording simple and avoid explaining intuitive behavior or internal implementation details. Update affected [docstrings](dev_code.md#docstrings-and-naming) in the same PR.
+* If your change affects queued properties and output, generated appearances, custom fonts, the field graph or copying between documents, follow [Internals](dev_internals.md).
 
 ## Merge process
 

@@ -1,0 +1,108 @@
+# PyPDFForm Source Restructure Plan
+
+**Date:** December 25, 2026, America/Chicago
+
+**Tracking issue:** [#2372](https://github.com/chinapandaman/PyPDFForm/issues/2372)
+
+**Evidence baseline:** Commit `eaacac0d4b026d904418ed24adf2aa7780d492ef`, package version `7.3.0`
+
+**Deliverable:** A [Code Standard](../docs/dev_code.md) in the Developer Guide, and the source code moved to it in eight phases, one pull request each. Completed phases record their implementation and validation below.
+
+The issue holds the design: the baseline, the target layout, where each of today's modules goes, the rules, and the phases. This file tracks the maintainer's decisions and the evidence for each phase. The issue body stays as filed. Progress after each merged pull request goes in a "Progress after #N" comment on the issue.
+
+## How to use this file
+
+Each phase's pull request updates that phase's entry in the style of the [test suite restructure plan](2026-11-26-PyPDFForm-Test-Suite-Restructure-Plan.md). It sets **Completed**, **Confirmed policy and scope**, **Validation**, and **Remaining limitations**, and adds one bullet per maintainer review round. Confirm the decisions a phase needs, one at a time, before it starts, and record the outcome in the decision table.
+
+No phase changes the public API, removes a test, changes a test ID, or regenerates an expected PDF. Each phase keeps 100% statement coverage and stays within the [benchmark budgets](../docs/dev_benchmark.md#budgets).
+
+## Baseline
+
+Measured at the baseline commit on Linux x86_64 with `./venv`, Python 3.14.4, and standard zlib. The issue has the full baseline.
+
+- 77 modules and 32,320 lines, 46% of them docstrings. 12 modules have over 1,000 lines, and none has 800 to 1,000. `PdfWrapper` has 2,425 lines, and its 23 public members 1,025, 602 of them docstrings.
+- Of the 319 imports between modules of `PyPDFForm/lib`, 6 go the wrong way when each module is assigned whole to its layer. Counting deferred and `TYPE_CHECKING` imports, 12 modules form one cycle. import-linter 2.18 analyzed 81 files in 0.31 s and reported that removing 4 imports would break the cycle.
+- Ruff's `UP` rules report 819 findings in `PyPDFForm/` and 115 in tests and scripts.
+- Tests and scripts import 37 internal modules and patch 19 internal names by their paths.
+
+## Decisions
+
+| # | Decision | Recommendation | Status | Needed by |
+| --- | --- | --- | --- | --- |
+| 1 | Public API | The names in `PyPDFForm.__all__` and `__version__`, what the User Guide documents about them, and the `pypdfform` command. Everything in `PyPDFForm.lib` and `PyPDFForm.cli` is internal and may move without compatibility shims. | Confirmed December 25, 2026. The rejected options were keeping the old module paths of the public classes until the next major release, and treating every module path as public. | All phases |
+| 2 | Layout | Layers in `_lib/`, each importing only from earlier ones: `core/`, `backends/`, `model/`, `pdf/`, `appearance/`, `operations/` named after User Guide topics, and `wrapper/`. No cycles inside a layer. | Confirmed December 25, 2026. The rejected options were one package per User Guide topic with its own PDF and backend code, and keeping `lib/` flat while splitting only the oversized modules. | P0 |
+| 3 | Package names | `PyPDFForm/_lib/` and `PyPDFForm/_cli/`. The entry point becomes `PyPDFForm._cli.entry:main`. | Confirmed December 25, 2026. The rejected options were keeping `lib/` and `cli/`, and putting the layers directly in `PyPDFForm/`. | P2 |
+| 4 | Enforcement | import-linter in the `dev` extra, with its contracts in `pyproject.toml`, run by `make linting` and the Linting workflow: an `exhaustive` layers contract, no cycles inside each layer, and `_lib` never importing `_cli` | Confirmed December 25, 2026. The rejected options were a script of our own that reads the syntax trees, and documenting the rules only. | P2 |
+| 5 | Module size | 800 lines as pylint counts them, with `max-module-lines = 800` and no exemptions. Functions keep pylint's limits and SonarQube's cognitive complexity limit of 15. | Confirmed December 25, 2026. The rejected options were 500 lines, and keeping 1,500. | P7 |
+| 6 | `PdfWrapper` | `WrapperCore` with the state, copying, rollback, staging, and output, one class per User Guide topic subclassing it, and `PdfWrapper` combining them. Operations never receive the wrapper. | Confirmed December 25, 2026, on the condition that using `PdfWrapper` doesn't change: only introspection changes. The rejected options were one thin class delegating to a separate document object, which doesn't fit in 800 lines, and exempting `wrapper/` from the limit. | P7 |
+| 7 | Code Standard page | `docs/dev_code.md`, right after Pull Request Requirements, with the linter and docstring rules from `dev_changes.md`, "Checking types", the ownership rules from "Backend adapters", and "Backend errors" from `dev_internals.md`, the `cached` rule from `dev_benchmark.md`, and the rules of [#2343](https://github.com/chinapandaman/PyPDFForm/issues/2343) and [#2188](https://github.com/chinapandaman/PyPDFForm/pull/2188). The design of parts of the library stays in `dev_internals.md`, and the archived plans keep their links. | Confirmed December 25, 2026. The rejected options were a page with only the new rules, linking to the others, and adding the rules to `dev_changes.md`. | P0 |
+| 8 | Annotation style | All of Ruff's `UP` rules except `UP042`, fixed in one mechanical pull request: built-in generics, `X \| None`, `collections.abc`, and no coding declaration | Confirmed December 25, 2026. `UP042` would change how `PdfVersion` and `DocumentEvent` print in CLI options. The rejected options were choosing the style without checking it, and allowing both styles. | P1 |
+| 9 | Phases | P0 plan and standard, P1 pyupgrade, P2 packages and layers with every module moved whole, P3 core and model, P4 backends and appearance, P5 PDF structure, P6 operations, P7 wrapper and limits | Confirmed December 25, 2026. The rejected options were moving and splitting each area in one pull request, and one pull request on a feature branch. | All phases |
+| 10 | Tracking | One issue with the design and the phases as checkboxes, and this file. P0 to P6 say `Refs #2372`, and P7 `Closes #2372`. | Confirmed December 25, 2026, and the issue was created as [#2372](https://github.com/chinapandaman/PyPDFForm/issues/2372). The rejected options were one issue per phase, and this file without an issue. | P0 |
+| 11 | Releases | Release v8.0.0 before P2, then release as usual | The maintainer chose another option on December 25, 2026: v8.0.0, with the breaking change of [#2365](https://github.com/chinapandaman/PyPDFForm/pull/2365), waits until P7 is merged, and there are no releases until then, including bug fixes. The rejected options were the recommendation, and releasing v8.0.0 now and then none from P2 to P7. | All phases |
+
+These were stated before the decisions above and not objected to:
+
+- Each phase keeps every expected PDF byte for byte, 100% coverage, and the benchmark budgets.
+- `_cli` imports public names from `PyPDFForm` and the internal names on an allow-list in the import-linter settings. Today the list has 8 names in 4 modules.
+- P3 also moves PDF names into `core/pdf_names.py` and each constant that one module uses into that module, since 89 of the 189 constants in `constants.py` have one user. This follows the rule for constants in the Code Standard.
+
+## Phases
+
+### P0 — Plan and Code Standard
+
+- [ ] **Work:** Add this file and `docs/dev_code.md`, right after `dev_changes.md` in the navigation. Move in the linter and docstring rules from `dev_changes.md`, "Checking types", the introduction and bullets of "Backend adapters", and "Backend errors" from `dev_internals.md`, and the `cached` paragraph from `dev_benchmark.md`. Write down the deferred import rule of #2343 and the public dispatch rule of #2188. Mark what doesn't apply yet in a note at the top of the page.
+- **Done when:** `mkdocs build --strict` passes, and the moved text reads as before, except for links that now cross pages. No code changes.
+- **Basis and dependencies:** Decisions 1, 2, 5, 6, and 7.
+
+### P1 — pyupgrade
+
+- [ ] **Work:** Select all `UP` rules except `UP042` in `pyproject.toml`, and apply Ruff's fixes across the repository. Fix the `UP035` findings, which Ruff can't fix itself, by hand.
+- **Done when:** `ruff check .` passes, and the diff has nothing but those fixes. `make test-all` and `make linting` pass.
+- **Basis and dependencies:** Decision 8. Requires P0. Remove the annotation line from the note in the Code Standard.
+
+### P2 — Packages and layers
+
+- [ ] **Work:** Rename `lib` to `_lib` and `cli` to `_cli`, and move each module whole into its layer, as the issue's table shows. Add `import-linter` to the `dev` extra, with the contracts, the CLI allow-list, and `ignore_imports` for the imports that go the wrong way or close a cycle inside a layer. Update the entry point and the paths in `pyproject.toml`, `scripts/check_dist.py`, and `scripts/check_types.py`, and the imports and patch targets in tests. Update the paths in `docs/dev_code.md` and `docs/dev_internals.md`.
+- **Done when:** `git diff -M` shows only renames, import lines, and paths. The contracts pass, and a wrong-way import added on purpose fails `make linting`. `make test-all` lists the same test IDs.
+- **Basis and dependencies:** Decisions 2, 3, and 4. Requires P1. `./venv` needs `make build-all` once for the new entry point.
+
+### P3 — Core and model
+
+- [ ] **Work:** Split `core/rules.py` into `core/rules/`, and `core/constants.py` into `core/pdf_names.py`, the remaining shared constants, and the modules that use the others. Move the `*Widget` builders from `model/fields/` into `operations/prepare/`.
+- **Done when:** Every new module has at most 800 lines, and the ignore list has no entry for these layers.
+- **Basis and dependencies:** Requires P2.
+
+### P4 — Backends and appearance
+
+- [ ] **Work:** Move appearance generation from `backends/pikepdf.py` into `appearance/generation/`, and TrueType reading and glyph widths from `operations/font.py` and `appearance/unicode_font.py` into `backends/fonttools.py`.
+- **Done when:** The 6 wrong-way imports are gone from the ignore list.
+- **Basis and dependencies:** Requires P2.
+
+### P5 — PDF structure
+
+- [ ] **Work:** Split `pdf/fields/patterns.py`, `pdf/fields/tree.py`, `pdf/copying/clone.py`, `pdf/utils.py`, `pdf/default_appearance.py`, and `pdf/resources/names.py` as the issue's table shows, and break the cycle. Route the two `PdfWriter()` calls through `backends/pypdf/adapter.py`.
+- **Done when:** The ignore list has no cycle entries, and every new module has at most 800 lines.
+- **Basis and dependencies:** Requires P2. `ClonePlan` follows the Code Standard's rule for classes that don't fit in one module.
+
+### P6 — Operations
+
+- [ ] **Work:** Split `operations/style.py`, `operations/template.py`, and `operations/output.py` as the issue's table shows.
+- **Done when:** Every new module has at most 800 lines, and each User Guide topic has its module.
+- **Basis and dependencies:** Requires P2.
+
+### P7 — Wrapper and limits
+
+- [ ] **Work:** Split `PdfWrapper` into `WrapperCore` and the topic classes, and move `PdfArray` and the page classes into `wrapper/array.py`. Set `max-module-lines = 800`, remove both `too-many-lines` exemptions, empty `ignore_imports`, and remove the note from the Code Standard.
+- **Done when:** Every check enforces the full Code Standard, and a subclass that overrides a public method, such as `read`, still takes effect in every operation that called it before.
+- **Basis and dependencies:** Decisions 5 and 6. Requires P3 to P6. Its merge allows the v8.0.0 release (decision 11).
+
+## Validation rules
+
+- Run `make check-zlib` before using a runner. Use `./venv` with standard zlib, and the development container with zlib-ng.
+- In every phase, run `make test-all` with 100% coverage, `make linting`, `mkdocs build --strict`, and `git diff --check -- . ':(exclude)*.pdf'`.
+- Show that test IDs are unchanged with `pytest --collect-only`, and that expected PDFs are unchanged: no file in `pdf_samples/` changes, and a `--regenerate-dir` run writes the same files, byte for byte.
+- Compare the benchmarks with `master` for every phase that changes code, and record the result in the pull request.
+- Move files in commits of their own, separate from edits, so `git log --follow` and blame keep each file's history.
+- Check that every name a test patches is still the name the code calls.
+- Update the paths in `docs/dev_internals.md` and `docs/dev_code.md` in the pull request that moves the code they point to.
