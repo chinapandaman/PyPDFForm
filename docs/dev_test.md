@@ -209,19 +209,21 @@ After `PdfWrapper(...).read()`:
 
 #### Image fields
 
-These checks ran on macOS 26.7.5 with PyPDFForm at `2f39c46d` and the changes of [#2367](https://github.com/chinapandaman/PyPDFForm/pull/2367) on December 25, 2026, with Poppler 26.12.0, PDFium 161.0.8216.0 (pypdfium2 5.16.0) and MuPDF 1.28.2 (PyMuPDF 1.28.2). Apple CoreGraphics was checked separately, by rendering page 1 at 72 dpi with `sips`.
+These checks ran on macOS 26.7.5 with PyPDFForm at `2f39c46d` and the changes of [#2367](https://github.com/chinapandaman/PyPDFForm/pull/2367) on December 25, 2026, with Poppler 26.12.0, PDFium 161.0.8216.0 (pypdfium2 5.16.0) and MuPDF 1.28.2 (PyMuPDF 1.28.2). Apple CoreGraphics was checked separately, by rendering page 1 at 72 dpi with `sips`. The maintainer checked Adobe Acrobat 26.003.22210 by hand on the same Mac.
 
-| Field | Poppler | PDFium | MuPDF | CoreGraphics |
-| --- | --- | --- | --- | --- |
-| Button by default and with `generate_appearance_streams=True` | Image | Image | Image | Image |
-| Button with `need_appearances=True` | Background and border only | Image, drawn by PDFium | Empty field with a border | Image |
-| Image drawn with `draw_on_page`, in every mode | Image | Image | Image | Image |
+| Field | Poppler | PDFium | MuPDF | CoreGraphics | Acrobat |
+| --- | --- | --- | --- | --- | --- |
+| Button by default and with `generate_appearance_streams=True` | Image | Image | Image | Image | Image |
+| Button with `need_appearances=True` | Background and border only | Image, drawn by PDFium | Empty field with a border | Image | Image |
+| Image drawn with `draw_on_page`, in every mode | Image | Image | Image | Image | Not checked |
 
 * The fills stretched the gradient, kept its proportions, used `sample_transparent_png.png` and refilled the field with `vertical_image.jpg` after reopening. They also filled Acrobat's save, the copy that a merge names `image_1-1`, one field with widgets of two sizes, and a field created with a border and no background, over the page's text. The drawn image was stretched and kept its proportions.
 * In default and generated modes, each screen and print row differed from `Expected` by at most 3.0 out of 255 for the photo and 1.0 for the others. No pixel outside the fields changed. Acrobat's save showed the gradient without its transparency, as expected, within 1.2.
 * With annotations hidden, every button disappeared in all three engines and every mode, within 0.2 of the page without it. Every drawn image remained, within 0.7 of `Expected`.
 * With `need_appearances=True`, PDFium drew the icon itself, about one point inside the field's edges instead of two. It centered an image that keeps its proportions because the icon fit (`/MK/IF`) gives the alignment `/A [0.5 0.5]`. Without `/A`, PDFium put the image in the lower-left corner, though the default is the center. CoreGraphics drew the stored appearance in every mode.
-* Poppler and PDFium showed the same picture in print as on screen. MuPDF print, Acrobat, browser viewers and interactive editing were unverified.
+* In Acrobat, the three button fills showed the image normally, under the pointer and while pressed. Clicking the field imported `vertical_image.jpg`, which stayed after saving and reopening. The import replaced only the clicked copy in the copy that a merge names `image_1-1` and in `ImageSign-1` of `560.pdf` merged with itself. It also worked on Acrobat's save after PyPDFForm refilled it with `sample_transparent_png.png`. A read-only button didn't react. PyPDFForm read each save as an image field with Acrobat's icon and filled it again. Acrobat removed `/NeedAppearances` when it saved. Whether Acrobat highlighted fields wasn't recorded.
+* Acrobat's imports into a 3 pt solid border and into 1 pt and 2 pt beveled and inset borders placed the picture as PyPDFForm does. The picture starts twice the border width inside the edges, or four times for beveled and inset borders. Acrobat darkened the lower right edge of a beveled border by taking 0.25 from each part of the background. In Poppler, the borders of PyPDFForm's fills matched Acrobat's saves within 1 out of 255. Dashed and underlined borders weren't compared, and neither were beveled borders without a background or with a CMYK one.
+* Poppler and PDFium showed the same picture in print as on screen. MuPDF print, printing from Acrobat, browser viewers and editing in other viewers were unverified.
 
 ### Operation sequences
 
