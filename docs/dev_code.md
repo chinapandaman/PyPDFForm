@@ -55,7 +55,7 @@ The packages in `_lib/` are layers. Each one imports only from the layers above 
 
 Put new code in the layer whose description fits it. Within `operations/` and `wrapper/`, name a module after the User Guide page it implements, as the tests do, such as `fill.py` or `prepare.py`. Code that serves several operations belongs in `pdf/` or `appearance/`, not in one of them. Consult the maintainer before adding a package, since the layer check must list it.
 
-`_cli/` uses the Python API from `PyPDFForm`. It may also use the internal names on an allow-list in the import-linter settings in `pyproject.toml`. Adding a name to the list is part of the review of the change that needs it.
+`_cli/` uses the Python API from `PyPDFForm`. It may also use the internal names on an allow-list, which `make linting` checks name by name. Adding a name to the list is part of the review of the change that needs it.
 
 ### Backends
 
@@ -70,7 +70,7 @@ Keep decisions about fields, page selection and rollback in the operation that o
 * Import only from your own layer and the layers above it in the [layout](#package-layout). `_lib` never imports `_cli`.
 * Modules of one layer must not import each other in a cycle. Imports inside functions and `TYPE_CHECKING` blocks count, so don't move an import into a function to hide a cycle. Move the code that both modules need instead.
 * Inside the package, use relative imports, such as `from ..core.errors import InvalidInputValueError`.
-* `make linting` checks these rules with [import-linter](https://import-linter.readthedocs.io/), using the contracts in `pyproject.toml`.
+* `make linting` checks the layer and cycle rules with [import-linter](https://import-linter.readthedocs.io/), using the contracts in `pyproject.toml`. Import-linter sees which modules import which, not how an import is written, so review checks that imports are relative.
 
 Defer an import only when loading the module on first use saves noticeable time, as `lib/unicode_tables.py` does for fontTools' Unicode tables ([#2343](https://github.com/chinapandaman/PyPDFForm/issues/2343)):
 
