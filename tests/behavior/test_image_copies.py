@@ -16,6 +16,7 @@ from tests.support.builders import (
 from tests.support.checks import (
     assert_drawn_image,
     assert_drawn_images,
+    assert_drawn_raw_pages,
     assert_image_button,
     describe_encryption,
     describe_widget_entries,
@@ -30,6 +31,9 @@ from tests.support.checks import (
 # whole field
 ICON_AREA = (2, 2, 226.626, 149.158)
 DRAWN_FITTED_AREA = (0, 11.715, 230.626, 129.727)
+# where the tests draw small_icon.png on a page before filling, (x, y, width,
+# height) on the page
+PAGE_IMAGE_BOX = (20, 600, 50, 50)
 
 # copies of a form whose image_1 has draw_on_page and preserve_aspect_ratio,
 # made from the form and its template: the copy, the keys of its copies of
@@ -47,17 +51,19 @@ SETTING_COPIES = {
     "reopen": (lambda pdf, _: PdfWrapper(pdf.read()), ["image_1"], False),
 }
 
-# copies of the first page of a form, and the full names of their copies of
-# image_1
+# copies of the first page of a form, the full names of their copies of
+# image_1, and the page of the form that each page copies
 PAGE_COPIES = {
-    "extract": (lambda pdf: pdf.pages[0], ["image_1"]),
+    "extract": (lambda pdf: pdf.pages[0], ["image_1"], [1]),
     "merge-pages": (
         lambda pdf: PdfArray([pdf.pages[0], pdf.pages[0]]).merge().pdf,
         ["image_1", "image_1-1"],
+        [1, 1],
     ),
     "merge-forms": (
         lambda pdf: PdfArray([pdf, pdf]).merge().pdf,
         ["image_1", "image_1-1"],
+        [1, 2, 3, 1, 2, 3],
     ),
 }
 
@@ -127,31 +133,41 @@ KEY_SHARING = {
 
 # what a retained image button shares its form with: images on pages 1 and
 # 2, encryption, or text appearances that PyPDFForm generates; the template,
-# made from sample_template_with_image_field and an image, and the wrapper's
-# options
+# made from sample_template_with_image_field and an image, the wrapper's
+# options, and the pages that draw the image in PAGE_IMAGE_BOX
 SURROUNDINGS = {
     "page-images": (
         lambda stream, image: (
             PdfWrapper(stream)
             .draw(
                 [
-                    RawElements.RawImage(image, 1, 20, 600, 50, 50),
-                    RawElements.RawImage(image, 2, 20, 600, 50, 50),
+                    RawElements.RawImage(image, 1, *PAGE_IMAGE_BOX),
+                    RawElements.RawImage(image, 2, *PAGE_IMAGE_BOX),
                 ]
             )
             .read()
         ),
         {},
+        [1, 2],
     ),
-    "encrypted": (lambda stream, _: with_encryption(stream), {}),
-    "generated": (lambda stream, _: stream, {"generate_appearance_streams": True}),
+    "encrypted": (lambda stream, _: with_encryption(stream), {}, []),
+    "generated": (
+        lambda stream, _: stream,
+        {"generate_appearance_streams": True},
+        [],
+    ),
 }
 
-# operations on a filled form, and the full names of the copies of image_1
+# operations on a filled form, the full names of the copies of image_1, and
+# the page of the form that each page copies
 COPIES = {
-    "reopen": (lambda pdf: PdfWrapper(pdf.read()), ["image_1"]),
-    "extract": (lambda pdf: pdf.pages[0], ["image_1"]),
-    "merge": (lambda pdf: PdfArray([pdf, pdf]).merge().pdf, ["image_1", "image_1-1"]),
+    "reopen": (lambda pdf: PdfWrapper(pdf.read()), ["image_1"], [1, 2, 3]),
+    "extract": (lambda pdf: pdf.pages[0], ["image_1"], [1]),
+    "merge": (
+        lambda pdf: PdfArray([pdf, pdf]).merge().pdf,
+        ["image_1", "image_1-1"],
+        [1, 2, 3, 1, 2, 3],
+    ),
 }
 
 
@@ -226,25 +242,32 @@ def test_copies_keep_drawn_image(
     # the page already drew, has no image button and keeps the values of the
     # other fields
     image = os.path.join(image_samples, "sample_png_image.png")
+    icon = os.path.join(image_samples, "small_icon.png")
     template = (
         PdfWrapper(sample_template_with_image_field)
-        .draw(
-            [
-                RawElements.RawImage(
-                    os.path.join(image_samples, "small_icon.png"), 1, 20, 600, 50, 50
-                )
-            ]
-        )
+        .draw([RawElements.RawImage(icon, 1, *PAGE_IMAGE_BOX)])
         .read()
     )
-    make, names = PAGE_COPIES[copy]
+    make, names, sources = PAGE_COPIES[copy]
     obj = PdfWrapper(template)
     obj.widgets["image_1"].draw_on_page = True
     obj.fill({"image_1": image, "test": "kept", "check": True})
 
     stream = make(obj).read()
 
-    assert_drawn_images(stream, make(PdfWrapper(template)).read(), names, image)
+    blank = make(PdfWrapper(template)).read()
+    assert_drawn_images(stream, blank, names, image)
+    # each copy of page 1 draws the icon, as the same copy of the template
+    # without it shows
+    assert_drawn_raw_pages(
+        blank,
+        make(PdfWrapper(sample_template_with_image_field)).read(),
+        {
+            number: [(PAGE_IMAGE_BOX, icon, None)]
+            for number, source in enumerate(sources, 1)
+            if source == 1
+        },
+    )
     reopened = PdfWrapper(stream)
     assert not [key for key in reopened.widgets if str(key).startswith("image_1")]
     for suffix in _suffixes(names):
@@ -285,6 +308,10 @@ def test_drawing_one_copy_keeps_the_other_button(
 
     assert_drawn_image(stream, before, key, image)
     assert_image_button(stream, drawn, "image_1", gradient, ICON_AREA)
+    # the first button keeps every entry, its import action included
+    assert describe_widget_entries(stream, "image_1") == describe_widget_entries(
+        before, "image_1"
+    )
     assert [each[:3] for each in get_icon_images(stream, "image_1")] == [
         each[:3] for each in get_icon_images(before, "image_1")
     ]
@@ -359,12 +386,11 @@ def test_copies_keep_image_button_and_other_content(
     # or merged, keeps each copy of the button with its icon, and everything
     # else as it is without the image: the annotations, links, images
     # already on the pages, generated text, values and encryption
-    prepare, options = SURROUNDINGS[surrounding]
-    make, names = COPIES[copy]
+    prepare, options, drawn_on = SURROUNDINGS[surrounding]
+    make, names, sources = COPIES[copy]
     image = os.path.join(image_samples, "sample_png_image.png")
-    template = prepare(
-        sample_template_with_image_field, os.path.join(image_samples, "small_icon.png")
-    )
+    icon = os.path.join(image_samples, "small_icon.png")
+    template = prepare(sample_template_with_image_field, icon)
     values = {"test": "kept", "check": True}
     path = tmp_path / "filled.pdf"
     PdfWrapper(template, **options).fill({"image_1": image, **values}).write(path)
@@ -375,6 +401,19 @@ def test_copies_keep_image_button_and_other_content(
     expected = make(PdfWrapper(without_image, **options)).read()
     for name in names:
         assert_image_button(stream, expected, name, image, ICON_AREA)
+    if drawn_on:
+        # each copy of pages 1 and 2 draws the icon, as the same copy of the
+        # form without it shows
+        clean = PdfWrapper(sample_template_with_image_field, **options).fill(values)
+        assert_drawn_raw_pages(
+            expected,
+            make(clean).read(),
+            {
+                number: [(PAGE_IMAGE_BOX, icon, None)]
+                for number, source in enumerate(sources, 1)
+                if source in drawn_on
+            },
+        )
     assert_annotations_preserved(expected, stream, names)
     assert get_link_targets(stream) == get_link_targets(expected)
     assert describe_encryption(stream) == describe_encryption(expected)

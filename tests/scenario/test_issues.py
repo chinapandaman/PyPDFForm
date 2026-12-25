@@ -5052,6 +5052,7 @@ def test_ppf_2348_edits_keep_icons(
     else:
         original = PdfWrapper(os.path.join(issue_pdf_directory, "PPF-2345.pdf"))
     before = original.read()
+    (action,) = [each["/A"] for each in describe_widget_entries(before, "image_1")]
     pdf, blank = original, PdfWrapper(template)
 
     for edit, names in PPF_2348_EDITS:
@@ -5060,6 +5061,10 @@ def test_ppf_2348_edits_keep_icons(
             assert_image_button(
                 stream, blank_stream, name, gradient, PPF_2345_ICON_AREA, keeps_alpha
             )
+            # the import action is the original's, not only the blank copy's
+            assert [each["/A"] for each in describe_widget_entries(stream, name)] == [
+                action
+            ]
         assert_page_ownership(stream)
         assert_valid_appearances(stream)
         pdf, blank = PdfWrapper(stream), PdfWrapper(blank_stream)
@@ -5070,6 +5075,7 @@ def test_ppf_2348_edits_keep_icons(
     assert_image_button(
         refilled, copies, "photo", gradient, PPF_2345_ICON_AREA, keeps_alpha
     )
+    assert_page_ownership(refilled)
     removed = PdfWrapper(refilled).remove_fields(["photo-1"]).read()
     # the pages draw what the blank copies draw, so page 2 draws no image
     assert_image_button(
@@ -5090,7 +5096,9 @@ def test_ppf_2348_edits_keep_icons(
 
 
 @pytest.mark.parametrize("copy", ["extract", "merge"])
-def test_ppf_2348_copies_keep_action_targets(issue_pdf_directory, image_samples, copy):
+def test_ppf_2348_copies_keep_action_targets(
+    issue_pdf_directory, image_samples, copy, assert_page_ownership
+):
     # ImageSign in 560.pdf hides LoadImage after importing an icon; each copy
     # of the filled button shows the image and hides the LoadImage of its own
     # copy, and refilling the last copy changes only its icon
@@ -5112,9 +5120,11 @@ def test_ppf_2348_copies_keep_action_targets(issue_pdf_directory, image_samples,
     for name, target in targets.items():
         assert_image_button(stream, blank_stream, name, image, area)
         assert find_widget(stream, name)["/A"]["/Next"]["/T"] == target
+    assert_page_ownership(stream)
     *kept, last = targets
     refilled = PdfWrapper(stream).fill({last: other}).read()
     assert_image_button(refilled, blank_stream, last, other, area)
     assert find_widget(refilled, last)["/A"]["/Next"]["/T"] == targets[last]
     for name in kept:
         assert_image_button(refilled, blank_stream, name, image, area)
+    assert_page_ownership(refilled)

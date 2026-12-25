@@ -1765,13 +1765,22 @@ def assert_drawn_raw_images(stream, template, number, drawings):
     # page, as assert_drawn_image describes, with its alpha channel as a soft
     # mask of its own size, or the samples "alpha" unless they are None; the
     # fields, the annotations and what the other pages draw are the template's
-    expected = [(box, _read_image(image, alpha)) for box, image, alpha in drawings]
+    assert_drawn_raw_pages(stream, template, {number: drawings})
+
+
+def assert_drawn_raw_pages(stream, template, drawings):
+    # as assert_drawn_raw_images, for each page whose number "drawings" maps
+    # to what it paints
+    expected = {
+        number: [(box, _read_image(image, alpha)) for box, image, alpha in each]
+        for number, each in drawings.items()
+    }
     _assert_drawn_pages(
         stream,
         template,
         _describe_membership(template),
         "the fields or annotations changed",
-        lambda each, _: expected if each == number else [],
+        lambda each, _: expected.get(each, []),
     )
 
 
