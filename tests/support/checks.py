@@ -1696,21 +1696,15 @@ def assert_drawn_image(stream, template, name, image, area=None, alpha=None):
     expected = _read_image(image, alpha)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
-    remaining = _describe_membership(template, name)
-    assert _describe_membership(stream) == remaining, (
-        f"the fields or annotations aren't the template's without {name}"
+    _assert_drawn_pages(
+        stream,
+        template,
+        _describe_membership(template, name),
+        f"the fields or annotations aren't the template's without {name}",
+        lambda _, original: [
+            (_get_box(each, area), expected) for each in _get_widgets(original, name)
+        ],
     )
-    assert_catalog_fields(stream, remaining[0])
-    with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(stream)) as pdf:
-        visibility = _get_visibility(pdf), _get_visibility(before)
-        for number, (page, original) in enumerate(
-            zip(pdf.pages, before.pages, strict=True), 1
-        ):
-            drawings = [
-                (_get_box(each, area), expected)
-                for each in _get_widgets(original, name)
-            ]
-            _assert_drawn_page(visibility, page, original, drawings, number)
 
 
 def assert_drawn_raw_images(stream, template, number, drawings):
@@ -1721,18 +1715,48 @@ def assert_drawn_raw_images(stream, template, number, drawings):
     # mask of its own size, or the samples "alpha" unless they are None; the
     # fields, the annotations and what the other pages draw are the template's
     expected = [(box, _read_image(image, alpha)) for box, image, alpha in drawings]
-    membership = _describe_membership(template)
-    assert _describe_membership(stream) == membership, (
-        "the fields or annotations changed"
+    _assert_drawn_pages(
+        stream,
+        template,
+        _describe_membership(template),
+        "the fields or annotations changed",
+        lambda each, _: expected if each == number else [],
     )
+
+
+def get_page_images(stream, number=1):
+    # the width, the height, the samples and the object number and
+    # generation of the soft mask, or None, of each image that page "number"
+    # of the PDF has as a resource, sorted by the first three
+    with Pdf.open(BytesIO(stream)) as pdf:
+        images = pdf.pages[number - 1].get_images(recursive=False).values()
+        return sorted(
+            (
+                (
+                    int(each.Width),
+                    int(each.Height),
+                    each.read_bytes(),
+                    each.SMask.objgen if Name.SMask in each else None,
+                )
+                for each in images
+            ),
+            key=lambda each: each[:3],
+        )
+
+
+def _assert_drawn_pages(stream, template, membership, message, drawings_on):
+    # the PDF's fields and annotations are "membership", or the check fails
+    # with "message", and each page draws as _assert_drawn_page describes,
+    # painting drawings_on(the page's number, the template's page)
+    assert _describe_membership(stream) == membership, message
     assert_catalog_fields(stream, membership[0])
     with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(stream)) as pdf:
         visibility = _get_visibility(pdf), _get_visibility(before)
-        for each, (page, original) in enumerate(
+        for number, (page, original) in enumerate(
             zip(pdf.pages, before.pages, strict=True), 1
         ):
-            painted = expected if each == number else []
-            _assert_drawn_page(visibility, page, original, painted, each)
+            drawings = drawings_on(number, original)
+            _assert_drawn_page(visibility, page, original, drawings, number)
 
 
 def _assert_drawn_page(visibility, page, original, drawings, number):

@@ -122,6 +122,7 @@ from tests.support.checks import (
     get_link_targets,
     get_name_bytes,
     get_own_fonts,
+    get_page_images,
     get_resource_uses,
     get_used_fonts,
     rename_uses,
@@ -4487,10 +4488,6 @@ def test_ppf_2346_image_button_ignores_decimal_context(
     )
 
 
-# the cases of PPF_2346_COLOR_KEYS that the issue reports
-PPF_2360_REPORTED = ["rgb-8-bit", "gray-8-bit"]
-
-
 @pytest.mark.parametrize(
     ("rows", "key", "depth", "interlace", "alpha"),
     list(PPF_2346_COLOR_KEYS.values()),
@@ -4511,7 +4508,8 @@ def test_ppf_2360_fill_keeps_color_key_transparency(
     assert_drawn_image(stream, template, "image_1", image, alpha=bytes(alpha))
 
 
-@pytest.mark.parametrize("case", PPF_2360_REPORTED)
+# the cases of PPF_2346_COLOR_KEYS that the issue reports
+@pytest.mark.parametrize("case", ["rgb-8-bit", "gray-8-bit"])
 def test_ppf_2360_signature_keeps_color_key_transparency(pdf_samples, case):
     # filling a signature with such a PNG draws it with the same soft mask; a
     # signature keeps the 2 x 1 PNG's aspect ratio, so it is centered in the
@@ -4587,14 +4585,9 @@ def test_ppf_2360_draw_keeps_each_mask_size(sample_template_with_image_field):
     )
 
     assert_drawn_raw_images(stream, template, 1, drawings)
-    with pikepdf.open(BytesIO(stream)) as pdf:
-        masks = sorted(
-            (int(each.Width), int(each.Height), each.SMask.objgen)
-            for each in pdf.pages[0].Resources.XObject.values()
-            if each.get("/Subtype") == pikepdf.Name.Image
-        )
-    assert [each[:2] for each in masks] == [(1, 2), (1, 2), (2, 1)]
-    assert masks[0][2] == masks[1][2] != masks[2][2]
+    images = get_page_images(stream)
+    assert [each[:2] for each in images] == [(1, 2), (1, 2), (2, 1)]
+    assert images[0][3] == images[1][3] != images[2][3]
 
 
 @pytest.mark.parametrize("mask_first", [True, False], ids=["mask-first", "image-first"])
@@ -4642,13 +4635,7 @@ def test_ppf_2363_draw_keeps_image_sizes(template_stream, pixels):
     )
 
     assert_drawn_raw_images(stream, template_stream, 1, drawings)
-    with pikepdf.open(BytesIO(stream)) as pdf:
-        sizes = sorted(
-            (int(each.Width), int(each.Height))
-            for each in pdf.pages[0].Resources.XObject.values()
-            if each.get("/Subtype") == pikepdf.Name.Image
-        )
-    assert sizes == [(1, 2), (2, 1)]
+    assert [each[:2] for each in get_page_images(stream)] == [(1, 2), (2, 1)]
 
 
 def test_ppf_2363_fill_keeps_image_sizes(template_stream):
@@ -4676,11 +4663,6 @@ def test_ppf_2363_fill_keeps_image_sizes(template_stream):
         .read()
     )
 
-    with pikepdf.open(BytesIO(stream)) as pdf:
-        images = sorted(
-            (int(each.Width), int(each.Height), each.read_bytes())
-            for each in pdf.pages[0].Resources.XObject.values()
-            if each.get("/Subtype") == pikepdf.Name.Image
-        )
     samples = bytes.fromhex("ff0000000000")
+    images = [each[:3] for each in get_page_images(stream)]
     assert images == [(1, 2, samples), (2, 1, samples)]
