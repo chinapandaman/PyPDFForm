@@ -2,11 +2,11 @@
 
 **December 23, 2026 · Revised December 24 after [#2350](https://github.com/chinapandaman/PyPDFForm/pull/2350) · Completed December 25, 2026**
 
-All [five steps](#work-in-order) are complete. Python and the CLI now keep image fields editable by default. Enable `draw_on_page` to draw the image on the page and remove the field. [PR #2367](https://github.com/chinapandaman/PyPDFForm/pull/2367) completed the [viewer checks](../docs/dev_test.md#image-fields).
+All [five steps](#work-in-order) are complete. Python and the CLI now keep image fields editable by default. [PR #2365](https://github.com/chinapandaman/PyPDFForm/pull/2365) introduced this breaking change for [v8.0.0](https://github.com/chinapandaman/PyPDFForm/issues/2347#issuecomment-8070183407). Enable `draw_on_page` to draw the image on the page and remove the field.
 
-The maintainer visually compared the five regenerated PDFs from [step C](https://github.com/chinapandaman/PyPDFForm/issues/2347) with their v7.3.0 versions and found no issues. All 13 acceptance criteria for that step are met.
+[PR #2367](https://github.com/chinapandaman/PyPDFForm/pull/2367) completed the [viewer checks](../docs/dev_test.md#image-fields). The maintainer visually compared the five regenerated PDFs from [step C](https://github.com/chinapandaman/PyPDFForm/issues/2347) with their v7.3.0 versions and found no issues. All 13 acceptance criteria for that step are met.
 
-## Original proposal
+The rest of this document is the original proposal, kept for reference.
 
 Give each [image widget](../PyPDFForm/lib/middleware/image.py) a boolean `draw_on_page` setting. A caller should be able to fill a photo and a logo together, then reopen the PDF in Acrobat and click the photo to replace it. The logo can stay on the page even when the viewer hides form fields.
 
