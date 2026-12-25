@@ -65,7 +65,7 @@ from tests.support.builders import (
     negated_membership,
     page_annotations,
     palette_key_png,
-    rgba_png,
+    pixels_png,
     rename_font,
     save,
     set_default_appearance,
@@ -4564,15 +4564,19 @@ def test_ppf_2360_draw_keeps_each_mask_size(sample_template_with_image_field):
     # each get a soft mask of their own size: a 2 x 1 PNG whose transparent
     # color is its left pixel, then two 1 x 2 RGBA PNGs whose top pixel is
     # transparent, which share a mask; each image has other color samples, so
-    # ReportLab doesn't take one image for another
+    # only the masks are shared
     template = sample_template_with_image_field
     rows, key, depth, interlace, _ = PPF_2346_COLOR_KEYS["rgb-8-bit"]
     drawings = [
         ((100, 100, 200, 100), color_key_png(rows, key, depth, interlace), None),
-        ((100, 300, 100, 200), rgba_png([[(0, 255, 0, 0)], [(0, 0, 255, 255)]]), None),
+        (
+            (100, 300, 100, 200),
+            pixels_png([[(0, 255, 0, 0)], [(0, 0, 255, 255)]]),
+            None,
+        ),
         (
             (300, 300, 100, 200),
-            rgba_png([[(255, 0, 0, 0)], [(255, 255, 255, 255)]]),
+            pixels_png([[(255, 0, 0, 0)], [(255, 255, 255, 255)]]),
             None,
         ),
     ]
@@ -4591,3 +4595,92 @@ def test_ppf_2360_draw_keeps_each_mask_size(sample_template_with_image_field):
         )
     assert [each[:2] for each in masks] == [(1, 2), (1, 2), (2, 1)]
     assert masks[0][2] == masks[1][2] != masks[2][2]
+
+
+@pytest.mark.parametrize("mask_first", [True, False], ids=["mask-first", "image-first"])
+def test_ppf_2360_draw_keeps_images_apart_from_masks(
+    sample_template_with_image_field, mask_first
+):
+    # the soft mask of a 4 x 1 PNG whose transparent color is black, 00 00 00
+    # ff, has the samples of an opaque black 1 x 1 RGBA PNG, color and alpha;
+    # in either order, each draws its own pixels and mask, so the 1 x 1 PNG is
+    # an opaque black pixel, not the mask
+    template = sample_template_with_image_field
+    drawings = [
+        ((100, 100, 200, 50), color_key_png([[0, 0, 0, 255]], 0, 8), None),
+        ((100, 300, 50, 50), pixels_png([[(0, 0, 0, 255)]]), None),
+    ]
+    if not mask_first:
+        drawings.reverse()
+    stream = (
+        PdfWrapper(template)
+        .draw([RawElements.RawImage(image, 1, *box) for box, image, _ in drawings])
+        .read()
+    )
+
+    assert_drawn_raw_images(stream, template, 1, drawings)
+
+
+@pytest.mark.parametrize(
+    "pixels",
+    [[(255, 0, 0), (0, 0, 0)], [(255, 0, 0, 0), (0, 0, 0, 255)]],
+    ids=["rgb", "rgba"],
+)
+def test_ppf_2363_draw_keeps_image_sizes(template_stream, pixels):
+    # a 2 x 1 and two 1 x 2 images of the same pixels, red then black, each
+    # draw in their own shape, and the two 1 x 2 images share an image
+    wide, tall = pixels_png([pixels]), pixels_png([[each] for each in pixels])
+    drawings = [
+        ((100, 100, 200, 100), wide, None),
+        ((400, 100, 100, 200), tall, None),
+        ((300, 400, 100, 200), tall, None),
+    ]
+    stream = (
+        PdfWrapper(template_stream)
+        .draw([RawElements.RawImage(image, 1, *box) for box, image, _ in drawings])
+        .read()
+    )
+
+    assert_drawn_raw_images(stream, template_stream, 1, drawings)
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        sizes = sorted(
+            (int(each.Width), int(each.Height))
+            for each in pdf.pages[0].Resources.XObject.values()
+            if each.get("/Subtype") == pikepdf.Name.Image
+        )
+    assert sizes == [(1, 2), (2, 1)]
+
+
+def test_ppf_2363_fill_keeps_image_sizes(template_stream):
+    # two image fields on one page filled with a 2 x 1 and a 1 x 2 image of
+    # the same pixels, red then black, draw each in its own shape
+    pixels = [(255, 0, 0), (0, 0, 0)]
+    form = PdfWrapper(template_stream).bulk_create_fields(
+        [
+            Fields.ImageField(
+                name="wide", page_number=1, x=100, y=100, width=200, height=100
+            ),
+            Fields.ImageField(
+                name="tall", page_number=1, x=400, y=100, width=100, height=200
+            ),
+        ]
+    )
+    stream = (
+        PdfWrapper(form.read())
+        .fill(
+            {
+                "wide": pixels_png([pixels]),
+                "tall": pixels_png([[each] for each in pixels]),
+            }
+        )
+        .read()
+    )
+
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        images = sorted(
+            (int(each.Width), int(each.Height), each.read_bytes())
+            for each in pdf.pages[0].Resources.XObject.values()
+            if each.get("/Subtype") == pikepdf.Name.Image
+        )
+    samples = bytes.fromhex("ff0000000000")
+    assert images == [(1, 2, samples), (2, 1, samples)]

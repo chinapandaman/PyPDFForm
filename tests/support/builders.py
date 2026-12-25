@@ -453,9 +453,11 @@ def palette_key_png():
         return f.getvalue()
 
 
-def rgba_png(rows):
-    # an RGBA PNG whose pixels, rows from the top, are these (r, g, b, a)
-    image = Image.new("RGBA", (len(rows[0]), len(rows)))
+def pixels_png(rows):
+    # an RGB PNG whose pixels, rows from the top, are these (r, g, b), or an
+    # RGBA PNG if they are (r, g, b, a)
+    mode = "RGBA" if len(rows[0][0]) == 4 else "RGB"
+    image = Image.new(mode, (len(rows[0]), len(rows)))
     image.putdata([pixel for row in rows for pixel in row])
     with BytesIO() as f:
         image.save(f, format="PNG")
