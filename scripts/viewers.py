@@ -338,29 +338,48 @@ def image_area(width, height, size, case):
     return x, y, width, height
 
 
+def case_widgets(pdf, case):
+    """The widgets of the case's fields on its page."""
+    page = pdf.pages[case.page - 1]
+    return [
+        each for each in page.get("/Annots", []) if get_full_name(each) in case.names
+    ]
+
+
 def image_widgets(stream, case):
     """Yield the page height, rectangle and characteristics of each widget."""
     with pikepdf.open(BytesIO(stream)) as pdf:
-        page = pdf.pages[case.page - 1]
-        top = float(page.mediabox[3])
-        for annotation in page.get("/Annots", []):
-            if get_full_name(annotation) in case.names:
-                if not case.draw:
-                    check_button(annotation, case)
-                x0, y0, x1, y1 = (float(each) for each in annotation.Rect)
-                yield top, (x0, y0, x1, y1), annotation.get("/MK", {})
+        top = float(pdf.pages[case.page - 1].mediabox[3])
+        for annotation in case_widgets(pdf, case):
+            x0, y0, x1, y1 = (float(each) for each in annotation.Rect)
+            yield top, (x0, y0, x1, y1), annotation.get("/MK", {})
 
 
-def check_button(annotation, case):
-    """Check that a button is one that image_area and paint_button describe."""
-    style = annotation.get("/BS", {})
-    characteristics = annotation.get("/MK", {})
-    # they place the icon ICON_INSET points inside the edges of an upright
-    # button with a solid border one point wide, or none
-    assert style.get("/S", pikepdf.Name.S) == pikepdf.Name.S, case.name
-    assert float(style.get("/W", 1)) == 1, case.name
-    assert not characteristics.get("/IF", {}).get("/FB", False), case.name
-    assert float(characteristics.get("/R", 0)) == 0, case.name
+def check_buttons(case):
+    """Check that each button is one that image_area and paint_button describe."""
+    with pikepdf.open(BytesIO(case.before)) as pdf:
+        for annotation in case_widgets(pdf, case):
+            style = annotation.get("/BS", {})
+            characteristics = annotation.get("/MK", {})
+            # they place the icon ICON_INSET points inside the edges of an
+            # upright button with a solid border one point wide, or none, and
+            # paint its colors in gray or RGB
+            assert style.get("/S", pikepdf.Name.S) == pikepdf.Name.S, (
+                f"{case.name}: only a solid border is supported"
+            )
+            assert float(style.get("/W", 1)) == 1, (
+                f"{case.name}: only a border one point wide is supported"
+            )
+            assert not characteristics.get("/IF", {}).get("/FB", False), (
+                f"{case.name}: an icon that fits the full bounds isn't supported"
+            )
+            assert float(characteristics.get("/R", 0)) == 0, (
+                f"{case.name}: only an upright button is supported"
+            )
+            for key in ("/BG", "/BC"):
+                assert len(characteristics.get(key, [0])) in (1, 3), (
+                    f"{case.name}: only a gray or RGB {key} is supported"
+                )
 
 
 def rgb(color):
@@ -388,6 +407,8 @@ def touched(top, box):
 
 def check_image(case, options):
     """Check the PDF, as the tests do, before rendering it."""
+    if not case.draw:
+        check_buttons(case)
     with Image.open(case.image) as image:
         size = image.size
     for name in case.names:
