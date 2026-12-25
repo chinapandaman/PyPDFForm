@@ -8,10 +8,12 @@ from io import BytesIO
 
 from reportlab.lib.colors import Color
 from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase.pdfdoc import PDFDocument, PDFImageXObject
 from reportlab.pdfgen.canvas import Canvas
 
 from .cache import cached
 from .constants import FIELD_FLAGS, REQUIRED_FLAG_NAME
+from .image import add_alpha_channel
 
 
 def draw_page(
@@ -87,13 +89,26 @@ def _get_image_reader(image_stream: bytes) -> ImageReader:
     """
     Creates a cached ReportLab image reader for an image byte stream.
 
+    An image that marks transparent pixels without an alpha channel, such as
+    a grayscale or RGB PNG with a transparent color, is read with one, as
+    `add_alpha_channel` describes, so it keeps its transparency. Such an
+    image is checked against the size limit that
+    `ImageReader.set_max_image_size` sets, as ReportLab checks each image
+    that it opens itself.
+
     Args:
         image_stream (bytes): The image data as a byte stream.
 
     Returns:
         ImageReader: The cached ReportLab image reader.
     """
-    reader = ImageReader(BytesIO(image_stream))
+    rgba = add_alpha_channel(image_stream)
+    if rgba is None:
+        reader = ImageReader(BytesIO(image_stream))
+    else:
+        # ReportLab doesn't check the size of an image that it is given
+        ImageReader.check_pil_image_size(rgba)
+        reader = ImageReader(rgba)
     # ReportLab would otherwise materialize these bytes after insertion.
     reader.getRGBData()
     # drawImage with mask="auto" also decodes the alpha channel.
@@ -278,6 +293,11 @@ def draw_image(canvas: Canvas, **kwargs) -> None:
     """
     Draws an image on the given canvas, scaling it to fit within the specified width and height.
 
+    The image's alpha channel becomes a soft mask, as do the transparent
+    pixels of an image without one, as `_get_image_reader` describes. The
+    canvas paints this image, with a mask of its size, as `_keep_image`
+    describes.
+
     Args:
         canvas (Canvas): The ReportLab Canvas object to draw on.
         **kwargs: Keyword arguments containing the image's properties and coordinates.
@@ -296,11 +316,96 @@ def draw_image(canvas: Canvas, **kwargs) -> None:
     width = kwargs["width"]
     height = kwargs["height"]
 
+    reader = _get_image_reader(image_stream)
     canvas.drawImage(
-        _get_image_reader(image_stream),
+        reader,
         coordinate_x,
         coordinate_y,
         width=width,
         height=height,
         mask="auto",
     )
+    _keep_image(canvas, reader)
+
+
+def _keep_image(canvas: Canvas, reader: ImageReader) -> None:
+    """
+    Makes a canvas paint the image it drew last, with a soft mask of its size.
+
+    ReportLab names an image after its color and alpha samples, and a soft
+    mask after its alpha samples, without their sizes, and looks up both by
+    the same names. So it can paint an earlier image of another size with
+    the same samples in place of the image, or the soft mask of an earlier
+    image whose alpha samples are the image's color and alpha samples, and
+    it can give the image the soft mask of an earlier image of another size.
+    Unless the object painted has the reader's size and has a soft mask
+    exactly when the reader has an alpha channel, the image is registered
+    under a name of its own, as `_register_image` describes, and painted
+    instead. A soft mask of another size is replaced with one of the image's
+    size. Later images and masks of the same samples and size share these,
+    and the others keep the names that ReportLab gave them.
+
+    Args:
+        canvas (Canvas): The canvas that drew the image.
+        reader (ImageReader): The image's reader.
+    """
+    document = canvas._doc  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue]  # noqa: SLF001 # pylint: disable=W0212
+    objects = document.idToObject
+    alpha = getattr(reader, "_dataA", None)
+    width, height = reader.getSize()
+    # drawImage records the name of each image it draws, the last one last
+    drawn = canvas._formsinuse[-1]  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue]  # noqa: SLF001 # pylint: disable=W0212
+    painted = document.getXObjectName(drawn)
+    image = objects[painted]
+    if (image.width, image.height, hasattr(image, "smask")) != (
+        width,
+        height,
+        alpha is not None,
+    ):
+        # ReportLab's names end with the digest, so it gives no name like these
+        kind = "opaque" if alpha is None else "alpha"
+        own = f"{drawn}.image.{width}x{height}.{kind}"
+        registered = document.getXObjectName(own)
+        if registered not in objects:
+            _register_image(document, own, reader)
+        image = objects[registered]
+        code = canvas._code  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue]  # noqa: SLF001 # pylint: disable=W0212
+        # the operator that drawImage just wrote is the last to paint the object
+        index = len(code) - 1 - code[::-1].index(f"/{painted} Do")
+        code[index] = f"/{registered} Do"
+        canvas._formsinuse[-1] = own  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue]  # noqa: SLF001 # pylint: disable=W0212
+    if alpha is None:
+        return
+    shared = image.smask.name
+    if (objects[shared].width, objects[shared].height) == (width, height):
+        return
+    # only a name for ReportLab: a mask isn't a resource of the page
+    name = f"{shared}.{width}x{height}"
+    mask = objects.get(name)
+    if mask is None:
+        mask = PDFImageXObject(name, alpha)
+    image.smask = document.Reference(mask, name)
+
+
+def _register_image(document: PDFDocument, name: str, reader: ImageReader) -> None:
+    """
+    Registers an image under a name, as drawImage registers an image.
+
+    Its soft mask, if it has one, is registered under ReportLab's name for
+    the mask's samples, unless an object has that name already, which the
+    image refers to instead.
+
+    Args:
+        document (PDFDocument): The canvas's document.
+        name (str): The image's name, which `getXObjectName` turns into the
+            name it is registered under.
+        reader (ImageReader): The image's reader.
+    """
+    image = PDFImageXObject(name, reader, mask="auto")
+    mask = getattr(image, "_smask", None)
+    if mask is not None:
+        registered = document.getXObjectName(mask.name)
+        known = document.idToObject.get(registered, mask)
+        # the stubs omit the entry
+        image.smask = document.Reference(known, registered)  # pyright: ignore[reportAttributeAccessIssue]
+    document.Reference(image, document.getXObjectName(name))

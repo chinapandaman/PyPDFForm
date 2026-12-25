@@ -22,6 +22,7 @@ from pypdf.generic import (
     NullObject,
     TextStringObject,
 )
+from reportlab.lib.utils import ImageReader
 
 from PyPDFForm import (
     BlankPage,
@@ -65,6 +66,7 @@ from tests.support.builders import (
     negated_membership,
     page_annotations,
     palette_key_png,
+    pixels_png,
     rename_font,
     save,
     set_default_appearance,
@@ -107,6 +109,7 @@ from tests.support.builders import (
 )
 from tests.support.checks import (
     assert_drawn_image,
+    assert_drawn_raw_images,
     assert_image_button,
     count_font_files,
     describe_annotations,
@@ -120,6 +123,7 @@ from tests.support.checks import (
     get_link_targets,
     get_name_bytes,
     get_own_fonts,
+    get_page_images,
     get_resource_uses,
     get_used_fonts,
     rename_uses,
@@ -4483,3 +4487,220 @@ def test_ppf_2346_image_button_ignores_decimal_context(
     assert_image_button(
         filled, template, "image_1", image, PPF_2346_ICON_AREAS["acrobat"]
     )
+
+
+@pytest.mark.parametrize(
+    ("rows", "key", "depth", "interlace", "alpha"),
+    list(PPF_2346_COLOR_KEYS.values()),
+    ids=list(PPF_2346_COLOR_KEYS),
+)
+def test_ppf_2360_fill_keeps_color_key_transparency(
+    sample_template_with_image_field, rows, key, depth, interlace, alpha
+):
+    # filling image_1 with a grayscale or RGB PNG whose transparent pixels are
+    # marked by their color, without an alpha channel, draws it with a soft
+    # mask that hides exactly the pixels whose samples, at the PNG's own bit
+    # depth, are the color's, so the page shows through them; Pillow reduces
+    # some of these samples before it compares them, so the mask is given here
+    template = sample_template_with_image_field
+    image = color_key_png(rows, key, depth, interlace)
+    stream = PdfWrapper(template).fill({"image_1": image}).read()
+
+    assert_drawn_image(stream, template, "image_1", image, alpha=bytes(alpha))
+
+
+# the cases of PPF_2346_COLOR_KEYS that the issue reports
+@pytest.mark.parametrize("case", ["rgb-8-bit", "gray-8-bit"])
+def test_ppf_2360_signature_keeps_color_key_transparency(pdf_samples, case):
+    # filling a signature with such a PNG draws it with the same soft mask; a
+    # signature keeps the 2 x 1 PNG's aspect ratio, so it is centered in the
+    # 212 x 77 widget
+    with open(
+        os.path.join(pdf_samples, "signature", "sample_template_with_signature.pdf"),
+        "rb",
+    ) as f:
+        template = f.read()
+    rows, key, depth, interlace, alpha = PPF_2346_COLOR_KEYS[case]
+    image = color_key_png(rows, key, depth, interlace)
+    stream = PdfWrapper(template).fill({"signature": image}).read()
+
+    assert_drawn_image(
+        stream, template, "signature", image, (29, 0, 154, 77), bytes(alpha)
+    )
+
+
+@pytest.mark.parametrize("rotation", [0, 180])
+@pytest.mark.parametrize(
+    ("rows", "key", "depth", "interlace", "alpha"),
+    list(PPF_2346_COLOR_KEYS.values()),
+    ids=list(PPF_2346_COLOR_KEYS),
+)
+def test_ppf_2360_draw_keeps_color_key_transparency(
+    sample_template_with_image_field, rows, key, depth, interlace, alpha, rotation
+):
+    # drawing such a PNG on a page, upright or turned half a turn, draws it
+    # with the same soft mask and leaves the fields alone; turning the PNG
+    # saves it again, which must not match the color against the samples
+    # that Pillow reduced, and reverses its pixels and its mask
+    template = sample_template_with_image_field
+    image = color_key_png(rows, key, depth, interlace)
+    stream = (
+        PdfWrapper(template)
+        .draw([RawElements.RawImage(image, 1, 100, 100, 200, 100, rotation=rotation)])
+        .read()
+    )
+    if rotation:
+        rows, alpha = [row[::-1] for row in reversed(rows)], alpha[::-1]
+    turned = color_key_png(rows, key, depth, interlace)
+
+    assert_drawn_raw_images(
+        stream, template, 1, [((100, 100, 200, 100), turned, bytes(alpha))]
+    )
+
+
+def test_ppf_2360_draw_keeps_each_mask_size(sample_template_with_image_field):
+    # images whose alpha samples are the same, 00 ff, but whose sizes aren't
+    # each get a soft mask of their own size: a 2 x 1 PNG whose transparent
+    # color is its left pixel, then two 1 x 2 RGBA PNGs whose top pixel is
+    # transparent, which share a mask; each image has other color samples, so
+    # only the masks are shared
+    template = sample_template_with_image_field
+    rows, key, depth, interlace, _ = PPF_2346_COLOR_KEYS["rgb-8-bit"]
+    drawings = [
+        ((100, 100, 200, 100), color_key_png(rows, key, depth, interlace), None),
+        (
+            (100, 300, 100, 200),
+            pixels_png([[(0, 255, 0, 0)], [(0, 0, 255, 255)]]),
+            None,
+        ),
+        (
+            (300, 300, 100, 200),
+            pixels_png([[(255, 0, 0, 0)], [(255, 255, 255, 255)]]),
+            None,
+        ),
+    ]
+    stream = (
+        PdfWrapper(template)
+        .draw([RawElements.RawImage(image, 1, *box) for box, image, _ in drawings])
+        .read()
+    )
+
+    assert_drawn_raw_images(stream, template, 1, drawings)
+    images = get_page_images(stream)
+    assert [each[:2] for each in images] == [(1, 2), (1, 2), (2, 1)]
+    assert images[0][3] == images[1][3] != images[2][3]
+
+
+@pytest.mark.parametrize(("limit", "drawn"), [(7, False), (8, True)])
+@pytest.mark.parametrize("how", ["fill", "draw", "draw-rotated"])
+@pytest.mark.parametrize("alpha", [False, True], ids=["color-key", "rgba"])
+def test_ppf_2360_keeps_reportlab_image_size_limit(
+    sample_template_with_image_field, alpha, how, limit, drawn
+):
+    # a size limit set with ImageReader.set_max_image_size applies to a PNG
+    # whose transparent pixels are marked by their color as it applies to
+    # one with an alpha channel: the 2 x 1 PNG, read as RGBA, takes 8 bytes,
+    # so a limit of 7 bytes refuses it, also when it isn't cached yet
+    template = sample_template_with_image_field
+    if alpha:
+        image = pixels_png([[(255, 0, 0, 0), (0, 0, 0, 255)]])
+    else:
+        rows, key, depth, interlace, _ = PPF_2346_COLOR_KEYS["rgb-8-bit"]
+        image = color_key_png(rows, key, depth, interlace)
+    obj = PdfWrapper(template)
+    if how == "fill":
+        draw = partial(obj.fill, {"image_1": image})
+    else:
+        rotation = 180 if how == "draw-rotated" else 0
+        raw = RawElements.RawImage(image, 1, 100, 100, 200, 100, rotation=rotation)
+        draw = partial(obj.draw, [raw])
+
+    CacheControl.clear()
+    ImageReader.set_max_image_size(limit)
+    try:
+        if drawn:
+            images = get_page_images(draw().read())
+            assert [each[:2] for each in images] == [(2, 1)]
+        else:
+            with pytest.raises(MemoryError, match="image would use 8 > 7 bytes"):
+                draw()
+    finally:
+        ImageReader.set_max_image_size()
+
+
+@pytest.mark.parametrize("mask_first", [True, False], ids=["mask-first", "image-first"])
+def test_ppf_2360_draw_keeps_images_apart_from_masks(
+    sample_template_with_image_field, mask_first
+):
+    # the soft mask of a 4 x 1 PNG whose transparent color is black, 00 00 00
+    # ff, has the samples of an opaque black 1 x 1 RGBA PNG, color and alpha;
+    # in either order, each draws its own pixels and mask, so the 1 x 1 PNG is
+    # an opaque black pixel, not the mask
+    template = sample_template_with_image_field
+    drawings = [
+        ((100, 100, 200, 50), color_key_png([[0, 0, 0, 255]], 0, 8), None),
+        ((100, 300, 50, 50), pixels_png([[(0, 0, 0, 255)]]), None),
+    ]
+    if not mask_first:
+        drawings.reverse()
+    stream = (
+        PdfWrapper(template)
+        .draw([RawElements.RawImage(image, 1, *box) for box, image, _ in drawings])
+        .read()
+    )
+
+    assert_drawn_raw_images(stream, template, 1, drawings)
+
+
+@pytest.mark.parametrize(
+    "pixels",
+    [[(255, 0, 0), (0, 0, 0)], [(255, 0, 0, 0), (0, 0, 0, 255)]],
+    ids=["rgb", "rgba"],
+)
+def test_ppf_2363_draw_keeps_image_sizes(template_stream, pixels):
+    # a 2 x 1 and two 1 x 2 images of the same pixels, red then black, each
+    # draw in their own shape, and the two 1 x 2 images share an image
+    wide, tall = pixels_png([pixels]), pixels_png([[each] for each in pixels])
+    drawings = [
+        ((100, 100, 200, 100), wide, None),
+        ((400, 100, 100, 200), tall, None),
+        ((300, 400, 100, 200), tall, None),
+    ]
+    stream = (
+        PdfWrapper(template_stream)
+        .draw([RawElements.RawImage(image, 1, *box) for box, image, _ in drawings])
+        .read()
+    )
+
+    assert_drawn_raw_images(stream, template_stream, 1, drawings)
+    assert [each[:2] for each in get_page_images(stream)] == [(1, 2), (2, 1)]
+
+
+def test_ppf_2363_fill_keeps_image_sizes(template_stream):
+    # two image fields on one page filled with a 2 x 1 and a 1 x 2 image of
+    # the same pixels, red then black, draw each in its own shape
+    pixels = [(255, 0, 0), (0, 0, 0)]
+    form = PdfWrapper(template_stream).bulk_create_fields(
+        [
+            Fields.ImageField(
+                name="wide", page_number=1, x=100, y=100, width=200, height=100
+            ),
+            Fields.ImageField(
+                name="tall", page_number=1, x=400, y=100, width=100, height=200
+            ),
+        ]
+    )
+    stream = (
+        PdfWrapper(form.read())
+        .fill(
+            {
+                "wide": pixels_png([pixels]),
+                "tall": pixels_png([[each] for each in pixels]),
+            }
+        )
+        .read()
+    )
+
+    samples = bytes.fromhex("ff0000000000")
+    images = [each[:3] for each in get_page_images(stream)]
+    assert images == [(1, 2, samples), (2, 1, samples)]

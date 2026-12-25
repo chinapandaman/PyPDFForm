@@ -1386,13 +1386,16 @@ def _get_appearance_drawing(widget, appearance):
     )
 
 
-def _read_image(image):
+def _read_image(image, alpha=None):
     # an image file, a path or its bytes, as its 8-bit RGB samples, its alpha
-    # samples, None without an alpha channel, and its size
+    # samples, None without an alpha channel, and its size; with "alpha", the
+    # alpha samples are those, for an image whose transparency Pillow reads
+    # wrong
     with Image.open(BytesIO(image) if isinstance(image, bytes) else image) as each:
         has_alpha = "A" in each.getbands() or "transparency" in each.info
         rgba = each.convert("RGBA")
-    alpha = rgba.getchannel("A").tobytes() if has_alpha else None
+    if alpha is None and has_alpha:
+        alpha = rgba.getchannel("A").tobytes()
     return rgba.convert("RGB").tobytes(), alpha, rgba.size
 
 
@@ -1570,9 +1573,7 @@ def assert_image_button(
     # any other appearance invokes the icon too, and any rollover or down icon
     # is the icon; the fields, the annotations and what the pages draw are
     # the template's
-    expected = _read_image(image)
-    if alpha is not None:
-        expected = expected[0], alpha, expected[2]
+    expected = _read_image(image, alpha)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
     assert _describe_membership(stream) == membership, (
@@ -1682,42 +1683,91 @@ def _get_operand(value):
     return str(value)
 
 
-def assert_drawn_image(stream, template, name, image, area=None):
+def assert_drawn_image(stream, template, name, image, area=None, alpha=None):
     # the widgets of the field of the template with this fully qualified name
     # are gone, and each page that had them draws what it drew and then
     # paints the pixels of the image file, a path or its bytes, once for each
     # widget, in "area", (x, y, width, height) from the lower left corner of
     # the widget, by default its rectangle, without clipping them, making them
     # transparent or putting them in optional content that is off, with the
-    # image's alpha channel as a soft mask; the other fields and annotations,
-    # and what the other pages draw, are the template's
-    expected = _read_image(image)
+    # image's alpha channel as a soft mask, or the samples "alpha", for an
+    # image whose transparency Pillow reads wrong; the other fields and
+    # annotations, and what the other pages draw, are the template's
+    expected = _read_image(image, alpha)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
-    remaining = _describe_membership(template, name)
-    assert _describe_membership(stream) == remaining, (
-        f"the fields or annotations aren't the template's without {name}"
+    _assert_drawn_pages(
+        stream,
+        template,
+        _describe_membership(template, name),
+        f"the fields or annotations aren't the template's without {name}",
+        lambda _, original: [
+            (_get_box(each, area), expected) for each in _get_widgets(original, name)
+        ],
     )
-    assert_catalog_fields(stream, remaining[0])
+
+
+def assert_drawn_raw_images(stream, template, number, drawings):
+    # page "number" of the PDF draws what the template's draws and then
+    # paints each of "drawings", (box, image, alpha): the pixels of the image
+    # file, a path or its bytes, in the box, (x, y, width, height) on the
+    # page, as assert_drawn_image describes, with its alpha channel as a soft
+    # mask of its own size, or the samples "alpha" unless they are None; the
+    # fields, the annotations and what the other pages draw are the template's
+    expected = [(box, _read_image(image, alpha)) for box, image, alpha in drawings]
+    _assert_drawn_pages(
+        stream,
+        template,
+        _describe_membership(template),
+        "the fields or annotations changed",
+        lambda each, _: expected if each == number else [],
+    )
+
+
+def get_page_images(stream, number=1):
+    # the width, the height, the samples and the object number and
+    # generation of the soft mask, or None, of each image that page "number"
+    # of the PDF has as a resource, sorted by the first three
+    with Pdf.open(BytesIO(stream)) as pdf:
+        images = pdf.pages[number - 1].get_images(recursive=False).values()
+        return sorted(
+            (
+                (
+                    int(each.Width),
+                    int(each.Height),
+                    each.read_bytes(),
+                    each.SMask.objgen if Name.SMask in each else None,
+                )
+                for each in images
+            ),
+            key=lambda each: each[:3],
+        )
+
+
+def _assert_drawn_pages(stream, template, membership, message, drawings_on):
+    # the PDF's fields and annotations are "membership", or the check fails
+    # with "message", and each page draws as _assert_drawn_page describes,
+    # painting drawings_on(the page's number, the template's page)
+    assert _describe_membership(stream) == membership, message
+    assert_catalog_fields(stream, membership[0])
     with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(stream)) as pdf:
         visibility = _get_visibility(pdf), _get_visibility(before)
         for number, (page, original) in enumerate(
             zip(pdf.pages, before.pages, strict=True), 1
         ):
-            boxes = [_get_box(each, area) for each in _get_widgets(original, name)]
-            _assert_drawn_page(
-                visibility, page, original, sorted(boxes), expected, number
-            )
+            drawings = drawings_on(number, original)
+            _assert_drawn_page(visibility, page, original, drawings, number)
 
 
-def _assert_drawn_page(visibility, page, original, boxes, expected, number):
+def _assert_drawn_page(visibility, page, original, drawings, number):
     # a page draws what the original draws, with the same parts hidden, after
-    # only saving the graphics state, and then paints one image in each box,
-    # and nothing else; "visibility" is what _get_visibility gave for the
-    # page's PDF and for the original's
+    # only saving the graphics state, and then paints the image of each of
+    # "drawings", (box, image), in its box, where the image is what
+    # _read_image read, and nothing else; "visibility" is what _get_visibility
+    # gave for the page's PDF and for the original's
     drawing, original_drawing = _get_page_drawing(page), _get_page_drawing(original)
     steps, kept = drawing.steps, original_drawing.steps
-    if not boxes:
+    if not drawings:
         assert steps == kept, f"page {number} draws something else"
         _assert_kept_visibility(visibility, drawing, original_drawing, 0, number)
         return
@@ -1743,8 +1793,10 @@ def _assert_drawn_page(visibility, page, original, boxes, expected, number):
         (each for each in drawing.images if each.step >= end),
         key=lambda each: each.matrix[4:],
     )
-    assert len(new) == len(boxes), f"page {number} paints {len(new)} new images"
-    for picture, (x, y, width, height) in zip(new, boxes, strict=True):
+    assert len(new) == len(drawings), f"page {number} paints {len(new)} new images"
+    for picture, ((x, y, width, height), expected) in zip(
+        new, sorted(drawings, key=lambda each: each[0]), strict=True
+    ):
         what = f"the image on page {number}"
         placed = (width, 0, 0, height, x, y)
         _assert_picture(visibility[0], picture, placed, expected, True, what)

@@ -31,6 +31,12 @@ def rotate_image(image_stream: bytes, rotation: float | int) -> bytes:
     parameter ensures that the entire rotated image is visible, even if it extends
     beyond the original image boundaries.
 
+    An image that marks transparent pixels without an alpha channel is given
+    one first, as `add_alpha_channel` describes, and saved as a PNG. Pillow
+    reduces a PNG's samples to 8 bits when it reads them but keeps its
+    transparent color, so the rotated PNG it saves would otherwise mark other
+    pixels transparent.
+
     Args:
         image_stream (bytes): The image data as bytes.
         rotation (float | int): The rotation angle in degrees. Positive values
@@ -39,11 +45,15 @@ def rotate_image(image_stream: bytes, rotation: float | int) -> bytes:
     Returns:
         bytes: The rotated image data as bytes.
     """
+    rgba = add_alpha_channel(image_stream)
     buff = BytesIO(image_stream)
     image = Image.open(buff)
 
     rotated_buff = BytesIO()
-    image.rotate(rotation, expand=True).save(rotated_buff, format=image.format)
+    if rgba is None:
+        image.rotate(rotation, expand=True).save(rotated_buff, format=image.format)
+    else:
+        rgba.rotate(rotation, expand=True).save(rotated_buff, format="PNG")
     rotated_buff.seek(0)
 
     result = rotated_buff.read()
@@ -79,24 +89,25 @@ def get_image_dimensions(image_stream: bytes) -> Tuple[float, float]:
         return image.size
 
 
-def add_alpha_channel(image_stream: bytes) -> bytes:
+def add_alpha_channel(image_stream: bytes) -> Image.Image | None:
     """
     Gives an image that marks transparent pixels without an alpha channel one.
 
     A grayscale or RGB PNG can mark a color as transparent (`tRNS`) without
     an alpha channel. ReportLab's automatic masking ignores a transparent
-    color, so such an image is converted to RGBA and saved as a PNG, which
-    ReportLab draws with a soft mask. The color is matched at the PNG's own
-    bit depth, as `_get_color_key_alpha` describes. Another image that marks
-    transparent pixels without an alpha channel, such as a GIF, is converted
-    as Pillow reads it, except a palette PNG, whose transparent entries
-    ReportLab masks itself. Other images are returned unchanged.
+    color, so such an image is converted to RGBA, which ReportLab draws with
+    a soft mask. The color is matched at the PNG's own bit depth, as
+    `_get_color_key_alpha` describes. Another image that marks transparent
+    pixels without an alpha channel, such as a GIF, is converted as Pillow
+    reads it, except a palette PNG, whose transparent entries ReportLab masks
+    itself. Other images need no conversion.
 
     Args:
         image_stream (bytes): The image data as bytes.
 
     Returns:
-        bytes: The image with an alpha channel, or the image data itself.
+        Image.Image | None: The image with an alpha channel, or None for an
+            image that needs no conversion.
     """
     with Image.open(BytesIO(image_stream)) as image:
         is_png = image.format == "PNG"
@@ -105,13 +116,11 @@ def add_alpha_channel(image_stream: bytes) -> bytes:
             or "A" in image.getbands()
             or (is_png and image.mode == "P")
         ):
-            return image_stream
+            return None
         rgba = image.convert("RGBA")
         if is_png:
             rgba.putalpha(_get_color_key_alpha(image_stream, image))
-        with BytesIO() as buffer:
-            rgba.save(buffer, format="PNG")
-            return buffer.getvalue()
+        return rgba
 
 
 def _get_color_key_alpha(image_stream: bytes, image: Image.Image) -> Image.Image:

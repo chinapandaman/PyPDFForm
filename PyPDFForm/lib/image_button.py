@@ -54,11 +54,7 @@ from .constants import (
 )
 from .constants import Type as PdfType
 from .errors import UnsupportedFeatureValueError
-from .image import (
-    add_alpha_channel,
-    get_draw_image_resolutions,
-    get_image_dimensions,
-)
+from .image import get_draw_image_resolutions, get_image_dimensions
 from .pypdf_adapter import (
     add_object,
     clone_drawn_xobject,
@@ -117,7 +113,6 @@ def build_icon(writer: PdfWriter, image: bytes) -> IndirectObject:
             `get_image_dimensions` describes.
     """
     width, height = get_image_dimensions(image)
-    image = add_alpha_channel(image)
     drawing = draw_page(
         (1, 1),
         [
