@@ -13,7 +13,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 from .cache import cached
 from .constants import FIELD_FLAGS, REQUIRED_FLAG_NAME
-from .image import add_alpha_channel
+from .image import convert_for_drawing
 
 
 def draw_page(
@@ -89,12 +89,12 @@ def _get_image_reader(image_stream: bytes) -> ImageReader:
     """
     Creates a cached ReportLab image reader for an image byte stream.
 
-    An image that marks transparent pixels without an alpha channel, such as
-    a grayscale or RGB PNG with a transparent color, is read with one, as
-    `add_alpha_channel` describes, so it keeps its transparency. Such an
-    image is checked against the size limit that
-    `ImageReader.set_max_image_size` sets, as ReportLab checks each image
-    that it opens itself.
+    An image that ReportLab would draw wrong, such as a 16-bit grayscale
+    image or a grayscale or RGB PNG with a transparent color, is converted
+    first, as `convert_for_drawing` describes, so it keeps its shades and
+    its transparency. The converted image is checked against the size limit
+    that `ImageReader.set_max_image_size` sets, as ReportLab checks each
+    image that it opens itself.
 
     Args:
         image_stream (bytes): The image data as a byte stream.
@@ -102,13 +102,13 @@ def _get_image_reader(image_stream: bytes) -> ImageReader:
     Returns:
         ImageReader: The cached ReportLab image reader.
     """
-    rgba = add_alpha_channel(image_stream)
-    if rgba is None:
+    converted = convert_for_drawing(image_stream)
+    if converted is None:
         reader = ImageReader(BytesIO(image_stream))
     else:
         # ReportLab doesn't check the size of an image that it is given
-        ImageReader.check_pil_image_size(rgba)
-        reader = ImageReader(rgba)
+        ImageReader.check_pil_image_size(converted)
+        reader = ImageReader(converted)
     # ReportLab would otherwise materialize these bytes after insertion.
     reader.getRGBData()
     # drawImage with mask="auto" also decodes the alpha channel.

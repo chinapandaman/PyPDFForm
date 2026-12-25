@@ -385,15 +385,21 @@ ADAM7 = (
 
 
 def color_key_png(rows, key, depth, interlace=False):
+    # a PNG, as samples_png describes, whose pixels are opaque but those of
+    # the transparent color "key" (tRNS), without an alpha channel
+    return samples_png(rows, depth, key, interlace)
+
+
+def samples_png(rows, depth, key=None, interlace=False):
     # a grayscale PNG, or an RGB one if its pixels are tuples, with "depth"
-    # bits a sample, whose pixels, rows from the top, are opaque but those of
-    # the transparent color "key" (tRNS), without an alpha channel; each
-    # scanline uses the Sub filter, which a decoder that gets the size of a
-    # pixel wrong undoes wrong, and "interlace" interlaces it with Adam7
+    # bits a sample, whose pixels are these rows from the top, with the
+    # transparent color "key" (tRNS) unless it is None; each scanline uses
+    # the Sub filter, which a decoder that gets the size of a pixel wrong
+    # undoes wrong, and "interlace" interlaces it with Adam7
     def get_samples(pixel):
         return pixel if isinstance(pixel, tuple) else (pixel,)
 
-    channels = len(get_samples(key))
+    channels = len(get_samples(rows[0][0]))
     width, height = len(rows[0]), len(rows)
     step = max(1, channels * depth // 8)
 
@@ -421,12 +427,16 @@ def color_key_png(rows, key, depth, interlace=False):
     header = struct.pack(
         ">IIBBBBB", width, height, depth, 2 if channels == 3 else 0, 0, 0, interlace
     )
-    transparent = struct.pack(f">{channels}H", *get_samples(key))
+    transparent = (
+        []
+        if key is None
+        else [_png_chunk(b"tRNS", struct.pack(f">{channels}H", *get_samples(key)))]
+    )
     return b"".join(
         [
             b"\x89PNG\r\n\x1a\n",
             _png_chunk(b"IHDR", header),
-            _png_chunk(b"tRNS", transparent),
+            *transparent,
             _png_chunk(b"IDAT", zlib.compress(b"".join(lines))),
             _png_chunk(b"IEND", b""),
         ]
@@ -440,6 +450,49 @@ def _png_chunk(kind, data):
         + data
         + struct.pack(">I", zlib.crc32(kind + data))
     )
+
+
+def gray_tiff(rows, depth, big_endian=False):
+    # an uncompressed grayscale TIFF with "depth" bits a sample, whose pixels
+    # are these rows from the top, in big-endian byte order if "big_endian"
+    # and little-endian otherwise; samples of fewer than 16 bits are packed
+    # from the most significant bit, and each row ends on a byte
+    order = ">" if big_endian else "<"
+    width, height = len(rows[0]), len(rows)
+    data = b""
+    for row in rows:
+        if depth == 16:
+            data += struct.pack(f"{order}{width}H", *row)
+        else:
+            bits = "".join(format(each, f"0{depth}b") for each in row)
+            bits += "0" * (-len(bits) % 8)
+            data += int(bits, 2).to_bytes(len(bits) // 8, "big")
+    # (tag, whether it is a LONG rather than a SHORT, value): the width, the
+    # height, the bits a sample, no compression, black as 0, where the image
+    # data starts, one sample a pixel, one strip of every row, and its length
+    entries = [
+        (256, False, width),
+        (257, False, height),
+        (258, False, depth),
+        (259, False, 1),
+        (262, False, 1),
+        (273, True, 0),
+        (277, False, 1),
+        (278, False, height),
+        (279, True, len(data)),
+    ]
+    # the header, the directory and the offset of the next one, which is none
+    start = 8 + 2 + 12 * len(entries) + 4
+    directory = struct.pack(f"{order}H", len(entries))
+    for tag, is_long, value in entries:
+        value = start if tag == 273 else value
+        directory += struct.pack(f"{order}HHI", tag, 4 if is_long else 3, 1)
+        directory += struct.pack(
+            f"{order}I" if is_long else f"{order}HH",
+            *([value] if is_long else [value, 0]),
+        )
+    header = (b"MM\x00*" if big_endian else b"II*\x00") + struct.pack(f"{order}I", 8)
+    return header + directory + struct.pack(f"{order}I", 0) + data
 
 
 def palette_key_png():
