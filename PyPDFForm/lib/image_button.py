@@ -160,7 +160,8 @@ def show_icon(
     `/BS` doesn't give one, even without a border color, as in Acrobat's
     import into a widget without a border. The appearance clips the icon to
     that area, and to the widget less its border width. As in Acrobat, a
-    beveled or inset border counts twice its width for both. When `/IF/FB`
+    beveled or inset border counts twice its width for both, except that
+    the icon fills the clip when the icon area would be empty. When `/IF/FB`
     is true, the icon area is the whole widget, and the border is painted
     over the icon, so it stays visible.
 
@@ -270,6 +271,9 @@ def _get_icon_area(
     """
     Gives the icon area of a widget and the rectangle that clips the icon.
 
+    The icon area is the clip less the border width on each side. For a
+    beveled or inset border, it is the clip itself when that leaves no room.
+
     Args:
         style (DictionaryObject): The border style (`/BS`).
         border (float): The border width.
@@ -286,10 +290,14 @@ def _get_icon_area(
         return (0.0, 0.0, width, height), None
     # what the border takes from the icon area, with its edges inside it
     inner = 2 * border if _get_border_style(style) in _BEVELS else border
-    return (
-        (2 * inner, 2 * inner, width - 4 * inner, height - 4 * inner),
-        (inner, inner, width - 2 * inner, height - 2 * inner),
-    )
+    area = (2 * inner, 2 * inner, width - 4 * inner, height - 4 * inner)
+    clip = (inner, inner, width - 2 * inner, height - 2 * inner)
+    # the extra padding of a beveled or inset border can leave no room where
+    # a solid border of its width leaves some; the icon then fills the clip,
+    # so it shows wherever it would inside a solid border
+    if inner > border and (area[2] <= 0 or area[3] <= 0):
+        return clip, clip
+    return area, clip
 
 
 def _paint_background(
@@ -393,7 +401,7 @@ def _paint_icon(
 
     Returns:
         list[bytes]: The operations, none if the area is empty, as when the
-            border is wider than a quarter of the widget.
+            border leaves no room inside it.
     """
     x, y, width, height = area
     if width <= 0 or height <= 0:
