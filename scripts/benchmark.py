@@ -624,10 +624,31 @@ def check_styled(stream, turn, _details):
     check_style(stream, [w for w in widgets if type(w).__name__ == "Text"])
 
 
-def check_image(stream, turn, _details):
-    """Checks a form whose image field shows an image, filled with text fields."""
+def check_placed_image(stream, page, box, placement, pixels):
+    """
+    Checks an image that a page paints in a box, from the left, bottom, right,
+    and top of the box, the image's placement, and its pixels.
+
+    The image covers the box, isn't turned or mirrored, has the pixels of the
+    image file, and can be seen when Poppler draws the page.
+    """
     from PIL import Image
 
+    left, bottom, right, top = box
+    expected = (right - left, 0, 0, top - bottom, left, bottom)
+    assert all(
+        abs(actual - each) <= PLACEMENT_TOLERANCE
+        for actual, each in zip(placement, expected, strict=True)
+    ), (placement, expected)
+    # clips, other content, and layers can hide an image that is painted
+    with Image.open(IMAGE) as image:
+        assert pixels == get_pixels(image)
+        difference = get_visible_difference(stream, page, box, image)
+    assert difference <= MAX_DIFFERENCE, difference
+
+
+def check_image(stream, turn, _details):
+    """Checks a form whose image field shows an image, filled with text fields."""
     from PyPDFForm import PdfWrapper
 
     before = IMAGE_FORM.read_bytes()
@@ -640,28 +661,14 @@ def check_image(stream, turn, _details):
     assert number == page
     # what Poppler shows is the icon, so a later fill can replace it
     assert from_icon, "the normal appearance doesn't paint the image with the icon"
-    # its icon is stretched to the icon area, and neither turned nor mirrored
+    # the icon is stretched to the icon area, inside the field's border
     left, bottom, right, top = field_box
-    left, bottom = left + ICON_INSET, bottom + ICON_INSET
-    right, top = right - ICON_INSET, top - ICON_INSET
-    expected = (right - left, 0, 0, top - bottom, left, bottom)
-    assert all(
-        abs(actual - each) <= PLACEMENT_TOLERANCE
-        for actual, each in zip(placement, expected, strict=True)
-    ), (placement, expected)
-    # clips, other content, and layers can hide an image that is shown
-    with Image.open(IMAGE) as image:
-        assert pixels == get_pixels(image)
-        difference = get_visible_difference(
-            stream, page, (left, bottom, right, top), image
-        )
-    assert difference <= MAX_DIFFERENCE, difference
+    box = (left + ICON_INSET, bottom + ICON_INSET, right - ICON_INSET, top - ICON_INSET)
+    check_placed_image(stream, page, box, placement, pixels)
 
 
 def check_drawn_image(stream, turn, _details):
     """Checks a form with an image drawn on the page and text fields."""
-    from PIL import Image
-
     from PyPDFForm import PdfWrapper
 
     before = IMAGE_FORM.read_bytes()
@@ -674,18 +681,8 @@ def check_drawn_image(stream, turn, _details):
         drawn.remove(each)
     ((number, pixels, placement),) = drawn
     assert number == page
-    # stretched to the field's bounds, and neither turned nor mirrored
-    left, bottom, right, top = field_box
-    expected = (right - left, 0, 0, top - bottom, left, bottom)
-    assert all(
-        abs(actual - each) <= PLACEMENT_TOLERANCE
-        for actual, each in zip(placement, expected, strict=True)
-    ), (placement, expected)
-    # clips, other content, and layers can hide an image that is drawn
-    with Image.open(IMAGE) as image:
-        assert pixels == get_pixels(image)
-        difference = get_visible_difference(stream, page, field_box, image)
-    assert difference <= MAX_DIFFERENCE, difference
+    # the image is stretched to the field's bounds
+    check_placed_image(stream, page, field_box, placement, pixels)
 
 
 def check_extracted(pages):

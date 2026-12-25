@@ -148,7 +148,7 @@ class FillImages:
     """
 
     writer: PdfWriter
-    reads: ImageReads = dataclass_field(default_factory=ImageReads)
+    reads: ImageReads
     icons: dict[str | None, IndirectObject] = dataclass_field(default_factory=dict)
     to_draw: Dict[int, list[_ImagePlacement]] = dataclass_field(default_factory=dict)
 
@@ -184,12 +184,11 @@ def signature_image_handler(
     """Handles signature and image widgets by extracting image data and preparing it for drawing.
 
     This function processes signature widgets, and image widgets with `draw_on_page`, found
-    in a PDF form. It extracts the
-    image data from the widget's middleware and prepares it for drawing on the form. The
-    function calculates the position and dimensions of the image based on the widget's
-    properties and the `preserve_aspect_ratio` setting. The image data is then stored in a
-    list for later drawing. Filling calls it only for a widget with a value, so it always
-    adds an image.
+    in a PDF form. It prepares the image, which the fill read once for the widget's key, for
+    drawing on the form. The function calculates the position and dimensions of the image
+    based on the widget's properties and the `preserve_aspect_ratio` setting. The image data
+    is then stored in a list for later drawing. Filling calls it only for a widget with a
+    value, so it always adds an image.
 
     Args:
         widget (DictionaryObject): The widget dictionary representing the signature or image field.
