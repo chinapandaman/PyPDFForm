@@ -12,6 +12,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 from .cache import cached
 from .constants import FIELD_FLAGS, REQUIRED_FLAG_NAME
+from .image import add_alpha_channel
 
 
 def draw_page(
@@ -87,13 +88,17 @@ def _get_image_reader(image_stream: bytes) -> ImageReader:
     """
     Creates a cached ReportLab image reader for an image byte stream.
 
+    An image that marks transparent pixels without an alpha channel, such as
+    a grayscale or RGB PNG with a transparent color, is read with one, as
+    `add_alpha_channel` describes, so it keeps its transparency.
+
     Args:
         image_stream (bytes): The image data as a byte stream.
 
     Returns:
         ImageReader: The cached ReportLab image reader.
     """
-    reader = ImageReader(BytesIO(image_stream))
+    reader = ImageReader(BytesIO(add_alpha_channel(image_stream)))
     # ReportLab would otherwise materialize these bytes after insertion.
     reader.getRGBData()
     # drawImage with mask="auto" also decodes the alpha channel.
@@ -277,6 +282,9 @@ def draw_ellipse(canvas: Canvas, **kwargs) -> None:
 def draw_image(canvas: Canvas, **kwargs) -> None:
     """
     Draws an image on the given canvas, scaling it to fit within the specified width and height.
+
+    The image's alpha channel becomes a soft mask, as do the transparent
+    pixels of an image without one, as `_get_image_reader` describes.
 
     Args:
         canvas (Canvas): The ReportLab Canvas object to draw on.

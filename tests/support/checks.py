@@ -1386,13 +1386,16 @@ def _get_appearance_drawing(widget, appearance):
     )
 
 
-def _read_image(image):
+def _read_image(image, alpha=None):
     # an image file, a path or its bytes, as its 8-bit RGB samples, its alpha
-    # samples, None without an alpha channel, and its size
+    # samples, None without an alpha channel, and its size; with "alpha", the
+    # alpha samples are those, for an image whose transparency Pillow reads
+    # wrong
     with Image.open(BytesIO(image) if isinstance(image, bytes) else image) as each:
         has_alpha = "A" in each.getbands() or "transparency" in each.info
         rgba = each.convert("RGBA")
-    alpha = rgba.getchannel("A").tobytes() if has_alpha else None
+    if alpha is None and has_alpha:
+        alpha = rgba.getchannel("A").tobytes()
     return rgba.convert("RGB").tobytes(), alpha, rgba.size
 
 
@@ -1570,9 +1573,7 @@ def assert_image_button(
     # any other appearance invokes the icon too, and any rollover or down icon
     # is the icon; the fields, the annotations and what the pages draw are
     # the template's
-    expected = _read_image(image)
-    if alpha is not None:
-        expected = expected[0], alpha, expected[2]
+    expected = _read_image(image, alpha)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
     assert _describe_membership(stream) == membership, (
@@ -1682,16 +1683,17 @@ def _get_operand(value):
     return str(value)
 
 
-def assert_drawn_image(stream, template, name, image, area=None):
+def assert_drawn_image(stream, template, name, image, area=None, alpha=None):
     # the widgets of the field of the template with this fully qualified name
     # are gone, and each page that had them draws what it drew and then
     # paints the pixels of the image file, a path or its bytes, once for each
     # widget, in "area", (x, y, width, height) from the lower left corner of
     # the widget, by default its rectangle, without clipping them, making them
     # transparent or putting them in optional content that is off, with the
-    # image's alpha channel as a soft mask; the other fields and annotations,
-    # and what the other pages draw, are the template's
-    expected = _read_image(image)
+    # image's alpha channel as a soft mask, or the samples "alpha", for an
+    # image whose transparency Pillow reads wrong; the other fields and
+    # annotations, and what the other pages draw, are the template's
+    expected = _read_image(image, alpha)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
     remaining = _describe_membership(template, name)
@@ -1708,6 +1710,27 @@ def assert_drawn_image(stream, template, name, image, area=None):
             _assert_drawn_page(
                 visibility, page, original, sorted(boxes), expected, number
             )
+
+
+def assert_drawn_raw_image(stream, template, number, box, image, alpha=None):
+    # page "number" of the PDF draws what the template's draws and then
+    # paints the pixels of the image file, a path or its bytes, in "box",
+    # (x, y, width, height) on the page, as assert_drawn_image describes, with
+    # its alpha channel as a soft mask, or the samples "alpha"; the fields,
+    # the annotations and what the other pages draw are the template's
+    expected = _read_image(image, alpha)
+    membership = _describe_membership(template)
+    assert _describe_membership(stream) == membership, (
+        "the fields or annotations changed"
+    )
+    assert_catalog_fields(stream, membership[0])
+    with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(stream)) as pdf:
+        visibility = _get_visibility(pdf), _get_visibility(before)
+        for each, (page, original) in enumerate(
+            zip(pdf.pages, before.pages, strict=True), 1
+        ):
+            boxes = [box] if each == number else []
+            _assert_drawn_page(visibility, page, original, boxes, expected, each)
 
 
 def _assert_drawn_page(visibility, page, original, boxes, expected, number):

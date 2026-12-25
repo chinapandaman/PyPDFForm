@@ -107,6 +107,7 @@ from tests.support.builders import (
 )
 from tests.support.checks import (
     assert_drawn_image,
+    assert_drawn_raw_image,
     assert_image_button,
     count_font_files,
     describe_annotations,
@@ -4482,4 +4483,67 @@ def test_ppf_2346_image_button_ignores_decimal_context(
     assert filled == with_image_icons(template, {"image_1": image})
     assert_image_button(
         filled, template, "image_1", image, PPF_2346_ICON_AREAS["acrobat"]
+    )
+
+
+# the cases of PPF_2346_COLOR_KEYS that the issue reports
+PPF_2360_REPORTED = ["rgb-8-bit", "gray-8-bit"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "key", "depth", "interlace", "alpha"),
+    list(PPF_2346_COLOR_KEYS.values()),
+    ids=list(PPF_2346_COLOR_KEYS),
+)
+def test_ppf_2360_fill_keeps_color_key_transparency(
+    sample_template_with_image_field, rows, key, depth, interlace, alpha
+):
+    # filling image_1 with a grayscale or RGB PNG whose transparent pixels are
+    # marked by their color, without an alpha channel, draws it with a soft
+    # mask that hides exactly the pixels whose samples, at the PNG's own bit
+    # depth, are the color's, so the page shows through them; Pillow reduces
+    # some of these samples before it compares them, so the mask is given here
+    template = sample_template_with_image_field
+    image = color_key_png(rows, key, depth, interlace)
+    stream = PdfWrapper(template).fill({"image_1": image}).read()
+
+    assert_drawn_image(stream, template, "image_1", image, alpha=bytes(alpha))
+
+
+@pytest.mark.parametrize("case", PPF_2360_REPORTED)
+def test_ppf_2360_signature_keeps_color_key_transparency(pdf_samples, case):
+    # filling a signature with such a PNG draws it with the same soft mask; a
+    # signature keeps the 2 x 1 PNG's aspect ratio, so it is centered in the
+    # 212 x 77 widget
+    with open(
+        os.path.join(pdf_samples, "signature", "sample_template_with_signature.pdf"),
+        "rb",
+    ) as f:
+        template = f.read()
+    rows, key, depth, interlace, alpha = PPF_2346_COLOR_KEYS[case]
+    image = color_key_png(rows, key, depth, interlace)
+    stream = PdfWrapper(template).fill({"signature": image}).read()
+
+    assert_drawn_image(
+        stream, template, "signature", image, (29, 0, 154, 77), bytes(alpha)
+    )
+
+
+@pytest.mark.parametrize("case", PPF_2360_REPORTED)
+def test_ppf_2360_draw_keeps_color_key_transparency(
+    sample_template_with_image_field, case
+):
+    # drawing such a PNG on a page draws it with the same soft mask and
+    # leaves the fields alone
+    template = sample_template_with_image_field
+    rows, key, depth, interlace, alpha = PPF_2346_COLOR_KEYS[case]
+    image = color_key_png(rows, key, depth, interlace)
+    stream = (
+        PdfWrapper(template)
+        .draw([RawElements.RawImage(image, 1, 100, 100, 200, 100)])
+        .read()
+    )
+
+    assert_drawn_raw_image(
+        stream, template, 1, (100, 100, 200, 100), image, alpha=bytes(alpha)
     )
