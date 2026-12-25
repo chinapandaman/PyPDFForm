@@ -10,12 +10,14 @@ supports making the filled form read-only to prevent further modifications.
 
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from io import BytesIO
 from itertools import pairwise
-from typing import Dict, List, Set, TypedDict, cast
+from typing import Any, Dict, List, Mapping, Set, TypedDict, cast
 
 from pypdf import PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NameObject
 
+from .adapter import get_position, readable, set_position
 from .constants import Annots, Fields, Kids, Parent, T
 from .errors import (
     InvalidInputError,
@@ -59,25 +61,22 @@ class _ImagePlacement(TypedDict):
 
 
 @dataclass
-class FillImages:
-    """The images of one fill.
+class ImageReads:
+    """The images that one fill reads, and where their readers started.
 
     Each key's image is read once, so a file object supplied for a field with
-    several widgets fills all of them, and an image field's widgets share the
-    icon built from it.
+    several widgets fills all of them. The caller keeps it, so a fill that
+    fails can move the readers back, as `rewind` describes.
 
     Attributes:
-        writer (PdfWriter): The writer that `fill` changes, which owns the icons.
         streams (dict[str | None, bytes]): The image read for each key.
-        icons (dict[str | None, IndirectObject]): The icon built for each key.
-        to_draw (Dict[int, list[_ImagePlacement]]): The images to draw on
-            each page, by page number.
+        positions (dict[int, tuple[Any, Any]]): Each reader that was read, by
+            its id, and its position before it was read, as `get_position`
+            gives it.
     """
 
-    writer: PdfWriter
     streams: dict[str | None, bytes] = dataclass_field(default_factory=dict)
-    icons: dict[str | None, IndirectObject] = dataclass_field(default_factory=dict)
-    to_draw: Dict[int, list[_ImagePlacement]] = dataclass_field(default_factory=dict)
+    positions: dict[int, tuple[Any, Any]] = dataclass_field(default_factory=dict)
 
     def read(self, key: str | None, middleware: Signature | Image) -> bytes:
         """Reads the image supplied for a key, the first time it is needed.
@@ -94,11 +93,55 @@ class FillImages:
                 `signature_image_handler` describes.
         """
         if key not in self.streams:
+            value = middleware.value
+            if readable(value) and id(value) not in self.positions:
+                self.positions[id(value)] = (value, get_position(value))
             with translating(
                 InvalidInputError, field_label(middleware.name, middleware)
             ):
                 self.streams[key] = cast("bytes", middleware.stream)
         return self.streams[key]
+
+    def rewind(self, widgets: Mapping[str | None, WidgetType]) -> None:
+        """Moves each reader that was read back to where it started.
+
+        It is for a fill that failed, once the widgets are restored, so the
+        fill can be tried again. A reader that can't be moved back, such as a
+        pipe, can't be read again, so a widget whose value it still is gets
+        the image that was read from it, in a new reader.
+
+        Args:
+            widgets (Mapping[str | None, WidgetType]): The widgets, by key.
+        """
+        moved = {
+            each
+            for each, (value, position) in self.positions.items()
+            if set_position(value, position)
+        }
+        for key, stream in self.streams.items():
+            value = getattr(widgets.get(key), "value", None)
+            if id(value) in self.positions and id(value) not in moved:
+                cast("Signature", widgets[key]).__dict__["_value"] = BytesIO(stream)
+
+
+@dataclass
+class FillImages:
+    """The images of one fill.
+
+    An image field's widgets share the icon built from its image.
+
+    Attributes:
+        writer (PdfWriter): The writer that `fill` changes, which owns the icons.
+        reads (ImageReads): The images read, by key.
+        icons (dict[str | None, IndirectObject]): The icon built for each key.
+        to_draw (Dict[int, list[_ImagePlacement]]): The images to draw on
+            each page, by page number.
+    """
+
+    writer: PdfWriter
+    reads: ImageReads = dataclass_field(default_factory=ImageReads)
+    icons: dict[str | None, IndirectObject] = dataclass_field(default_factory=dict)
+    to_draw: Dict[int, list[_ImagePlacement]] = dataclass_field(default_factory=dict)
 
     def icon(self, key: str | None, middleware: Image) -> IndirectObject:
         """Builds the icon of the image supplied for a key, the first time it is needed.
@@ -115,7 +158,7 @@ class FillImages:
                 `signature_image_handler` describes.
         """
         if key not in self.icons:
-            stream = self.read(key, middleware)
+            stream = self.reads.read(key, middleware)
             with translating(
                 InvalidInputError, field_label(middleware.name, middleware)
             ):
@@ -144,7 +187,7 @@ def signature_image_handler(
         middleware (Signature | Image): The middleware object containing the image data and
             properties.
         images_to_draw (list[_ImagePlacement]): A list to store image data for drawing.
-        stream (bytes): The image, as `FillImages.read` reads it.
+        stream (bytes): The image, as `ImageReads.read` reads it.
 
     Raises:
         InvalidInputError: If the image can't be read, such as a path that
@@ -283,7 +326,7 @@ def update_widget(
             annot,
             widget,
             images.to_draw.setdefault(occurrence.page, []),
-            images.read(key, widget),
+            images.reads.read(key, widget),
         )
         any_image_to_draw = True
     elif isinstance(widget, Radio):
@@ -332,6 +375,7 @@ def fill(
     use_full_widget_name: bool,
     supplied: Set[str | None],
     readonly: bool = False,
+    reads: ImageReads | None = None,
 ) -> tuple[bytes, bytes | None]:
     """Fills a PDF template with the given widgets.
 
@@ -372,6 +416,9 @@ def fill(
                                       in the `widgets` dictionary.
         supplied (Set[str | None]): The keys whose values the caller supplied.
         readonly (bool): Whether to make form fields read-only. Defaults to False.
+        reads (ImageReads | None): Where to keep the images it reads, so a
+            caller can move their readers back if it fails. Defaults to None,
+            for a new one.
 
     Returns:
         tuple[bytes, bytes | None]: A tuple containing the filled PDF as bytes and the image-drawn
@@ -391,7 +438,7 @@ def fill(
     }
 
     radio_options: Dict[str | None, List[WidgetOccurrence]] = {}
-    images = FillImages(out)
+    images = FillImages(out, ImageReads() if reads is None else reads)
     graph = FieldGraph.discover(out)
     consumed = {}
     for occurrence in graph.widgets:

@@ -17,6 +17,7 @@ from tests.support.checks import (
     assert_error_category,
     assert_image_button,
     find_widget,
+    get_page_images,
     page_contents,
 )
 
@@ -387,6 +388,132 @@ def test_failed_write_keeps_pending_image(
     stream = obj.fill({}).read()
     assert_image_button(stream, template, "image_1", path, ICON_AREA)
     assert widget.value is None
+
+
+class _Pipe:
+    # a reader that can't be moved back, as a pipe
+
+    def __init__(self, data):
+        super().__init__()
+        self._data = data
+
+    def read(self):
+        data, self._data = self._data, b""
+        return data
+
+
+class _CountingReader(BytesIO):
+    # a reader that counts its reads
+
+    reads = 0
+
+    def read(self, *args):
+        self.reads += 1
+        return super().read(*args)
+
+
+# each kind of field that fills from a reader: an image field that keeps its
+# widget, one drawn on the page, and a signature
+READER_FIELDS = {
+    "button": (Fields.ImageField, False),
+    "page": (Fields.ImageField, True),
+    "signature": (Fields.SignatureField, True),
+}
+
+
+def _reader_form(kind):
+    # a form with two fields of a kind, "a" before "b"; a signature fills
+    # the whole field, as an image does
+    field, draw = READER_FIELDS[kind]
+    created = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields(
+            [
+                field("a", 1, 100, 400, width=200, height=100),
+                field("b", 1, 100, 200, width=200, height=100),
+            ]
+        )
+        .read()
+    )
+    obj = PdfWrapper(created)
+    for each in obj.widgets.values():
+        each.preserve_aspect_ratio = False
+        if field is Fields.ImageField:
+            each.draw_on_page = draw
+    return created, obj
+
+
+def _assert_reader_filled(kind, stream, template, image):
+    # "a" shows or draws the image, and the rest is as in the template
+    if kind == "button":
+        assert_image_button(stream, template, "a", image, (2, 2, 196, 96))
+    else:
+        assert_drawn_image(stream, template, "a", image)
+
+
+@pytest.mark.parametrize("failure", ["decode", "write"])
+@pytest.mark.parametrize("seekable", [True, False], ids=["seekable", "pipe"])
+@pytest.mark.parametrize("kind", list(READER_FIELDS))
+def test_failed_fill_rewinds_pending_reader(image_samples, kind, seekable, failure):
+    # a fill that fails after reading the reader assigned to "a" moves it
+    # back to where it was, or gives "a" the bytes a pipe gave, so a retry
+    # that doesn't assign "a" again fills it
+    image = Path(image_samples, "sample_png_image.png").read_bytes()
+    other = Path(image_samples, "small_icon.png").read_bytes()
+    _, obj = _reader_form(kind)
+    if seekable:
+        reader = _CountingReader(b"prefix" + image)
+        reader.seek(6)
+    else:
+        reader = _Pipe(image)
+    obj.widgets["a"].value = reader
+
+    if failure == "decode":
+        with pytest.raises(InvalidInputError, match="field 'b'"):
+            obj.fill({"b": b"broken"})
+    else:
+        with (
+            patch.object(PdfWriter, "write", side_effect=RuntimeError),
+            pytest.raises(RuntimeError),
+        ):
+            obj.fill({"b": other})
+
+    value = obj.widgets["a"].value
+    if seekable:
+        assert value is reader
+        assert reader.reads == 1
+        assert reader.tell() == 6
+    else:
+        assert isinstance(value, BytesIO)
+        assert value.getvalue() == image
+        assert value.tell() == 0
+    stream = obj.fill({"b": other}).read()
+    # the retry fills both, as a fill of both from bytes does
+    expected = _reader_form(kind)[1].fill({"a": image, "b": other}).read()
+    assert set(PdfWrapper(stream).widgets) == set(PdfWrapper(expected).widgets)
+    assert get_page_images(stream) == get_page_images(expected)
+    if kind == "button":
+        # and "a" shows the image, with the rest as after filling only "b"
+        reference = _reader_form(kind)[1].fill({"b": other}).read()
+        _assert_reader_filled(kind, stream, reference, image)
+
+
+@pytest.mark.parametrize("kind", list(READER_FIELDS))
+def test_failed_fill_rewinds_supplied_reader(image_samples, kind):
+    # a reader supplied to a fill that fails after reading it is moved back,
+    # and its field is left unfilled, so a retry with the same reader fills it
+    image = Path(image_samples, "sample_png_image.png").read_bytes()
+    created, obj = _reader_form(kind)
+    reader = _CountingReader(image)
+
+    with pytest.raises(InvalidInputError, match="field 'b'"):
+        obj.fill({"a": reader, "b": b"broken"})
+
+    assert obj.widgets["a"].value is None
+    assert reader.reads == 1
+    assert reader.tell() == 0
+    stream = obj.fill({"a": reader}).read()
+    _assert_reader_filled(kind, stream, created, image)
 
 
 def test_copies_keep_or_reset_image_settings(sample_template_with_image_field):
