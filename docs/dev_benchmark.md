@@ -162,11 +162,13 @@ Maintainers accept the tradeoff by merging the pull request.
 | [#2224](https://github.com/chinapandaman/PyPDFForm/pull/2224) | Time of `style_fill_write`, cold | 0.624 s to 0.691 s | `6cc78524` and `f5601c61` | B | The input is encrypted. Opening it decrypts it with pikepdf and reads the decrypted copy, and the output is encrypted as it is written, which added 7.6%. The changes before it, each within its budget, added 2.5%. |
 | [#2224](https://github.com/chinapandaman/PyPDFForm/pull/2224) | Peak memory of `style_fill_write`, cold | 113.5 MiB to 119.4 MiB | `6cc78524` and `f5601c61` | B | Opening the encrypted input decrypts it into a second copy, and encrypting the output makes a new copy of every string and stream as it writes them. |
 | [#2224](https://github.com/chinapandaman/PyPDFForm/pull/2224) | Peak memory of `worker`, last run | 124.9 MiB to 133.2 MiB | `6cc78524` and `f5601c61` | B | It is the memory that the row for memory in use of `worker` describes, measured as peak memory, since memory in use is only measured on Linux. |
+| [#2365](https://github.com/chinapandaman/PyPDFForm/pull/2365) | Form XObjects of `image_and_text`, cold and warm | 20 to 22 | `fd2de3e3` and `425ccbe1` | C | The image field stays, so it can be filled again. It shows the image through its icon and a normal appearance that invokes it, which replace the field's three appearances. Drawing the image on the page removed the field and its appearances, as `draw_image_and_text` still does. |
 
 Environments:
 
 * **A:** CPython 3.14.4, Linux-x86_64, AMD EPYC 7571, 2 CPUs (0, 1), no CPU limit, 4,030,054,400 bytes of memory, zlib 1.3.1, qpdf 12.4.2, cryptography 50.0.2, fonttools 4.69.1, pikepdf 10.18.3, pillow 13.0.0, pypdf 7.2.0, reportlab 5.1.3
 * **B:** CPython 3.14.11, Darwin-arm64, Apple M4, 10 CPUs, no CPU limit, 25,769,803,776 bytes of memory, zlib 1.2.12, qpdf 12.4.2, cryptography 51.0.1, fonttools 4.69.1, pikepdf 10.18.4, pillow 13.0.0, pypdf 7.3.1, reportlab 5.1.3
+* **C:** CPython 3.14.4, Linux-x86_64, AMD EPYC 7571, 2 CPUs (0, 1), no CPU limit, 4,030,033,920 bytes of memory, zlib 1.3.1, qpdf 12.4.4, cryptography 51.0.1, fonttools 4.69.1, pikepdf 10.19.0, pillow 13.0.0, pypdf 7.4.2, reportlab 5.2.0
 
 ## Baseline
 
