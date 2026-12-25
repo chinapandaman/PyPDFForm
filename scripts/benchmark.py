@@ -395,10 +395,11 @@ def get_pixels(image):
     return (*image.size, hashlib.sha256(pixels).hexdigest())
 
 
-def walk_images(images, number, content, resources, matrix):
+def walk_images(images, number, content, resources, matrix, forms=()):
     """
     Adds the page number, pixels, and placement of each image that a content
-    stream paints, through the Form XObjects it paints, to a list.
+    stream paints, through the Form XObjects it paints, to a list, with the
+    object numbers and generations of those Form XObjects, outermost first.
     """
     stack = []
     for instruction in pikepdf.parse_content_stream(content):
@@ -416,13 +417,13 @@ def walk_images(images, number, content, resources, matrix):
                 pixels = get_pixels(pikepdf.PdfImage(each).as_pil_image())
                 # the matrix that maps the unit square to the page
                 placement = tuple(round(v, 2) for v in matrix.shorthand)
-                images.append((number, pixels, placement))
+                images.append((number, pixels, placement, forms))
             else:
                 values = [float(v) for v in each.get("/Matrix", [1, 0, 0, 1, 0, 0])]
                 inner = each.get("/Resources", resources)
-                walk_images(
-                    images, number, each, inner, pikepdf.Matrix(*values) @ matrix
-                )
+                matrix_inside = pikepdf.Matrix(*values) @ matrix
+                inside = (*forms, each.objgen)
+                walk_images(images, number, each, inner, matrix_inside, inside)
 
 
 def get_drawn_images(stream):
@@ -432,16 +433,21 @@ def get_drawn_images(stream):
         for number, page in enumerate(pdf.pages, 1):
             resources = page.obj.get("/Resources", Dictionary())
             walk_images(images, number, page, resources, pikepdf.Matrix())
-    return sorted(images)
+    # the object numbers differ between PDFs that draw the same
+    return sorted(each[:3] for each in images)
 
 
 def get_shown_images(stream, name):
     """
     Returns the page number, pixels, and placement of each image that the
-    normal appearances of the widgets of a field paint on their pages.
+    normal appearances of the widgets of a field paint on their pages, and
+    whether the widget's icon paints it.
 
     An appearance's box, turned by its matrix, is mapped onto the widget's
-    rectangle, as viewers draw it.
+    rectangle, as viewers draw it. The icon is the Form XObject in the
+    widget's /MK/I, which paints an image when the appearance invokes it on
+    the way to the image. It is None when /MK/I isn't a Form XObject that is
+    an object of its own.
     """
     from tests.support import checks
 
@@ -471,7 +477,19 @@ def get_shown_images(stream, name):
                     min(r0, r1) - left * abs(r1 - r0) / width,
                     min(s0, s1) - bottom * abs(s1 - s0) / height,
                 )
-                walk_images(images, number, normal, normal.Resources, matrix @ fit)
+                icon = annot.get("/MK", Dictionary()).get("/I")
+                if not (
+                    isinstance(icon, Stream)
+                    and icon.is_indirect
+                    and icon.get(SUBTYPE) == Name.Form
+                ):
+                    icon = None
+                found = []
+                walk_images(found, number, normal, normal.Resources, matrix @ fit)
+                images.extend(
+                    (*each[:3], icon is not None and icon.objgen in each[3])
+                    for each in found
+                )
     return sorted(images)
 
 
@@ -618,8 +636,10 @@ def check_image(stream, turn, _details):
     check_filled(before, stream, {**data, IMAGE_FIELD: None})
     assert get_drawn_images(stream) == get_drawn_images(before)
     ((page, *_, field_box),) = [e for e in get_widgets(before) if e[1] == IMAGE_FIELD]
-    ((number, pixels, placement),) = get_shown_images(stream, IMAGE_FIELD)
+    ((number, pixels, placement, from_icon),) = get_shown_images(stream, IMAGE_FIELD)
     assert number == page
+    # what Poppler shows is the icon, so a later fill can replace it
+    assert from_icon, "the normal appearance doesn't paint the image with the icon"
     # its icon is stretched to the icon area, and neither turned nor mirrored
     left, bottom, right, top = field_box
     left, bottom = left + ICON_INSET, bottom + ICON_INSET

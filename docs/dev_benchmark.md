@@ -46,7 +46,7 @@ Each distinct output is reopened and checked outside the measured process, so th
 * Every field has the right name, value, type, flags, position, and size, and the form lists it.
 * Styled fields have the right font, font size, and font color.
 * Every page has the same text as its input.
-* A filled image field keeps its widget, and the pages draw what they drew. The field's icon covers its box inside the border, isn't turned or mirrored, has the right pixels, and can be seen when Poppler draws the page.
+* A filled image field keeps its widget, and the pages draw what they drew. Its normal appearance paints the image by invoking the field's icon, the Form XObject in `/MK/I`. The image covers the field's box inside the border, isn't turned or mirrored, has the right pixels, and can be seen when Poppler draws the page.
 * An image drawn on the page covers its field's box exactly and passes the same checks of its pixels, placement and visibility. Other images are drawn as before.
 * An extracted page has no content of the other pages.
 * The structure of the PDF is valid.
