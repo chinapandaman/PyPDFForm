@@ -1394,19 +1394,23 @@ def _read_image(image, alpha=None):
     # alpha samples are those, for an image whose transparency Pillow reads
     # wrong; Pillow clips each sample of a 16-bit grayscale image to 8 bits
     # when it converts it, and reads a 12-bit TIFF as one, so each sample of
-    # such an image keeps its top 8 bits here instead
+    # such an image keeps its top 8 bits here instead; it doesn't invert the
+    # samples of such a TIFF whose 0 is white (PhotometricInterpretation 0,
+    # which it also assumes without the tag), so they are inverted here
     with Image.open(BytesIO(image) if isinstance(image, bytes) else image) as each:
         has_alpha = "A" in each.getbands() or "transparency" in each.info
         rgba = each.convert("RGBA")
         rgb = rgba.convert("RGB").tobytes()
         if each.mode in GRAY_16_BIT_MODES:
-            depth = each.tag_v2[258][0] if each.format == "TIFF" else 16
+            is_tiff = each.format == "TIFF"
+            depth = each.tag_v2[258][0] if is_tiff else 16
             # a one-band image's values are numbers, its samples
-            rgb = bytes(
-                cast("int", value) >> (depth - 8)
-                for value in each.get_flattened_data()
-                for _ in range(3)
-            )
+            shades = [
+                cast("int", value) >> (depth - 8) for value in each.get_flattened_data()
+            ]
+            if is_tiff and each.tag_v2.get(262, 0) == 0:
+                shades = [255 - shade for shade in shades]
+            rgb = bytes(shade for shade in shades for _ in range(3))
     if alpha is None and has_alpha:
         alpha = rgba.getchannel("A").tobytes()
     return rgb, alpha, rgba.size

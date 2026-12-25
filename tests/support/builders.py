@@ -452,11 +452,12 @@ def _png_chunk(kind, data):
     )
 
 
-def gray_tiff(rows, depth, big_endian=False):
+def gray_tiff(rows, depth, big_endian=False, white_is_zero=False):
     # an uncompressed grayscale TIFF with "depth" bits a sample, whose pixels
     # are these rows from the top, in big-endian byte order if "big_endian"
-    # and little-endian otherwise; samples of fewer than 16 bits are packed
-    # from the most significant bit, and each row ends on a byte
+    # and little-endian otherwise, with 0 as white if "white_is_zero" and as
+    # black otherwise; samples of fewer than 16 bits are packed from the most
+    # significant bit, and each row ends on a byte
     order = ">" if big_endian else "<"
     width, height = len(rows[0]), len(rows)
     data = b""
@@ -468,14 +469,14 @@ def gray_tiff(rows, depth, big_endian=False):
             bits += "0" * (-len(bits) % 8)
             data += int(bits, 2).to_bytes(len(bits) // 8, "big")
     # (tag, whether it is a LONG rather than a SHORT, value): the width, the
-    # height, the bits a sample, no compression, black as 0, where the image
+    # height, the bits a sample, no compression, what 0 is, where the image
     # data starts, one sample a pixel, one strip of every row, and its length
     entries = [
         (256, False, width),
         (257, False, height),
         (258, False, depth),
         (259, False, 1),
-        (262, False, 1),
+        (262, False, 0 if white_is_zero else 1),
         (273, True, 0),
         (277, False, 1),
         (278, False, height),

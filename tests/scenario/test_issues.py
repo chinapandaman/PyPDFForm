@@ -4721,6 +4721,11 @@ PPF_2361_IMAGES = {
     ),
     # Pillow reads it as a 16-bit image without scaling its samples
     "tiff-12-bit": gray_tiff([[4095, 3072, 2048, 1024, 31, 0]], 12),
+    # Pillow reads it without inverting its samples; each shade is the top 8
+    # bits of its sample inverted
+    "tiff-white-is-zero": gray_tiff(
+        [[0, 16383, 32767, 49151, 65024, 65535]], 16, white_is_zero=True
+    ),
 }
 
 
@@ -4736,6 +4741,21 @@ def test_ppf_2361_fill_keeps_gray_shades(sample_template_with_image_field, image
 
     assert_drawn_image(stream, template, "image_1", shades)
     assert stream == PdfWrapper(template).fill({"image_1": shades}).read()
+
+
+def test_ppf_2361_fill_keeps_white_is_zero_tiff_shades(
+    sample_template_with_image_field,
+):
+    # filling image_1 with a 16-bit TIFF whose 0 is white draws the shades
+    # that libtiff's tiff2rgba gives it, so a sample of only a low byte is
+    # white, as it is at 8 bits
+    template = sample_template_with_image_field
+    image = gray_tiff([[0, 255, 16384, 32768, 49152, 65535]], 16, white_is_zero=True)
+    stream = PdfWrapper(template).fill({"image_1": image}).read()
+
+    assert_drawn_image(
+        stream, template, "image_1", samples_png([[255, 255, 191, 127, 63, 0]], 8)
+    )
 
 
 def test_ppf_2361_signature_keeps_gray_shades(pdf_samples):

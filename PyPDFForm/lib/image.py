@@ -14,7 +14,11 @@ from io import BytesIO
 from typing import List, Tuple
 
 from PIL import Image, ImageChops
-from PIL.TiffImagePlugin import BITSPERSAMPLE, TiffImageFile
+from PIL.TiffImagePlugin import (
+    BITSPERSAMPLE,
+    PHOTOMETRIC_INTERPRETATION,
+    TiffImageFile,
+)
 
 from .cache import cached
 from .constants import Rect
@@ -149,6 +153,10 @@ def _reduce_gray_samples(image: Image.Image) -> Image.Image | None:
     sample of the other 16-bit PNGs, so 49152 out of 65535 becomes 192 out
     of 255. Pillow reads a 12-bit grayscale TIFF as a 16-bit image without
     scaling its samples, so each of them keeps the top 8 of its 12 bits.
+    Pillow inverts the samples of an 8-bit grayscale TIFF whose 0 is white
+    (`PhotometricInterpretation` 0, which Pillow also assumes without the
+    tag), but not those of a 16-bit one, so the 8-bit samples are inverted,
+    and 0 out of 65535 becomes 255.
 
     Args:
         image (Image.Image): The image, as Pillow opened it.
@@ -160,14 +168,17 @@ def _reduce_gray_samples(image: Image.Image) -> Image.Image | None:
     raw = _HIGH_BYTES.get(image.mode)
     if raw is None:
         return None
-    depth = 16
+    depth, white_is_zero = 16, False
     if isinstance(image, TiffImageFile):
         depth = image.tag_v2.get(BITSPERSAMPLE, (depth,))[0]
+        white_is_zero = image.tag_v2.get(PHOTOMETRIC_INTERPRETATION, 0) == 0
     if depth < 16:
         # Pillow reads a TIFF of fewer bits only as I;16, which this scales
         # to 16 bits exactly
         image = image.point(lambda each: each * (1 << (16 - depth)))
-    return Image.frombytes("L", image.size, image.tobytes(), "raw", raw)
+    reduced = Image.frombytes("L", image.size, image.tobytes(), "raw", raw)
+    # the top 8 bits of an inverted sample are its top 8 bits inverted
+    return ImageChops.invert(reduced) if white_is_zero else reduced
 
 
 def _get_color_key_alpha(image_stream: bytes, image: Image.Image) -> Image.Image:
