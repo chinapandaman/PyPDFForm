@@ -51,11 +51,11 @@ These were stated before the decisions above and not objected to:
 
 ### P0 — Plan and Code Standard
 
-- [ ] **Work:** Add this file and `docs/dev_code.md`, right after `dev_changes.md` in the navigation. Move in the linter and docstring rules from `dev_changes.md`, "Checking types", the introduction and bullets of "Backend adapters", and "Backend errors" from `dev_internals.md`, and the `cached` paragraph from `dev_benchmark.md`. Write down the deferred import rule of #2343 and the public dispatch rule of #2188. Mark what doesn't apply yet in a note at the top of the page.
+- [ ] **Work:** Add this file and `docs/dev_code.md`, right after `dev_changes.md` in the navigation. Move in the linter and docstring rules from `dev_changes.md`, "Checking types", the introduction and bullets of "Backend adapters", and "Backend errors" from `dev_internals.md`, and the `cached` paragraph from `dev_benchmark.md`. Keep the old headings of "Backend adapters" and "Checking types", with links to the new places, since archived plans link to them. Write down the deferred import rule of #2343 and the public dispatch rule of #2188. Mark what doesn't apply yet in a note at the top of the page.
 - **Done when:** `mkdocs build --strict` passes, and the moved text reads as before, except for links that now cross pages. No code changes.
 - **Basis and dependencies:** Decisions 1, 2, 5, 6, and 7.
-- **Completed:** December 25, 2026, in [#2373](https://github.com/chinapandaman/PyPDFForm/pull/2373). `docs/dev_code.md` has the sections Public API, Package layout with Backends, Imports, Size, PdfWrapper, Docstrings and naming, Typing with Annotations and Checking types, Errors with Backend errors, Caching, and Checks. Its note lists the rules that don't apply yet: the layout and import check, the annotation style and coding declarations, the size limit and its two exemptions, the `PdfWrapper` split, and the rule for constants. The moved text keeps today's paths, such as `lib/pypdf_adapter.py`, and P2 updates them. In `dev_internals.md`, "Generated appearances" was a subsection of "Backend adapters" and is now a section of its own with the same anchor, and the introduction links to the Code Standard. In `dev_changes.md`, the list of when to follow Internals names generated appearances instead of backend adapters. `dev_benchmark.md` links to the moved paragraph.
-- **Validation:** `mkdocs build --strict` passed. A script resolved every link with an anchor in `dev_code.md`, `dev_changes.md`, `dev_internals.md`, and `dev_benchmark.md` against the built site, and none was missing. `git diff --check` passed. No code changed, so the tests, linters, and benchmarks didn't run.
+- **Completed:** December 25, 2026, in [#2373](https://github.com/chinapandaman/PyPDFForm/pull/2373). `docs/dev_code.md` has the sections Public API, Package layout with Backends, Imports, Size, PdfWrapper, Docstrings and naming, Typing with Annotations and Checking types, Errors with Backend errors, Caching, and Checks. Its note lists the rules that don't apply yet: the layout and import check, the annotation style and coding declarations, the size limit and its two exemptions, the `PdfWrapper` split, and the rule for constants. The moved text keeps today's paths, such as `lib/pypdf_adapter.py`, and P2 updates them. In `dev_internals.md`, "Backend adapters" and "Checking types" keep their headings, each with one sentence that links to the Code Standard, and "Generated appearances" stays under "Backend adapters". The introduction links to the Code Standard. `dev_changes.md` and `dev_benchmark.md` link to the moved text.
+- **Validation:** `mkdocs build --strict` passed. A script resolved every link with an anchor in `dev_code.md`, `dev_changes.md`, `dev_internals.md`, and `dev_benchmark.md`, and every link from `ai_agent_archive/` to the Developer Guide, against the built site, and none was missing. `git diff --check` passed. No code changed, so the tests, linters, and benchmarks didn't run.
 
 ### P1 — pyupgrade
 
@@ -65,15 +65,15 @@ These were stated before the decisions above and not objected to:
 
 ### P2 — Packages and layers
 
-- [ ] **Work:** Rename `lib` to `_lib` and `cli` to `_cli`, and move each module whole into its layer, as the issue's table shows. Add `import-linter` to the `dev` extra, with the contracts, the CLI allow-list, and `ignore_imports` for the imports that go the wrong way or close a cycle inside a layer. Update the entry point and the paths in `pyproject.toml`, `scripts/check_dist.py`, and `scripts/check_types.py`, and the imports and patch targets in tests. Update the paths in `docs/dev_code.md` and `docs/dev_internals.md`.
-- **Done when:** `git diff -M` shows only renames, import lines, and paths. The contracts pass, and a wrong-way import added on purpose fails `make linting`. `make test-all` lists the same test IDs.
+- [ ] **Work:** Rename `lib` to `_lib` and `cli` to `_cli`, and move each module whole into its layer, as the issue's table shows. Add `import-linter` to the `dev` extra, with the contracts, the CLI allow-list, and `ignore_imports` for the imports that go the wrong way or close a cycle inside a layer. Update the entry point and the paths in `pyproject.toml`, `scripts/check_dist.py`, `scripts/check_types.py`, and `scripts/diff_widget.py`, the module names in strings and docstrings, such as the one `cli/entry.py` imports by name, and the imports and patch targets in tests. Update the CLI test example in `docs/dev_test.md`, which no check runs, and the paths in `docs/dev_code.md` and `docs/dev_internals.md`.
+- **Done when:** `git diff -M` shows only renames, import lines, and paths. The contracts pass, and a wrong-way import added on purpose fails `make linting`. `make test-all` lists the same test IDs. `git grep -nE 'PyPDFForm[./](lib|cli)\b' -- . ':!ai_agent_archive'` finds nothing, and `scripts/diff_widget.py` runs on two expected PDFs.
 - **Basis and dependencies:** Decisions 2, 3, and 4. Requires P1. `./venv` needs `make build-all` once for the new entry point.
 
 ### P3 — Core and model
 
-- [ ] **Work:** Split `core/rules.py` into `core/rules/`, and `core/constants.py` into `core/pdf_names.py`, the remaining shared constants, and the modules that use the others. Move the `*Widget` builders from `model/fields/` into `operations/prepare/`.
-- **Done when:** Every new module has at most 800 lines, and the ignore list has no entry for these layers.
-- **Basis and dependencies:** Requires P2.
+- [ ] **Work:** Split `core/rules.py` into `core/rules/`, and `core/constants.py` into `core/pdf_names.py`, the remaining shared constants, and the modules that use the others. Move the `*Widget` builders from `model/fields/` into `operations/prepare/`. Each `Fields` class binds its builder as the default of `_widget_class`, which `PdfWrapper._bulk_create_fields` reads, so move the lookup of each field type's builder into `operations/prepare/` too, and `model/fields/` doesn't import the builders.
+- **Done when:** Every new module has at most 800 lines, and the ignore list has no entry for these layers. Each `Fields` class takes its public parameters in the same positions and with the same defaults as at the baseline. The User Guide passes some of them by position, and removing `_widget_class`, the seventh parameter, would shift `width`, `size`, and the parameters after them.
+- **Basis and dependencies:** Requires P2. Decision 1 makes the parameters' positions public. Confirm how the builder lookup moves before P3 starts.
 
 ### P4 — Backends and appearance
 
@@ -103,8 +103,10 @@ These were stated before the decisions above and not objected to:
 
 - Run `make check-zlib` before using a runner. Use `./venv` with standard zlib, and the development container with zlib-ng.
 - In every phase, run `make test-all` with 100% coverage, `make linting`, `mkdocs build --strict`, and `git diff --check -- . ':(exclude)*.pdf'`.
-- Show that test IDs are unchanged with `pytest --collect-only`, and that expected PDFs are unchanged: no file in `pdf_samples/` changes, and a `--regenerate-dir` run writes the same files, byte for byte.
+- Show that test IDs are unchanged: `PYTHONPATH=. pytest --collect-only -q` lists the same IDs in a worktree of the base commit and on the branch.
+- Show that expected PDFs are unchanged. No PDF in `pdf_samples/` or `docs/` changes. Run `PYTHONPATH=. pytest -n auto -m 'snapshot and not cli_test' --regenerate=1 --regenerate-dir=<dir>` in a worktree of the base commit and on the branch, each with a new empty directory under `temp/`. Both runs must pass, and `diff -r` must find the same files with the same bytes in both directories. Without `--regenerate=1`, `--regenerate-dir` writes nothing. A run also skips each timestamped or encrypted PDF that matches its expected PDF, so for those PDFs, the run passing is the check.
 - Compare the benchmarks with `master` for every phase that changes code, and record the result in the pull request.
 - Move files in commits of their own, separate from edits, so `git log --follow` and blame keep each file's history.
 - Check that every name a test patches is still the name the code calls.
 - Update the paths in `docs/dev_internals.md` and `docs/dev_code.md` in the pull request that moves the code they point to.
+- `mkdocs build --strict` doesn't check `ai_agent_archive/`. When a phase removes or renames a Developer Guide heading, keep the old heading with a link to the new place, and check that every link from the archive to the Developer Guide still resolves.

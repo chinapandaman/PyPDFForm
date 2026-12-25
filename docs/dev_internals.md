@@ -1,6 +1,6 @@
 # Internals
 
-This page describes PyPDFForm's internal design. Follow it when your change affects one of these areas. The [Code Standard](dev_code.md) describes where code goes and how it is written, including the [backend adapters](dev_code.md#backends) and [backend errors](dev_code.md#backend-errors).
+This page describes PyPDFForm's internal design. Follow it when your change affects one of these areas. The [Code Standard](dev_code.md) describes where code goes and how it is written.
 
 ## Queued properties and output
 
@@ -29,7 +29,11 @@ A failure after staging restores the previous PDF, version, font registrations, 
 
 Use `_read_for_write()`. It calls the public `read()`, so subclass overrides apply, and keeps the staged output open until the destination accepts the bytes. Keep every fallible step, including checking the write result, inside that block, and let exceptions propagate so nothing is published. If a step changes other state, change it on the working wrapper and publish it on success. Test failures before and after the hooks, check retained widget references and the stored PDF, then retry and reopen the result.
 
-## Generated appearances
+## Backend adapters
+
+The Code Standard describes what each [backend adapter](dev_code.md#backends) owns and how to handle [backend errors](dev_code.md#backend-errors).
+
+### Generated appearances
 
 Filling and widget hooks empty a changed field's old value with `patterns.clear_variable_text`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `lib/egress.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `lib/pikepdf_adapter.py` redraws those whose appearance is missing or shows other text. `_draw_text` draws multiline text and text outside WinAnsi, and qpdf draws the rest. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
 
@@ -117,3 +121,7 @@ Private entries on copied fields travel with those fields. Extraction and multi-
 3. Define which entries it inherits and which belong to individual widgets.
 4. Test repeated widgets of one field and separate fields with equal keys. After edits, check the catalog and page annotations independently, including unrelated fields that lack middleware.
 5. Run the [corpus and operation sequence checks](dev_test.md#corpus).
+
+## Checking types
+
+The Code Standard describes how PyPDFForm [checks types](dev_code.md#checking-types).

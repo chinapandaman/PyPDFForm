@@ -11,7 +11,7 @@ PyPDFForm welcomes contributions from developers of all levels. Your PR should f
 * Your changes must pass all tests and have 100% coverage. You can read more about testing [here](dev_test.md).
 * If your change affects how PDFs are opened, filled, styled, merged, split, or written, or how caching works, [compare its benchmarks](dev_benchmark.md#when-to-compare) with `master` and put the result in the PR description.
 * Update the User Guide when a change affects how users use the Python API or CLI. Keep wording simple and avoid explaining intuitive behavior or internal implementation details. Update affected [docstrings](dev_code.md#docstrings-and-naming) in the same PR.
-* If your change affects queued properties and output, generated appearances, custom fonts, the field graph or copying between documents, follow [Internals](dev_internals.md).
+* If your change affects queued properties and output, backend adapters, custom fonts, the field graph or copying between documents, follow [Internals](dev_internals.md).
 
 ## Merge process
 
