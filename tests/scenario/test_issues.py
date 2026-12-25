@@ -4292,6 +4292,7 @@ def test_ppf_2346_image_button_darkens_bevel(
         (pikepdf.Name.I, 16, True, (42.889, 4, 14.222, 8)),
         (pikepdf.Name.B, 17, False, (8, 8, 84, 1)),
         (pikepdf.Name.I, 17, False, (8, 8, 84, 1)),
+        (pikepdf.Name.B, 8, False, None),
     ],
     ids=[
         "beveled",
@@ -4300,15 +4301,17 @@ def test_ppf_2346_image_button_darkens_bevel(
         "inset-proportional",
         "beveled-with-room",
         "inset-with-room",
+        "beveled-without-room",
     ],
 )
-def test_ppf_2346_image_button_fills_clip_in_small_widget(
+def test_ppf_2346_image_button_in_small_widget(
     image_button_templates, image_samples, style, height, preserve_aspect_ratio, area
 ):
     # in a widget 100 points wide with a beveled or inset border 2 points
     # wide, too low for the padding inside the clip, the icon fills the clip,
     # as it would show inside a solid border; one point higher, it keeps the
-    # padding
+    # padding; 8 points high leaves no room, so the appearance paints the
+    # border, but no icon, as a solid border that leaves no icon area does
     stream, name = image_button_templates["created"]
     template = with_field_entry(stream, name, "/Rect", [100, 400, 200, 400 + height])
     template = with_field_entry(
@@ -4317,26 +4320,12 @@ def test_ppf_2346_image_button_fills_clip_in_small_widget(
     image = os.path.join(image_samples, "sample_png_image.png")
     filled = with_image_icons(template, {name: image}, preserve_aspect_ratio)
 
-    assert_image_button(filled, template, name, image, area)
-
-
-def test_ppf_2346_image_button_without_room_paints_no_icon(
-    image_button_templates, image_samples
-):
-    # a beveled border that leaves no room inside a widget 8 points high
-    # paints the border, but no icon, as a solid border that leaves no icon
-    # area does
-    stream, name = image_button_templates["created"]
-    template = with_field_entry(stream, name, "/Rect", [100, 400, 200, 408])
-    template = with_field_entry(
-        template, name, "/BS", pikepdf.Dictionary({"/S": pikepdf.Name.B, "/W": 2})
-    )
-    image = os.path.join(image_samples, "sample_png_image.png")
-    filled = with_image_icons(template, {name: image})
-
-    operations = [each for each, _ in get_appearance_operations(filled, name)]
-    assert "S" in operations
-    assert "Do" not in operations
+    if area is None:
+        operations = [each for each, _ in get_appearance_operations(filled, name)]
+        assert "S" in operations
+        assert "Do" not in operations
+    else:
+        assert_image_button(filled, template, name, image, area)
 
 
 @pytest.mark.parametrize(

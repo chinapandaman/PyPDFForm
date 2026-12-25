@@ -86,8 +86,9 @@ _STROKE_COLOR = {1: b"G", 3: b"RG", 4: b"K"}
 # the dash pattern of a dashed border (/BS/S /D) without one (/BS/D)
 _DASH = (3.0,)
 # the gray levels of the upper left and lower right edges inside a beveled
-# (/B) and an inset (/I) border; Acrobat paints the lower right edge of a
-# beveled border in its gray or RGB background darkened by _DARKER instead
+# (/B) and an inset (/I) border; over a gray or RGB background, Acrobat
+# paints the lower right edge of a beveled border in the background
+# darkened by _DARKER instead
 _BEVELS = {B: (1.0, 0.5), KEY_I: (0.5, 0.75)}
 _DARKER = 0.25
 
@@ -156,14 +157,14 @@ def show_icon(
     (`/MK/R`). It paints the widget's background (`/MK/BG`) and border
     (`/MK/BC` and `/BS`) and then the icon, stretched to fill the icon area
     or, with `preserve_aspect_ratio`, scaled to fit it and centered. The
-    icon area is the widget less twice its border width, which is 1 when
-    `/BS` doesn't give one, even without a border color, as in Acrobat's
-    import into a widget without a border. The appearance clips the icon to
-    that area, and to the widget less its border width. As in Acrobat, a
-    beveled or inset border counts twice its width for both, except that
-    the icon fills the clip when the icon area would be empty. When `/IF/FB`
-    is true, the icon area is the whole widget, and the border is painted
-    over the icon, so it stays visible.
+    icon is clipped to the widget less its border width on each side, and
+    the icon area is that box less the border width again. The border width
+    is 1 when `/BS` doesn't give one, even without a border color, as in
+    Acrobat's import into a widget without a border. As in Acrobat, a
+    beveled or inset border counts twice, but where that leaves no icon
+    area, the icon fills the box it is clipped to. When `/IF/FB` is true,
+    the icon area is the whole widget, and the border is painted over the
+    icon, so it stays visible.
 
     The widget gets the icon as `/MK/I`, a fit (`/IF`) that describes the
     scaling and centers a proportional icon, and this normal appearance,
@@ -244,17 +245,16 @@ def _build_appearance(
     # build_icon gives the icon a bounding box from the origin
     icon_box = cast("ArrayObject", cast("DictionaryObject", icon.get_object())[BBox])
     _, _, icon_width, icon_height = (float(each) for each in icon_box)
-    color = _get_color(characteristics, BG)
-    background = _paint_background(color, width, height)
+    background = _get_color(characteristics, BG)
     edge = _paint_border(
-        style, _get_color(characteristics, BC), color, border, (width, height)
+        style, _get_color(characteristics, BC), background, border, (width, height)
     )
     picture = _paint_icon((icon_width, icon_height), area, clip, preserve_aspect_ratio)
     # an icon that fits the full bounds would cover the border
     layers = picture + edge if full_bounds else edge + picture
     return _form(
         (width, height),
-        background + layers,
+        _paint_background(background, width, height) + layers,
         (_ICON_NAME, icon),
         _ROTATIONS[rotation],
     )
@@ -271,8 +271,10 @@ def _get_icon_area(
     """
     Gives the icon area of a widget and the rectangle that clips the icon.
 
-    The icon area is the clip less the border width on each side. For a
-    beveled or inset border, it is the clip itself when that leaves no room.
+    The clip is the widget less the border width on each side, and the icon
+    area is the clip less the border width again. A beveled or inset border
+    counts twice, but where that leaves no icon area, the icon area is the
+    clip.
 
     Args:
         style (DictionaryObject): The border style (`/BS`).
@@ -288,14 +290,14 @@ def _get_icon_area(
     width, height = size
     if full_bounds:
         return (0.0, 0.0, width, height), None
-    # what the border takes from the icon area, with its edges inside it
-    inner = 2 * border if _get_border_style(style) in _BEVELS else border
-    area = (2 * inner, 2 * inner, width - 4 * inner, height - 4 * inner)
-    clip = (inner, inner, width - 2 * inner, height - 2 * inner)
-    # the extra padding of a beveled or inset border can leave no room where
-    # a solid border of its width leaves some; the icon then fills the clip,
-    # so it shows wherever it would inside a solid border
-    if inner > border and (area[2] <= 0 or area[3] <= 0):
+    # a beveled or inset border counts twice, for its edges inside it
+    inset = 2 * border if _get_border_style(style) in _BEVELS else border
+    area = (2 * inset, 2 * inset, width - 4 * inset, height - 4 * inset)
+    clip = (inset, inset, width - 2 * inset, height - 2 * inset)
+    # counting twice can leave no icon area where a solid border of the same
+    # width leaves some; the icon then fills the clip, so it shows wherever
+    # it would inside a solid border
+    if inset > border and (area[2] <= 0 or area[3] <= 0):
         return clip, clip
     return area, clip
 
