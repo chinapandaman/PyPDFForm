@@ -327,6 +327,7 @@ def test_reject_fill_arguments(template_stream):
     assert not obj.widgets["test"].readonly
 
 
+@pytest.mark.parametrize("draw_on_page", [False, True], ids=["button", "page"])
 @pytest.mark.parametrize("preserve_aspect_ratio", [True, False])
 @pytest.mark.parametrize(
     ("image", "original", "message"),
@@ -346,9 +347,11 @@ def test_reject_unreadable_image(
     original,
     message,
     preserve_aspect_ratio,
+    draw_on_page,
 ):
     obj = PdfWrapper(sample_template_with_image_field)
     obj.widgets["image_1"].preserve_aspect_ratio = preserve_aspect_ratio
+    obj.widgets["image_1"].draw_on_page = draw_on_page
     output = obj.read()
     value = _image_value(image, image_samples, tmp_path)
 
@@ -387,10 +390,12 @@ def _image_value(image, image_samples, tmp_path):
     ],
     ids=["text", "none"],
 )
+@pytest.mark.parametrize("draw_on_page", [False, True], ids=["button", "page"])
 def test_reject_image_stream_without_bytes(
-    sample_template_with_image_field, value, read
+    sample_template_with_image_field, value, read, draw_on_page
 ):
     obj = PdfWrapper(sample_template_with_image_field)
+    obj.widgets["image_1"].draw_on_page = draw_on_page
     output = obj.read()
 
     with pytest.raises(InvalidInputError) as error:

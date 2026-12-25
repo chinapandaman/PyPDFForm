@@ -1750,24 +1750,36 @@ def assert_drawn_raw_images(stream, template, number, drawings):
     )
 
 
+def _describe_image(image):
+    # the width, the height, the samples and the object number and generation
+    # of the soft mask, or None, of an image XObject
+    return (
+        int(image.Width),
+        int(image.Height),
+        image.read_bytes(),
+        image.SMask.objgen if Name.SMask in image else None,
+    )
+
+
 def get_page_images(stream, number=1):
-    # the width, the height, the samples and the object number and
-    # generation of the soft mask, or None, of each image that page "number"
-    # of the PDF has as a resource, sorted by the first three
+    # each image that page "number" of the PDF has as a resource, as
+    # _describe_image describes it, sorted by the first three
     with Pdf.open(BytesIO(stream)) as pdf:
         images = pdf.pages[number - 1].get_images(recursive=False).values()
-        return sorted(
-            (
-                (
-                    int(each.Width),
-                    int(each.Height),
-                    each.read_bytes(),
-                    each.SMask.objgen if Name.SMask in each else None,
-                )
-                for each in images
-            ),
-            key=lambda each: each[:3],
-        )
+        return sorted(map(_describe_image, images), key=lambda each: each[:3])
+
+
+def get_icon_images(stream, name):
+    # the images that the icons (/MK/I) of the widgets of the field with this
+    # fully qualified name paint, each once, as get_page_images describes them
+    with Pdf.open(BytesIO(stream)) as pdf:
+        images = {}
+        for page in pdf.pages:
+            for widget in _get_widgets(page, name):
+                for each in widget.MK.I.Resources.XObject.values():
+                    if each.get(Subtype) == Name.Image:
+                        images[each.objgen] = _describe_image(each)
+        return sorted(images.values(), key=lambda each: each[:3])
 
 
 def _assert_drawn_pages(stream, template, membership, message, drawings_on):

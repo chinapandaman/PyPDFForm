@@ -3,6 +3,7 @@
 import os
 
 from PyPDFForm import PdfWrapper
+from tests.support.checks import assert_image_button
 
 
 def test_fill_text_check(static_pdfs, expect_pdf):
@@ -147,3 +148,33 @@ def test_fill_image_ratio(static_pdfs, image_samples, expect_pdf):
     )
 
     expect_pdf(pdf.read())
+
+
+def test_fill_image_replace(static_pdfs, image_samples, tmp_path):
+    template = os.path.join(static_pdfs, "sample_template_with_image_field.pdf")
+    output = os.path.join(tmp_path, "output.pdf")
+    png = os.path.join(image_samples, "sample_png_image.png")
+    PdfWrapper(template).fill(
+        {"image_1": os.path.join(image_samples, "sample_image.jpg")},
+    ).write(output)
+
+    replaced = PdfWrapper(output).fill(
+        {"image_1": png},
+    )
+
+    # the field shows the PNG, stretched inside its border, instead
+    with open(template, "rb") as f:
+        assert_image_button(
+            replaced.read(), f.read(), "image_1", png, (2, 2, 226.626, 149.158)
+        )
+
+
+def test_fill_image_draw_on_page(static_pdfs, image_samples, expect_pdf):
+    pdf = PdfWrapper(os.path.join(static_pdfs, "sample_template_with_image_field.pdf"))
+    pdf.widgets["image_1"].draw_on_page = True
+    pdf.fill(
+        {"image_1": os.path.join(image_samples, "sample_image.jpg")},
+    )
+
+    expect_pdf(pdf.read())
+    assert "image_1" not in PdfWrapper(pdf.read()).widgets

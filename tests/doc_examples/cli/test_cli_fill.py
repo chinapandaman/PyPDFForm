@@ -258,3 +258,35 @@ def test_fill_image_ratio(
         actual = f2.read()
 
         expect_pdf(actual, same_as=expected_path)
+
+
+@pytest.mark.cli_test
+def test_fill_image_draw_on_page(
+    expected_pdfs, static_pdfs, yaml_samples, tmp_path, expect_pdf
+):
+    expected_path = os.path.join(
+        expected_pdfs,
+        "doc_examples",
+        "lib",
+        "test_fill",
+        "test_fill_image_draw_on_page.pdf",
+    )
+    output_path = os.path.join(tmp_path, "output.pdf")
+
+    result = runner.invoke(
+        cli_app,
+        [
+            "fill",
+            os.path.join(static_pdfs, "sample_template_with_image_field.pdf"),
+            "-f",
+            os.path.join(yaml_samples, "test_fill_image_draw_on_page.yaml"),
+            "-o",
+            output_path,
+        ],
+    )
+    assert result.exit_code == 0
+
+    with open(output_path, "rb") as f2:
+        actual = f2.read()
+
+        expect_pdf(actual, same_as=expected_path)

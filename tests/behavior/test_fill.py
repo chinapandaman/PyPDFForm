@@ -25,6 +25,7 @@ from tests.support.builders import (
     change_widgets,
     check_without_off_state,
     checkbox_field,
+    drawing_images,
     move_states_into_stream,
 )
 from tests.support.checks import (
@@ -625,7 +626,20 @@ def test_fill_preserves_unrelated_annotations(
     stream = form.read()
     assert_annotation_graph(stream, expected_keys, full_names, assert_catalog_fields)
 
+    # an image field shows the image in its widget, which stays
     image_key = "group.image" if full_names else "image"
+    form.fill({image_key: image})
+    assert set(form.widgets) == expected_keys
+    assert_annotation_graph(
+        form.read(), expected_keys, full_names, assert_catalog_fields
+    )
+    assert_annotations_preserved(stream, form.read(), changed={image_key})
+    contents = PdfReader(BytesIO(form.read())).pages[0].get_contents()
+    assert contents is not None
+    assert contents.get_data() == content
+
+    # with draw_on_page, it is drawn and removed too
+    form.widgets[image_key].draw_on_page = True
     form.fill({image_key: image})
     expected_keys.remove(image_key)
     assert set(form.widgets) == expected_keys
@@ -760,7 +774,7 @@ def test_rename_keeps_preserve_aspect_ratio(
 ):
     path = os.path.join(pdf_samples, template)
     image = os.path.join(image_samples, "sample_image.jpg")
-    renamed, same, different = (PdfWrapper(path) for _ in range(3))
+    renamed, same, different = (drawing_images(PdfWrapper(path)) for _ in range(3))
     # preserve differs from the field's default
     for form, setting in (
         (renamed, preserve),
@@ -771,6 +785,9 @@ def test_rename_keeps_preserve_aspect_ratio(
 
     renamed.update_widget_key(key, "renamed").commit_widget_key_updates()
     assert renamed.widgets["renamed"].preserve_aspect_ratio is preserve
+    if key == "image_1":
+        # and draw_on_page, which drawing_images set
+        assert renamed.widgets["renamed"].draw_on_page is True
     assert not renamed.widgets["renamed"].hooks_to_trigger
 
     renamed.fill({"renamed": image})

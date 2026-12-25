@@ -90,7 +90,7 @@ from .errors import (
 )
 from .field_graph import FieldGraph
 from .field_tree import remove_widgets_by_keys
-from .filler import fill
+from .filler import ImageReads, fill
 from .font import (
     add_font_metrics,
     get_all_available_fonts,
@@ -107,6 +107,7 @@ from .hooks import (
 from .merge import rename_collisions
 from .middleware.base import FontChange
 from .middleware.dropdown import Dropdown
+from .middleware.image import Image
 from .middleware.radio import Radio
 from .middleware.rules import (
     BinarySource,
@@ -1881,18 +1882,29 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         `need_appearances` and `generate_appearance_streams`, it keeps the
         border and background of its appearance instead, which the generator
         draws the new value in.
-        Filling delegates to the
-        lower-level filler, which draws image/signature values onto the page
-        and removes only the consumed widgets. Other annotations and unfilled
-        signature/image fields are preserved. After image drawing, the widget cache
-        is refreshed to remove consumed fields while retaining the middleware objects
-        for surviving fields so subsequent style updates can still use them. With
-        `readonly=True`, every remaining widget reports `readonly` as True.
+        An image field keeps its widgets, which show the image, stretched to
+        the field or, with `preserve_aspect_ratio`, fitted in it, and the page
+        content stays as it is. The image is then the field's, so its widget's
+        `value` and `stream`, and its entry in `data`, are None, and the next
+        fill shows it only if it is supplied again. With the field's
+        `draw_on_page` setting, the image is drawn on the page and the field
+        removed instead, as for a signature. Filling delegates to the
+        lower-level filler, which draws signatures and those images onto the
+        page and removes only the consumed widgets. Other annotations and
+        unfilled signature/image fields are preserved. After image drawing, the
+        widget cache is refreshed to remove consumed fields while retaining the
+        middleware objects for surviving fields so subsequent style updates can
+        still use them. With `readonly=True`, every remaining widget reports
+        `readonly` as True.
         Supplied and retained values are prepared before any assignments or PDF
         hooks are applied, so an invalid choice index or ambiguous dropdown string
         leaves widget values, pending hooks, and PDF state unchanged. Only supplied
         values are assigned. If later processing raises, such as for an invalid
         image, widget values and the PDF are restored before the error propagates.
+        Each image or signature file object that was read is then moved back to
+        where it was, so the fill can be tried again. A widget whose value is one
+        that can't be moved back, such as a pipe, gets the bytes that were read
+        from it instead, in a new file object.
 
         Args:
             data (Mapping[str, _FillValue] | Mapping[str | None, _FillValue]): A dictionary
@@ -1952,35 +1964,49 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
             isinstance(value, str) and isinstance(self.widgets.get(key), Dropdown)
             for key, value in data.items()
         )
-        with self._restore_on_failure(defer=True, for_fill=batch_styles) as (
-            cleared,
-            writer,
-        ):
-            for apply in pending:
-                apply()
+        reads = ImageReads()
+        try:
+            with self._restore_on_failure(defer=True, for_fill=batch_styles) as (
+                cleared,
+                writer,
+            ):
+                for apply in pending:
+                    apply()
 
-            # the widget's own field lost its selection, so a value the
-            # widget has was assigned since and is written
-            replaced = {each.key for each in cleared if each.read}
-            filled_stream, image_drawn_stream = fill(
-                self._read() if writer is None else writer,
-                self.widgets,
-                generate_appearance_streams=self._generates_appearances,
-                use_full_widget_name=self.use_full_widget_name,
-                supplied=set(data) | replaced,
-                readonly=readonly,
-            )
+                # the widget's own field lost its selection, so a value the
+                # widget has was assigned since and is written
+                replaced = {each.key for each in cleared if each.read}
+                filled_stream, image_drawn_stream = fill(
+                    self._read() if writer is None else writer,
+                    self.widgets,
+                    generate_appearance_streams=self._generates_appearances,
+                    use_full_widget_name=self.use_full_widget_name,
+                    supplied=set(data) | replaced,
+                    readonly=readonly,
+                    reads=reads,
+                )
 
-            self._stream = (
-                image_drawn_stream if image_drawn_stream is not None else filled_stream
-            )
-            for widget in self.widgets.values():
-                if widget.value is not None:
-                    # the PDF now holds it, so the next fill doesn't write it again
-                    record_pdf_value(widget)
-                    widget.held_value = widget.__dict__["_value"]
-            if image_drawn_stream is not None:
-                self._init_helper()
+                self._stream = (
+                    image_drawn_stream
+                    if image_drawn_stream is not None
+                    else filled_stream
+                )
+                for widget in self.widgets.values():
+                    if isinstance(widget, Image) and not widget.draw_on_page:
+                        # the field shows the image now, and a pushbutton holds no
+                        # value, so the image isn't shown again by the next fill
+                        widget.__dict__["_value"] = None
+                    if widget.value is not None:
+                        # the PDF now holds it, so the next fill doesn't write it again
+                        record_pdf_value(widget)
+                        widget.held_value = widget.__dict__["_value"]
+                if image_drawn_stream is not None:
+                    self._init_helper()
+        except Exception:
+            # the widgets are restored, so the readers of the images that
+            # were read are moved back for the next fill
+            reads.rewind(self.widgets)
+            raise
 
         if readonly:
             for widget in self.widgets.values():

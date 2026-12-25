@@ -7,7 +7,8 @@ The benchmarks measure how much time and memory complete workflows take, and wha
 | Task | What it does | Input |
 | --- | --- | --- |
 | `style_fill_write` | Sets the font, font size, and font color of every text field, and fills every text field, checkbox, and dropdown | `scenario/issues/1087.pdf`, with 8 pages and 254 fields |
-| `image_and_text` | Fills an image field, the text fields, and the checkboxes | `sample_template_with_image_field.pdf`, with 3 pages and 7 fields |
+| `image_and_text` | Fills an image field, which keeps its widget and shows the image, the text fields, and the checkboxes | `sample_template_with_image_field.pdf`, with 3 pages and 7 fields |
+| `draw_image_and_text` | Fills the same fields, with `draw_on_page` on the image field, which draws the image on the page and removes the field, as filling a signature does | The same as `image_and_text` |
 | `extract_10`, `extract_50`, `extract_100` | Extracts the first page | A generated form with that many pages and 10 text fields per page |
 | `merge_10`, `merge_100` | Sets a custom font on every field, then merges the forms | That many generated one-page forms, each with the same 10 field names |
 | `worker` | Repeats `style_fill_write` in one process, with new data each time | The same as `style_fill_write` |
@@ -45,7 +46,8 @@ Each distinct output is reopened and checked outside the measured process, so th
 * Every field has the right name, value, type, flags, position, and size, and the form lists it.
 * Styled fields have the right font, font size, and font color.
 * Every page has the same text as its input.
-* A filled image covers its field's box exactly, isn't turned or mirrored, has the right pixels, and can be seen when Poppler draws the page. Other images are drawn as before.
+* A filled image field keeps its widget, and the pages draw what they drew. Its normal appearance paints the image by invoking the field's icon, the Form XObject in `/MK/I`. The image covers the field's box inside the border, isn't turned or mirrored, has the right pixels, and can be seen when Poppler draws the page.
+* An image drawn on the page covers its field's box exactly and passes the same checks of its pixels, placement and visibility. Other images are drawn as before.
 * An extracted page has no content of the other pages.
 * The structure of the PDF is valid.
 
@@ -56,7 +58,7 @@ If a check fails, the benchmark stops, saves no results, and keeps the output.
 Before you run them:
 
 * Run `make check-zlib`, and choose the environment as for [tests](dev_test.md#expected-pdf-environment).
-* Install `pdftoppm`, which is part of [Poppler](https://poppler.freedesktop.org/) and is in the development container. Only `image_and_text` needs it.
+* Install `pdftoppm`, which is part of [Poppler](https://poppler.freedesktop.org/) and is in the development container. Only `image_and_text` and `draw_image_and_text` need it, so a run of every task needs it too.
 * Keep Python's assertions on, since the checks use them. The benchmarks stop if `PYTHONOPTIMIZE` is set or Python runs with `-O`.
 * Close other programs.
 
@@ -115,6 +117,7 @@ A budget is how much worse the new version may be than the old one. The comparis
 | --- | --- | ---: |
 | Time | `extract_10` | +20% |
 | Time | `image_and_text` | +15% |
+| Time | `draw_image_and_text` | +15% |
 | Time | All others | +10% |
 | Peak memory | All | +5% |
 | Memory in use | `worker` | +5% |
@@ -159,15 +162,17 @@ Maintainers accept the tradeoff by merging the pull request.
 | [#2224](https://github.com/chinapandaman/PyPDFForm/pull/2224) | Time of `style_fill_write`, cold | 0.624 s to 0.691 s | `6cc78524` and `f5601c61` | B | The input is encrypted. Opening it decrypts it with pikepdf and reads the decrypted copy, and the output is encrypted as it is written, which added 7.6%. The changes before it, each within its budget, added 2.5%. |
 | [#2224](https://github.com/chinapandaman/PyPDFForm/pull/2224) | Peak memory of `style_fill_write`, cold | 113.5 MiB to 119.4 MiB | `6cc78524` and `f5601c61` | B | Opening the encrypted input decrypts it into a second copy, and encrypting the output makes a new copy of every string and stream as it writes them. |
 | [#2224](https://github.com/chinapandaman/PyPDFForm/pull/2224) | Peak memory of `worker`, last run | 124.9 MiB to 133.2 MiB | `6cc78524` and `f5601c61` | B | It is the memory that the row for memory in use of `worker` describes, measured as peak memory, since memory in use is only measured on Linux. |
+| [#2365](https://github.com/chinapandaman/PyPDFForm/pull/2365) | Form XObjects of `image_and_text`, cold and warm | 20 to 22 | `fd2de3e3` and `425ccbe1` | C | The image field stays, so it can be filled again. It shows the image through its icon and a normal appearance that invokes it, which replace the field's three appearances. Drawing the image on the page removed the field and its appearances, as `draw_image_and_text` still does. |
 
 Environments:
 
 * **A:** CPython 3.14.4, Linux-x86_64, AMD EPYC 7571, 2 CPUs (0, 1), no CPU limit, 4,030,054,400 bytes of memory, zlib 1.3.1, qpdf 12.4.2, cryptography 50.0.2, fonttools 4.69.1, pikepdf 10.18.3, pillow 13.0.0, pypdf 7.2.0, reportlab 5.1.3
 * **B:** CPython 3.14.11, Darwin-arm64, Apple M4, 10 CPUs, no CPU limit, 25,769,803,776 bytes of memory, zlib 1.2.12, qpdf 12.4.2, cryptography 51.0.1, fonttools 4.69.1, pikepdf 10.18.4, pillow 13.0.0, pypdf 7.3.1, reportlab 5.1.3
+* **C:** CPython 3.14.4, Linux-x86_64, AMD EPYC 7571, 2 CPUs (0, 1), no CPU limit, 4,030,033,920 bytes of memory, zlib 1.3.1, qpdf 12.4.4, cryptography 51.0.1, fonttools 4.69.1, pikepdf 10.19.0, pillow 13.0.0, pypdf 7.4.2, reportlab 5.2.0
 
 ## Baseline
 
-These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. They were measured before runs started with a garbage collection, so newer results can differ from them. Time and memory are the median run, and the rest is the highest run. The range follows when the runs differ.
+These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. They were measured before runs started with a garbage collection, so newer results can differ from them. They also predate `draw_image_and_text`. Their `image_and_text` drew the image on the page, as `draw_image_and_text` does now. Time and memory are the median run, and the rest is the highest run. The range follows when the runs differ.
 
 | Environment | |
 | --- | --- |

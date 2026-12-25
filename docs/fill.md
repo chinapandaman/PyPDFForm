@@ -2,7 +2,7 @@
 
 PyPDFForm fills PDF forms from a mapping of field names to values. The library accepts this mapping as a Python dictionary. The CLI `fill` command accepts a YAML or JSON file or a set of field options.
 
-Most fields use flat, non-nested values. Image and signature fields can also use nested CLI objects when you need per-field options such as `preserve_aspect_ratio`.
+Most fields use flat, non-nested values. Image and signature fields can also use nested CLI objects when you need per-field options such as `preserve_aspect_ratio` or an image field's `draw_on_page`.
 
 Filled forms stay editable by default. Pass `readonly=True` to the library's `fill` method, or add `--readonly` to the CLI `fill` command, to prevent further edits to the filled fields.
 
@@ -292,9 +292,11 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and [
 
 An image field accepts the same input types as a signature field: a file path, an open file object, or a bytes stream.
 
-Just like a signature field, an image field is filled by drawing the image on top of the page content and removing the field.
+Filling an image field shows the image in the field and keeps the field, so filling it again replaces the image, also after you write the PDF and open it again. The image is stretched to the field's bounds, inside its border. A transparent PNG stays transparent, so the field's background shows through.
 
-The examples below use [this PDF](pdfs/sample_template_with_image_field.pdf) and [this image](https://github.com/chinapandaman/PyPDFForm/raw/master/image_samples/sample_image.jpg):
+After filling, the field's `value` is `None`, as in a PDF opened again: the field shows the image but doesn't hold it as a value, and a later fill without the field leaves the image as it is.
+
+The examples below use [this PDF](pdfs/sample_template_with_image_field.pdf), [this image](https://github.com/chinapandaman/PyPDFForm/raw/master/image_samples/sample_image.jpg) and [this PNG](https://github.com/chinapandaman/PyPDFForm/raw/master/image_samples/sample_png_image.png):
 
 === "Library"
     === "File Path"
@@ -346,6 +348,38 @@ The examples below use [this PDF](pdfs/sample_template_with_image_field.pdf) and
 
         pdf.write("output.pdf")
         ```
+    === "Replace Image"
+        To replace the image, fill the field again:
+
+        ```python
+        from PyPDFForm import PdfWrapper
+
+        PdfWrapper("sample_template_with_image_field.pdf").fill(
+            {"image_1": "sample_image.jpg"},
+        ).write("output.pdf")
+
+        replaced = PdfWrapper("output.pdf").fill(
+            {"image_1": "sample_png_image.png"},
+        )
+
+        replaced.write("replaced.pdf")
+        ```
+    === "Draw on Page"
+        PyPDFForm 7 and earlier draw the image on the page and remove the field, as for a signature field. To do that, set the `draw_on_page` property to `True` on the image field before filling it:
+
+        ```python
+        from PyPDFForm import PdfWrapper
+
+        pdf = PdfWrapper("sample_template_with_image_field.pdf")
+        pdf.widgets["image_1"].draw_on_page = True
+        pdf.fill(
+            {"image_1": "sample_image.jpg"},
+        )
+
+        pdf.write("output.pdf")
+        ```
+
+        The setting applies to the next image you fill the field with. It isn't stored in the PDF, so a PDF you open again starts with `False`.
 === "CLI"
     === "data.yaml"
         ```yaml
@@ -357,7 +391,18 @@ The examples below use [this PDF](pdfs/sample_template_with_image_field.pdf) and
           path: sample_image.jpg
           preserve_aspect_ratio: true
         ```
+    === "draw_on_page.yaml"
+        ```yaml
+        image_1:
+          path: sample_image.jpg
+          draw_on_page: true
+        ```
     === "Command"
         ```shell
         pypdfform fill sample_template_with_image_field.pdf -f data.yaml -o output.pdf
         ```
+
+???+ note "When to draw the image on the page"
+    A filled image field is a form field, so a viewer that hides form fields hides its image too. With `need_appearances=True`, a viewer can also draw the field itself and show its background instead of the image. In the tested renderers, Poppler and MuPDF did that, and PDFium showed the image. See the [viewer and renderer matrix](viewers.md#differences-between-renderers).
+
+    Set `draw_on_page` when the image must stay visible in such viewers. A drawn image is part of the page, so it can't be replaced by filling the field. A transparent PNG drawn on the page lets the page show through.
