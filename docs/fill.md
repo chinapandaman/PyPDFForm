@@ -403,6 +403,6 @@ The examples below use [this PDF](pdfs/sample_template_with_image_field.pdf), [t
         ```
 
 ???+ note "When to draw the image on the page"
-    A filled image field is a form field, so a viewer that hides form fields hides its image too. With `need_appearances=True`, a viewer can also draw the field itself without the image. In the tested renderers, Poppler and MuPDF did that. PDFium and Apple CoreGraphics showed the image, but PDFium could place it differently. See the [viewer and renderer matrix](viewers.md#differences-between-renderers).
+    A filled image field is a form field, so a viewer that hides form fields hides its image too. With `need_appearances=True`, a viewer can also draw the field itself without the image. In the tested renderers, Poppler and MuPDF did that. PDFium and Apple CoreGraphics showed the image. See the [viewer and renderer matrix](viewers.md#differences-between-renderers).
 
     Set `draw_on_page` when the image must stay visible in such viewers. A drawn image is part of the page, so it can't be replaced by filling the field. A transparent PNG drawn on the page lets the page show through.

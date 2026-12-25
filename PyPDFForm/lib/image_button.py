@@ -162,12 +162,13 @@ def show_icon(
     the icon, so it stays visible.
 
     The widget gets the icon as `/MK/I`, a fit (`/IF`) that describes the
-    scaling, and this normal appearance, without a rollover or down
-    appearance (`/AP/R` and `/AP/D`) or icon (`/MK/RI` and `/MK/IX`) that
-    could show an earlier image or placeholder. Its other entries, such as
-    its actions and flags, and the other entries of its `/AP` and `/MK`,
-    stay, and it gets no value. The dictionaries that it can share with
-    other widgets, its `/AP`, `/MK` and `/IF`, are replaced with copies.
+    scaling and centers a proportional icon, and this normal appearance,
+    without a rollover or down appearance (`/AP/R` and `/AP/D`) or icon
+    (`/MK/RI` and `/MK/IX`) that could show an earlier image or placeholder.
+    Its other entries, such as its actions and flags, and the other entries
+    of its `/AP` and `/MK`, stay, and it gets no value. The dictionaries that
+    it can share with other widgets, its `/AP`, `/MK` and `/IF`, are replaced
+    with copies.
 
     Args:
         writer (PdfWriter): The writer that owns the widget.
@@ -182,9 +183,11 @@ def show_icon(
     # always scale, the default
     fit.pop(SW, None)
     if preserve_aspect_ratio:
-        # proportionally and centered, the defaults
+        # proportionally, the default, and centered, which is the default too,
+        # but PDFium puts the icon in the lower left corner without /A when it
+        # draws the widget itself, as with /NeedAppearances
         fit.pop(S, None)
-        fit.pop(A, None)
+        fit[NameObject(A)] = ArrayObject([FloatObject(0.5), FloatObject(0.5)])
     else:
         fit[NameObject(S)] = NameObject(A)
     for each in (RI, IX):

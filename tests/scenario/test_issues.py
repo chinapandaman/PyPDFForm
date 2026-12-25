@@ -3999,22 +3999,25 @@ def test_ppf_2346_image_button_replaces_icon(
     # showing another image in a button that Acrobat or PyPDFForm gave an
     # icon replaces the icon and the appearance, so nothing of the first
     # image is left under the transparent pixels of the second, and the fit
-    # follows the second
+    # follows the second; a stretched icon keeps the alignment that the
+    # first, proportional icon got, which doesn't move a stretched icon
     template = sample_template_with_image_field
     first = os.path.join(image_samples, "sample_png_image.png")
     second = os.path.join(image_samples, "sample_transparent_png.png")
     if start == "acrobat":
         with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
             filled = f.read()
+        fit = {"/S": "/A"}
     else:
         filled = with_image_icons(template, {"image_1": first}, True)
+        fit = {"/S": "/A", "/A": [0.5, 0.5]}
     replaced = with_image_icons(filled, {"image_1": second})
 
     assert_image_button(
         replaced, template, "image_1", second, PPF_2346_ICON_AREAS["acrobat"]
     )
     with pikepdf.open(BytesIO(replaced)) as pdf:
-        assert dict(get_field(pdf, "image_1").MK.IF.items()) == {"/S": "/A"}
+        assert dict(get_field(pdf, "image_1").MK.IF.items()) == fit
 
 
 def test_ppf_2346_image_button_keeps_other_entries(
@@ -4256,7 +4259,7 @@ def test_ppf_2346_image_button_paints_border(
         (
             {"/S": pikepdf.Name.A},
             True,
-            {},
+            {"/A": [0.5, 0.5]},
             PPF_2346_FITTED_AREAS["sample_png_image.png"],
         ),
         (
@@ -4268,7 +4271,7 @@ def test_ppf_2346_image_button_paints_border(
         (
             {"/SW": pikepdf.Name.N, "/S": pikepdf.Name.A, "/A": [1, 1], "/FB": False},
             True,
-            {"/FB": False},
+            {"/FB": False, "/A": [0.5, 0.5]},
             PPF_2346_FITTED_AREAS["sample_png_image.png"],
         ),
     ],
@@ -4283,8 +4286,9 @@ def test_ppf_2346_image_button_describes_fit(
     area,
 ):
     # the fit, /MK/IF, says that the icon always scales (/SW), stretched (/S
-    # /A) or proportionally and centered, the defaults, and keeps whether it
-    # fits the full bounds (/FB), which the appearance follows
+    # /A) or proportionally, the default, and centered (/A [0.5 0.5]), which
+    # PDFium needs to center it when it draws the widget itself, and keeps
+    # whether it fits the full bounds (/FB), which the appearance follows
     template = with_field_entry(
         sample_template_with_image_field,
         "image_1",

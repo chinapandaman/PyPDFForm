@@ -209,7 +209,7 @@ After `PdfWrapper(...).read()`:
 
 #### Image fields
 
-These checks ran on macOS 26.7.5 with PyPDFForm at `df520fed` on December 25, 2026, with Poppler 26.12.0, PDFium 161.0.8216.0 (pypdfium2 5.16.0) and MuPDF 1.28.2 (PyMuPDF 1.28.2). Apple CoreGraphics was checked separately, by rendering page 1 at 72 dpi with `sips`.
+These checks ran on macOS 26.7.5 with PyPDFForm at `2f39c46d` and the changes of [#2367](https://github.com/chinapandaman/PyPDFForm/pull/2367) on December 25, 2026, with Poppler 26.12.0, PDFium 161.0.8216.0 (pypdfium2 5.16.0) and MuPDF 1.28.2 (PyMuPDF 1.28.2). Apple CoreGraphics was checked separately, by rendering page 1 at 72 dpi with `sips`.
 
 | Field | Poppler | PDFium | MuPDF | CoreGraphics |
 | --- | --- | --- | --- | --- |
@@ -220,7 +220,7 @@ These checks ran on macOS 26.7.5 with PyPDFForm at `df520fed` on December 25, 20
 * The fills stretched the gradient, kept its proportions, used `sample_transparent_png.png` and refilled the field with `vertical_image.jpg` after reopening. They also filled Acrobat's save, the copy that a merge names `image_1-1`, one field with widgets of two sizes, and a field created with a border and no background, over the page's text. The drawn image was stretched and kept its proportions.
 * In default and generated modes, each rendering path differed from `Expected` by at most 3.0 out of 255 for the photo and 1.0 for the others. Nothing changed outside the fields. Acrobat's save showed the gradient without its transparency, as expected, within 1.2.
 * With annotations hidden, every button disappeared in all three engines and every drawn image remained.
-* With `need_appearances=True`, PDFium drew the icon itself, about one point inside the field's edges instead of two. It put an image that keeps its proportions in the lower-left corner instead of the center. For such an image, the icon fit (`/MK/IF`) has no alignment (`/A`), whose default is the center. In a separate check, `/A [0.5 0.5]` made PDFium center it. CoreGraphics drew the stored appearance in every mode.
+* With `need_appearances=True`, PDFium drew the icon itself, about one point inside the field's edges instead of two. It centered an image that keeps its proportions because the icon fit (`/MK/IF`) gives the alignment `/A [0.5 0.5]`. Without `/A`, PDFium put the image in the lower-left corner, though the default is the center. CoreGraphics drew the stored appearance in every mode.
 * Poppler and PDFium showed the same picture in print as on screen. MuPDF print, Acrobat, browser viewers and interactive editing were unverified.
 
 ### Operation sequences
