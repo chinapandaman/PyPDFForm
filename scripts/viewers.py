@@ -6,6 +6,7 @@ The corpus comparison renders each sample before and after read(). Run
 requirements and how to review the output.
 """
 
+import math
 import shutil
 import subprocess
 import tempfile
@@ -360,6 +361,17 @@ def pixels(top, box):
     return tuple(round(2 * each) for each in (x0, top - y1, x1, top - y0))
 
 
+def touched(top, box):
+    """The pixel box at 144 dpi of every pixel that (x0, y0, x1, y1) touches."""
+    x0, y0, x1, y1 = box
+    return (
+        math.floor(2 * x0),
+        math.floor(2 * (top - y1)),
+        math.ceil(2 * x1),
+        math.ceil(2 * (top - y0)),
+    )
+
+
 def check_image(case, options):
     """Check the PDF, as the tests do, before rendering it."""
     with Image.open(case.image) as image:
@@ -449,13 +461,16 @@ def mean_difference(image, expected, boxes):
 
 
 def changed_outside(before, after, boxes):
-    """Tell whether anything changed outside the boxes."""
+    """Tell whether any pixel outside the pixel boxes changed."""
     if before.size != after.size:
         return True
     masked = [before.copy(), after.copy()]
     for image in masked:
-        for box in boxes:
-            ImageDraw.Draw(image).rectangle(box, fill="black")
+        for left, upper, right, lower in boxes:
+            # Pillow includes the right and lower edges of a rectangle.
+            ImageDraw.Draw(image).rectangle(
+                (left, upper, right - 1, lower - 1), fill="black"
+            )
     return ImageChops.difference(*masked).getbbox() is not None
 
 
@@ -468,11 +483,7 @@ def render_image(case):
     widgets = list(image_widgets(case.before, case))
     top = widgets[0][0]
     boxes = [pixels(top, box) for _, box, _ in widgets]
-    # Leave out the antialiased edges of the fields outside them.
-    grown = [
-        pixels(top, (x0 - 2, y0 - 2, x1 + 2, y1 + 2))
-        for _, (x0, y0, x1, y1), _ in widgets
-    ]
+    fields = [touched(top, box) for _, box, _ in widgets]
     left, bottom, right, upper = (
         function(box[index] for _, box, _ in widgets)
         for function, index in ((min, 0), (min, 1), (max, 2), (max, 3))
@@ -487,7 +498,7 @@ def render_image(case):
         after = render_path(case.after, case.page)
         expected = hidden if label.endswith("hidden") else shown
         differences[label] = mean_difference(after, expected, boxes)
-        if changed_outside(render_path(case.before, case.page), after, grown):
+        if changed_outside(render_path(case.before, case.page), after, fields):
             changed.append(label)
         crops[label] = after.crop(crop)
     return crops, differences, changed
@@ -556,7 +567,8 @@ def image_fields(directory):
     with (directory / "images.txt").open("w", encoding="utf-8") as report:
         print(
             "Average difference from the expected picture inside the fields, "
-            "from 0 to 255",
+            "from 0 to 255. The hidden rows of a button compare the page with "
+            "the page without the button, so 0 means the button disappeared.",
             file=report,
         )
         for name, columns in cases.items():
