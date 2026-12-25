@@ -1368,6 +1368,15 @@ def _get_placement(widget, area, rotation):
     )
 
 
+def _get_area(widget, area, rotation):
+    # "area", or what the function "area" gives for the width and height of
+    # the widget in its own frame, which "rotation" turns on the page
+    if not callable(area):
+        return area
+    _, _, width, height = _get_box(widget, None)
+    return area(*((height, width) if rotation in (90, 270) else (width, height)))
+
+
 def _get_appearance_drawing(widget, appearance):
     # what an appearance stream of a widget draws on the page: its bounding
     # box, transformed by its matrix, fills the widget's rectangle and clips
@@ -1504,16 +1513,19 @@ def _overlaps(area, box):
     )
 
 
-def _describe_membership(stream, removed=None):
+def _describe_membership(stream, removed=()):
     # the fully qualified names of the catalog's fields that describe_catalog
     # finds, and each page's annotations, by subtype and, for a widget, full
-    # name, without the field "removed"
-    fields = [each for each in describe_catalog(stream)["fields"] if each != removed]
+    # name, without the fields with the names "removed"
+    fields = [
+        each for each in describe_catalog(stream)["fields"] if each not in removed
+    ]
+    removed_widgets = {(Widget, each) for each in removed}
     with Pdf.open(BytesIO(stream)) as pdf:
         pages = []
         for page in pdf.pages:
             members = [_describe_member(annot) for annot in page.get(Annots, [])]
-            pages.append([each for each in members if each != (Widget, removed)])
+            pages.append([each for each in members if each not in removed_widgets])
     return sorted(fields), pages
 
 
@@ -1591,7 +1603,8 @@ def assert_image_button(
     # appearance invokes the icon to paint the pixels of the image file, a
     # path or its bytes, in "area", (x, y, width, height) from the lower left
     # corner of the widget in its own frame, which the template's rotation of
-    # the widget, /MK/R, turns on the page, without clipping them, filling
+    # the widget, /MK/R, turns on the page, or what the function "area" gives
+    # for the width and height of that frame, without clipping them, filling
     # over them later, making them transparent or putting them in optional
     # content that is off, with the image's alpha channel as a soft mask if
     # "keeps_alpha", or the samples "alpha", for an image whose transparency
@@ -1621,7 +1634,10 @@ def assert_image_button(
                 _get_widgets(page, name), _get_widgets(original, name), strict=True
             ):
                 _assert_same_button(widget, kept, name)
-                placed = _get_placement(widget, area, _get_rotation(kept))
+                rotation = _get_rotation(kept)
+                placed = _get_placement(
+                    widget, _get_area(widget, area, rotation), rotation
+                )
                 _assert_icon(visibility[0], widget, name, placed, expected, keeps_alpha)
 
 
@@ -1719,16 +1735,25 @@ def assert_drawn_image(stream, template, name, image, area=None, alpha=None):
     # image's alpha channel as a soft mask, or the samples "alpha", for an
     # image whose transparency Pillow reads wrong; the other fields and
     # annotations, and what the other pages draw, are the template's
+    assert_drawn_images(stream, template, [name], image, area, alpha)
+
+
+def assert_drawn_images(stream, template, names, image, area=None, alpha=None):
+    # as assert_drawn_image, for the fields of the template with these fully
+    # qualified names, such as copies of one field, which each drew the image
     expected = _read_image(image, alpha)
     membership = _describe_membership(template)
-    assert any((Widget, name) in page for page in membership[1]), f"no {name}"
+    for name in names:
+        assert any((Widget, name) in page for page in membership[1]), f"no {name}"
     _assert_drawn_pages(
         stream,
         template,
-        _describe_membership(template, name),
-        f"the fields or annotations aren't the template's without {name}",
+        _describe_membership(template, names),
+        f"the fields or annotations aren't the template's without {', '.join(names)}",
         lambda _, original: [
-            (_get_box(each, area), expected) for each in _get_widgets(original, name)
+            (_get_box(each, area), expected)
+            for name in names
+            for each in _get_widgets(original, name)
         ],
     )
 
@@ -1740,13 +1765,22 @@ def assert_drawn_raw_images(stream, template, number, drawings):
     # page, as assert_drawn_image describes, with its alpha channel as a soft
     # mask of its own size, or the samples "alpha" unless they are None; the
     # fields, the annotations and what the other pages draw are the template's
-    expected = [(box, _read_image(image, alpha)) for box, image, alpha in drawings]
+    assert_drawn_raw_pages(stream, template, {number: drawings})
+
+
+def assert_drawn_raw_pages(stream, template, drawings):
+    # as assert_drawn_raw_images, for each page whose number "drawings" maps
+    # to what it paints
+    expected = {
+        number: [(box, _read_image(image, alpha)) for box, image, alpha in each]
+        for number, each in drawings.items()
+    }
     _assert_drawn_pages(
         stream,
         template,
         _describe_membership(template),
         "the fields or annotations changed",
-        lambda each, _: expected if each == number else [],
+        lambda each, _: expected.get(each, []),
     )
 
 

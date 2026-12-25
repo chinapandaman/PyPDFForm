@@ -359,11 +359,12 @@ def with_image_icons(stream, images, preserve_aspect_ratio=False):
     return pypdf_adapter.write_pdf(writer)
 
 
-def with_shared_button(stream, name, other):
+def with_shared_button(stream, name, other, offset=-100):
     # adds a field, "other", whose widget is a copy of the widget of this
-    # one, 100 points lower on the same page, that shares its appearance
-    # dictionary, with an entry that PDF doesn't define, CUSTOM, and its
-    # appearance characteristics, /MK, with the fit /IF inside
+    # one, "offset" points higher on the same page, by default 100 points
+    # lower, that shares its appearance dictionary, with an entry that PDF
+    # doesn't define, CUSTOM, and its appearance characteristics, /MK, with
+    # the fit /IF inside
     def change(pdf):
         widget = get_field(pdf, name)
         widget.MK.IF = pdf.make_indirect(widget.MK.IF)
@@ -373,7 +374,7 @@ def with_shared_button(stream, name, other):
         copy = Dictionary(dict(widget.items()))
         copy.T = String(other)
         x0, y0, x1, y1 = widget.Rect
-        copy.Rect = Array([x0, y0 - 100, x1, y1 - 100])
+        copy.Rect = Array([x0, y0 + offset, x1, y1 + offset])
         copy = pdf.make_indirect(copy)
         copy.P.Annots.append(copy)
         pdf.Root.AcroForm.Fields.append(copy)
@@ -2156,13 +2157,14 @@ def with_split_widgets(stream, name, count):
         return save(pdf)
 
 
-def with_repeated_widget(stream, name, offset):
+def with_repeated_widget(stream, name, offset, size=None):
     # the field with this name gets two kid widgets, as split_widgets makes
-    # them, of the same size, the second "offset" points above the first, so
-    # one field has two widgets with its key
+    # them, the second "offset" points above the first, with the same size or
+    # "size", (width, height), so one field has two widgets with its key
     with Pdf.open(BytesIO(stream)) as pdf:
         first, second = split_widgets(pdf, get_field(pdf, name), 2)
         x0, y0, x1, y1 = (float(each) for each in first.Rect)
+        x1, y1 = (x1, y1) if size is None else (x0 + size[0], y0 + size[1])
         second.Rect = Array([x0, y0 + offset, x1, y1 + offset])
         return save(pdf)
 

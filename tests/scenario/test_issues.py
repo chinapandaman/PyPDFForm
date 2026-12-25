@@ -4989,3 +4989,142 @@ def test_ppf_2347_fill_replaces_acrobat_icon(
     assert_image_button(
         stream, sample_template_with_image_field, "image_1", image, PPF_2345_ICON_AREA
     )
+
+
+def test_ppf_2348_issue_example(sample_template_with_image_field, image_samples):
+    # the example of #2348: merging page 1 of the filled form with itself
+    # names the second copy of image_1 image_1-1, and both show the gradient
+    template = sample_template_with_image_field
+    image = os.path.join(image_samples, "sample_png_image.png")
+    original = PdfWrapper(template)
+    original.fill({"image_1": image})
+    page = original.pages[0]
+    merged = PdfArray([page, page]).merge().pdf
+
+    assert list(merged.widgets) == [
+        "test",
+        "check",
+        "image_1",
+        "test-1",
+        "check-1",
+        "image_1-1",
+    ]
+    blank = PdfArray([PdfWrapper(template).pages[0]] * 2).merge().pdf.read()
+    for key in ("image_1", "image_1-1"):
+        assert_image_button(merged.read(), blank, key, image, PPF_2345_ICON_AREA)
+
+
+# the edits of #2348 in order, each on the PDF of the one before, and the full
+# names of the copies of image_1 after it; extraction comes first, so that
+# the original is the source of the copies
+PPF_2348_EDITS = [
+    (lambda pdf: pdf.pages[0], ["image_1"]),
+    (
+        lambda pdf: pdf.update_widget_key(
+            "image_1", "photo"
+        ).commit_widget_key_updates(),
+        ["photo"],
+    ),
+    (lambda pdf: PdfArray([pdf, pdf]).merge().pdf, ["photo", "photo-1"]),
+]
+
+
+@pytest.mark.parametrize("source", ["pypdfform", "acrobat"])
+def test_ppf_2348_edits_keep_icons(
+    issue_pdf_directory,
+    sample_template_with_image_field,
+    image_samples,
+    source,
+    assert_page_ownership,
+    assert_valid_appearances,
+):
+    # the gradient that PyPDFForm or Acrobat shows in image_1, which Acrobat
+    # stores without a soft mask, stays in each copy through extracting page
+    # 1, renaming the field and merging the page with itself, reopening after
+    # each; refilling one copy with another image changes only that copy, and
+    # removing it leaves no image on its page; the original keeps the gradient
+    template = sample_template_with_image_field
+    gradient = os.path.join(image_samples, "sample_png_image.png")
+    image = os.path.join(image_samples, "sample_transparent_png.png")
+    keeps_alpha = source == "pypdfform"
+    if keeps_alpha:
+        original = PdfWrapper(template).fill({"image_1": gradient})
+    else:
+        original = PdfWrapper(os.path.join(issue_pdf_directory, "PPF-2345.pdf"))
+    before = original.read()
+    (action,) = [each["/A"] for each in describe_widget_entries(before, "image_1")]
+    pdf, blank = original, PdfWrapper(template)
+
+    for edit, names in PPF_2348_EDITS:
+        stream, blank_stream = edit(pdf).read(), edit(blank).read()
+        for name in names:
+            assert_image_button(
+                stream, blank_stream, name, gradient, PPF_2345_ICON_AREA, keeps_alpha
+            )
+            # the import action is the original's, not only the blank copy's
+            assert [each["/A"] for each in describe_widget_entries(stream, name)] == [
+                action
+            ]
+        assert_page_ownership(stream)
+        assert_valid_appearances(stream)
+        pdf, blank = PdfWrapper(stream), PdfWrapper(blank_stream)
+
+    copies = blank.read()
+    refilled = pdf.fill({"photo-1": image}).read()
+    assert_image_button(refilled, copies, "photo-1", image, PPF_2345_ICON_AREA)
+    assert_image_button(
+        refilled, copies, "photo", gradient, PPF_2345_ICON_AREA, keeps_alpha
+    )
+    assert_page_ownership(refilled)
+    removed = PdfWrapper(refilled).remove_fields(["photo-1"]).read()
+    # the pages draw what the blank copies draw, so page 2 draws no image
+    assert_image_button(
+        removed,
+        blank.remove_fields(["photo-1"]).read(),
+        "photo",
+        gradient,
+        PPF_2345_ICON_AREA,
+        keeps_alpha,
+    )
+    assert get_page_images(removed, 2) == []
+    assert "photo-1" not in PdfWrapper(removed).widgets
+    assert_page_ownership(removed)
+    assert original.read() == before
+    assert_image_button(
+        before, template, "image_1", gradient, PPF_2345_ICON_AREA, keeps_alpha
+    )
+
+
+@pytest.mark.parametrize("copy", ["extract", "merge"])
+def test_ppf_2348_copies_keep_action_targets(
+    issue_pdf_directory, image_samples, copy, assert_page_ownership
+):
+    # ImageSign in 560.pdf hides LoadImage after importing an icon; each copy
+    # of the filled button shows the image and hides the LoadImage of its own
+    # copy, and refilling the last copy changes only its icon
+    with open(os.path.join(issue_pdf_directory, "560.pdf"), "rb") as f:
+        template = f.read()
+    image = os.path.join(image_samples, "sample_image.jpg")
+    other = os.path.join(image_samples, "small_icon.png")
+    area = PPF_2346_ICON_AREAS["560"]
+    filled = PdfWrapper(template).fill({"ImageSign": image})
+    if copy == "extract":
+        result, blank = filled.pages[0], PdfWrapper(template).pages[0]
+        targets = {"ImageSign": "LoadImage"}
+    else:
+        result = PdfArray([filled, filled]).merge().pdf
+        blank = PdfArray([PdfWrapper(template)] * 2).merge().pdf
+        targets = {"ImageSign": "LoadImage", "ImageSign-1": "LoadImage-1"}
+    stream, blank_stream = result.read(), blank.read()
+
+    for name, target in targets.items():
+        assert_image_button(stream, blank_stream, name, image, area)
+        assert find_widget(stream, name)["/A"]["/Next"]["/T"] == target
+    assert_page_ownership(stream)
+    *kept, last = targets
+    refilled = PdfWrapper(stream).fill({last: other}).read()
+    assert_image_button(refilled, blank_stream, last, other, area)
+    assert find_widget(refilled, last)["/A"]["/Next"]["/T"] == targets[last]
+    for name in kept:
+        assert_image_button(refilled, blank_stream, name, image, area)
+    assert_page_ownership(refilled)
