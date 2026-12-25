@@ -86,8 +86,11 @@ _STROKE_COLOR = {1: b"G", 3: b"RG", 4: b"K"}
 # the dash pattern of a dashed border (/BS/S /D) without one (/BS/D)
 _DASH = (3.0,)
 # the gray levels of the upper left and lower right edges inside a beveled
-# (/B) and an inset (/I) border
+# (/B) and an inset (/I) border; over a gray or RGB background, Acrobat
+# paints the lower right edge of a beveled border in the background
+# darkened by _DARKER instead
 _BEVELS = {B: (1.0, 0.5), KEY_I: (0.5, 0.75)}
+_DARKER = 0.25
 
 
 def build_icon(writer: PdfWriter, image: bytes) -> IndirectObject:
@@ -154,20 +157,23 @@ def show_icon(
     (`/MK/R`). It paints the widget's background (`/MK/BG`) and border
     (`/MK/BC` and `/BS`) and then the icon, stretched to fill the icon area
     or, with `preserve_aspect_ratio`, scaled to fit it and centered. The
-    icon area is the widget less twice its border width, which is 1 when
-    `/BS` doesn't give one, even without a border color, as in Acrobat's
-    import into a widget without a border. The appearance clips the icon to
-    that area, and to the widget less its border width. When `/IF/FB` is
-    true, the icon area is the whole widget, and the border is painted over
-    the icon, so it stays visible.
+    icon is clipped to the widget less its border width on each side, and
+    the icon area is that box less the border width again. The border width
+    is 1 when `/BS` doesn't give one, even without a border color, as in
+    Acrobat's import into a widget without a border. As in Acrobat, a
+    beveled or inset border counts twice, but where that leaves no icon
+    area, the icon fills the box it is clipped to. When `/IF/FB` is true,
+    the icon area is the whole widget, and the border is painted over the
+    icon, so it stays visible.
 
     The widget gets the icon as `/MK/I`, a fit (`/IF`) that describes the
-    scaling, and this normal appearance, without a rollover or down
-    appearance (`/AP/R` and `/AP/D`) or icon (`/MK/RI` and `/MK/IX`) that
-    could show an earlier image or placeholder. Its other entries, such as
-    its actions and flags, and the other entries of its `/AP` and `/MK`,
-    stay, and it gets no value. The dictionaries that it can share with
-    other widgets, its `/AP`, `/MK` and `/IF`, are replaced with copies.
+    scaling and centers a proportional icon, and this normal appearance,
+    without a rollover or down appearance (`/AP/R` and `/AP/D`) or icon
+    (`/MK/RI` and `/MK/IX`) that could show an earlier image or placeholder.
+    Its other entries, such as its actions and flags, and the other entries
+    of its `/AP` and `/MK`, stay, and it gets no value. The dictionaries that
+    it can share with other widgets, its `/AP`, `/MK` and `/IF`, are replaced
+    with copies.
 
     Args:
         writer (PdfWriter): The writer that owns the widget.
@@ -182,9 +188,11 @@ def show_icon(
     # always scale, the default
     fit.pop(SW, None)
     if preserve_aspect_ratio:
-        # proportionally and centered, the defaults
+        # proportionally, the default, and centered, which is the default too,
+        # but PDFium puts the icon in the lower left corner without /A when it
+        # draws the widget itself, as with /NeedAppearances
         fit.pop(S, None)
-        fit.pop(A, None)
+        fit[NameObject(A)] = ArrayObject([FloatObject(0.5), FloatObject(0.5)])
     else:
         fit[NameObject(S)] = NameObject(A)
     for each in (RI, IX):
@@ -232,27 +240,66 @@ def _build_appearance(
         width, height = height, width
     style = get_dictionary(widget, BS) or DictionaryObject()
     border = _get_border_width(style)
-    if full_bounds:
-        area = (0.0, 0.0, width, height)
-        clip = None
-    else:
-        area = (2 * border, 2 * border, width - 4 * border, height - 4 * border)
-        clip = (border, border, width - 2 * border, height - 2 * border)
+    area, clip = _get_icon_area(style, border, (width, height), full_bounds)
 
     # build_icon gives the icon a bounding box from the origin
     icon_box = cast("ArrayObject", cast("DictionaryObject", icon.get_object())[BBox])
     _, _, icon_width, icon_height = (float(each) for each in icon_box)
-    background = _paint_background(_get_color(characteristics, BG), width, height)
-    edge = _paint_border(style, _get_color(characteristics, BC), border, width, height)
+    background = _get_color(characteristics, BG)
+    edge = _paint_border(
+        style, _get_color(characteristics, BC), background, border, (width, height)
+    )
     picture = _paint_icon((icon_width, icon_height), area, clip, preserve_aspect_ratio)
     # an icon that fits the full bounds would cover the border
     layers = picture + edge if full_bounds else edge + picture
     return _form(
         (width, height),
-        background + layers,
+        _paint_background(background, width, height) + layers,
         (_ICON_NAME, icon),
         _ROTATIONS[rotation],
     )
+
+
+def _get_icon_area(
+    style: DictionaryObject,
+    border: float,
+    size: tuple[float, float],
+    full_bounds: bool,
+) -> tuple[
+    tuple[float, float, float, float], Optional[tuple[float, float, float, float]]
+]:
+    """
+    Gives the icon area of a widget and the rectangle that clips the icon.
+
+    The clip is the widget less the border width on each side, and the icon
+    area is the clip less the border width again. A beveled or inset border
+    counts twice, but where that leaves no icon area, the icon area is the
+    clip.
+
+    Args:
+        style (DictionaryObject): The border style (`/BS`).
+        border (float): The border width.
+        size (tuple[float, float]): The width and height of the appearance.
+        full_bounds (bool): Whether the icon fits the full bounds of the
+            widget (`/IF/FB true`), so that nothing clips it.
+
+    Returns:
+        tuple: The icon area and the clip, each as x, y, width and height,
+            or None for the clip when nothing clips the icon.
+    """
+    width, height = size
+    if full_bounds:
+        return (0.0, 0.0, width, height), None
+    # a beveled or inset border counts twice, for its edges inside it
+    inset = 2 * border if _get_border_style(style) in _BEVELS else border
+    area = (2 * inset, 2 * inset, width - 4 * inset, height - 4 * inset)
+    clip = (inset, inset, width - 2 * inset, height - 2 * inset)
+    # counting twice can leave no icon area where a solid border of the same
+    # width leaves some; the icon then fills the clip, so it shows wherever
+    # it would inside a solid border
+    if inset > border and (area[2] <= 0 or area[3] <= 0):
+        return clip, clip
+    return area, clip
 
 
 def _paint_background(
@@ -272,33 +319,57 @@ def _paint_background(
 def _paint_border(
     style: DictionaryObject,
     color: Optional[tuple[float, ...]],
+    background: Optional[tuple[float, ...]],
     border: float,
-    width: float,
-    height: float,
+    size: tuple[float, float],
 ) -> list[bytes]:
     """
     Strokes the widget's border inside its edges, as its style (`/BS/S`) says.
 
-    A beveled or inset border also has an upper left and a lower right edge
-    of gray, as wide as the border, inside it.
+    A beveled or inset border also has an upper left and a lower right edge,
+    as wide as the border, inside it. They are gray, except that the lower
+    right edge of a beveled border darkens a gray or RGB background, as in
+    Acrobat.
 
     Args:
         style (DictionaryObject): The border style (`/BS`), empty for a
             solid border.
         color (Optional[tuple[float, ...]]): The border color, or None for no
             border.
+        background (Optional[tuple[float, ...]]): The background color, or
+            None for no background.
         border (float): The border width.
-        width (float): The width of the appearance.
-        height (float): The height of the appearance.
+        size (tuple[float, float]): The width and height of the appearance.
 
     Returns:
         list[bytes]: The operations.
     """
     if color is None or border <= 0:
         return []
-    kind = get_name(style, S) or S
+    width, height = size
+    kind = _get_border_style(style)
     half = border / 2
-    operations = [b"q", _join(*color, _STROKE_COLOR[len(color)]), _join(border, b"w")]
+    operations = []
+    # the edges come first, as in Acrobat, so that the border stays sharp
+    # where they meet
+    if kind in _BEVELS:
+        light, dark = _get_edge_colors(kind, background)
+        outer, inner = border, 2 * border
+        right, top = width - outer, height - outer
+        inner_right, inner_top = width - inner, height - inner
+        operations += [
+            b"q",
+            _join(*light, _FILL_COLOR[len(light)]),
+            _join(outer, outer, b"m", outer, top, b"l", right, top, b"l"),
+            _join(inner_right, inner_top, b"l", inner, inner_top, b"l"),
+            _join(inner, inner, b"l f"),
+            _join(*dark, _FILL_COLOR[len(dark)]),
+            _join(right, top, b"m", right, outer, b"l", outer, outer, b"l"),
+            _join(inner, inner, b"l", inner_right, inner, b"l"),
+            _join(inner_right, inner_top, b"l f"),
+            b"Q",
+        ]
+    operations += [b"q", _join(*color, _STROKE_COLOR[len(color)]), _join(border, b"w")]
     if kind == D:
         dash = _get_dash(style)
         operations.append(b"[" + _join(*dash) + b"] 0 d")
@@ -307,23 +378,6 @@ def _paint_border(
     else:
         operations.append(_join(half, half, width - border, height - border, b"re S"))
     operations.append(b"Q")
-    if kind in _BEVELS:
-        light, dark = _BEVELS[kind]
-        outer, inner = border, 2 * border
-        right, top = width - outer, height - outer
-        inner_right, inner_top = width - inner, height - inner
-        operations += [
-            b"q",
-            _join(light, b"g"),
-            _join(outer, outer, b"m", outer, top, b"l", right, top, b"l"),
-            _join(inner_right, inner_top, b"l", inner, inner_top, b"l"),
-            _join(inner, inner, b"l f"),
-            _join(dark, b"g"),
-            _join(right, top, b"m", right, outer, b"l", outer, outer, b"l"),
-            _join(inner, inner, b"l", inner_right, inner, b"l"),
-            _join(inner_right, inner_top, b"l f"),
-            b"Q",
-        ]
     return operations
 
 
@@ -349,7 +403,7 @@ def _paint_icon(
 
     Returns:
         list[bytes]: The operations, none if the area is empty, as when the
-            border is wider than a quarter of the widget.
+            border leaves no room inside it.
     """
     x, y, width, height = area
     if width <= 0 or height <= 0:
@@ -391,6 +445,21 @@ def _get_border_width(style: DictionaryObject) -> float:
     """A widget's border width (`/BS/W`), 1 by default, or 0 if negative."""
     value = _get_number(get_entry(style, W))
     return 1.0 if value is None else max(value, 0.0)
+
+
+def _get_border_style(style: DictionaryObject) -> str:
+    """A widget's border style (`/BS/S`), solid by default."""
+    return get_name(style, S) or S
+
+
+def _get_edge_colors(
+    kind: str, background: Optional[tuple[float, ...]]
+) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """The colors of the upper left and lower right edges of a border style."""
+    light, dark = _BEVELS[kind]
+    if kind == B and background is not None and len(background) in (1, 3):
+        return (light,), tuple(max(each - _DARKER, 0.0) for each in background)
+    return (light,), (dark,)
 
 
 def _get_dash(style: DictionaryObject) -> tuple[float, ...]:

@@ -292,7 +292,7 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and [
 
 An image field accepts the same input types as a signature field: a file path, an open file object, or a bytes stream.
 
-Filling an image field shows the image in the field and keeps the field, so filling it again replaces the image, also after you write the PDF and open it again. The image is stretched to the field's bounds, inside its border. A transparent PNG stays transparent, so the field's background shows through.
+Filling an image field shows the image in the field and keeps the field, so filling it again replaces the image, also after you write the PDF and open it again. The image is stretched to the field's bounds, inside its border. A transparent PNG stays transparent, so the field's background shows through. The field keeps its actions, so in Adobe Acrobat a field that imports images still lets a reader choose another one.
 
 After filling, the field's `value` is `None`, as in a PDF opened again: the field shows the image but doesn't hold it as a value, and a later fill without the field leaves the image as it is.
 
@@ -403,6 +403,6 @@ The examples below use [this PDF](pdfs/sample_template_with_image_field.pdf), [t
         ```
 
 ???+ note "When to draw the image on the page"
-    A filled image field is a form field, so a viewer that hides form fields hides its image too. With `need_appearances=True`, a viewer can also draw the field itself and show its background instead of the image. In the tested renderers, Poppler and MuPDF did that, and PDFium showed the image. See the [viewer and renderer matrix](viewers.md#differences-between-renderers).
+    A filled image field is a form field, so a viewer that hides form fields hides its image too. With `need_appearances=True`, a viewer can also draw the field itself without the image. In the tested renderers, Poppler and MuPDF did that. PDFium, Apple CoreGraphics and Adobe Acrobat showed the image. See the [viewer and renderer matrix](viewers.md#differences-between-renderers).
 
     Set `draw_on_page` when the image must stay visible in such viewers. A drawn image is part of the page, so it can't be replaced by filling the field. A transparent PNG drawn on the page lets the page show through.
