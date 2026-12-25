@@ -91,7 +91,10 @@ def _get_image_reader(image_stream: bytes) -> ImageReader:
 
     An image that marks transparent pixels without an alpha channel, such as
     a grayscale or RGB PNG with a transparent color, is read with one, as
-    `add_alpha_channel` describes, so it keeps its transparency.
+    `add_alpha_channel` describes, so it keeps its transparency. Such an
+    image is checked against the size limit that
+    `ImageReader.set_max_image_size` sets, as ReportLab checks each image
+    that it opens itself.
 
     Args:
         image_stream (bytes): The image data as a byte stream.
@@ -100,7 +103,12 @@ def _get_image_reader(image_stream: bytes) -> ImageReader:
         ImageReader: The cached ReportLab image reader.
     """
     rgba = add_alpha_channel(image_stream)
-    reader = ImageReader(BytesIO(image_stream) if rgba is None else rgba)
+    if rgba is None:
+        reader = ImageReader(BytesIO(image_stream))
+    else:
+        # ReportLab doesn't check the size of an image that it is given
+        ImageReader.check_pil_image_size(rgba)
+        reader = ImageReader(rgba)
     # ReportLab would otherwise materialize these bytes after insertion.
     reader.getRGBData()
     # drawImage with mask="auto" also decodes the alpha channel.

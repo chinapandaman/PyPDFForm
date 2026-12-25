@@ -22,6 +22,7 @@ from pypdf.generic import (
     NullObject,
     TextStringObject,
 )
+from reportlab.lib.utils import ImageReader
 
 from PyPDFForm import (
     BlankPage,
@@ -4588,6 +4589,43 @@ def test_ppf_2360_draw_keeps_each_mask_size(sample_template_with_image_field):
     images = get_page_images(stream)
     assert [each[:2] for each in images] == [(1, 2), (1, 2), (2, 1)]
     assert images[0][3] == images[1][3] != images[2][3]
+
+
+@pytest.mark.parametrize(("limit", "drawn"), [(7, False), (8, True)])
+@pytest.mark.parametrize("how", ["fill", "draw", "draw-rotated"])
+@pytest.mark.parametrize("alpha", [False, True], ids=["color-key", "rgba"])
+def test_ppf_2360_keeps_reportlab_image_size_limit(
+    sample_template_with_image_field, alpha, how, limit, drawn
+):
+    # a size limit set with ImageReader.set_max_image_size applies to a PNG
+    # whose transparent pixels are marked by their color as it applies to
+    # one with an alpha channel: the 2 x 1 PNG, read as RGBA, takes 8 bytes,
+    # so a limit of 7 bytes refuses it, also when it isn't cached yet
+    template = sample_template_with_image_field
+    if alpha:
+        image = pixels_png([[(255, 0, 0, 0), (0, 0, 0, 255)]])
+    else:
+        rows, key, depth, interlace, _ = PPF_2346_COLOR_KEYS["rgb-8-bit"]
+        image = color_key_png(rows, key, depth, interlace)
+    obj = PdfWrapper(template)
+    if how == "fill":
+        draw = partial(obj.fill, {"image_1": image})
+    else:
+        rotation = 180 if how == "draw-rotated" else 0
+        raw = RawElements.RawImage(image, 1, 100, 100, 200, 100, rotation=rotation)
+        draw = partial(obj.draw, [raw])
+
+    CacheControl.clear()
+    ImageReader.set_max_image_size(limit)
+    try:
+        if drawn:
+            images = get_page_images(draw().read())
+            assert [each[:2] for each in images] == [(2, 1)]
+        else:
+            with pytest.raises(MemoryError, match="image would use 8 > 7 bytes"):
+                draw()
+    finally:
+        ImageReader.set_max_image_size()
 
 
 @pytest.mark.parametrize("mask_first", [True, False], ids=["mask-first", "image-first"])
