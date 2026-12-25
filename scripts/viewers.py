@@ -345,8 +345,22 @@ def image_widgets(stream, case):
         top = float(page.mediabox[3])
         for annotation in page.get("/Annots", []):
             if get_full_name(annotation) in case.names:
+                if not case.draw:
+                    check_button(annotation, case)
                 x0, y0, x1, y1 = (float(each) for each in annotation.Rect)
                 yield top, (x0, y0, x1, y1), annotation.get("/MK", {})
+
+
+def check_button(annotation, case):
+    """Check that a button is one that image_area and paint_button describe."""
+    style = annotation.get("/BS", {})
+    characteristics = annotation.get("/MK", {})
+    # they place the icon ICON_INSET points inside the edges of an upright
+    # button with a solid border one point wide, or none
+    assert style.get("/S", pikepdf.Name.S) == pikepdf.Name.S, case.name
+    assert float(style.get("/W", 1)) == 1, case.name
+    assert not characteristics.get("/IF", {}).get("/FB", False), case.name
+    assert float(characteristics.get("/R", 0)) == 0, case.name
 
 
 def rgb(color):
