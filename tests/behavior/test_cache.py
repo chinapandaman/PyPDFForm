@@ -116,8 +116,9 @@ def test_cache_control_preserves_setting_on_clear():
     assert CacheControl.is_enabled() is True
 
 
+@pytest.mark.parametrize("draw_on_page", [False, True], ids=["button", "page"])
 def test_cache_preserves_output(
-    sample_template_with_image_field, sample_font_stream, image_samples
+    sample_template_with_image_field, sample_font_stream, image_samples, draw_on_page
 ):
     # Include encryption and generated appearances. The encrypted bytes
     # vary on every write, so compare the decrypted PDF objects.
@@ -127,11 +128,13 @@ def test_cache_preserves_output(
         pdf = PdfWrapper(source, generate_appearance_streams=True)
         pdf.register_font("custom", sample_font_stream)
         pdf.widgets["test"].font = "custom"
+        pdf.widgets["image_1"].draw_on_page = draw_on_page
         pdf.fill({"test": "filled", "image_1": Path(image_samples) / "small_icon.png"})
         output = pdf.read()
         reopened = PdfWrapper(output)
         assert reopened.data["test"] == "filled"
-        assert "image_1" not in reopened.widgets
+        # the image is shown in the field, or drawn in place of it
+        assert ("image_1" in reopened.widgets) is not draw_on_page
         return describe_pdf(output)
 
     CacheControl.clear()

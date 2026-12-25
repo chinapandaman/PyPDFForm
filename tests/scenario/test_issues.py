@@ -52,6 +52,7 @@ from tests.support.builders import (
     build_named_destination_tables,
     change_widgets,
     color_key_png,
+    drawing_images,
     drop_page,
     drop_page_from_copies,
     edit_pdf,
@@ -122,6 +123,7 @@ from tests.support.checks import (
     get_appearance_operations,
     get_extensions,
     get_font_resources,
+    get_icon_images,
     get_link_targets,
     get_name_bytes,
     get_own_fonts,
@@ -144,9 +146,18 @@ def test_encrypted_edit_pdf_form(issue_pdf_directory, expect_pdf):
 
 
 def test_fill_image(issue_pdf_directory, image_samples, expect_pdf):
-    obj = PdfWrapper(os.path.join(issue_pdf_directory, "560.pdf"))
-    obj = obj.fill({"ImageSign": os.path.join(image_samples, "sample_image.jpg")})
+    # ImageSign keeps its widget, its JavaScript and the Hide action after it,
+    # and shows the image in its full bounds (/IF/FB true)
+    with open(os.path.join(issue_pdf_directory, "560.pdf"), "rb") as f:
+        template = f.read()
+    image = os.path.join(image_samples, "sample_image.jpg")
+    obj = PdfWrapper(template)
+    obj = obj.fill({"ImageSign": image})
     expect_pdf(obj.read())
+
+    assert_image_button(
+        obj.read(), template, "ImageSign", image, PPF_2346_ICON_AREAS["560"]
+    )
 
 
 def test_ppf_627_schema(issue_pdf_directory):
@@ -2988,13 +2999,14 @@ def test_ppf_2276_fill_keeps_unsupported_field_with_short_name(use_full_widget_n
     [
         (Fields.CheckBoxField, True, {"standard.item": True}),
         (Fields.DropdownField, 1, {"standard.item": 1}),
+        (Fields.ImageField, "sample_image.jpg", {"standard.item": None}),
         (Fields.ImageField, "sample_image.jpg", {}),
         (Fields.SignatureField, "sample_signature.png", {}),
     ],
-    ids=["checkbox", "dropdown", "image", "signature"],
+    ids=["checkbox", "dropdown", "image", "image-on-page", "signature"],
 )
 def test_ppf_2276_fill_keeps_unsupported_field_of_other_types(
-    image_samples, assert_annotations_preserved, field, value, expected
+    request, image_samples, assert_annotations_preserved, field, value, expected
 ):
     # "private.item" has a field type PyPDFForm doesn't support, and
     # "standard.item" has its short name
@@ -3017,9 +3029,13 @@ def test_ppf_2276_fill_keeps_unsupported_field_of_other_types(
 
     if isinstance(value, str):
         value = os.path.join(image_samples, value)
-    output = PdfWrapper(stream).fill({"item": value}).read()
+    form = PdfWrapper(stream)
+    if request.node.callspec.id == "image-on-page":
+        drawing_images(form)
+    output = form.fill({"item": value}).read()
 
-    # a drawn image or signature removes only its own widget
+    # an image shown in its widget changes only that widget, and a drawn image
+    # or signature removes only its own widget
     assert PdfWrapper(output, use_full_widget_name=True).data == expected
     assert_annotations_preserved(stream, output, ["standard.item"])
 
@@ -3391,10 +3407,11 @@ def test_ppf_2345_acrobat_keeps_image_button(
 def test_ppf_2345_fill_draws_image_on_page(
     sample_template_with_image_field, image_samples, options
 ):
-    # filling image_1 removes the button and draws the PNG, with its alpha
-    # channel, over the button's rectangle, and keeps the appearance setting
+    # filling image_1 with draw_on_page removes the button and draws the PNG,
+    # with its alpha channel, over the button's rectangle, and keeps the
+    # appearance setting
     image = os.path.join(image_samples, "sample_png_image.png")
-    obj = PdfWrapper(sample_template_with_image_field, **options)
+    obj = drawing_images(PdfWrapper(sample_template_with_image_field, **options))
     stream = obj.fill({"image_1": image}).read()
 
     assert_drawn_image(stream, sample_template_with_image_field, "image_1", image)
@@ -3409,13 +3426,13 @@ def test_ppf_2345_fill_draws_image_on_page(
 def test_ppf_2345_image_checks_tell_fills_apart(
     issue_pdf_directory, sample_template_with_image_field, image_samples
 ):
-    # the Acrobat save fails the drawing check, the current fill fails the
-    # button check, and the blank template fails both
+    # the Acrobat save fails the drawing check, a fill with draw_on_page fails
+    # the button check, and the blank template fails both
     template = sample_template_with_image_field
     image = os.path.join(image_samples, "sample_png_image.png")
     with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
         reference = f.read()
-    drawn = PdfWrapper(template).fill({"image_1": image}).read()
+    drawn = drawing_images(PdfWrapper(template)).fill({"image_1": image}).read()
 
     for stream in (reference, template):
         with pytest.raises(AssertionError, match="the template's without image_1"):
@@ -3717,10 +3734,11 @@ def test_ppf_2345_image_button_check_rejects_acrobat_save(
 def test_ppf_2345_drawn_image_check_rejects_edits(
     sample_template_with_image_field, image_samples, change, message
 ):
-    # each edit of the current fill breaks something that the check requires
+    # each edit of a fill with draw_on_page breaks something that the check
+    # requires
     image = os.path.join(image_samples, "sample_png_image.png")
-    obj = PdfWrapper(sample_template_with_image_field).fill({"image_1": image})
-    stream = change(obj.read())
+    obj = drawing_images(PdfWrapper(sample_template_with_image_field))
+    stream = change(obj.fill({"image_1": image}).read())
 
     with pytest.raises(AssertionError, match=message):
         assert_drawn_image(stream, sample_template_with_image_field, "image_1", image)
@@ -3794,7 +3812,7 @@ def test_ppf_2345_image_checks_allow_equivalent_edits(
     image = os.path.join(image_samples, "sample_png_image.png")
     with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
         reference = change(f.read())
-    drawn = change(PdfWrapper(template).fill({"image_1": image}).read())
+    drawn = change(drawing_images(PdfWrapper(template)).fill({"image_1": image}).read())
 
     assert_image_button(
         reference, template, "image_1", image, PPF_2345_ICON_AREA, keeps_alpha=False
@@ -3805,9 +3823,11 @@ def test_ppf_2345_image_checks_allow_equivalent_edits(
 def test_ppf_2345_drawn_image_check_rejects_icon_area(
     sample_template_with_image_field, image_samples
 ):
-    # the current fill draws over the whole rectangle, not the icon area
+    # a fill with draw_on_page draws over the whole rectangle, not the icon
+    # area
     image = os.path.join(image_samples, "sample_png_image.png")
-    obj = PdfWrapper(sample_template_with_image_field).fill({"image_1": image})
+    obj = drawing_images(PdfWrapper(sample_template_with_image_field))
+    obj.fill({"image_1": image})
 
     with pytest.raises(AssertionError, match="the image on page 1 is painted with"):
         assert_drawn_image(
@@ -4491,24 +4511,38 @@ def test_ppf_2346_image_button_ignores_decimal_context(
     )
 
 
+@pytest.mark.parametrize("draw_on_page", [False, True], ids=["button", "page"])
 @pytest.mark.parametrize(
     ("rows", "key", "depth", "interlace", "alpha"),
     list(PPF_2346_COLOR_KEYS.values()),
     ids=list(PPF_2346_COLOR_KEYS),
 )
 def test_ppf_2360_fill_keeps_color_key_transparency(
-    sample_template_with_image_field, rows, key, depth, interlace, alpha
+    sample_template_with_image_field, rows, key, depth, interlace, alpha, draw_on_page
 ):
     # filling image_1 with a grayscale or RGB PNG whose transparent pixels are
-    # marked by their color, without an alpha channel, draws it with a soft
-    # mask that hides exactly the pixels whose samples, at the PNG's own bit
-    # depth, are the color's, so the page shows through them; Pillow reduces
-    # some of these samples before it compares them, so the mask is given here
+    # marked by their color, without an alpha channel, shows it in the button,
+    # or with draw_on_page draws it, with a soft mask that hides exactly the
+    # pixels whose samples, at the PNG's own bit depth, are the color's, so
+    # what is under them shows through; Pillow reduces some of these samples
+    # before it compares them, so the mask is given here
     template = sample_template_with_image_field
     image = color_key_png(rows, key, depth, interlace)
-    stream = PdfWrapper(template).fill({"image_1": image}).read()
+    obj = PdfWrapper(template)
+    obj.widgets["image_1"].draw_on_page = draw_on_page
+    stream = obj.fill({"image_1": image}).read()
 
-    assert_drawn_image(stream, template, "image_1", image, alpha=bytes(alpha))
+    if draw_on_page:
+        assert_drawn_image(stream, template, "image_1", image, alpha=bytes(alpha))
+    else:
+        assert_image_button(
+            stream,
+            template,
+            "image_1",
+            image,
+            PPF_2345_ICON_AREA,
+            alpha=bytes(alpha),
+        )
 
 
 # the cases of PPF_2346_COLOR_KEYS that the issue reports
@@ -4594,7 +4628,7 @@ def test_ppf_2360_draw_keeps_each_mask_size(sample_template_with_image_field):
 
 
 @pytest.mark.parametrize(("limit", "drawn"), [(7, False), (8, True)])
-@pytest.mark.parametrize("how", ["fill", "draw", "draw-rotated"])
+@pytest.mark.parametrize("how", ["fill", "fill-button", "draw", "draw-rotated"])
 @pytest.mark.parametrize("alpha", [False, True], ids=["color-key", "rgba"])
 def test_ppf_2360_keeps_reportlab_image_size_limit(
     sample_template_with_image_field, alpha, how, limit, drawn
@@ -4610,7 +4644,8 @@ def test_ppf_2360_keeps_reportlab_image_size_limit(
         rows, key, depth, interlace, _ = PPF_2346_COLOR_KEYS["rgb-8-bit"]
         image = color_key_png(rows, key, depth, interlace)
     obj = PdfWrapper(template)
-    if how == "fill":
+    obj.widgets["image_1"].draw_on_page = how == "fill"
+    if how.startswith("fill"):
         draw = partial(obj.fill, {"image_1": image})
     else:
         rotation = 180 if how == "draw-rotated" else 0
@@ -4621,7 +4656,11 @@ def test_ppf_2360_keeps_reportlab_image_size_limit(
     ImageReader.set_max_image_size(limit)
     try:
         if drawn:
-            images = get_page_images(draw().read())
+            stream = draw().read()
+            if how == "fill-button":
+                images = get_icon_images(stream, "image_1")
+            else:
+                images = get_page_images(stream)
             assert [each[:2] for each in images] == [(2, 1)]
         else:
             with pytest.raises(MemoryError, match="image would use 8 > 7 bytes"):
@@ -4693,7 +4732,7 @@ def test_ppf_2363_fill_keeps_image_sizes(template_stream):
         ]
     )
     stream = (
-        PdfWrapper(form.read())
+        drawing_images(PdfWrapper(form.read()))
         .fill(
             {
                 "wide": pixels_png([pixels]),
@@ -4729,29 +4768,41 @@ PPF_2361_IMAGES = {
 }
 
 
+@pytest.mark.parametrize("draw_on_page", [False, True], ids=["button", "page"])
 @pytest.mark.parametrize(
     "image", list(PPF_2361_IMAGES.values()), ids=list(PPF_2361_IMAGES)
 )
-def test_ppf_2361_fill_keeps_gray_shades(sample_template_with_image_field, image):
-    # filling image_1 with such an image draws it as the 8-bit grayscale PNG
-    # of its shades, instead of drawing every sample of 256 or more white
+def test_ppf_2361_fill_keeps_gray_shades(
+    sample_template_with_image_field, image, draw_on_page
+):
+    # filling image_1 with such an image shows it in the button, or with
+    # draw_on_page draws it, as the 8-bit grayscale PNG of its shades,
+    # instead of drawing every sample of 256 or more white
     template = sample_template_with_image_field
     shades = samples_png([PPF_2361_SHADES], 8)
-    stream = PdfWrapper(template).fill({"image_1": image}).read()
 
-    assert_drawn_image(stream, template, "image_1", shades)
-    assert stream == PdfWrapper(template).fill({"image_1": shades}).read()
+    def fill(value):
+        obj = PdfWrapper(template)
+        obj.widgets["image_1"].draw_on_page = draw_on_page
+        return obj.fill({"image_1": value}).read()
+
+    stream = fill(image)
+    if draw_on_page:
+        assert_drawn_image(stream, template, "image_1", shades)
+    else:
+        assert_image_button(stream, template, "image_1", shades, PPF_2345_ICON_AREA)
+    assert stream == fill(shades)
 
 
 def test_ppf_2361_fill_keeps_white_is_zero_tiff_shades(
     sample_template_with_image_field,
 ):
-    # filling image_1 with a 16-bit TIFF whose 0 is white draws the shades
-    # that libtiff's tiff2rgba gives it, so a sample of only a low byte is
-    # white, as it is at 8 bits
+    # filling image_1 with a 16-bit TIFF whose 0 is white, with draw_on_page,
+    # draws the shades that libtiff's tiff2rgba gives it, so a sample of only
+    # a low byte is white, as it is at 8 bits
     template = sample_template_with_image_field
     image = gray_tiff([[0, 255, 16384, 32768, 49152, 65535]], 16, white_is_zero=True)
-    stream = PdfWrapper(template).fill({"image_1": image}).read()
+    stream = drawing_images(PdfWrapper(template)).fill({"image_1": image}).read()
 
     assert_drawn_image(
         stream, template, "image_1", samples_png([[255, 255, 191, 127, 63, 0]], 8)
@@ -4821,7 +4872,7 @@ def test_ppf_2361_image_button_keeps_gray_shades(image_button_templates, image):
 
 
 @pytest.mark.parametrize(("limit", "drawn"), [(5, False), (6, True)])
-@pytest.mark.parametrize("how", ["fill", "draw", "draw-rotated"])
+@pytest.mark.parametrize("how", ["fill", "fill-button", "draw", "draw-rotated"])
 def test_ppf_2361_keeps_reportlab_image_size_limit(
     sample_template_with_image_field, how, limit, drawn
 ):
@@ -4832,7 +4883,8 @@ def test_ppf_2361_keeps_reportlab_image_size_limit(
     template = sample_template_with_image_field
     image = PPF_2361_IMAGES["png"]
     obj = PdfWrapper(template)
-    if how == "fill":
+    obj.widgets["image_1"].draw_on_page = how == "fill"
+    if how.startswith("fill"):
         draw = partial(obj.fill, {"image_1": image})
     else:
         rotation = 180 if how == "draw-rotated" else 0
@@ -4843,7 +4895,11 @@ def test_ppf_2361_keeps_reportlab_image_size_limit(
     ImageReader.set_max_image_size(limit)
     try:
         if drawn:
-            images = get_page_images(draw().read())
+            stream = draw().read()
+            if how == "fill-button":
+                images = get_icon_images(stream, "image_1")
+            else:
+                images = get_page_images(stream)
             assert [each[:2] for each in images] == [(6, 1)]
         else:
             with pytest.raises(MemoryError, match="image would use 6 > 5 bytes"):
@@ -4859,8 +4915,77 @@ def test_ppf_2361_drawn_image_check_rejects_gray_pixels(
     # are in color, also when their red samples are the same
     template = sample_template_with_image_field
     shades = samples_png([PPF_2361_SHADES], 8)
-    stream = PdfWrapper(template).fill({"image_1": shades}).read()
+    stream = drawing_images(PdfWrapper(template)).fill({"image_1": shades}).read()
     colored = pixels_png([[(each, 0, 0) for each in PPF_2361_SHADES]])
 
     with pytest.raises(AssertionError, match="the image on page 1 has gray pixels"):
         assert_drawn_image(stream, template, "image_1", colored)
+
+
+def test_ppf_2347_issue_example(sample_template_with_image_field, image_samples):
+    # the example of #2347, with sample_image.jpg for the issue's larger
+    # portrait JPEG: filling keeps the button, also after reopening the PDF,
+    # and draw_on_page draws the next image and removes it
+    png = os.path.join(image_samples, "sample_png_image.png")
+    pdf = PdfWrapper(sample_template_with_image_field)
+    button = pdf.widgets["image_1"]
+    pdf.fill({"image_1": png})
+    assert pdf.widgets["image_1"] is button
+    reopened = PdfWrapper(pdf.read())
+    assert "image_1" in reopened.widgets
+    reopened.fill({"image_1": os.path.join(image_samples, "sample_image.jpg")})
+    assert "image_1" in reopened.widgets
+
+    reopened.widgets["image_1"].draw_on_page = True
+    reopened.fill({"image_1": png})
+    assert "image_1" not in PdfWrapper(reopened.read()).widgets
+
+
+@pytest.mark.parametrize(
+    "options",
+    PPF_2346_MODES,
+    ids=["default", "need-appearances", "generate-appearance-streams"],
+)
+def test_ppf_2347_fill_keeps_button_as_acrobat(
+    issue_pdf_directory, sample_template_with_image_field, image_samples, options
+):
+    # filling image_1 with the PNG keeps the button as Acrobat's import did:
+    # the same fields and annotations, the import action, an icon that the
+    # normal appearance invokes in the same area, and no value; unlike
+    # Acrobat, it keeps the PNG's alpha channel as a soft mask
+    template = sample_template_with_image_field
+    image = os.path.join(image_samples, "sample_png_image.png")
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        reference = f.read()
+
+    stream = PdfWrapper(template, **options).fill({"image_1": image}).read()
+
+    assert_image_button(stream, template, "image_1", image, PPF_2345_ICON_AREA)
+    for each in (reference, stream):
+        reader = PdfReader(BytesIO(each))
+        assert len(reader.root_object["/AcroForm"]["/Fields"]) == 7
+        assert len(reader.pages[0]["/Annots"]) == 4
+        assert PdfWrapper(each).data["image_1"] is None
+    assert (
+        find_widget(stream, "image_1")["/A"] == find_widget(reference, "image_1")["/A"]
+    )
+
+
+@pytest.mark.parametrize(
+    "options",
+    PPF_2346_MODES,
+    ids=["default", "need-appearances", "generate-appearance-streams"],
+)
+def test_ppf_2347_fill_replaces_acrobat_icon(
+    issue_pdf_directory, sample_template_with_image_field, image_samples, options
+):
+    # filling the button that Acrobat gave the gradient replaces its icon
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        reference = f.read()
+    image = os.path.join(image_samples, "sample_transparent_png.png")
+
+    stream = PdfWrapper(reference, **options).fill({"image_1": image}).read()
+
+    assert_image_button(
+        stream, sample_template_with_image_field, "image_1", image, PPF_2345_ICON_AREA
+    )

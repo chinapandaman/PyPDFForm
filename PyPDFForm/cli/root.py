@@ -168,11 +168,15 @@ def fill(
     The command loads the input PDF with the global options stored by the root
     callback, expands the generated schema, which `PdfWrapper.schema` makes
     from each field's value rule, so image and signature widgets can
-    accept path objects, validates the input data, normalizes image and
-    signature values, and writes the filled PDF to the requested output path or
-    back to the input file. When both a data file and field options are supplied,
-    the data file takes precedence. Fields without a name are left out of the
-    schema, as `without_unnamed` describes, so the data can't fill them.
+    accept objects with a `path` and the widget's settings, such as
+    `preserve_aspect_ratio`, and `draw_on_page` for an image, validates the
+    input data, applies those settings, normalizes image and signature values
+    to their paths, and writes the filled PDF to the requested output path or
+    back to the input file. A plain path keeps the widget's settings, so an
+    image field keeps its widget and shows the image. When both a data file
+    and field options are supplied, the data file takes precedence. Fields
+    without a name are left out of the schema, as `without_unnamed`
+    describes, so the data can't fill them.
 
     Args:
         ctx (typer.Context): Typer context containing global `PdfWrapper`
@@ -192,6 +196,10 @@ def fill(
     schema["properties"] = without_unnamed(schema["properties"])
     for key, widget in without_unnamed(obj.widgets).items():
         if isinstance(widget, (Widgets.Image, Widgets.Signature)):
+            # an image also takes draw_on_page, which signatures reject
+            settings = {
+                name: rule.json_schema() for name, rule in widget.SETTING_RULES.items()
+            }
             schema["properties"][key] = {
                 "anyOf": [
                     schema["properties"][key],
@@ -199,9 +207,7 @@ def fill(
                         "type": "object",
                         "properties": {
                             "path": widget.value_rule.json_schema(),
-                            "preserve_aspect_ratio": widget.SETTING_RULES[
-                                "preserve_aspect_ratio"
-                            ].json_schema(),
+                            **settings,
                         },
                         "required": ["path"],
                         "additionalProperties": False,
@@ -220,9 +226,9 @@ def fill(
             and isinstance(each, (Widgets.Image, Widgets.Signature))
             and isinstance(input_data[k], dict)
         ):
-            each.preserve_aspect_ratio = input_data[k].get(
-                "preserve_aspect_ratio", each.preserve_aspect_ratio
-            )
+            for name in each.SETTING_RULES:
+                if name in input_data[k]:
+                    setattr(each, name, input_data[k][name])
             input_data[k] = input_data[k]["path"]
 
     with library_errors("--file" if data is not None else "form field options"):

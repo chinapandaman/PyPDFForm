@@ -1770,6 +1770,24 @@ def get_page_images(stream, number=1):
         )
 
 
+def get_icon_images(stream, name):
+    # the images that the icons (/MK/I) of the widgets of the field with this
+    # fully qualified name paint, each once, as get_page_images describes them
+    with Pdf.open(BytesIO(stream)) as pdf:
+        images = {}
+        for page in pdf.pages:
+            for widget in _get_widgets(page, name):
+                for each in widget.MK.I.Resources.XObject.values():
+                    if each.get(Subtype) == Name.Image:
+                        images[each.objgen] = (
+                            int(each.Width),
+                            int(each.Height),
+                            each.read_bytes(),
+                            each.SMask.objgen if Name.SMask in each else None,
+                        )
+        return sorted(images.values(), key=lambda each: each[:3])
+
+
 def _assert_drawn_pages(stream, template, membership, message, drawings_on):
     # the PDF's fields and annotations are "membership", or the check fails
     # with "message", and each page draws as _assert_drawn_page describes,

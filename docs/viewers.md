@@ -23,6 +23,7 @@ Browser viewers, interactive editing and physical printers are unverified. A tes
 * **Multiline text:** When MuPDF drew a multiline field itself at automatic font size, it clipped the second line. The built-in generator draws every line.
 * **Dropdowns:** When MuPDF drew a dropdown itself, it showed the export value, such as `G`, instead of the label `Grape`. The built-in generator draws the label.
 * **Checkboxes:** With `need_appearances=True`, Poppler drew a checked box without its border.
+* **Image fields:** In a separate screen check on Linux on December 25, 2026, with Poppler 26.12.0, MuPDF 1.28.2 and PDFium 161.0.8216.0, all three showed the image of a [filled image field](fill.md#fill-image-field) by default and with `generate_appearance_streams=True`. With `need_appearances=True`, Poppler and MuPDF drew the field's gray background instead, and PDFium showed the image. An image drawn with `draw_on_page` showed in all three in every mode, and also when Poppler hid annotations. Printing wasn't checked.
 * **Korean text:** In the tested Korean form, Poppler drew neither value, PDFium drew them only when it could find a Korean font, and MuPDF drew both. Results depend on the form and the fonts installed.
 
 Accented text, alignment, comb fields, field colors and untouched fields looked the same in all three.

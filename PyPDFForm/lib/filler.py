@@ -8,11 +8,13 @@ checkboxes, radio buttons, dropdowns, images, and signatures. The module also
 supports making the filled form read-only to prevent further modifications.
 """
 
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from itertools import pairwise
 from typing import Dict, List, Set, TypedDict, cast
 
 from pypdf import PdfWriter
-from pypdf.generic import ArrayObject, DictionaryObject, NameObject
+from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NameObject
 
 from .constants import Annots, Fields, Kids, Parent, T
 from .errors import (
@@ -25,6 +27,7 @@ from .field_graph import FieldGraph, WidgetOccurrence
 from .field_tree import detach_field
 from .hooks import update_field_readonly
 from .image import get_draw_image_resolutions, get_image_dimensions
+from .image_button import build_icon, show_icon
 from .middleware import WidgetType
 from .middleware.checkbox import Checkbox
 from .middleware.dropdown import Dropdown
@@ -55,14 +58,81 @@ class _ImagePlacement(TypedDict):
     height: float
 
 
+@dataclass
+class FillImages:
+    """The images of one fill.
+
+    Each key's image is read once, so a file object supplied for a field with
+    several widgets fills all of them, and an image field's widgets share the
+    icon built from it.
+
+    Attributes:
+        writer (PdfWriter): The writer that `fill` changes, which owns the icons.
+        streams (dict[str | None, bytes]): The image read for each key.
+        icons (dict[str | None, IndirectObject]): The icon built for each key.
+        to_draw (Dict[int, list[_ImagePlacement]]): The images to draw on
+            each page, by page number.
+    """
+
+    writer: PdfWriter
+    streams: dict[str | None, bytes] = dataclass_field(default_factory=dict)
+    icons: dict[str | None, IndirectObject] = dataclass_field(default_factory=dict)
+    to_draw: Dict[int, list[_ImagePlacement]] = dataclass_field(default_factory=dict)
+
+    def read(self, key: str | None, middleware: Signature | Image) -> bytes:
+        """Reads the image supplied for a key, the first time it is needed.
+
+        Args:
+            key (str | None): The key of the field.
+            middleware (Signature | Image): The widget, which has a value.
+
+        Returns:
+            bytes: The image.
+
+        Raises:
+            InvalidInputError: If the image can't be read, as
+                `signature_image_handler` describes.
+        """
+        if key not in self.streams:
+            with translating(
+                InvalidInputError, field_label(middleware.name, middleware)
+            ):
+                self.streams[key] = cast("bytes", middleware.stream)
+        return self.streams[key]
+
+    def icon(self, key: str | None, middleware: Image) -> IndirectObject:
+        """Builds the icon of the image supplied for a key, the first time it is needed.
+
+        Args:
+            key (str | None): The key of the field.
+            middleware (Image): The widget, which has a value.
+
+        Returns:
+            IndirectObject: The icon, as `build_icon` builds it.
+
+        Raises:
+            InvalidInputError: If the image can't be read, as
+                `signature_image_handler` describes.
+        """
+        if key not in self.icons:
+            stream = self.read(key, middleware)
+            with translating(
+                InvalidInputError, field_label(middleware.name, middleware)
+            ):
+                self.icons[key] = build_icon(self.writer, stream)
+        return self.icons[key]
+
+
 def signature_image_handler(
     widget: DictionaryObject,
     middleware: Signature | Image,
     images_to_draw: list[_ImagePlacement],
+    stream: bytes,
 ) -> None:
     """Handles signature and image widgets by extracting image data and preparing it for drawing.
 
-    This function processes signature and image widgets found in a PDF form. It extracts the
+    This function processes signature widgets, and image widgets with `draw_on_page`, found
+    in a PDF form. It extracts the
     image data from the widget's middleware and prepares it for drawing on the form. The
     function calculates the position and dimensions of the image based on the widget's
     properties and the `preserve_aspect_ratio` setting. The image data is then stored in a
@@ -74,6 +144,7 @@ def signature_image_handler(
         middleware (Signature | Image): The middleware object containing the image data and
             properties.
         images_to_draw (list[_ImagePlacement]): A list to store image data for drawing.
+        stream (bytes): The image, as `FillImages.read` reads it.
 
     Raises:
         InvalidInputError: If the image can't be read, such as a path that
@@ -85,7 +156,6 @@ def signature_image_handler(
     # the image is decoded even when its size isn't used, so data that isn't
     # an image fails here, naming the field, rather than when it is drawn
     with translating(InvalidInputError, field_label(middleware.name, middleware)):
-        stream = cast("bytes", middleware.stream)  # the widget has a value
         image_width, image_height = get_image_dimensions(stream)
     if not middleware.preserve_aspect_ratio:
         image_width, image_height = 0, 0
@@ -101,6 +171,35 @@ def signature_image_handler(
             "height": height,
         }
     )
+
+
+def show_image(
+    widget: DictionaryObject,
+    middleware: Image,
+    key: str | None,
+    images: FillImages,
+) -> None:
+    """Shows the image of an image field in one of its widgets.
+
+    The widget stays, with the image as its icon and a normal appearance that
+    shows it, as `show_icon` describes, stretched to the icon area or, with
+    `preserve_aspect_ratio`, fitted in it. The widgets of a key share one
+    icon. Filling calls it only for a widget with a value.
+
+    Args:
+        widget (DictionaryObject): The widget annotation, which the writer of
+            `images` owns.
+        middleware (Image): The middleware object containing the image data
+            and the `preserve_aspect_ratio` setting.
+        key (str | None): The key of the field.
+        images (FillImages): The images of the fill.
+
+    Raises:
+        InvalidInputError: If the image can't be read, as
+            `signature_image_handler` describes.
+    """
+    icon = images.icon(key, middleware)
+    show_icon(images.writer, widget, icon, middleware.preserve_aspect_ratio)
 
 
 def _is_filled_by(widget: WidgetType, annot: DictionaryObject) -> bool:
@@ -130,7 +229,7 @@ def update_widget(
     widget: WidgetType,
     key: str | None,
     radio_options: Dict[str | None, List[WidgetOccurrence]],
-    images_to_draw_page: list[_ImagePlacement],
+    images: FillImages,
     generate_appearance_streams: bool,
     readonly: bool,
     write_value: bool = True,
@@ -142,11 +241,12 @@ def update_widget(
     middleware value is ``None`` or filling the widget doesn't change the
     annotation, such as a checkbox with the short name of a radio group or a
     field that isn't a supported widget, collects the options of each radio
-    group in order, which `fill` selects once every page is visited, and
-    prepares images or signatures for later drawing instead of writing image data directly
-    into the annotation. A text field or dropdown it writes loses its
-    appearance unless appearance streams are generated, as
-    `remove_appearance` describes.
+    group in order, which `fill` selects once every page is visited, shows
+    the image of an image field in the widget, as `show_image` describes, and
+    prepares signatures, and images whose widget has `draw_on_page`, for later
+    drawing instead of writing image data directly into the annotation. A text
+    field or dropdown it writes loses its appearance unless appearance streams
+    are generated, as `remove_appearance` describes.
 
     Args:
         occurrence (WidgetOccurrence): The widget and the field it belongs to.
@@ -154,8 +254,8 @@ def update_widget(
         key (str | None): The unique key identifying the widget.
         radio_options (Dict[str | None, List[WidgetOccurrence]]): The options of
             each radio group so far, by key, in the order they are filled.
-        images_to_draw_page (list[_ImagePlacement]): A list to store image data for the current
-            page.
+        images (FillImages): The images of the fill, which gets the images to
+            draw on the occurrence's page.
         generate_appearance_streams (bool): If True, keeps the border and
             background of the appearance of a text field or dropdown it
             writes, for the generator to draw the value in.
@@ -165,7 +265,8 @@ def update_widget(
             and is still the one the PDF holds. Defaults to True.
 
     Returns:
-        bool: True if an image or signature was prepared for drawing, False otherwise.
+        bool: True if an image or signature was prepared for drawing, False
+            otherwise, such as for an image shown in its widget.
     """
     annot = occurrence.widget.obj
     if readonly:
@@ -174,8 +275,16 @@ def update_widget(
         return False
 
     any_image_to_draw = False
-    if isinstance(widget, (Signature, Image)):
-        signature_image_handler(annot, widget, images_to_draw_page)
+    # an image field is also a Signature, so it is checked first
+    if isinstance(widget, Image) and not widget.draw_on_page:
+        show_image(annot, widget, key, images)
+    elif isinstance(widget, Signature):
+        signature_image_handler(
+            annot,
+            widget,
+            images.to_draw.setdefault(occurrence.page, []),
+            images.read(key, widget),
+        )
         any_image_to_draw = True
     elif isinstance(widget, Radio):
         radio_options.setdefault(key, []).append(occurrence)
@@ -246,9 +355,11 @@ def fill(
     supplied, and is still the one the PDF holds, isn't written again, as
     `is_unchanged` describes. A text field or dropdown that is written loses its
     appearance, unless appearance streams are generated. It can set fields read-only during
-    filling, and when images or signatures are present it removes only the widgets
-    whose images were prepared, including their field-tree entries, and returns a
-    second stream with the image watermarks applied. All other annotations retain
+    filling. An image field keeps its widgets, each of which shows the image,
+    and its page content stays as it is. When signatures, or images whose widget
+    has `draw_on_page`, are present, it removes only the widgets whose images
+    were prepared, including their field-tree entries, and returns a second
+    stream with the image watermarks applied. All other annotations retain
     their existing references.
 
     Args:
@@ -268,6 +379,8 @@ def fill(
                tuple item is None when no image drawing is needed.
 
     Raises:
+        InvalidInputError: If an image or signature can't be read, as
+            `signature_image_handler` describes.
         UnsupportedFeatureError: If the radio option to select has no on
             state. The error names the field and is also a `ValueError`.
     """
@@ -278,7 +391,7 @@ def fill(
     }
 
     radio_options: Dict[str | None, List[WidgetOccurrence]] = {}
-    images_to_draw: Dict[int, list[_ImagePlacement]] = {}
+    images = FillImages(out)
     graph = FieldGraph.discover(out)
     consumed = {}
     for occurrence in graph.widgets:
@@ -292,7 +405,7 @@ def fill(
             widget,
             key,
             radio_options,
-            images_to_draw.setdefault(occurrence.page, []),
+            images,
             generate_appearance_streams,
             readonly,
             write_values[key],
@@ -309,7 +422,7 @@ def fill(
     if not consumed:
         return result, None
 
-    return result, handle_image_drawing(result, images_to_draw)
+    return result, handle_image_drawing(result, images.to_draw)
 
 
 def _fill_radio_groups(

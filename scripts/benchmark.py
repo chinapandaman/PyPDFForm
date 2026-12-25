@@ -55,6 +55,9 @@ STYLED_FORM = SAMPLES / "scenario" / "issues" / "1087.pdf"
 IMAGE_FORM = SAMPLES / "sample_template_with_image_field.pdf"
 IMAGE = ROOT / "image_samples" / "sample_image.jpg"
 IMAGE_FIELD = "image_1"
+# how far inside the image field's edges its icon shows the image: twice the
+# width of its border, which is 1 point when the field doesn't give it
+ICON_INSET = 2
 FONT = ROOT / "font_samples" / "LiberationSerif-Regular.ttf"
 PACKAGES = ("cryptography", "fonttools", "pikepdf", "pillow", "pypdf", "reportlab")
 
@@ -98,7 +101,13 @@ DEFAULT_REPEATS = 50
 # the budgets: how much a measurement may increase
 TIME_BUDGET = 0.10
 # the shortest tasks have higher limits
-SHORT_TIME_BUDGETS = {"image_and_text": 0.15, "extract_10": 0.20}
+SHORT_TIME_BUDGETS = {
+    "image_and_text": 0.15,
+    "draw_image_and_text": 0.15,
+    "extract_10": 0.20,
+}
+# the tasks that fill the image field, whose checks draw it with Poppler
+IMAGE_TASKS = ("image_and_text", "draw_image_and_text")
 MEMORY_BUDGET = 0.05
 SIZE_BUDGET = 0.01
 COUNT_BUDGET = 0.0
@@ -252,6 +261,16 @@ def image_and_text(output, turn):
     pdf.fill({**data, IMAGE_FIELD: str(IMAGE)}).write(output)
 
 
+def draw_image_and_text(output, turn):
+    """Fills an image field that draws its image on the page, as image_and_text."""
+    from PyPDFForm import PdfWrapper
+
+    pdf = PdfWrapper(str(IMAGE_FORM))
+    pdf.widgets[IMAGE_FIELD].draw_on_page = True
+    data = get_fill_data(pdf.widgets, turn)
+    pdf.fill({**data, IMAGE_FIELD: str(IMAGE)}).write(output)
+
+
 def extract(pages):
     """Returns the task that extracts the first page of a form."""
 
@@ -376,37 +395,83 @@ def get_pixels(image):
     return (*image.size, hashlib.sha256(pixels).hexdigest())
 
 
+def walk_images(images, number, content, resources, matrix):
+    """
+    Adds the page number, pixels, and placement of each image that a content
+    stream paints, through the Form XObjects it paints, to a list.
+    """
+    stack = []
+    for instruction in pikepdf.parse_content_stream(content):
+        operator = str(instruction.operator)
+        if operator == "q":
+            stack.append(matrix)
+        elif operator == "Q" and stack:
+            matrix = stack.pop()
+        elif operator == "cm":
+            values = [float(each) for each in instruction.operands]
+            matrix = pikepdf.Matrix(*values) @ matrix
+        elif operator == "Do":
+            each = resources.XObject[str(instruction.operands[0])]
+            if each.get(SUBTYPE) == Name.Image:
+                pixels = get_pixels(pikepdf.PdfImage(each).as_pil_image())
+                # the matrix that maps the unit square to the page
+                placement = tuple(round(v, 2) for v in matrix.shorthand)
+                images.append((number, pixels, placement))
+            else:
+                values = [float(v) for v in each.get("/Matrix", [1, 0, 0, 1, 0, 0])]
+                inner = each.get("/Resources", resources)
+                walk_images(
+                    images, number, each, inner, pikepdf.Matrix(*values) @ matrix
+                )
+
+
 def get_drawn_images(stream):
     """Returns the page number, pixels, and placement of each image that is drawn."""
     images = []
-
-    def walk(number, content, resources, matrix):
-        stack = []
-        for instruction in pikepdf.parse_content_stream(content):
-            operator = str(instruction.operator)
-            if operator == "q":
-                stack.append(matrix)
-            elif operator == "Q" and stack:
-                matrix = stack.pop()
-            elif operator == "cm":
-                values = [float(each) for each in instruction.operands]
-                matrix = pikepdf.Matrix(*values) @ matrix
-            elif operator == "Do":
-                each = resources.XObject[str(instruction.operands[0])]
-                if each.get(SUBTYPE) == Name.Image:
-                    pixels = get_pixels(pikepdf.PdfImage(each).as_pil_image())
-                    # the matrix that maps the unit square to the page
-                    placement = tuple(round(v, 2) for v in matrix.shorthand)
-                    images.append((number, pixels, placement))
-                else:
-                    values = [float(v) for v in each.get("/Matrix", [1, 0, 0, 1, 0, 0])]
-                    inner = each.get("/Resources", resources)
-                    walk(number, each, inner, pikepdf.Matrix(*values) @ matrix)
-
     with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
         for number, page in enumerate(pdf.pages, 1):
             resources = page.obj.get("/Resources", Dictionary())
-            walk(number, page, resources, pikepdf.Matrix())
+            walk_images(images, number, page, resources, pikepdf.Matrix())
+    return sorted(images)
+
+
+def get_shown_images(stream, name):
+    """
+    Returns the page number, pixels, and placement of each image that the
+    normal appearances of the widgets of a field paint on their pages.
+
+    An appearance's box, turned by its matrix, is mapped onto the widget's
+    rectangle, as viewers draw it.
+    """
+    from tests.support import checks
+
+    images = []
+    with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
+        for number, page in enumerate(pdf.pages, 1):
+            for annot in page.get("/Annots", []):
+                if annot.get(SUBTYPE) != Name.Widget:
+                    continue
+                if checks.get_full_name(annot) != name:
+                    continue
+                normal = annot.AP.N
+                values = [float(v) for v in normal.get("/Matrix", [1, 0, 0, 1, 0, 0])]
+                matrix = pikepdf.Matrix(*values)
+                x0, y0, x1, y1 = [float(each) for each in normal.BBox]
+                corners = [matrix.transform((x, y)) for x in (x0, x1) for y in (y0, y1)]
+                left = min(x for x, _ in corners)
+                bottom = min(y for _, y in corners)
+                width = max(x for x, _ in corners) - left
+                height = max(y for _, y in corners) - bottom
+                r0, s0, r1, s1 = [float(each) for each in annot.Rect]
+                fit = pikepdf.Matrix(
+                    abs(r1 - r0) / width,
+                    0,
+                    0,
+                    abs(s1 - s0) / height,
+                    min(r0, r1) - left * abs(r1 - r0) / width,
+                    min(s0, s1) - bottom * abs(s1 - s0) / height,
+                )
+                walk_images(images, number, normal, normal.Resources, matrix @ fit)
     return sorted(images)
 
 
@@ -542,7 +607,39 @@ def check_styled(stream, turn, _details):
 
 
 def check_image(stream, turn, _details):
-    """Checks a form with a filled image and text fields."""
+    """Checks a form whose image field shows an image, filled with text fields."""
+    from PIL import Image
+
+    from PyPDFForm import PdfWrapper
+
+    before = IMAGE_FORM.read_bytes()
+    data = get_fill_data(PdfWrapper(before).widgets, turn)
+    # the image field stays, without a value, and the pages draw what they drew
+    check_filled(before, stream, {**data, IMAGE_FIELD: None})
+    assert get_drawn_images(stream) == get_drawn_images(before)
+    ((page, *_, field_box),) = [e for e in get_widgets(before) if e[1] == IMAGE_FIELD]
+    ((number, pixels, placement),) = get_shown_images(stream, IMAGE_FIELD)
+    assert number == page
+    # its icon is stretched to the icon area, and neither turned nor mirrored
+    left, bottom, right, top = field_box
+    left, bottom = left + ICON_INSET, bottom + ICON_INSET
+    right, top = right - ICON_INSET, top - ICON_INSET
+    expected = (right - left, 0, 0, top - bottom, left, bottom)
+    assert all(
+        abs(actual - each) <= PLACEMENT_TOLERANCE
+        for actual, each in zip(placement, expected, strict=True)
+    ), (placement, expected)
+    # clips, other content, and layers can hide an image that is shown
+    with Image.open(IMAGE) as image:
+        assert pixels == get_pixels(image)
+        difference = get_visible_difference(
+            stream, page, (left, bottom, right, top), image
+        )
+    assert difference <= MAX_DIFFERENCE, difference
+
+
+def check_drawn_image(stream, turn, _details):
+    """Checks a form with an image drawn on the page and text fields."""
     from PIL import Image
 
     from PyPDFForm import PdfWrapper
@@ -647,6 +744,7 @@ def describe_output(stream):
 TASKS = {
     "style_fill_write": (style_fill_write, check_styled),
     "image_and_text": (image_and_text, check_image),
+    "draw_image_and_text": (draw_image_and_text, check_drawn_image),
     **{
         f"extract_{each}": (extract(each), check_extracted(each))
         for each in EXTRACT_PAGES
@@ -829,8 +927,10 @@ def run(args):
     if output.is_relative_to(WORK_DIR):
         msg = f"{WORK_DIR} is emptied by each run, so save the results elsewhere"
         raise ScriptError(msg)
-    if "image_and_text" in names and shutil.which("pdftoppm") is None:
-        msg = "image_and_text needs pdftoppm, which is part of Poppler"
+    image_tasks = [each for each in IMAGE_TASKS if each in names]
+    if image_tasks and shutil.which("pdftoppm") is None:
+        verb = "need" if len(image_tasks) > 1 else "needs"
+        msg = f"{' and '.join(image_tasks)} {verb} pdftoppm, which is part of Poppler"
         raise ScriptError(msg)
     shutil.rmtree(WORK_DIR, ignore_errors=True)
     results = {

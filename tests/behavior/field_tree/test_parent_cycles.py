@@ -5,7 +5,7 @@ import re
 from io import BytesIO
 
 import pytest
-from pikepdf import Array, Dictionary, Name, Pdf, String
+from pikepdf import Array, Dictionary, Name, Pdf, Stream, String
 from pypdf import PdfWriter
 from pypdf.generic import (
     IndirectObject,
@@ -17,6 +17,7 @@ from pypdf.generic import (
 from PyPDFForm import Fields, PdfWrapper
 from PyPDFForm.lib.field_tree import get_field_keys
 from tests.support.builders import (
+    drawing_images,
     get_field,
     group_fields,
     save,
@@ -147,7 +148,8 @@ def test_fill_consumed_widget_in_parent_cycle(
             second_field.Kids = Array([first_field])
         stream = save(pdf)
 
-    obj = PdfWrapper(stream, use_full_widget_name=True)
+    # the image field is drawn with draw_on_page
+    obj = drawing_images(PdfWrapper(stream, use_full_widget_name=True))
     image = os.path.join(image_samples, "sample_signature.png")
     obj.fill(
         {
@@ -191,6 +193,57 @@ def test_fill_consumed_widget_in_parent_cycle(
             assert not child.get("/Kids")
 
 
+@pytest.mark.parametrize("listing", [False, True], ids=["parents", "listing"])
+def test_fill_kept_image_in_parent_cycle(template_stream, image_samples, listing):
+    # an image field that is shown in its widget keeps its place in a parent
+    # cycle, and so does the text field it is filled with
+    obj = PdfWrapper(template_stream).bulk_create_fields(
+        [
+            Fields.ImageField("first", 1, 100, 600, width=100, height=40),
+            Fields.TextField("second", 1, 300, 600, width=100, height=40),
+        ]
+    )
+    with Pdf.open(BytesIO(obj.read())) as pdf:
+        first_field, second_field = get_field(pdf, "first"), get_field(pdf, "second")
+        first_field.Parent = second_field
+        second_field.Parent = first_field
+        if listing:
+            first_field.Kids = Array([second_field])
+            second_field.Kids = Array([first_field])
+        stream = save(pdf)
+
+    obj = PdfWrapper(stream, use_full_widget_name=True)
+    image = obj.widgets["second.first"]
+    obj.fill(
+        {
+            "second.first": os.path.join(image_samples, "sample_signature.png"),
+            "first.second": "foo",
+        }
+    )
+    output = obj.read()
+
+    assert obj.widgets["second.first"] is image
+    assert obj.data["second.first"] is None
+    assert obj.data["first.second"] == "foo"
+    reopened = PdfWrapper(output, use_full_widget_name=True)
+    assert reopened.data == obj.data
+
+    # assert_annotations_preserved can't name the fields of a cycle
+    def describe(pdf):
+        return [
+            [str(each.get("/T")) for each in pdf.Root.AcroForm.Fields],
+            [str(each.get("/T")) for each in pdf.pages[0].get("/Annots", [])],
+        ]
+
+    with Pdf.open(BytesIO(stream)) as before, Pdf.open(BytesIO(output)) as pdf:
+        assert describe(pdf) == describe(before)
+        first_field, second_field = get_field(pdf, "first"), get_field(pdf, "second")
+        assert first_field.Parent.objgen == second_field.objgen
+        assert second_field.Parent.objgen == first_field.objgen
+        assert Name.I in first_field.MK
+        assert isinstance(first_field.AP.N, Stream)
+
+
 @pytest.mark.parametrize("kind", ["ImageField", "SignatureField"])
 @pytest.mark.parametrize("siblings", [False, True])
 def test_fill_consumed_widget_below_parent(
@@ -226,7 +279,8 @@ def test_fill_consumed_widget_below_parent(
         )
         stream = save(pdf)
 
-    form = PdfWrapper(stream, use_full_widget_name=True)
+    # the image field is drawn with draw_on_page
+    form = drawing_images(PdfWrapper(stream, use_full_widget_name=True))
     image = os.path.join(image_samples, "sample_signature.png")
     form.fill({"top.first": image, "top.first.second": "foo"})
     output = form.read()
@@ -272,7 +326,8 @@ def test_fill_consumed_widget_with_inline_child(template_stream, image_samples, 
             )
         stream = save(pdf)
 
-    form = PdfWrapper(stream).fill(data)
+    # the image field is drawn with draw_on_page
+    form = drawing_images(PdfWrapper(stream)).fill(data)
     assert data.keys().isdisjoint(form.widgets)
     with Pdf.open(BytesIO(form.read())) as pdf:
         parent = get_field(pdf, "outer" if nested else "first")

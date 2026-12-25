@@ -30,7 +30,7 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from PyPDFForm import BlankPage, Fields, PdfWrapper
+from PyPDFForm import BlankPage, Fields, PdfWrapper, Widgets
 from PyPDFForm.lib import pypdf_adapter
 from PyPDFForm.lib.constants import (
     DA,
@@ -327,6 +327,16 @@ def without_appearance(stream, name):
 
 
 # Image buttons and drawn images
+def drawing_images(form):
+    # sets draw_on_page on every image field of the wrapper, so that filling
+    # draws each image on its page and removes its field, as signatures do,
+    # and returns the wrapper
+    for widget in form.widgets.values():
+        if isinstance(widget, Widgets.Image):
+            widget.draw_on_page = True
+    return form
+
+
 def with_image_icons(stream, images, preserve_aspect_ratio=False):
     # shows an image, a path or its bytes, in each widget of the fields with
     # these short names, "images" by name, with PyPDFForm's image button
@@ -2143,6 +2153,17 @@ def with_split_widgets(stream, name, count):
     # makes them, so one field has several widgets with its key
     with Pdf.open(BytesIO(stream)) as pdf:
         split_widgets(pdf, get_field(pdf, name), count)
+        return save(pdf)
+
+
+def with_repeated_widget(stream, name, offset):
+    # the field with this name gets two kid widgets, as split_widgets makes
+    # them, of the same size, the second "offset" points above the first, so
+    # one field has two widgets with its key
+    with Pdf.open(BytesIO(stream)) as pdf:
+        first, second = split_widgets(pdf, get_field(pdf, name), 2)
+        x0, y0, x1, y1 = (float(each) for each in first.Rect)
+        second.Rect = Array([x0, y0 + offset, x1, y1 + offset])
         return save(pdf)
 
 

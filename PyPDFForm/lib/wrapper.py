@@ -107,6 +107,7 @@ from .hooks import (
 from .merge import rename_collisions
 from .middleware.base import FontChange
 from .middleware.dropdown import Dropdown
+from .middleware.image import Image
 from .middleware.radio import Radio
 from .middleware.rules import (
     BinarySource,
@@ -1881,13 +1882,20 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         `need_appearances` and `generate_appearance_streams`, it keeps the
         border and background of its appearance instead, which the generator
         draws the new value in.
-        Filling delegates to the
-        lower-level filler, which draws image/signature values onto the page
-        and removes only the consumed widgets. Other annotations and unfilled
-        signature/image fields are preserved. After image drawing, the widget cache
-        is refreshed to remove consumed fields while retaining the middleware objects
-        for surviving fields so subsequent style updates can still use them. With
-        `readonly=True`, every remaining widget reports `readonly` as True.
+        An image field keeps its widgets, which show the image, stretched to
+        the field or, with `preserve_aspect_ratio`, fitted in it, and the page
+        content stays as it is. The image is then the field's, so its widget's
+        `value` and `stream`, and its entry in `data`, are None, and the next
+        fill shows it only if it is supplied again. With the field's
+        `draw_on_page` setting, the image is drawn on the page and the field
+        removed instead, as for a signature. Filling delegates to the
+        lower-level filler, which draws signatures and those images onto the
+        page and removes only the consumed widgets. Other annotations and
+        unfilled signature/image fields are preserved. After image drawing, the
+        widget cache is refreshed to remove consumed fields while retaining the
+        middleware objects for surviving fields so subsequent style updates can
+        still use them. With `readonly=True`, every remaining widget reports
+        `readonly` as True.
         Supplied and retained values are prepared before any assignments or PDF
         hooks are applied, so an invalid choice index or ambiguous dropdown string
         leaves widget values, pending hooks, and PDF state unchanged. Only supplied
@@ -1975,6 +1983,10 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
                 image_drawn_stream if image_drawn_stream is not None else filled_stream
             )
             for widget in self.widgets.values():
+                if isinstance(widget, Image) and not widget.draw_on_page:
+                    # the field shows the image now, and a pushbutton holds no
+                    # value, so the image isn't shown again by the next fill
+                    widget.__dict__["_value"] = None
                 if widget.value is not None:
                     # the PDF now holds it, so the next fill doesn't write it again
                     record_pdf_value(widget)

@@ -21,7 +21,7 @@ from PyPDFForm.cli.schemas.update import (
 from PyPDFForm.lib.middleware.rules import Number, Page
 from PyPDFForm.lib.wrapper import RENAME_ARGUMENT_RULES
 from tests.support.builders import change_widgets
-from tests.support.checks import assert_cli_error
+from tests.support.checks import assert_cli_error, page_contents
 
 runner = CliRunner()
 
@@ -434,6 +434,94 @@ def test_fill_unreadable_image(sample_template_with_image_field, tmp_path):
         "cannot identify image file",
         output_path=str(output),
     )
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize(
+    ("entry", "kept"),
+    [
+        ("plain", True),
+        ({}, True),
+        ({"draw_on_page": False}, True),
+        ({"draw_on_page": True}, False),
+        ({"draw_on_page": True, "preserve_aspect_ratio": True}, False),
+    ],
+    ids=["plain", "omitted", "false", "true", "true-with-aspect-ratio"],
+)
+@pytest.mark.parametrize("readonly", [False, True], ids=["editable", "readonly"])
+def test_fill_image_draw_on_page(
+    sample_template_with_image_field, image_samples, tmp_path, entry, kept, readonly
+):
+    # a plain path or an entry without draw_on_page keeps the image field,
+    # which --readonly makes read-only, and draw_on_page: true draws it
+    pdf = tmp_path / "input.pdf"
+    pdf.write_bytes(sample_template_with_image_field)
+    image = os.path.join(image_samples, "small_icon.png")
+    data = tmp_path / "data.yaml"
+    value = image if entry == "plain" else {"path": image, **entry}
+    data.write_text(yaml.safe_dump({"image_1": value}))
+    output = tmp_path / "output.pdf"
+
+    flags = ["--readonly"] if readonly else []
+    result = _run("fill", pdf, "-f", data, *flags, "-o", output)
+
+    assert result.exit_code == 0, result.output
+    expected = PdfWrapper(sample_template_with_image_field)
+    if entry != "plain":
+        for name, setting in entry.items():
+            setattr(expected.widgets["image_1"], name, setting)
+    expected.fill({"image_1": image}, readonly=readonly)
+    filled = PdfWrapper(str(output))
+    assert ("image_1" in filled.widgets) is kept
+    assert page_contents(filled) == page_contents(expected)
+    if kept:
+        assert filled.widgets["image_1"].readonly is readonly
+        assert filled.data["image_1"] is None
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize(
+    ("template", "key", "entry", "message"),
+    [
+        (
+            "sample_template_with_image_field.pdf",
+            "image_1",
+            {"draw_on_page": 1},
+            "image_1.draw_on_page: 1 is not of type 'boolean'",
+        ),
+        (
+            "sample_template_with_image_field.pdf",
+            "image_1",
+            {"draw_on_page": "maybe"},
+            "image_1.draw_on_page: 'maybe' is not of type 'boolean'",
+        ),
+        (
+            "sample_template_with_image_field.pdf",
+            "image_1",
+            {"draw_on_page": None},
+            "image_1.draw_on_page: None is not of type 'boolean'",
+        ),
+        (
+            os.path.join("signature", "sample_template_with_signature.pdf"),
+            "signature",
+            {"draw_on_page": True},
+            "Additional properties are not allowed ('draw_on_page' was unexpected)",
+        ),
+    ],
+    ids=["number", "string", "null", "signature"],
+)
+def test_fill_rejects_draw_on_page(
+    pdf_samples, image_samples, tmp_path, template, key, entry, message
+):
+    # draw_on_page takes true or false, and only an image field takes it
+    data = tmp_path / "data.yaml"
+    image = os.path.join(image_samples, "small_icon.png")
+    data.write_text(yaml.safe_dump({key: {"path": image, **entry}}))
+    output = tmp_path / "output.pdf"
+
+    result = _run("fill", os.path.join(pdf_samples, template), "-f", data, "-o", output)
+
+    assert_cli_error(result, message, output_path=str(output))
 
 
 @pytest.mark.cli_test
