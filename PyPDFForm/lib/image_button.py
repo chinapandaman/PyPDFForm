@@ -98,8 +98,9 @@ def build_icon(writer: PdfWriter, image: bytes) -> IndirectObject:
     makes it, which paints the image upright. The image is encoded as when
     it is drawn on a page: a JPEG keeps its data, and the alpha channel of
     a PNG becomes a soft mask (`/SMask`), as do the transparent pixels of a
-    PNG without one, as `add_alpha_channel` describes. The icon refers only
-    to objects of its own, so widgets can share it.
+    PNG without one, and a 16-bit grayscale image is reduced to 8 bits, as
+    `convert_for_drawing` describes. The icon refers only to objects of its
+    own, so widgets can share it.
 
     Args:
         writer (PdfWriter): The writer that owns the icon.

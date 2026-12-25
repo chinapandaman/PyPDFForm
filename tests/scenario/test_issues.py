@@ -58,6 +58,7 @@ from tests.support.builders import (
     font_resources,
     get_field,
     graphics_state_resources,
+    gray_tiff,
     hidden_group,
     hide_target_form,
     javascript,
@@ -68,6 +69,7 @@ from tests.support.builders import (
     palette_key_png,
     pixels_png,
     rename_font,
+    samples_png,
     save,
     set_default_appearance,
     set_flags,
@@ -4704,3 +4706,161 @@ def test_ppf_2363_fill_keeps_image_sizes(template_stream):
     samples = bytes.fromhex("ff0000000000")
     images = [each[:3] for each in get_page_images(stream)]
     assert images == [(1, 2, samples), (2, 1, samples)]
+
+
+# the shades of #2361's 16-bit grayscale PNG, white, 3/4, 1/2, 1/4 and black,
+# with 1/256 before black, as 8 bits keep them
+PPF_2361_SHADES = [255, 192, 128, 64, 1, 0]
+# grayscale images of these shades that Pillow reads as 16-bit ones, by what
+# each tests; each shade is the top 8 bits of its sample, and the sample of
+# 1/256 has all its lower bits set, so it is 2 if they are rounded
+PPF_2361_IMAGES = {
+    "png": samples_png([[65535, 49152, 32768, 16384, 511, 0]], 16),
+    "tiff-big-endian": gray_tiff(
+        [[65535, 49152, 32768, 16384, 511, 0]], 16, big_endian=True
+    ),
+    # Pillow reads it as a 16-bit image without scaling its samples
+    "tiff-12-bit": gray_tiff([[4095, 3072, 2048, 1024, 31, 0]], 12),
+    # Pillow reads it without inverting its samples; each shade is the top 8
+    # bits of its sample inverted
+    "tiff-white-is-zero": gray_tiff(
+        [[0, 16383, 32767, 49151, 65024, 65535]], 16, white_is_zero=True
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "image", list(PPF_2361_IMAGES.values()), ids=list(PPF_2361_IMAGES)
+)
+def test_ppf_2361_fill_keeps_gray_shades(sample_template_with_image_field, image):
+    # filling image_1 with such an image draws it as the 8-bit grayscale PNG
+    # of its shades, instead of drawing every sample of 256 or more white
+    template = sample_template_with_image_field
+    shades = samples_png([PPF_2361_SHADES], 8)
+    stream = PdfWrapper(template).fill({"image_1": image}).read()
+
+    assert_drawn_image(stream, template, "image_1", shades)
+    assert stream == PdfWrapper(template).fill({"image_1": shades}).read()
+
+
+def test_ppf_2361_fill_keeps_white_is_zero_tiff_shades(
+    sample_template_with_image_field,
+):
+    # filling image_1 with a 16-bit TIFF whose 0 is white draws the shades
+    # that libtiff's tiff2rgba gives it, so a sample of only a low byte is
+    # white, as it is at 8 bits
+    template = sample_template_with_image_field
+    image = gray_tiff([[0, 255, 16384, 32768, 49152, 65535]], 16, white_is_zero=True)
+    stream = PdfWrapper(template).fill({"image_1": image}).read()
+
+    assert_drawn_image(
+        stream, template, "image_1", samples_png([[255, 255, 191, 127, 63, 0]], 8)
+    )
+
+
+def test_ppf_2361_signature_keeps_gray_shades(pdf_samples):
+    # filling a signature with #2361's PNG draws the same shades; a signature
+    # keeps the 6 x 1 PNG's aspect ratio, so it fills the width of the 212 x
+    # 77 widget and is centered in its height
+    with open(
+        os.path.join(pdf_samples, "signature", "sample_template_with_signature.pdf"),
+        "rb",
+    ) as f:
+        template = f.read()
+    stream = PdfWrapper(template).fill({"signature": PPF_2361_IMAGES["png"]}).read()
+
+    assert_drawn_image(
+        stream,
+        template,
+        "signature",
+        samples_png([PPF_2361_SHADES], 8),
+        (0, (77 - 212 / 6) / 2, 212, 212 / 6),
+    )
+
+
+@pytest.mark.parametrize("rotation", [0, 180])
+@pytest.mark.parametrize(
+    "image", list(PPF_2361_IMAGES.values()), ids=list(PPF_2361_IMAGES)
+)
+def test_ppf_2361_draw_keeps_gray_shades(
+    sample_template_with_image_field, image, rotation
+):
+    # drawing such an image on a page, upright or turned half a turn, draws
+    # the same shades, reversed when turned, and leaves the fields alone;
+    # turning the image saves it again, which must not save a 12-bit TIFF's
+    # samples as 16-bit ones
+    template = sample_template_with_image_field
+    stream = (
+        PdfWrapper(template)
+        .draw([RawElements.RawImage(image, 1, 100, 100, 200, 100, rotation=rotation)])
+        .read()
+    )
+    shades = PPF_2361_SHADES[::-1] if rotation else PPF_2361_SHADES
+
+    assert_drawn_raw_images(
+        stream, template, 1, [((100, 100, 200, 100), samples_png([shades], 8), None)]
+    )
+
+
+@pytest.mark.parametrize(
+    "image", list(PPF_2361_IMAGES.values()), ids=list(PPF_2361_IMAGES)
+)
+def test_ppf_2361_image_button_keeps_gray_shades(image_button_templates, image):
+    # the icon of an image button that shows such an image paints the same
+    # shades
+    template, name = image_button_templates["created"]
+    filled = with_image_icons(template, {name: image})
+
+    assert_image_button(
+        filled,
+        template,
+        name,
+        samples_png([PPF_2361_SHADES], 8),
+        PPF_2346_ICON_AREAS["created"],
+    )
+
+
+@pytest.mark.parametrize(("limit", "drawn"), [(5, False), (6, True)])
+@pytest.mark.parametrize("how", ["fill", "draw", "draw-rotated"])
+def test_ppf_2361_keeps_reportlab_image_size_limit(
+    sample_template_with_image_field, how, limit, drawn
+):
+    # a size limit set with ImageReader.set_max_image_size applies to #2361's
+    # PNG as to the 8-bit grayscale image it is drawn as: the 6 x 1 image
+    # takes 6 bytes, so a limit of 5 bytes refuses it, also when it isn't
+    # cached yet
+    template = sample_template_with_image_field
+    image = PPF_2361_IMAGES["png"]
+    obj = PdfWrapper(template)
+    if how == "fill":
+        draw = partial(obj.fill, {"image_1": image})
+    else:
+        rotation = 180 if how == "draw-rotated" else 0
+        raw = RawElements.RawImage(image, 1, 100, 100, 200, 100, rotation=rotation)
+        draw = partial(obj.draw, [raw])
+
+    CacheControl.clear()
+    ImageReader.set_max_image_size(limit)
+    try:
+        if drawn:
+            images = get_page_images(draw().read())
+            assert [each[:2] for each in images] == [(6, 1)]
+        else:
+            with pytest.raises(MemoryError, match="image would use 6 > 5 bytes"):
+                draw()
+    finally:
+        ImageReader.set_max_image_size()
+
+
+def test_ppf_2361_drawn_image_check_rejects_gray_pixels(
+    sample_template_with_image_field,
+):
+    # the check of a drawn image fails for gray pixels where the image file's
+    # are in color, also when their red samples are the same
+    template = sample_template_with_image_field
+    shades = samples_png([PPF_2361_SHADES], 8)
+    stream = PdfWrapper(template).fill({"image_1": shades}).read()
+    colored = pixels_png([[(each, 0, 0) for each in PPF_2361_SHADES]])
+
+    with pytest.raises(AssertionError, match="the image on page 1 has gray pixels"):
+        assert_drawn_image(stream, template, "image_1", colored)

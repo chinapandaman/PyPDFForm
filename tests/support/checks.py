@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import pikepdf
 import pytest
@@ -1341,6 +1341,8 @@ TURNS = {
     180: (-1, 0, 0, -1, 0, 0),
     270: (0, -1, 1, 0, 0, 0),
 }
+# the Pillow modes of 16-bit grayscale images
+GRAY_16_BIT_MODES = ("I;16", "I;16B", "I;16L", "I;16N")
 
 
 def _get_rotation(widget):
@@ -1390,13 +1392,28 @@ def _read_image(image, alpha=None):
     # an image file, a path or its bytes, as its 8-bit RGB samples, its alpha
     # samples, None without an alpha channel, and its size; with "alpha", the
     # alpha samples are those, for an image whose transparency Pillow reads
-    # wrong
+    # wrong; Pillow clips each sample of a 16-bit grayscale image to 8 bits
+    # when it converts it, and reads a 12-bit TIFF as one, so each sample of
+    # such an image keeps its top 8 bits here instead; it doesn't invert the
+    # samples of such a TIFF whose 0 is white (PhotometricInterpretation 0,
+    # which it also assumes without the tag), so they are inverted here
     with Image.open(BytesIO(image) if isinstance(image, bytes) else image) as each:
         has_alpha = "A" in each.getbands() or "transparency" in each.info
         rgba = each.convert("RGBA")
+        rgb = rgba.convert("RGB").tobytes()
+        if each.mode in GRAY_16_BIT_MODES:
+            is_tiff = each.format == "TIFF"
+            depth = each.tag_v2[258][0] if is_tiff else 16
+            # a one-band image's values are numbers, its samples
+            shades = [
+                cast("int", value) >> (depth - 8) for value in each.get_flattened_data()
+            ]
+            if is_tiff and each.tag_v2.get(262, 0) == 0:
+                shades = [255 - shade for shade in shades]
+            rgb = bytes(shade for shade in shades for _ in range(3))
     if alpha is None and has_alpha:
         alpha = rgba.getchannel("A").tobytes()
-    return rgba.convert("RGB").tobytes(), alpha, rgba.size
+    return rgb, alpha, rgba.size
 
 
 def _assert_samples(image, color_space, components, size, expected, what):
@@ -1429,8 +1446,9 @@ def _assert_picture(is_hidden, painted, placed, expected, keeps_alpha, what):
     # an image that _follow found painted with the matrix "placed", which its
     # clip holds, opaque and outside optional content that is off by
     # "is_hidden", which _get_visibility gave for its PDF, with the pixels of
-    # the image file that _read_image read, and its alpha channel as a soft
-    # mask if it has one and "keeps_alpha"
+    # the image file that _read_image read, in RGB or, if they are gray, in
+    # grayscale, and its alpha channel as a soft mask if it has one and
+    # "keeps_alpha"
     assert all(
         abs(actual - each) <= PLACEMENT_TOLERANCE
         for actual, each in zip(painted.matrix, placed, strict=True)
@@ -1455,7 +1473,15 @@ def _assert_picture(is_hidden, painted, placed, expected, keeps_alpha, what):
     )
     image = painted.image
     rgb, alpha, size = expected
-    _assert_samples(image, Name.DeviceRGB, 3, size, rgb, what)
+    if image.get("/ColorSpace") == Name.DeviceGray:
+        # an image whose pixels are gray can have only their gray samples
+        gray = rgb[::3]
+        assert rgb == bytes(each for each in gray for _ in range(3)), (
+            f"{what} has gray pixels"
+        )
+        _assert_samples(image, Name.DeviceGray, 1, size, gray, what)
+    else:
+        _assert_samples(image, Name.DeviceRGB, 3, size, rgb, what)
     if keeps_alpha and alpha is not None:
         mask = image.get("/SMask")
         assert isinstance(mask, Stream), f"{what} has no soft mask"
