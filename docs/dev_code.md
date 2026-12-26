@@ -111,7 +111,7 @@ def get_page_count(pdf: bytes) -> int:
 * `Args:`, `Returns:`, `Raises:` and `Attributes:` give each item's type in parentheses, as above. Write it as in an [annotation](#annotations), such as `dict[str, str] | None`.
 * Update the docstrings a change affects in the same pull request.
 * Start a name with `_` when only its own module uses it. Give a name that another module uses no leading underscore, since Pyright reports private usage as an error.
-* Put a constant in the module that uses it. Constants that several modules use go in `core/constants.py`, and PDF names, such as `T` and `Kids`, in `core/pdf_names.py`. Name a PDF name as PDF writes it, and suppress pylint's `invalid-name` on its line when pylint reports it.
+* Put a constant in the module that uses it. Constants that several modules use go in `core/constants.py`, and PDF names, such as `T` and `Kids`, in `core/pdf_names.py`. Rules that several modules use, such as `FONT_RULES`, go in `core/rules/` instead, with the rule classes they're made of, and a constant made from a library's data, such as `STANDARD_FONTS` from ReportLab's, stays in the backend that calls the library. Name a PDF name as PDF writes it, and suppress pylint's `invalid-name` on its line when pylint reports it.
 
 ## Typing
 
