@@ -39,6 +39,7 @@ from typing import (
     TypedDict,
     Unpack,
     cast,
+    get_args,
 )
 
 from ..backends.pypdf.adapter import field_writer
@@ -47,11 +48,9 @@ from ..core.cache import CachedOutput, cache
 from ..core.constants import (
     CHOICES_HOOK,
     DEFAULT_APPEARANCE_HOOKS,
-    FEATURE_HOOKS,
     FONT_HOOK,
-    FULL_NAME_RENAME_MESSAGE,
-    JAVASCRIPT_HOOKS,
     PDF_VERSIONS,
+    ScriptHook,
 )
 from ..core.deprecation import reject_unsupported_kwargs
 from ..core.errors import (
@@ -163,8 +162,21 @@ from ..pdf.utils import (
 if TYPE_CHECKING:
     from pypdf import PdfWriter
 
-    from ..core.constants import ScriptHook
     from ..operations.blank import BlankPage
+
+
+_FULL_NAME_RENAME_MESSAGE = (
+    "Renaming form fields is not supported when use_full_widget_name is True."
+)
+
+_JAVASCRIPT_HOOKS = frozenset(get_args(ScriptHook))
+# widget property hooks that can add or remove a feature above: comb (1.5),
+# tooltips (/TU), and JavaScript actions; PdfWrapper.version applies them to
+# a copy of the PDF while they are queued
+FEATURE_HOOKS = (
+    frozenset({"update_text_field_comb", "update_field_tooltip"}) | _JAVASCRIPT_HOOKS
+)
+
 
 _PENDING_WRITE: ContextVar[tuple[PdfWrapper, ExitStack] | None] = ContextVar(
     "_PENDING_WRITE", default=None
@@ -1439,7 +1451,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         pending = {}
         for key, widget in self.widgets.items():
             hooks = [
-                (hook, "" if hook in JAVASCRIPT_HOOKS else value)
+                (hook, "" if hook in _JAVASCRIPT_HOOKS else value)
                 for hook, value in widget.hooks_to_trigger
                 if hook in FEATURE_HOOKS
             ]
@@ -2350,7 +2362,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         """
 
         if self.use_full_widget_name:
-            raise InvalidOperationNotImplementedError(FULL_NAME_RENAME_MESSAGE)
+            raise InvalidOperationNotImplementedError(_FULL_NAME_RENAME_MESSAGE)
 
         if old_key is not None:
             String().check(old_key, "update_widget_key argument 'old_key'")
@@ -2396,7 +2408,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         """
 
         if self.use_full_widget_name:
-            raise InvalidOperationNotImplementedError(FULL_NAME_RENAME_MESSAGE)
+            raise InvalidOperationNotImplementedError(_FULL_NAME_RENAME_MESSAGE)
 
         with self._restore_on_failure():
             self._check_key_updates()

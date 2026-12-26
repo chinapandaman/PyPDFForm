@@ -18,7 +18,7 @@ from pypdf.generic import NameObject
 
 import PyPDFForm
 from PyPDFForm import CacheControl, PdfWrapper, PyPDFFormError
-from PyPDFForm._lib.core.constants import (
+from PyPDFForm._lib.core.pdf_names import (
     DR,
     AcroForm,
     Annots,

@@ -37,23 +37,13 @@ from ..backends.pypdf.adapter import (
     write_pdf,
 )
 from ..core.cache import cached
-from ..core.constants import (
-    ALPHA_VERSION,
+from ..core.constants import COMB, PDF_VERSIONS
+from ..core.pdf_names import (
     CA,
-    COMB,
-    COMB_VERSION,
     DR,
-    FEATURE_VERSIONS_BY_ACTION,
-    FEATURE_VERSIONS_BY_FIELD_TYPE,
-    FEATURE_VERSIONS_BY_FILTER,
-    FEATURE_VERSIONS_BY_KEY,
-    FEATURE_VERSIONS_BY_SUBTYPE,
     FT,
-    NEWEST_FEATURE_VERSION,
-    PDF_VERSIONS,
-    TITLE_VERSION,
-    VERSION_IDENTIFIER_PREFIX,
-    VERSION_IDENTIFIERS,
+    TU,
+    URI,
     AcroForm,
     Annots,
     B,
@@ -63,21 +53,77 @@ from ..core.constants import (
     Ff,
     Fields,
     Filter,
+    FlateDecode,
     Font,
+    FontFile2,
     Info,
+    JavaScript,
+    OpenAction,
     Parent,
     Root,
     S,
+    Sig,
+    SMask,
     Subtype,
     T,
     Title,
+    ToUnicode,
     Version,
+    Widget,
     ca,
 )
 from .copying.clone import ClonePlan, NamedDestinations, SourceCopies
 
 if TYPE_CHECKING:
     from .form_fonts import PageFonts
+
+
+_VERSION_IDENTIFIER_PREFIX = b"%PDF-"
+
+_VERSION_IDENTIFIERS = [
+    _VERSION_IDENTIFIER_PREFIX + version.encode() for version in PDF_VERSIONS
+]
+
+# Minimum PDF versions of the features that PyPDFForm can add, from the
+# "(PDF 1.x)" marks of the PDF Reference
+_FEATURE_VERSIONS_BY_KEY = {
+    # an annotation's title; fields, Hide actions, and threads are 1.1 or later
+    T: "1.1",
+    FontFile2: "1.1",
+    OpenAction: "1.1",
+    AcroForm: "1.2",
+    ToUnicode: "1.2",
+    TU: "1.3",
+    SMask: "1.4",
+}
+_FEATURE_VERSIONS_BY_SUBTYPE = {
+    Widget: "1.2",
+    "/Stamp": "1.3",
+    "/Highlight": "1.3",
+    "/Underline": "1.3",
+    "/StrikeOut": "1.3",
+    "/Squiggly": "1.4",
+}
+_FEATURE_VERSIONS_BY_ACTION = {URI: "1.1", JavaScript: "1.3"}
+_FEATURE_VERSIONS_BY_FILTER = {FlateDecode: "1.2"}
+_FEATURE_VERSIONS_BY_FIELD_TYPE = {Sig: "1.3"}
+_TITLE_VERSION = "1.1"  # the title in the document information dictionary
+_ALPHA_VERSION = "1.4"  # a numeric /CA or /ca, for constant opacity
+_COMB_VERSION = "1.5"  # also RadiosInUnison, the same bit for radio buttons
+# no feature above needs a newer version, so newer documents are never raised
+_NEWEST_FEATURE_VERSION = max(
+    [
+        *_FEATURE_VERSIONS_BY_KEY.values(),
+        *_FEATURE_VERSIONS_BY_SUBTYPE.values(),
+        *_FEATURE_VERSIONS_BY_ACTION.values(),
+        *_FEATURE_VERSIONS_BY_FILTER.values(),
+        *_FEATURE_VERSIONS_BY_FIELD_TYPE.values(),
+        _TITLE_VERSION,
+        _ALPHA_VERSION,
+        _COMB_VERSION,
+    ],
+    key=lambda version: tuple(int(part) for part in version.split(".")),
+)
 
 
 def is_appearance_dictionary(obj: object) -> TypeGuard[DictionaryObject]:
@@ -609,7 +655,7 @@ def get_version(pdf: bytes) -> str | None:
     Extracts the PDF header version from a byte stream.
 
     The stream is checked against the supported PDF header identifiers defined
-    in constants. The function inspects the original bytes directly so callers
+    in this module. The function inspects the original bytes directly so callers
     can capture a document's version before handing it to tools that may rewrite
     the header during output processing.
 
@@ -621,12 +667,12 @@ def get_version(pdf: bytes) -> str | None:
             start with a known PDF version identifier.
     """
 
-    version_identifier_length = len(VERSION_IDENTIFIERS[0])
+    version_identifier_length = len(_VERSION_IDENTIFIERS[0])
     version_identifier = pdf[:version_identifier_length]
-    if version_identifier not in VERSION_IDENTIFIERS:
+    if version_identifier not in _VERSION_IDENTIFIERS:
         return None
 
-    return version_identifier[len(VERSION_IDENTIFIER_PREFIX) :].decode()
+    return version_identifier[len(_VERSION_IDENTIFIER_PREFIX) :].decode()
 
 
 def set_version(pdf: bytes, old: str | None, new: str | None) -> bytes:
@@ -652,21 +698,21 @@ def set_version(pdf: bytes, old: str | None, new: str | None) -> bytes:
     if new is None or old == new:
         return pdf
 
-    new_header = VERSION_IDENTIFIER_PREFIX + new.encode()
+    new_header = _VERSION_IDENTIFIER_PREFIX + new.encode()
 
     if old is None:
-        if not pdf.startswith(VERSION_IDENTIFIER_PREFIX):
+        if not pdf.startswith(_VERSION_IDENTIFIER_PREFIX):
             return pdf
 
         header_end = len(pdf)
         for separator in (b"\r", b"\n"):
-            separator_index = pdf.find(separator, len(VERSION_IDENTIFIER_PREFIX))
+            separator_index = pdf.find(separator, len(_VERSION_IDENTIFIER_PREFIX))
             if separator_index != -1:
                 header_end = min(header_end, separator_index)
 
         return new_header + pdf[header_end:]
 
-    old_header = VERSION_IDENTIFIER_PREFIX + old.encode()
+    old_header = _VERSION_IDENTIFIER_PREFIX + old.encode()
     if pdf.startswith(old_header):
         return new_header + pdf[len(old_header) :]
 
@@ -732,14 +778,14 @@ def get_older_version(version: str | None, other: str | None) -> str | None:
 
 # entries whose name value is looked up in a feature table
 _FEATURE_VERSIONS_BY_NAME = {
-    Subtype: FEATURE_VERSIONS_BY_SUBTYPE,
-    S: FEATURE_VERSIONS_BY_ACTION,
-    FT: FEATURE_VERSIONS_BY_FIELD_TYPE,
-    Filter: FEATURE_VERSIONS_BY_FILTER,
+    Subtype: _FEATURE_VERSIONS_BY_SUBTYPE,
+    S: _FEATURE_VERSIONS_BY_ACTION,
+    FT: _FEATURE_VERSIONS_BY_FIELD_TYPE,
+    Filter: _FEATURE_VERSIONS_BY_FILTER,
 }
 # every key that `_get_feature_version` can find a feature in
 _FEATURE_KEYS = frozenset(
-    [*FEATURE_VERSIONS_BY_KEY, *_FEATURE_VERSIONS_BY_NAME, Ff, CA, ca]
+    [*_FEATURE_VERSIONS_BY_KEY, *_FEATURE_VERSIONS_BY_NAME, Ff, CA, ca]
 )
 
 
@@ -747,7 +793,7 @@ def _get_feature_version(key: str, value: Any) -> str | None:
     """
     Gets the minimum PDF version of a dictionary entry that PyPDFForm can add.
 
-    The entry is checked against the feature tables in constants: entries
+    The entry is checked against the feature tables in this module: entries
     such as `/AcroForm` by key, annotations by `/Subtype`, actions by `/S`,
     signature fields by `/FT`, compressed streams by `/Filter`, comb text
     fields and radio buttons in unison by their `/Ff` bit, and constant
@@ -763,14 +809,14 @@ def _get_feature_version(key: str, value: Any) -> str | None:
             entry is not in the feature tables.
     """
 
-    if key in FEATURE_VERSIONS_BY_KEY:
-        return FEATURE_VERSIONS_BY_KEY[key]
+    if key in _FEATURE_VERSIONS_BY_KEY:
+        return _FEATURE_VERSIONS_BY_KEY[key]
 
     if key == Ff and isinstance(value, NumberObject) and value & COMB:
-        return COMB_VERSION
+        return _COMB_VERSION
 
     if key in (CA, ca) and isinstance(value, (NumberObject, FloatObject)):
-        return ALPHA_VERSION
+        return _ALPHA_VERSION
 
     table = _FEATURE_VERSIONS_BY_NAME.get(key, {})
     names = [
@@ -792,7 +838,7 @@ def get_required_version(pdf: bytes) -> str | None:
     Gets the lowest PDF version that supports the features PyPDFForm can add.
 
     Every object reachable from the trailer is checked against the feature
-    tables in constants, such as interactive forms (1.2), JavaScript actions
+    tables in this module, such as interactive forms (1.2), JavaScript actions
     (1.3), and comb text fields (1.5), and so is the title in the document
     information dictionary (1.1). Features that PyPDFForm doesn't add are not
     checked. The result can be reused while caching is enabled.
@@ -811,7 +857,7 @@ def get_required_version(pdf: bytes) -> str | None:
     try:
         reader = read_pdf(pdf)
         info = get_dictionary(reader.trailer, Info)
-        title = TITLE_VERSION if info is not None and Title in info else None
+        title = _TITLE_VERSION if info is not None and Title in info else None
         return get_newest_version([title, _get_features_version([reader.trailer])])
     except PyPdfError:
         return None
@@ -897,10 +943,10 @@ def get_kept_versions(
             _get_features_version([*fonts.values(), *fields], skip=source_stop),
         ]
         if fonts or fields or (i == 0 and with_form):
-            versions.append(FEATURE_VERSIONS_BY_KEY[AcroForm])
+            versions.append(_FEATURE_VERSIONS_BY_KEY[AcroForm])
         info = get_dictionary(source_reader.trailer, Info)
         if i == 0 and info is not None and Title in info:
-            versions.append(TITLE_VERSION)
+            versions.append(_TITLE_VERSION)
         result.append(get_newest_version(versions))
 
     return result
@@ -913,7 +959,7 @@ def _get_features_version(
     Gets the lowest PDF version for the features reachable from some objects.
 
     Every object reachable from `start` is checked against the feature tables
-    in constants, as `_get_feature_version` describes.
+    in this module, as `_get_feature_version` describes.
 
     Args:
         start (list): The objects to start from, such as a trailer.
@@ -1068,16 +1114,16 @@ def can_need_newer_version(version: str | None) -> bool:
     Checks whether a feature that PyPDFForm can add may need a newer version.
 
     No feature in the feature tables needs a version newer than
-    `NEWEST_FEATURE_VERSION`, so a document at that version or newer is never
+    `_NEWEST_FEATURE_VERSION`, so a document at that version or newer is never
     raised, and scanning it with `get_required_version` can be skipped.
 
     Args:
         version (str | None): The document's version.
 
     Returns:
-        bool: False when `version` is at least `NEWEST_FEATURE_VERSION`,
+        bool: False when `version` is at least `_NEWEST_FEATURE_VERSION`,
             otherwise True, including when the version is unknown.
     """
 
     number = _version_number(version)
-    return number is None or number < (_version_number(NEWEST_FEATURE_VERSION) or ())
+    return number is None or number < (_version_number(_NEWEST_FEATURE_VERSION) or ())

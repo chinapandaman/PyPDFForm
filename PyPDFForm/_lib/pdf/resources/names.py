@@ -40,13 +40,13 @@ from pypdf import PdfReader
 from pypdf.generic import DictionaryObject, StreamObject
 
 from ...backends.pypdf.adapter import get_array, get_dictionary, get_entry
-from ...core.constants import (
+from ...core.constants import RESOURCE_NAME_PREFIXES
+from ...core.pdf_names import (
     AP,
     DR,
     IX,
     KEY_I,
     MK,
-    RESOURCE_NAME_PREFIXES,
     RI,
     Annots,
     ColorSpace,

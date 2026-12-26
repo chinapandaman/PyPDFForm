@@ -11,8 +11,11 @@ from reportlab.pdfbase.pdfdoc import PDFDocument, PDFImageXObject
 from reportlab.pdfgen.canvas import Canvas
 
 from ...core.cache import cached
-from ...core.constants import FIELD_FLAGS, REQUIRED_FLAG_NAME
 from ..images import convert_for_drawing
+
+# reportlab acroform func
+_FIELD_FLAGS = "fieldFlags"
+_REQUIRED_FLAG_NAME = "required"
 
 
 def draw_page(
@@ -54,7 +57,7 @@ def _get_default_field_flags(acro_form_class: type, acro_form_func: str) -> tupl
         tuple: The default field flags split into individual flag names.
     """
     default_flags = signature(getattr(acro_form_class, acro_form_func)).parameters.get(
-        FIELD_FLAGS
+        _FIELD_FLAGS
     )
     return (
         tuple(default_flags.default.split(" "))
@@ -72,11 +75,11 @@ def field_page(
         for method, parameters in fields:
             options = parameters.copy()
             flags = set(_get_default_field_flags(type(canvas.acroForm), method))
-            if options.pop(REQUIRED_FLAG_NAME, False):
-                flags.add(REQUIRED_FLAG_NAME)
+            if options.pop(_REQUIRED_FLAG_NAME, False):
+                flags.add(_REQUIRED_FLAG_NAME)
             else:
-                flags.discard(REQUIRED_FLAG_NAME)
-            options[FIELD_FLAGS] = " ".join(flags)
+                flags.discard(_REQUIRED_FLAG_NAME)
+            options[_FIELD_FLAGS] = " ".join(flags)
             getattr(canvas.acroForm, method)(**options)
         canvas.showPage()
         canvas.save()

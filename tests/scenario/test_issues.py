@@ -33,7 +33,7 @@ from PyPDFForm import (
     UnsupportedFeatureError,
 )
 from PyPDFForm._lib.backends.reportlab import fonts as reportlab_fonts
-from PyPDFForm._lib.core.constants import TU, Parent, V
+from PyPDFForm._lib.core.pdf_names import TU, Parent, V
 from PyPDFForm._lib.model.widgets.radio import Radio
 from PyPDFForm._lib.operations.template import get_widgets_by_page
 from PyPDFForm._lib.pdf.fields.patterns import get_widget_key, is_unchanged

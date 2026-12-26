@@ -13,7 +13,7 @@ from PyPDFForm import (
     PdfArray,
     PdfWrapper,
 )
-from PyPDFForm._lib.core.constants import Annots, Subtype, Widget
+from PyPDFForm._lib.core.pdf_names import Annots, Subtype, Widget
 from PyPDFForm._lib.model.widgets.checkbox import Checkbox
 from PyPDFForm._lib.model.widgets.text import Text
 from tests.support.builders import nest_fields

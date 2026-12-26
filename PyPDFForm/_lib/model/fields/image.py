@@ -22,14 +22,14 @@ from pypdf.generic import (
 )
 
 from ...backends.pypdf.adapter import add_object
-from ...core.constants import (
+from ...core.constants import IMAGE_IMPORT_JAVASCRIPT
+from ...core.pdf_names import (
     AP,
     BC,
     BS,
     DA,
     FT,
     IF,
-    IMAGE_IMPORT_JAVASCRIPT,
     JS,
     MK,
     TP,
@@ -51,7 +51,7 @@ from ...core.constants import (
     W,
     Widget,
 )
-from ...core.constants import Type as PdfType
+from ...core.pdf_names import Type as PdfType
 from ..widgets.image import Image
 from .signature import SignatureField, SignatureWidget
 

@@ -37,8 +37,8 @@ from typing import NamedTuple
 
 from pypdf.generic import NameObject, encode_pdfdocencoding
 
-from ..core.constants import ColorSpace, Pattern
 from ..core.errors import InvalidInputValueError, UnsupportedFeatureValueError
+from ..core.pdf_names import ColorSpace, Pattern
 
 # PDF whitespace, a comment, a name, a run of other characters that aren't
 # delimiters, such as a number or an operator, an array or dictionary

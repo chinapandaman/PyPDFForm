@@ -19,7 +19,7 @@ from PIL.TiffImagePlugin import (
 )
 
 from ..core.cache import cached
-from ..core.constants import Rect
+from ..core.pdf_names import Rect
 
 # the signature that starts a PNG, before its chunks
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"

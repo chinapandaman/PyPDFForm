@@ -20,7 +20,6 @@ from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NameObj
 from ..appearance.image_button import build_icon, show_icon
 from ..backends.images import get_draw_image_resolutions, get_image_dimensions
 from ..backends.pypdf.adapter import add_object, field_writer, get_array, write_pdf
-from ..core.constants import Annots, Fields, Kids, Parent, T
 from ..core.errors import (
     InvalidInputError,
     UnsupportedFeatureValueError,
@@ -28,6 +27,7 @@ from ..core.errors import (
     translating,
 )
 from ..core.inputs import get_position, readable, set_position
+from ..core.pdf_names import Annots, Fields, Kids, Parent, T
 from ..model.widgets import WidgetType
 from ..model.widgets.checkbox import Checkbox
 from ..model.widgets.dropdown import Dropdown

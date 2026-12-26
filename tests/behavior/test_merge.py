@@ -12,7 +12,7 @@ from PyPDFForm import (
     PdfWrapper,
     UnsupportedFeatureError,
 )
-from PyPDFForm._lib.core.constants import DA, T, V
+from PyPDFForm._lib.core.pdf_names import DA, T, V
 from PyPDFForm._lib.operations.template import get_widgets_by_page
 from tests.support.builders import (
     below_unnamed_parent,

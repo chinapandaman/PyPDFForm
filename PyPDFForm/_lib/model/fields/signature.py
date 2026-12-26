@@ -31,7 +31,7 @@ from pypdf.generic import (
 from ...backends.pypdf.adapter import add_object, edit_pdf, read_pdf, write_pdf
 from ...backends.pypdf.drawing import drawing_size
 from ...backends.reportlab.drawing import field_page
-from ...core.constants import (
+from ...core.pdf_names import (
     AP,
     BC,
     BS,
@@ -55,7 +55,7 @@ from ...core.constants import (
     Widget,
     XObject,
 )
-from ...core.constants import Type as PdfType
+from ...core.pdf_names import Type as PdfType
 from ..widgets.signature import Signature
 from .base import REQUIRED_FIELD_ARGUMENTS, Field
 

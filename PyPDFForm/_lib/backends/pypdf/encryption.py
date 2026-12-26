@@ -36,7 +36,7 @@ from pypdf import PasswordType, PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, BooleanObject, DictionaryObject, StreamObject
 
 from ...core.cache import cached
-from ...core.constants import (
+from ...core.pdf_names import (
     ID,
     XML,
     ByteRange,

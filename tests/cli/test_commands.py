@@ -11,11 +11,7 @@ from PyPDFForm import PdfWrapper
 from PyPDFForm._cli.common import load_data_file
 from PyPDFForm._cli.root import cli_app
 from PyPDFForm._cli.schemas.update import RENAME_SCHEMA
-from PyPDFForm._lib.core.constants import (
-    DA,
-    AcroForm,
-    T,
-)
+from PyPDFForm._lib.core.pdf_names import DA, AcroForm, T
 from tests.support.builders import (
     get_field,
     page_annotations,

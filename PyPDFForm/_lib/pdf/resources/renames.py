@@ -5,10 +5,10 @@ from typing import TypeGuard, cast
 from pikepdf import Array, Dictionary, Name, Pdf, String
 
 from ...backends.pikepdf import copy_dictionary, open_pdf, save_pdf
-from ...core.constants import (
+from ...core.constants import RESOURCE_NAME_PREFIXES
+from ...core.pdf_names import (
     DA,
     DR,
-    RESOURCE_NAME_PREFIXES,
     AcroForm,
     Annots,
     Fields,

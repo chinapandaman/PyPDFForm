@@ -11,8 +11,8 @@ from fontTools.ttLib import TTFont, TTLibError
 from pikepdf import Dictionary, Name, Pdf, PikepdfError, Stream
 
 from ..backends.fonttools import unicode_scripts
-from ..core.constants import (
-    ENCODING_CODECS,
+from ..core.constants import ENCODING_CODECS
+from ..core.pdf_names import (
     BaseFont,
     Encoding,
     FontDescriptor,

@@ -9,7 +9,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject
 
 from ...backends.pypdf.adapter import get_array, get_dictionary, get_entry, read_pdf
-from ...core.constants import (
+from ...core.pdf_names import (
     AP,
     AS,
     DA,
