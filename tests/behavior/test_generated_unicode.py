@@ -307,7 +307,8 @@ def test_missing_glyph_metrics(thai_font):
 
 
 @pytest.mark.parametrize(
-    "damage", ["subset", "missing", "invalid", "units", "cmap", "head"]
+    "damage",
+    ["subset", "missing", "invalid", "undecodable", "units", "cmap", "head"],
 )
 def test_unusable_embedded_font(thai_font, damage):
     with pikepdf.Pdf.open(BytesIO(_unicode_form(thai_font, "ก").read())) as pdf:
@@ -321,6 +322,8 @@ def test_unusable_embedded_font(thai_font, damage):
             del descriptor.FontFile2
         elif damage == "invalid":
             descriptor.FontFile2.write(b"broken")
+        elif damage == "undecodable":
+            descriptor.FontFile2.write(b"broken", filter=pikepdf.Name.FlateDecode)
         elif damage in ("head", "cmap"):
             data = bytearray(descriptor.FontFile2.read_bytes())
             if damage == "head":
