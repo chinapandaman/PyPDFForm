@@ -8,7 +8,13 @@ from typing import TypeGuard
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject
 
-from ...backends.pypdf.adapter import get_array, get_dictionary, get_entry, read_pdf
+from ...backends.pypdf.adapter import (
+    get_array,
+    get_dictionary,
+    get_entry,
+    new_pdf,
+    read_pdf,
+)
 from ...core.pdf_names import (
     AP,
     AS,
@@ -23,12 +29,8 @@ from ...core.pdf_names import (
     Subtype,
     Widget,
 )
-from .patterns import (
-    InheritedEntry,
-    get_widget_field,
-    get_widget_key,
-    resolve_inherited_entry,
-)
+from .inheritance import InheritedEntry, resolve_inherited_entry
+from .keys import get_widget_field, get_widget_key
 
 
 def is_widget_annotation(obj: object) -> TypeGuard[DictionaryObject]:
@@ -247,7 +249,7 @@ class FieldGraph:
         Returns:
             FieldGraph: The graph of the stored revision.
         """
-        return cls.discover(read_pdf(stream) if stream else PdfWriter())
+        return cls.discover(read_pdf(stream) if stream else new_pdf())
 
     @classmethod
     def discover(

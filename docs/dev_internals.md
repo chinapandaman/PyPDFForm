@@ -35,7 +35,7 @@ The Code Standard describes what each [backend adapter](dev_code.md#backends) ow
 
 ### Generated appearances
 
-Filling and widget hooks empty a changed field's old value with `patterns.clear_variable_text`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `_lib/operations/output.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `_lib/appearance/generation/fields.py` redraws those whose appearance is missing or shows other text. `draw_text` in `drawing.py` draws multiline text and text outside WinAnsi, and qpdf draws the rest. `fonts.py` reads the fonts an appearance names, and the characters their codes show. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
+Filling and widget hooks empty a changed field's old value with `clear_variable_text` in `_lib/pdf/fields/values.py`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `_lib/operations/output.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `_lib/appearance/generation/fields.py` redraws those whose appearance is missing or shows other text. `draw_text` in `drawing.py` draws multiline text and text outside WinAnsi, and qpdf draws the rest. `fonts.py` reads the fonts an appearance names, and the characters their codes show. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
 
 * `_lib/appearance/variable_text.py` lays out the text that `draw_text` draws. For text outside WinAnsi, `_lib/appearance/unicode_font.py` reads the full TrueType file of a registered font from the form's resources, with `_lib/backends/fonttools.py`, and `_lib/appearance/thai.py` picks Thai line breaks and glyph variants.
 * `_lib/pdf/content_section.py` replaces the value in an existing appearance stream, which keeps its border and background.
@@ -57,7 +57,7 @@ The wrapper keeps each pair of alias and TrueType bytes once, ordered by when it
 * Add metrics to the existing AcroForm resource, so generated appearances can refer to the same font.
 * Wrap drawing, and the temporary drawings used for font metrics, in `temporary_font_registration` from `_lib/backends/reportlab/fonts.py`. Keep direct access to ReportLab's `_fonts` registry and validation of drawing font names in that module. Use the temporary names it yields only inside the context, since their registry entries disappear when it exits. Test registry changes with nested contexts, collisions and failures in `tests/behavior/test_font.py`.
 * ReportLab's registry belongs to the process, so callers must [serialize operations with custom fonts](font.md#register-fonts) across threads.
-* When merging a drawing that embeds a custom font, `_reuse_page_fonts` in `_lib/backends/pypdf/drawing.py` gives the incoming font a matching destination reference before `merge_page`, so pypdf reuses the name and rewrites the drawing's text operators. ReportLab can give different subsets the same name, so compare fonts with `get_content_digest` in `_lib/backends/pypdf/adapter.py`, as `_copy_form_fonts` does when merging forms. Check `/BaseFont` first, to avoid hashing unrelated font files on every page that shares them. Keep the full AcroForm font separate from these drawing subsets.
+* When merging a drawing that embeds a custom font, `_reuse_page_fonts` in `_lib/backends/pypdf/drawing.py` gives the incoming font a matching destination reference before `merge_page`, so pypdf reuses the name and rewrites the drawing's text operators. ReportLab can give different subsets the same name, so compare fonts with `get_content_digest` in `_lib/backends/pypdf/adapter.py`, as `copy_form_fonts` in `_lib/pdf/copying/documents.py` does when merging forms. Check `/BaseFont` first, to avoid hashing unrelated font files on every page that shares them. Keep the full AcroForm font separate from these drawing subsets.
 
 When changing the font matching rules, check resource counts and extract the text after reopening.
 
@@ -92,7 +92,7 @@ Fill, removal and merge discover the graph of the writer they edit. Fill and out
 
 **Named destinations.** No plan copies the source catalog's `/Dests` or `/Names`, so a destination never keeps its source name, whether it is explicit or named. Before the guard checks a link's `/Dest` or a GoTo action's `/D`, the plan replaces a name with the destination it names. A name without a destination stays as it is. `NamedDestinations` reads the names only when a link or action uses one. It looks up strings in the name tree by their original bytes, because pypdf decodes different strings, such as `(target)` and its UTF-16 form, to the same text. Share one instance between the plans of a reader, as `PageSplitter` does.
 
-**Indirect names.** Wherever the plan decides what to do with an object, read an action's `/S` and an annotation's `/Subtype` through references, with `get_entry` to compare them or `get_name` to look up a name. Otherwise one check could see an indirect `/GoTo` that another misses, and one rule would select a link that another rewrites. Link selection, name replacement and GoTo removal share the GoTo check in `ClonePlan._get_destination_key`. Name replacement also uses it to find a link's `/Dest`.
+**Indirect names.** Wherever the plan decides what to do with an object, read an action's `/S` and an annotation's `/Subtype` through references, with `get_entry` to compare them or `get_name` to look up a name. Otherwise one check could see an indirect `/GoTo` that another misses, and one rule would select a link that another rewrites. Link selection, name replacement and GoTo removal share the GoTo check in `get_destination_key`, in `_lib/pdf/copying/selection.py`. Name replacement also uses it to find a link's `/Dest`.
 
 #### Preservation matrix
 
@@ -117,7 +117,7 @@ Private entries on copied fields travel with those fields. Extraction and multi-
 ### Adding a field type
 
 1. Leave discovery independent of the supported types.
-2. Teach `patterns.get_widget_type` to recognize the type, add its middleware and populate its properties in `template.py`.
+2. Teach `get_widget_type` in `_lib/pdf/fields/types.py` to recognize the type, add its middleware and populate its properties in `template.py`.
 3. Define which entries it inherits and which belong to individual widgets.
 4. Test repeated widgets of one field and separate fields with equal keys. After edits, check the catalog and page annotations independently, including unrelated fields that lack middleware.
 5. Run the [corpus and operation sequence checks](dev_test.md#corpus).

@@ -5,8 +5,7 @@ This page describes how PyPDFForm's source code is organized and written. Follow
 !!! info "Being adopted"
     [#2372](https://github.com/chinapandaman/PyPDFForm/issues/2372) moves the source code to this standard one phase at a time. Until it is complete, these parts don't apply yet:
 
-    * `ignored_imports` in `pyproject.toml` lists imports that break the [import rules](#imports) until later phases move the code they need.
-    * Pylint allows [modules](#size) of up to 1,500 lines, and `_lib/wrapper/pdf_wrapper.py` and `_lib/pdf/fields/tree.py` are exempt.
+    * Pylint allows [modules](#size) of up to 1,500 lines, and `_lib/wrapper/pdf_wrapper.py` is exempt.
     * `PdfWrapper` is still [one class](#pdfwrapper) in `_lib/wrapper/pdf_wrapper.py`.
 
     Until then, put new code next to the code it works with, and follow the rest of this page.
@@ -61,7 +60,7 @@ Keep decisions about fields, page selection and rollback in the operation that o
 
 * `_lib/backends/reportlab/drawing.py` takes page dimensions and drawing instructions or field parameters, and returns one page as bytes. It owns the canvas, image decoding, colors and AcroForm defaults. Group instructions by page before calling it, and use `field_page` with no fields for an empty page. Font lookup, measurement and registration belong in `_lib/backends/reportlab/fonts.py`.
 * `_lib/backends/pypdf/adapter.py` opens readers, clones inputs, resolves entries, compares stored content and writes bytes. Use `field_writer` when the source can close as soon as cloning finishes. Use the public `root_object` for the catalog and `add_object` for a new object owned by the destination writer. For references between documents, follow the [copying rules](dev_internals.md#copying-between-documents). Overlay merging and grid parsing limits belong in `_lib/backends/pypdf/drawing.py`, and pypdf's encryption internals in `_lib/backends/pypdf/encryption.py`.
-* `_lib/backends/pikepdf.py` opens and saves qpdf documents, decrypts input and copies dictionaries. Keep every object inside its document's context, save before leaving it and return bytes, as `_lib/appearance/generation/` does when it [generates appearances](dev_internals.md#generated-appearances). `_lib/pdf/resources/renames.py` and `_lib/pdf/resources/names.py` handle resource names that pypdf would rewrite.
+* `_lib/backends/pikepdf.py` opens and saves qpdf documents, decrypts input and copies dictionaries. Keep every object inside its document's context, save before leaving it and return bytes, as `_lib/appearance/generation/` does when it [generates appearances](dev_internals.md#generated-appearances). `_lib/pdf/resources/` handles resource names that pypdf would rewrite.
 * `_lib/backends/fonttools.py` is the only module that imports fontTools. It reads TrueType files, their glyphs and their widths. When fontTools can't read an embedded font, `read_truetype` and `read_glyphs` return `None`, and appearance generation leaves the field to qpdf. The module also loads fontTools' Unicode tables on first use, as [Imports](#imports) describes.
 
 ## Imports
@@ -81,7 +80,7 @@ Defer an import only when loading the module on first use saves noticeable time,
 ## Size
 
 * A module has at most 800 lines, as pylint counts them, including docstrings and comments. Split a module that grows past this limit, and never exempt it.
-* When a class doesn't fit in one module, move its steps that don't need the instance's state into functions in another module. If they need the state, make the class a base class that holds the state, with one subclass per concern, as [`PdfWrapper`](#pdfwrapper) does.
+* When a class doesn't fit in one module, move its steps that don't need the instance's state into functions in another module. If they need the state, make the class a base class that holds the state, with one subclass per concern, as `ClonePlan` in `_lib/pdf/copying/` and [`PdfWrapper`](#pdfwrapper) do.
 * Functions stay within the limits of pylint's settings in `pyproject.toml` and SonarQube's cognitive complexity limit of 15 ([#2322](https://github.com/chinapandaman/PyPDFForm/issues/2322)). Split a function that grows past them by moving a step with a clear result into a helper.
 
 ## PdfWrapper
@@ -112,7 +111,7 @@ def get_page_count(pdf: bytes) -> int:
 * `Args:`, `Returns:`, `Raises:` and `Attributes:` give each item's type in parentheses, as above. Write it as in an [annotation](#annotations), such as `dict[str, str] | None`.
 * Update the docstrings a change affects in the same pull request.
 * Start a name with `_` when only its own module uses it. Give a name that another module uses no leading underscore, since Pyright reports private usage as an error.
-* Put a constant in the module that uses it. Constants that several modules use go in `core/constants.py`, and PDF names, such as `T` and `Kids`, in `core/pdf_names.py`. Name a PDF name as PDF writes it, and suppress pylint's `invalid-name` on its line when pylint reports it.
+* Put a constant in the module that uses it. Constants that several modules use go in `core/constants.py`, and PDF names, such as `T` and `Kids`, in `core/pdf_names.py`. Rules that several modules use, such as `FONT_RULES`, go in `core/rules/` instead, with the rule classes they're made of, and a constant made from a library's data, such as `STANDARD_FONTS` from ReportLab's, stays in the backend that calls the library. Name a PDF name as PDF writes it, and suppress pylint's `invalid-name` on its line when pylint reports it.
 
 ## Typing
 

@@ -43,7 +43,8 @@ from PyPDFForm._lib.core.pdf_names import (
     T,
     Type,
 )
-from PyPDFForm._lib.pdf.fields.patterns import RADIO, get_widget_key
+from PyPDFForm._lib.pdf.fields.keys import get_widget_key
+from PyPDFForm._lib.pdf.fields.types import RADIO
 
 # a name that PDF doesn't define, used as an entry and as an appearance state
 CUSTOM = "/Custom"

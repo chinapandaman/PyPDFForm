@@ -5,10 +5,11 @@ size, style, and colors.
 
 from dataclasses import dataclass
 
+from ...core.constants import REQUIRED_FIELD_ARGUMENTS
 from ...core.rules.properties import Number, OneOf
 from ...core.rules.sequences import Color
 from ..widgets.checkbox import Checkbox
-from .base import REQUIRED_FIELD_ARGUMENTS, Field
+from .base import Field
 
 
 @dataclass

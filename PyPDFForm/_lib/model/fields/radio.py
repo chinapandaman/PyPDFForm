@@ -5,11 +5,11 @@ such as their coordinates and shape.
 
 from dataclasses import dataclass
 
+from ...core.constants import REQUIRED_FIELD_ARGUMENTS
 from ...core.errors import InvalidInputValueError
 from ...core.rules.properties import OneOf
 from ...core.rules.sequences import Numbers
 from ..widgets.radio import Radio
-from .base import REQUIRED_FIELD_ARGUMENTS
 from .checkbox import CheckBoxField
 
 

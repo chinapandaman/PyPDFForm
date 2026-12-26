@@ -7,8 +7,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ...core.constants import REQUIRED_FIELD_ARGUMENTS
 from ..widgets.signature import Signature
-from .base import REQUIRED_FIELD_ARGUMENTS, Field
+from .base import Field
 
 
 @dataclass

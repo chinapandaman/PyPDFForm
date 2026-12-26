@@ -11,7 +11,8 @@ from PyPDFForm import PdfWrapper
 from PyPDFForm._lib.core.errors import UnsupportedFeatureError
 from PyPDFForm._lib.operations.template import get_keyed_widgets
 from PyPDFForm._lib.pdf.fields.graph import FieldGraph
-from PyPDFForm._lib.pdf.fields.patterns import get_widget_key, get_widget_type
+from PyPDFForm._lib.pdf.fields.keys import get_widget_key
+from PyPDFForm._lib.pdf.fields.types import get_widget_type
 from PyPDFForm._lib.pdf.form_fonts import load_form
 from tests.support.corpus import (
     SYNTHETIC_SAMPLES,

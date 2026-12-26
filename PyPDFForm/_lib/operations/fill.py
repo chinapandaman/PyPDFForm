@@ -35,17 +35,17 @@ from ..model.widgets.image import Image
 from ..model.widgets.radio import Radio
 from ..model.widgets.signature import Signature
 from ..model.widgets.text import Text
+from ..pdf.fields.detach import detach_field
 from ..pdf.fields.graph import FieldGraph, WidgetOccurrence
-from ..pdf.fields.patterns import (
+from ..pdf.fields.types import get_widget_type
+from ..pdf.fields.values import (
     get_on_state,
-    get_widget_type,
     is_unchanged,
     update_checkbox_value,
     update_dropdown_value,
     update_radio_value,
     update_text_value,
 )
-from ..pdf.fields.tree import detach_field
 from .draw import create_watermarks_and_draw, merge_watermarks_with_pdf
 from .style import update_field_readonly
 

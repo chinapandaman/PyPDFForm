@@ -23,15 +23,15 @@ and the registered ones, as `PageFonts` chooses them.
 
 Viewers compare names by their bytes, and pypdf changes the bytes of names that
 aren't UTF-8 whenever it writes a PDF, so `load_form` renames those fonts, and
-the other resources that content streams use, as `resources.names` describes,
-when a PDF is opened, before pypdf writes it.
+the other resources that content streams use, as `resources.content_names`
+describes, when a PDF is opened, before pypdf writes it.
 
 A `/DA` can name more than one font. Viewers use the one in effect at the end,
 and the `font` property reads the last one, which can be another font, such as
 `/F2` in `/F1 12 Tf q /F2 18 Tf Q 0 g`. So merging, extracting pages, and
 registering a font count every font that a `/DA` names. They read and rename
-fonts the relaxed way that `default_appearance` describes, since viewers such
-as Poppler still use the font of some broken `/DA` strings, such as
+fonts the relaxed way that `default_appearance.syntax` describes, since viewers
+such as Poppler still use the font of some broken `/DA` strings, such as
 `/F1 12 Tf {0} 0 g`.
 """
 
@@ -73,16 +73,16 @@ from ..core.pdf_names import (
     Subtype,
     Widget,
 )
-from .default_appearance import read_font_names, rename_fonts
+from .default_appearance.edits import rename_fonts
+from .default_appearance.reads import read_font_names
 from .fields.graph import FieldGraph, is_widget_annotation
-from .fields.patterns import check_field_flag, resolve_inherited_entry
-from .fields.tree import share_inline_fields
-from .resources.names import (
-    get_new_name,
-    has_non_ascii_resource_names,
-)
+from .fields.inheritance import resolve_inherited_entry
+from .fields.inline import share_inline_fields
+from .fields.types import check_field_flag
+from .objects import get_form_font_dictionary, get_form_fonts
+from .resources.detection import get_new_name, has_non_ascii_resource_names
 from .resources.renames import rename_resources
-from .utils import get_form_font_dictionary, get_form_fonts, get_version, set_version
+from .versions import get_version, set_version
 
 _HELVETICA_NAME = "/Helv"
 _MISSING_FONT_PREFIX = "/Missing"
@@ -167,7 +167,7 @@ class FontNames:
         used = _get_used_fonts(writer, graph)
         fonts = {
             name: _NamedFont(get_content_digest(font), _is_helvetica(font.get_object()))
-            for name, font in get_form_fonts(writer).items()
+            for name, font in get_form_fonts(writer.root_object).items()
         }
         for _, names in used:
             for name in names:
@@ -550,7 +550,7 @@ def _rename(
             )
             obj[NameObject(DR)] = resources
 
-    fonts = get_form_fonts(writer)
+    fonts = get_form_fonts(writer.root_object)
     acroform = get_dictionary(writer.root_object, AcroForm)
     if fonts and acroform is not None:
         acroform[NameObject(DR)] = DictionaryObject(
@@ -684,7 +684,7 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
     """
     # only the names, since reading every font raised the peak memory of
     # merging many forms
-    fonts = get_form_font_dictionary(pdf)
+    fonts = get_form_font_dictionary(pdf.root_object)
     form_ascii = fonts is None or all(name.isascii() for name in fonts)
     if form_ascii and not has_non_ascii_resource_names(pdf):
         return stream

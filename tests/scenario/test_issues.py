@@ -38,8 +38,9 @@ from PyPDFForm._lib.model.widgets.radio import Radio
 from PyPDFForm._lib.operations.prepare.checkbox import CheckBoxWidget
 from PyPDFForm._lib.operations.prepare.radio import RadioWidget
 from PyPDFForm._lib.operations.template import get_widgets_by_page
-from PyPDFForm._lib.pdf.fields.patterns import get_widget_key, is_unchanged
-from PyPDFForm._lib.pdf.resources.names import ContentNames
+from PyPDFForm._lib.pdf.fields.keys import get_widget_key
+from PyPDFForm._lib.pdf.fields.values import is_unchanged
+from PyPDFForm._lib.pdf.resources.content_names import ContentNames
 from tests.support.builders import (
     CUSTOM,
     add_content,

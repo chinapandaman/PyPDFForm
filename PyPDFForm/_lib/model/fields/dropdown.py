@@ -5,10 +5,11 @@ options, dimensions, and styling.
 
 from dataclasses import dataclass
 
+from ...core.constants import REQUIRED_FIELD_ARGUMENTS
 from ...core.rules.properties import Number
 from ...core.rules.sequences import Choice, Choices, Color
 from ..widgets.dropdown import Dropdown
-from .base import REQUIRED_FIELD_ARGUMENTS, Field
+from .base import Field
 
 
 @dataclass

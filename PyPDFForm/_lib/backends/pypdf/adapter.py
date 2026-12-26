@@ -47,6 +47,11 @@ def read_pdf(data: bytes) -> PdfReader:
     return PdfReader(BytesIO(data))
 
 
+def new_pdf() -> PdfWriter:
+    """Create an empty PDF to build or copy into."""
+    return PdfWriter()
+
+
 @reading_pdf()
 def edit_pdf(data: bytes) -> PdfWriter:
     """Clone a complete PDF into a new writer."""
