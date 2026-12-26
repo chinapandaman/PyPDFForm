@@ -47,7 +47,7 @@ from ...pdf.default_appearance.reads import (
     read_drawing_style,
     read_text_colors,
 )
-from ...pdf.resources.names import get_new_name
+from ...pdf.resources.detection import get_new_name
 from ..unicode_font import EmbeddedFonts, outside_winansi
 from ..variable_text import TextFont, draw_field_text, get_border_width, read_text_font
 from .fonts import find_font, find_resource, get_characters

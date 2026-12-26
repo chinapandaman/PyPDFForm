@@ -23,8 +23,8 @@ and the registered ones, as `PageFonts` chooses them.
 
 Viewers compare names by their bytes, and pypdf changes the bytes of names that
 aren't UTF-8 whenever it writes a PDF, so `load_form` renames those fonts, and
-the other resources that content streams use, as `resources.names` describes,
-when a PDF is opened, before pypdf writes it.
+the other resources that content streams use, as `resources.content_names`
+describes, when a PDF is opened, before pypdf writes it.
 
 A `/DA` can name more than one font. Viewers use the one in effect at the end,
 and the `font` property reads the last one, which can be another font, such as
@@ -80,10 +80,7 @@ from .fields.inheritance import resolve_inherited_entry
 from .fields.inline import share_inline_fields
 from .fields.types import check_field_flag
 from .objects import get_form_font_dictionary, get_form_fonts
-from .resources.names import (
-    get_new_name,
-    has_non_ascii_resource_names,
-)
+from .resources.detection import get_new_name, has_non_ascii_resource_names
 from .resources.renames import rename_resources
 from .versions import get_version, set_version
 
