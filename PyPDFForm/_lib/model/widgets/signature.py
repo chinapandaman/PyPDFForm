@@ -11,7 +11,8 @@ from os.path import expanduser
 
 from ...core.errors import InvalidInputTypeError, field_label
 from ...core.inputs import Readable, fp_or_f_obj_or_stream_to_stream
-from ...core.rules import Boolean, ImageValue, ValueRule
+from ...core.rules.properties import Boolean
+from ...core.rules.values import ImageValue, ValueRule
 from .base import Widget
 
 

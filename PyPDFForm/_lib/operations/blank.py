@@ -14,7 +14,7 @@ from functools import cached_property
 
 from ..backends.reportlab.drawing import field_page
 from ..core.constants import BLANK_PAGE_DEFAULT_HEIGHT, BLANK_PAGE_DEFAULT_WIDTH
-from ..core.rules import Integer, Number
+from ..core.rules.properties import Integer, Number
 from ..pdf.utils import merge_pdfs
 
 

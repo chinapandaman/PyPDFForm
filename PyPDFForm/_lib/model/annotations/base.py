@@ -20,7 +20,8 @@ from pypdf.generic import (
 )
 
 from ...core.constants import Annot, Contents, Rect, Subtype, Type
-from ...core.rules import BOX_ARGUMENTS, Arguments, String
+from ...core.rules.arguments import BOX_ARGUMENTS, Arguments
+from ...core.rules.properties import String
 
 
 @dataclass

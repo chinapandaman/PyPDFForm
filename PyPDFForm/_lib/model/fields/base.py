@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from ...backends.pypdf.adapter import read_pdf
 from ...backends.pypdf.drawing import drawing_size
 from ...backends.reportlab.drawing import field_color, field_page
-from ...core.rules import Arguments, FieldName, Integer
+from ...core.rules.arguments import Arguments
+from ...core.rules.properties import FieldName, Integer
 from ..widgets.base import Widget as MiddlewareWidget
 
 REQUIRED_FIELD_ARGUMENTS = frozenset({"name", "page_number", "x", "y"})

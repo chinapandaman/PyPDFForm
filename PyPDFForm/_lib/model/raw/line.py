@@ -4,7 +4,9 @@ directly onto a PDF page at specified coordinates.
 """
 
 from ...core.constants import DEFAULT_FONT_COLOR
-from ...core.rules import Arguments, Color, Integer, Number
+from ...core.rules.arguments import Arguments
+from ...core.rules.properties import Integer, Number
+from ...core.rules.sequences import Color
 
 
 class RawLine(Arguments):

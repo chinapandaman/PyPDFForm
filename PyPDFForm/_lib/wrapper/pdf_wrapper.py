@@ -74,18 +74,18 @@ from ..core.inputs import (
     readable,
     set_position,
 )
-from ..core.rules import (
+from ..core.rules.arguments import check_placements
+from ..core.rules.properties import (
     BinarySource,
     Boolean,
-    Color,
     FieldName,
     Integer,
     Number,
     OneOf,
     Script,
     String,
-    check_placements,
 )
+from ..core.rules.sequences import Color
 from ..model.annotations import AnnotationTypes
 from ..model.fields import (
     CheckBoxField,

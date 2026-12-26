@@ -11,7 +11,8 @@ specific functionality for interacting with dropdown form fields in PDFs.
 
 from dataclasses import dataclass
 
-from ...core.rules import Choice, Choices, Color, Number
+from ...core.rules.properties import Number
+from ...core.rules.sequences import Choice, Choices, Color
 from ..widgets.dropdown import Dropdown, DropdownOption
 from .base import REQUIRED_FIELD_ARGUMENTS, Field, Widget
 from .text import TextWidget

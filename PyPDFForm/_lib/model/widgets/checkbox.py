@@ -7,7 +7,8 @@ Widget class. It represents a checkbox form field in a PDF document.
 
 from typing import Any, TypeVar
 
-from ...core.rules import CheckboxValue, Number, ValueRule
+from ...core.rules.properties import Number
+from ...core.rules.values import CheckboxValue, ValueRule
 from .base import Widget
 
 _ButtonValue = TypeVar("_ButtonValue", bound=int)

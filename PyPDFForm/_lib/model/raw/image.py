@@ -9,7 +9,8 @@ from typing import Any, BinaryIO
 from ...backends.images import get_image_dimensions, rotate_image
 from ...core.errors import InvalidInputError, InvalidInputTypeError, translating
 from ...core.inputs import fp_or_f_obj_or_stream_to_stream
-from ...core.rules import BOX_ARGUMENTS, Arguments, BinarySource, Number
+from ...core.rules.arguments import BOX_ARGUMENTS, Arguments
+from ...core.rules.properties import BinarySource, Number
 
 
 class RawImage(Arguments):

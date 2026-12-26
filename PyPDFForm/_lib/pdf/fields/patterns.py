@@ -74,7 +74,7 @@ from ...core.constants import (
     Yes,
 )
 from ...core.errors import UnsupportedFeatureValueError
-from ...core.rules import Choice
+from ...core.rules.sequences import Choice
 from ...model.widgets.checkbox import Checkbox
 from ...model.widgets.dropdown import Dropdown, DropdownOption
 from ...model.widgets.image import Image

@@ -75,7 +75,7 @@ from ..core.errors import (
     naming_field,
 )
 from ..core.inputs import fp_or_f_obj_or_f_content_to_content
-from ..core.rules import Choice
+from ..core.rules.sequences import Choice
 from ..model.widgets import WidgetType
 from ..model.widgets.base import FontChange
 from ..model.widgets.dropdown import Dropdown, DropdownOption

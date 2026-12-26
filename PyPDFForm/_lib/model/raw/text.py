@@ -6,7 +6,9 @@ that can be drawn directly onto a PDF page without relying on existing form fiel
 from ...backends.reportlab.fonts import check_font_name
 from ...core.constants import DEFAULT_FONT, DEFAULT_FONT_COLOR, DEFAULT_FONT_SIZE
 from ...core.errors import InvalidInputValueError
-from ...core.rules import FONT_RULES, Arguments, Integer, Number, String
+from ...core.rules.arguments import Arguments
+from ...core.rules.properties import Integer, Number, String
+from ...core.rules.sequences import FONT_RULES
 from ..widgets.text import Text
 
 

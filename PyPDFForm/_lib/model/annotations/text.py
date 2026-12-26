@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pypdf.generic import NameObject, TextStringObject
 
 from ...core.constants import T
-from ...core.rules import OneOf, String
+from ...core.rules.properties import OneOf, String
 from .base import Annotation
 
 

@@ -4,7 +4,7 @@ directly onto a PDF page at specified coordinates and dimensions.
 """
 
 from ...core.constants import DEFAULT_FONT_COLOR
-from ...core.rules import BOX_ARGUMENTS, SHAPE_COLORS, Arguments
+from ...core.rules.arguments import BOX_ARGUMENTS, SHAPE_COLORS, Arguments
 
 
 class RawRectangle(Arguments):

@@ -8,7 +8,7 @@ one more.
 """
 
 from .._lib.core.constants import PdfVersion
-from .._lib.core.rules import is_finite_number, nullable
+from .._lib.core.rules.properties import is_finite_number, nullable
 from .._lib.model.widgets.base import Widget
 from .._lib.operations.template import count_widget_occurrences
 from .._lib.pdf.fields.tree import get_field_keys
