@@ -119,6 +119,7 @@ from ..operations.output import (
     sync_acroform_fields,
     write_path,
 )
+from ..operations.prepare.lookup import get_builder
 from ..operations.style import (
     ClearedSelection,
     apply_widget_hooks,
@@ -2258,7 +2259,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         widgets = []
         for field in fields:
             field_dict = asdict(field)
-            widget_class = field_dict["_widget_class"]
+            widget_class = get_builder(type(field), field_dict["_widget_class"])
             name = field_dict.pop("name")
             page_number = field_dict.pop("page_number")
             x = field_dict.pop("x")

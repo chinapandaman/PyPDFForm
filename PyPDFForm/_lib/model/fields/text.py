@@ -1,12 +1,6 @@
 """
-This module defines the `TextField` and `TextWidget` classes, which are used to
-represent and manipulate text fields within PDF documents.
-
-The `TextField` class is a dataclass that encapsulates the properties of a text
-field, such as its dimensions, styling, and behavior.
-
-The `TextWidget` class extends the base `Widget` class to provide specific
-functionality for interacting with text form fields in PDFs.
+The `TextField` class, which describes a text field to create, such as its
+dimensions, styling, and behavior.
 """
 
 from dataclasses import dataclass
@@ -15,44 +9,7 @@ from ...core.errors import InvalidInputValueError
 from ...core.rules.properties import Number
 from ...core.rules.sequences import Color
 from ..widgets.text import Text
-from .base import REQUIRED_FIELD_ARGUMENTS, Field, Widget
-
-
-class TextWidget(Widget):
-    """
-    Represents a text widget in a PDF form.
-
-    This class inherits from the base Widget class and provides specific
-    parameters for text field styling, such as width, height, font size,
-    font color, background color, border color, border width, and maximum
-    length.
-
-    Attributes:
-        USER_PARAMS (list): A list of tuples, where each tuple contains the
-            user-facing parameter name and the corresponding AcroForm parameter name.
-        COLOR_PARAMS (list): A list of user-facing parameter names that represent colors.
-        ALLOWED_HOOK_PARAMS (list): A list of allowed hook parameters.
-        NONE_DEFAULTS (list): A list of parameters that default to None.
-        ACRO_FORM_FUNC (str): The name of the AcroForm function to use for
-            creating the text field.
-    """
-
-    USER_PARAMS = [
-        ("required", "required"),
-        ("tooltip", "tooltip"),
-        ("width", "width"),
-        ("height", "height"),
-        ("font_size", "fontSize"),
-        ("font_color", "textColor"),
-        ("bg_color", "fillColor"),
-        ("border_color", "borderColor"),
-        ("border_width", "borderWidth"),
-        ("max_length", "maxlen"),
-    ]
-    COLOR_PARAMS = ["font_color", "bg_color", "border_color"]
-    ALLOWED_HOOK_PARAMS = ["alignment", "multiline", "comb", "font"]
-    NONE_DEFAULTS = ["max_length"]
-    ACRO_FORM_FUNC = "textfield"
+from .base import REQUIRED_FIELD_ARGUMENTS, Field
 
 
 @dataclass
@@ -64,7 +21,6 @@ class TextField(Field):
     attributes that can be configured for a text input field.
 
     Attributes:
-        _widget_class (type[Widget]): The widget class associated with this field type.
         width (float | None): The width of the text field.
         height (float | None): The height of the text field.
         max_length (int | None): The maximum number of characters allowed in the text field.
@@ -114,8 +70,6 @@ class TextField(Field):
             },
         },
     )
-
-    _widget_class: type[Widget] = TextWidget
 
     width: float | None = None
     height: float | None = None

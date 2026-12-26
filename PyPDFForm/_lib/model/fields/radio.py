@@ -1,12 +1,6 @@
 """
-This module defines the `RadioGroup` and `RadioWidget` classes, which are used
-to represent and manipulate radio button groups within PDF documents.
-
-The `RadioGroup` class is a dataclass that encapsulates the properties of a
-radio button group, such as its coordinates and shape.
-
-The `RadioWidget` class extends the base `CheckBoxWidget` class to provide
-specific functionality for interacting with radio button form fields in PDFs.
+The `RadioGroup` class, which describes a group of radio buttons to create,
+such as their coordinates and shape.
 """
 
 from dataclasses import dataclass
@@ -15,61 +9,8 @@ from ...core.errors import InvalidInputValueError
 from ...core.rules.properties import OneOf
 from ...core.rules.sequences import Numbers
 from ..widgets.radio import Radio
-from .base import REQUIRED_FIELD_ARGUMENTS, Widget
-from .checkbox import CheckBoxField, CheckBoxWidget
-
-
-class RadioWidget(CheckBoxWidget):
-    """
-    Represents a radio button widget in a PDF form.
-
-    This class inherits from the CheckBoxWidget and is designed for handling
-    radio button fields in PDF forms. Radio buttons allow the user to select
-    only one option from a predefined set of choices.
-
-    Attributes:
-        ACRO_FORM_FUNC (str): The name of the AcroForm function to use for
-            creating the radio button, set to "radio".
-    """
-
-    ACRO_FORM_FUNC = "radio"
-
-    def __init__(
-        self,
-        name: str,
-        page_number: int,
-        x: list[float],
-        y: list[float],
-        **kwargs,
-    ) -> None:
-        """
-        Initializes a RadioWidget object.
-
-        The `shape` parameter is added to the checkbox parameter mapping before
-        common widget initialization so ReportLab can render each button with the
-        requested shape.
-
-        Args:
-            name (str): Name of the widget.
-            page_number (int): Page number of the widget.
-            x (list[float]): List of X coordinates for each radio button.
-            y (list[float]): List of Y coordinates for each radio button.
-            **kwargs: Additional keyword arguments.
-        """
-        self.USER_PARAMS.append(("shape", "shape"))
-        super().__init__(name, page_number, x, y, **kwargs)
-
-    def field_parameters(self) -> list[dict]:
-        """Give each option its position and zero-based export value."""
-        return [
-            {
-                **self.acro_form_params,
-                "x": x,
-                "y": self.acro_form_params["y"][i],
-                "value": str(i),
-            }
-            for i, x in enumerate(self.acro_form_params["x"])
-        ]
+from .base import REQUIRED_FIELD_ARGUMENTS
+from .checkbox import CheckBoxField
 
 
 @dataclass
@@ -83,7 +24,6 @@ class RadioGroup(CheckBoxField):
     where individual radio buttons can be placed, but only one can be selected.
 
     Attributes:
-        _widget_class (type[Widget]): The widget class associated with this field type.
         x (list[float]): A list of x-coordinates for each radio button in the
             group, at least two.
         y (list[float]): A list of y-coordinates for each radio button in the
@@ -100,8 +40,6 @@ class RadioGroup(CheckBoxField):
         "shape": OneOf("circle", "square"),
     }
     NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
-
-    _widget_class: type[Widget] = RadioWidget
 
     x: list[float]
     y: list[float]
