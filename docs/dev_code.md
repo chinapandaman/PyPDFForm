@@ -2,13 +2,6 @@
 
 This page describes how PyPDFForm's source code is organized and written. Follow it for every change to `PyPDFForm/`. [Testing](dev_test.md) describes how tests are organized, and [Internals](dev_internals.md) how parts of the library work.
 
-!!! info "Being adopted"
-    [#2372](https://github.com/chinapandaman/PyPDFForm/issues/2372) moves the source code to this standard one phase at a time. Until it is complete, this part doesn't apply yet:
-
-    * Pylint allows [modules](#size) of up to 1,500 lines.
-
-    Until then, put new code next to the code it works with, and follow the rest of this page.
-
 ## Public API
 
 The public API is:

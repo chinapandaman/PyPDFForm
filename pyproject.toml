@@ -112,8 +112,8 @@ ignored-parents = [
 ]
 
 [tool.pylint.format]
-# Allow documented backend and field operations to stay with their helpers.
-max-module-lines = 1500
+# Split a module that grows past this, as the Code Standard says.
+max-module-lines = 800
 
 [tool.ruff.lint]
 select = [
