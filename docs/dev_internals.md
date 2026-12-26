@@ -35,16 +35,16 @@ The Code Standard describes what each [backend adapter](dev_code.md#backends) ow
 
 ### Generated appearances
 
-Filling and widget hooks empty a changed field's old value with `patterns.clear_variable_text`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `_lib/operations/output.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `_lib/backends/pikepdf.py` redraws those whose appearance is missing or shows other text. `_draw_text` draws multiline text and text outside WinAnsi, and qpdf draws the rest. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
+Filling and widget hooks empty a changed field's old value with `patterns.clear_variable_text`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `_lib/operations/output.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `_lib/appearance/generation/fields.py` redraws those whose appearance is missing or shows other text. `draw_text` in `drawing.py` draws multiline text and text outside WinAnsi, and qpdf draws the rest. `fonts.py` reads the fonts an appearance names, and the characters their codes show. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
 
-* `_lib/appearance/variable_text.py` lays out the text that `_draw_text` draws. For text outside WinAnsi, `_lib/appearance/unicode_font.py` reads the full TrueType file of a registered font from the form's resources, and `_lib/appearance/thai.py` picks Thai line breaks and glyph variants.
+* `_lib/appearance/variable_text.py` lays out the text that `draw_text` draws. For text outside WinAnsi, `_lib/appearance/unicode_font.py` reads the full TrueType file of a registered font from the form's resources, with `_lib/backends/fonttools.py`, and `_lib/appearance/thai.py` picks Thai line breaks and glyph variants.
 * `_lib/pdf/content_section.py` replaces the value in an existing appearance stream, which keeps its border and background.
 
 Follow these rules when changing them:
 
-* `_draw_text` must decline anything it can't draw correctly, because only qpdf's appearances are checked afterwards.
+* `draw_text` must decline anything it can't draw correctly, because only qpdf's appearances are checked afterwards.
 * Measure text with the same glyph variants you draw. When the font lacks a variant, use the original character for both.
-* Get glyph names, the standard encoding and Unicode scripts from `_lib/backends/fonttools.py`. It imports fontTools' tables on first use, so importing PyPDFForm doesn't load them.
+* Read TrueType files, and get glyph names, the standard encoding and Unicode scripts, from `_lib/backends/fonttools.py`. It imports fontTools' tables on first use, so importing PyPDFForm doesn't load them.
 * When you add a text state operator to `content_section.py`, add its reset too.
 * Widgets can share an appearance dictionary, its states, a stream and its resources. Copy each one before changing it.
 
