@@ -15,7 +15,7 @@ from typing import Annotated
 import typer
 
 from .. import PdfWrapper
-from ..lib.constants import PdfVersion
+from .._lib.core.constants import PdfVersion
 from .common import (
     FieldName,
     InputPdf,

@@ -6,9 +6,9 @@ and renames with, so the CLI accepts the same values as the library.
 """
 
 from ... import PdfWrapper, Widgets
-from ...lib.middleware.rules import nullable
-from ...lib.template import count_widget_occurrences
-from ...lib.wrapper import RENAME_ARGUMENT_RULES
+from ..._lib.core.rules import nullable
+from ..._lib.operations.template import count_widget_occurrences
+from ..._lib.wrapper.pdf_wrapper import RENAME_ARGUMENT_RULES
 from ..common import without_unnamed
 
 WIDGET_TYPES = (

@@ -18,13 +18,13 @@ from PyPDFForm import (
     PdfWrapper,
     UnsupportedFeatureError,
 )
-from PyPDFForm.cli.root import cli_app
-from PyPDFForm.lib import egress
-from PyPDFForm.lib.constants import V
-from PyPDFForm.lib.deprecation import deprecation_notice
-from PyPDFForm.lib.egress import sync_acroform_fields
-from PyPDFForm.lib.encryption import get_encryption
-from PyPDFForm.lib.errors import name_field, translate
+from PyPDFForm._cli.root import cli_app
+from PyPDFForm._lib.backends.pypdf.encryption import get_encryption
+from PyPDFForm._lib.core.constants import V
+from PyPDFForm._lib.core.deprecation import deprecation_notice
+from PyPDFForm._lib.core.errors import name_field, translate
+from PyPDFForm._lib.operations import output as egress
+from PyPDFForm._lib.operations.output import sync_acroform_fields
 from tests.support.builders import (
     blank_pdf,
     damaged_lazy_object,
@@ -540,7 +540,9 @@ def test_unexpected_error_is_not_changed(template_stream, monkeypatch):
     def fail(*_args):
         raise error
 
-    monkeypatch.setattr("PyPDFForm.lib.hooks.update_text_field_font_size", fail)
+    monkeypatch.setattr(
+        "PyPDFForm._lib.operations.style.update_text_field_font_size", fail
+    )
     obj = PdfWrapper(template_stream)
     obj.widgets["test"].font_size = 20
 

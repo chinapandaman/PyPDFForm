@@ -28,8 +28,19 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from .cache import cached
-from .constants import (
+from ..backends.pikepdf import Position, generate_appearances
+from ..backends.pypdf.adapter import (
+    add_object,
+    edit_pdf,
+    field_writer,
+    get_array,
+    get_dictionary,
+    get_entry,
+    write_pdf,
+)
+from ..backends.pypdf.encryption import use_encryption
+from ..core.cache import cached
+from ..core.constants import (
     AP,
     AS,
     COMB,
@@ -57,16 +68,14 @@ from .constants import (
     V,
     XObject,
 )
-from .content_section import font_operations
-from .encryption import use_encryption
-from .errors import OutputOSError
-from .field_graph import FieldGraph
-from .field_tree import share_inline_objects
-from .middleware.checkbox import Checkbox
-from .middleware.dropdown import Dropdown
-from .middleware.radio import Radio
-from .middleware.text import Text
-from .patterns import (
+from ..core.errors import OutputOSError
+from ..model.widgets.checkbox import Checkbox
+from ..model.widgets.dropdown import Dropdown
+from ..model.widgets.radio import Radio
+from ..model.widgets.text import Text
+from ..pdf.content_section import font_operations
+from ..pdf.fields.graph import FieldGraph
+from ..pdf.fields.patterns import (
     check_field_flag,
     decode_text_stream,
     get_field_rect,
@@ -79,17 +88,8 @@ from .patterns import (
     parse_alignment,
     resolve_inherited_entry,
 )
-from .pikepdf_adapter import Position, generate_appearances
-from .pypdf_adapter import (
-    add_object,
-    edit_pdf,
-    field_writer,
-    get_array,
-    get_dictionary,
-    get_entry,
-    write_pdf,
-)
-from .utils import is_appearance_dictionary
+from ..pdf.fields.tree import share_inline_objects
+from ..pdf.utils import is_appearance_dictionary
 
 _FieldKey = tuple[int, int] | tuple[int]
 

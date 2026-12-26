@@ -19,9 +19,9 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from ..constants import A, Link, S
-from ..errors import InvalidInputValueError
-from ..middleware.rules import Integer, String
+from ...core.constants import A, Link, S
+from ...core.errors import InvalidInputValueError
+from ...core.rules import Integer, String
 from .base import Annotation
 
 

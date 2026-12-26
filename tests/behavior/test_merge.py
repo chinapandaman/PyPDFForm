@@ -12,8 +12,8 @@ from PyPDFForm import (
     PdfWrapper,
     UnsupportedFeatureError,
 )
-from PyPDFForm.lib.constants import DA, T, V
-from PyPDFForm.lib.template import get_widgets_by_page
+from PyPDFForm._lib.core.constants import DA, T, V
+from PyPDFForm._lib.operations.template import get_widgets_by_page
 from tests.support.builders import (
     below_unnamed_parent,
     get_field,

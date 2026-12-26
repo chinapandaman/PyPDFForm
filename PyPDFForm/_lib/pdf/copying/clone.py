@@ -25,7 +25,8 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from .constants import (
+from ...backends.pypdf.adapter import get_array, get_dictionary, get_entry, get_name
+from ...core.constants import (
     AP,
     AS,
     CO,
@@ -59,11 +60,10 @@ from .constants import (
     V,
     Widget,
 )
-from .errors import UnsupportedFeatureValueError, field_label, name_field
-from .pypdf_adapter import get_array, get_dictionary, get_entry, get_name
+from ...core.errors import UnsupportedFeatureValueError, field_label, name_field
 
 if TYPE_CHECKING:
-    from .field_graph import FieldGraph
+    from ..fields.graph import FieldGraph
 
 
 class ParentCycleError(UnsupportedFeatureValueError):
@@ -625,7 +625,7 @@ class ClonePlan:
     ) -> "FieldGraph":
         """Read source links before any working copies are pruned."""
         # FieldGraph uses the entry readers in utils, which imports ClonePlan.
-        from .field_graph import FieldGraph  # pylint: disable=import-outside-toplevel
+        from ..fields.graph import FieldGraph  # pylint: disable=import-outside-toplevel
 
         return FieldGraph.discover(self._source.reader, selection=selection)
 

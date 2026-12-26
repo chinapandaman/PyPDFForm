@@ -6,7 +6,7 @@ from pikepdf import Dictionary, Name, Pdf
 from pypdf.generic import NameObject
 
 from PyPDFForm import Annotations, Fields, PdfArray, PdfWrapper
-from PyPDFForm.lib.utils import get_catalog_version
+from PyPDFForm._lib.pdf.utils import get_catalog_version
 from tests.support.builders import (
     blank_pdf,
     pdf_with_catalog_version,

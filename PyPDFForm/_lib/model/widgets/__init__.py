@@ -1,5 +1,5 @@
 """
-The `middleware` package provides intermediate classes used internally
+The `model.widgets` package provides intermediate classes used internally
 to manage and manipulate PDF form widgets, abstracting away some of the
 low-level PDF details.
 
@@ -25,7 +25,8 @@ class Widgets:
     A container class that provides convenient access to all available middleware widget classes.
 
     This class acts as a namespace for the various middleware classes defined in the
-    `PyPDFForm.lib.middleware` package, making it easier to reference them (e.g., `Widgets.Text`).
+    `PyPDFForm._lib.model.widgets` package, making it easier to reference them (e.g.,
+    `Widgets.Text`).
     """
 
     Text = Text

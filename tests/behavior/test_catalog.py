@@ -13,10 +13,10 @@ from pypdf.generic import (
 )
 
 from PyPDFForm import Annotations, BlankPage, Fields, PdfWrapper, RawElements
-from PyPDFForm.lib import egress
-from PyPDFForm.lib.constants import AcroForm, T
-from PyPDFForm.lib.constants import Fields as FieldsConst
-from PyPDFForm.lib.patterns import get_widget_key
+from PyPDFForm._lib.core.constants import AcroForm, T
+from PyPDFForm._lib.core.constants import Fields as FieldsConst
+from PyPDFForm._lib.operations import output as egress
+from PyPDFForm._lib.pdf.fields.patterns import get_widget_key
 from tests.support.builders import save, with_catalog_extras
 from tests.support.checks import describe_catalog
 

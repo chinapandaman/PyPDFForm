@@ -6,10 +6,10 @@ directly onto a PDF page at a specified position and size.
 from os import PathLike
 from typing import Any, BinaryIO
 
-from ..adapter import fp_or_f_obj_or_stream_to_stream
-from ..errors import InvalidInputError, InvalidInputTypeError, translating
-from ..image import get_image_dimensions, rotate_image
-from ..middleware.rules import BOX_ARGUMENTS, Arguments, BinarySource, Number
+from ...backends.images import get_image_dimensions, rotate_image
+from ...core.errors import InvalidInputError, InvalidInputTypeError, translating
+from ...core.inputs import fp_or_f_obj_or_stream_to_stream
+from ...core.rules import BOX_ARGUMENTS, Arguments, BinarySource, Number
 
 
 class RawImage(Arguments):

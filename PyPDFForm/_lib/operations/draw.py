@@ -12,16 +12,16 @@ from collections.abc import Callable
 
 from pypdf.generic import DictionaryObject
 
-from .clone import ClonePlan, SourceCopies
-from .patterns import get_widget_key
-from .pypdf_adapter import (
+from ..backends.pypdf.adapter import (
     edit_pdf,
     read_pdf,
     write_pdf,
 )
-from .pypdf_drawing import drawing_size, merge_overlay
-from .reportlab_drawing import draw_page
-from .utils import append_annotations, map_page_references
+from ..backends.pypdf.drawing import drawing_size, merge_overlay
+from ..backends.reportlab.drawing import draw_page
+from ..pdf.copying.clone import ClonePlan, SourceCopies
+from ..pdf.fields.patterns import get_widget_key
+from ..pdf.utils import append_annotations, map_page_references
 
 
 def create_watermarks_and_draw(

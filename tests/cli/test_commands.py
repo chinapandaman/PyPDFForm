@@ -8,10 +8,10 @@ from pypdf.generic import NameObject
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm.cli.common import load_data_file
-from PyPDFForm.cli.root import cli_app
-from PyPDFForm.cli.schemas.update import RENAME_SCHEMA
-from PyPDFForm.lib.constants import (
+from PyPDFForm._cli.common import load_data_file
+from PyPDFForm._cli.root import cli_app
+from PyPDFForm._cli.schemas.update import RENAME_SCHEMA
+from PyPDFForm._lib.core.constants import (
     DA,
     AcroForm,
     T,

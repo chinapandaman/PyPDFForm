@@ -32,12 +32,12 @@ from PyPDFForm import (
     RawElements,
     UnsupportedFeatureError,
 )
-from PyPDFForm.lib import reportlab_fonts
-from PyPDFForm.lib.constants import TU, Parent, V
-from PyPDFForm.lib.middleware.radio import Radio
-from PyPDFForm.lib.patterns import get_widget_key, is_unchanged
-from PyPDFForm.lib.resource_names import ContentNames
-from PyPDFForm.lib.template import get_widgets_by_page
+from PyPDFForm._lib.backends.reportlab import fonts as reportlab_fonts
+from PyPDFForm._lib.core.constants import TU, Parent, V
+from PyPDFForm._lib.model.widgets.radio import Radio
+from PyPDFForm._lib.operations.template import get_widgets_by_page
+from PyPDFForm._lib.pdf.fields.patterns import get_widget_key, is_unchanged
+from PyPDFForm._lib.pdf.resources.names import ContentNames
 from tests.support.builders import (
     CUSTOM,
     add_content,

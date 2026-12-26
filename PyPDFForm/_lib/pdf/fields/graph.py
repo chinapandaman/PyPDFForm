@@ -8,7 +8,8 @@ from typing import TypeGuard
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject
 
-from .constants import (
+from ...backends.pypdf.adapter import get_array, get_dictionary, get_entry, read_pdf
+from ...core.constants import (
     AP,
     AS,
     DA,
@@ -28,7 +29,6 @@ from .patterns import (
     get_widget_key,
     resolve_inherited_entry,
 )
-from .pypdf_adapter import get_array, get_dictionary, get_entry, read_pdf
 
 
 def is_widget_annotation(obj: object) -> TypeGuard[DictionaryObject]:

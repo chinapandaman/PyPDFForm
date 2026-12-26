@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from functools import cached_property
 
-from ..constants import BLANK_PAGE_DEFAULT_HEIGHT, BLANK_PAGE_DEFAULT_WIDTH
-from ..middleware.rules import Integer, Number
-from ..reportlab_drawing import field_page
-from ..utils import merge_pdfs
+from ..backends.reportlab.drawing import field_page
+from ..core.constants import BLANK_PAGE_DEFAULT_HEIGHT, BLANK_PAGE_DEFAULT_WIDTH
+from ..core.rules import Integer, Number
+from ..pdf.utils import merge_pdfs
 
 
 class BlankPage:

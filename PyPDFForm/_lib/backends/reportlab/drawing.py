@@ -10,9 +10,9 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfdoc import PDFDocument, PDFImageXObject
 from reportlab.pdfgen.canvas import Canvas
 
-from .cache import cached
-from .constants import FIELD_FLAGS, REQUIRED_FLAG_NAME
-from .image import convert_for_drawing
+from ...core.cache import cached
+from ...core.constants import FIELD_FLAGS, REQUIRED_FLAG_NAME
+from ..images import convert_for_drawing
 
 
 def draw_page(

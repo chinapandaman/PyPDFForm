@@ -3,11 +3,11 @@ Contains the RawText class, which represents a text element
 that can be drawn directly onto a PDF page without relying on existing form fields.
 """
 
-from ..constants import DEFAULT_FONT, DEFAULT_FONT_COLOR, DEFAULT_FONT_SIZE
-from ..errors import InvalidInputValueError
-from ..middleware.rules import FONT_RULES, Arguments, Integer, Number, String
-from ..middleware.text import Text
-from ..reportlab_fonts import check_font_name
+from ...backends.reportlab.fonts import check_font_name
+from ...core.constants import DEFAULT_FONT, DEFAULT_FONT_COLOR, DEFAULT_FONT_SIZE
+from ...core.errors import InvalidInputValueError
+from ...core.rules import FONT_RULES, Arguments, Integer, Number, String
+from ..widgets.text import Text
 
 
 class RawText(Arguments):

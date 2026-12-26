@@ -10,7 +10,7 @@ either the requested output path or the original file.
 import typer
 
 from .. import PdfWrapper
-from ..lib.field_tree import get_field_keys
+from .._lib.pdf.fields.tree import get_field_keys
 from .common import (
     FieldNames,
     InputPdf,

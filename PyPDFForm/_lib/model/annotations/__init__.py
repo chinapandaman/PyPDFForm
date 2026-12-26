@@ -37,7 +37,7 @@ class Annotations:
     A container class that provides convenient access to all available PDF annotation types.
 
     This class acts as a namespace for the various `Annotation` classes defined in the
-    `PyPDFForm.lib.annotations` package, making it easier to reference them (e.g.,
+    `PyPDFForm._lib.model.annotations` package, making it easier to reference them (e.g.,
     `Annotations.TextAnnotation`).
     """
 

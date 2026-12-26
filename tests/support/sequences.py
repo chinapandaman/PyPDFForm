@@ -12,7 +12,10 @@ import re
 import pytest
 
 from PyPDFForm import PdfArray, PdfWrapper
-from PyPDFForm.lib.errors import InvalidOperationError, UnsupportedFeatureValueError
+from PyPDFForm._lib.core.errors import (
+    InvalidOperationError,
+    UnsupportedFeatureValueError,
+)
 from tests.support.checks import (
     assert_page_ownership,
     assert_valid_appearances,

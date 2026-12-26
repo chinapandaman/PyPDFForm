@@ -11,8 +11,8 @@ functionality for interacting with checkbox form fields in PDFs.
 
 from dataclasses import dataclass
 
-from ..middleware.checkbox import Checkbox
-from ..middleware.rules import Color, Number, OneOf
+from ...core.rules import Color, Number, OneOf
+from ..widgets.checkbox import Checkbox
 from .base import REQUIRED_FIELD_ARGUMENTS, Field, Widget
 
 

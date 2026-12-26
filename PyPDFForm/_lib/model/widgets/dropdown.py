@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pypdf.generic import ArrayObject, TextStringObject
 
-from ..errors import InvalidInputValueError, field_label
+from ...core.errors import InvalidInputValueError, field_label
+from ...core.rules import FONT_RULES, Choice, Choices, Selection, nullable
 from .base import PreparedValue, PropertyUpdate, Widget
-from .rules import FONT_RULES, Choice, Choices, Selection, nullable
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

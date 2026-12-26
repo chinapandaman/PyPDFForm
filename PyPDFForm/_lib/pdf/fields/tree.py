@@ -31,7 +31,17 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from .constants import (
+from ...backends.pypdf.adapter import (
+    add_object,
+    edit_pdf,
+    get_array,
+    get_dictionary,
+    get_entry,
+    get_name,
+    read_pdf,
+    write_pdf,
+)
+from ...core.constants import (
     AA,
     CO,
     INCLUDE_EXCLUDE,
@@ -56,20 +66,10 @@ from .constants import (
     Type,
     U,
 )
-from .errors import UnsupportedFeatureValueError, field_label, naming_field
-from .field_graph import FieldGraph, is_widget_annotation
+from ...core.errors import UnsupportedFeatureValueError, field_label, naming_field
+from ..utils import get_version, has_name, set_version
+from .graph import FieldGraph, is_widget_annotation
 from .patterns import get_widget_key
-from .pypdf_adapter import (
-    add_object,
-    edit_pdf,
-    get_array,
-    get_dictionary,
-    get_entry,
-    get_name,
-    read_pdf,
-    write_pdf,
-)
-from .utils import get_version, has_name, set_version
 
 
 def remove_widgets_by_keys(

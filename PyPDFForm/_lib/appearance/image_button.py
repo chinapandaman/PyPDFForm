@@ -23,7 +23,17 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from .constants import (
+from ..backends.images import get_draw_image_resolutions, get_image_dimensions
+from ..backends.pypdf.adapter import (
+    add_object,
+    clone_drawn_xobject,
+    get_array,
+    get_dictionary,
+    get_entry,
+    get_name,
+)
+from ..backends.reportlab.drawing import draw_page
+from ..core.constants import (
     AP,
     BC,
     BG,
@@ -51,19 +61,9 @@ from .constants import (
     W,
     XObject,
 )
-from .constants import Type as PdfType
-from .errors import UnsupportedFeatureValueError
-from .image import get_draw_image_resolutions, get_image_dimensions
-from .patterns import get_field_rect
-from .pypdf_adapter import (
-    add_object,
-    clone_drawn_xobject,
-    get_array,
-    get_dictionary,
-    get_entry,
-    get_name,
-)
-from .reportlab_drawing import draw_page
+from ..core.constants import Type as PdfType
+from ..core.errors import UnsupportedFeatureValueError
+from ..pdf.fields.patterns import get_field_rect
 
 # the name the icon gives its image, and the name an appearance gives its icon
 _IMAGE_NAME = "/Im0"

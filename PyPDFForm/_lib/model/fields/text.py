@@ -11,9 +11,9 @@ functionality for interacting with text form fields in PDFs.
 
 from dataclasses import dataclass
 
-from ..errors import InvalidInputValueError
-from ..middleware.rules import Color, Number
-from ..middleware.text import Text
+from ...core.errors import InvalidInputValueError
+from ...core.rules import Color, Number
+from ..widgets.text import Text
 from .base import REQUIRED_FIELD_ARGUMENTS, Field, Widget
 
 

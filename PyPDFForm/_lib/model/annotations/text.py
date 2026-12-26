@@ -10,8 +10,8 @@ from dataclasses import dataclass
 
 from pypdf.generic import NameObject, TextStringObject
 
-from ..constants import T
-from ..middleware.rules import OneOf, String
+from ...core.constants import T
+from ...core.rules import OneOf, String
 from .base import Annotation
 
 

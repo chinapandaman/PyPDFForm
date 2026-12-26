@@ -12,7 +12,7 @@ from PyPDFForm import (
     PdfWrapper,
     UnsupportedFeatureError,
 )
-from PyPDFForm.lib.constants import DR, AcroForm, Font, FontDescriptor, Widths
+from PyPDFForm._lib.core.constants import DR, AcroForm, Font, FontDescriptor, Widths
 from tests.support.builders import (
     edit_pdf,
     set_default_appearance,

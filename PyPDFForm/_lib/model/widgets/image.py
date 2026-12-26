@@ -6,7 +6,7 @@ Signature class. It represents an image form field in a PDF document,
 allowing users to add images to the form.
 """
 
-from .rules import Boolean
+from ...core.rules import Boolean
 from .signature import Signature
 
 

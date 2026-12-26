@@ -6,8 +6,8 @@ Widget class. It represents a text field form field in a PDF document,
 allowing users to enter text.
 """
 
+from ...core.rules import FONT_RULES, Boolean, Integer, TextValue, ValueRule
 from .base import Widget
-from .rules import FONT_RULES, Boolean, Integer, TextValue, ValueRule
 
 
 class Text(Widget[str | int | float]):

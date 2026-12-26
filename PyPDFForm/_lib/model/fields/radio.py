@@ -11,9 +11,9 @@ specific functionality for interacting with radio button form fields in PDFs.
 
 from dataclasses import dataclass
 
-from ..errors import InvalidInputValueError
-from ..middleware.radio import Radio
-from ..middleware.rules import Numbers, OneOf
+from ...core.errors import InvalidInputValueError
+from ...core.rules import Numbers, OneOf
+from ..widgets.radio import Radio
 from .base import REQUIRED_FIELD_ARGUMENTS, Widget
 from .checkbox import CheckBoxField, CheckBoxWidget
 

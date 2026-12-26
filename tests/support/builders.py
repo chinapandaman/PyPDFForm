@@ -29,8 +29,9 @@ from pypdf.generic import (
 )
 
 from PyPDFForm import BlankPage, Fields, PdfWrapper, Widgets
-from PyPDFForm.lib import pypdf_adapter
-from PyPDFForm.lib.constants import (
+from PyPDFForm._lib.appearance.image_button import build_icon, show_icon
+from PyPDFForm._lib.backends.pypdf import adapter as pypdf_adapter
+from PyPDFForm._lib.core.constants import (
     DA,
     RADIO,
     AcroForm,
@@ -43,8 +44,7 @@ from PyPDFForm.lib.constants import (
     T,
     Type,
 )
-from PyPDFForm.lib.image_button import build_icon, show_icon
-from PyPDFForm.lib.patterns import get_widget_key
+from PyPDFForm._lib.pdf.fields.patterns import get_widget_key
 
 # a name that PDF doesn't define, used as an entry and as an appearance state
 CUSTOM = "/Custom"

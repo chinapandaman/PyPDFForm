@@ -3,8 +3,8 @@ Contains the RawLine class, which represents a line that can be drawn
 directly onto a PDF page at specified coordinates.
 """
 
-from ..constants import DEFAULT_FONT_COLOR
-from ..middleware.rules import Arguments, Color, Integer, Number
+from ...core.constants import DEFAULT_FONT_COLOR
+from ...core.rules import Arguments, Color, Integer, Number
 
 
 class RawLine(Arguments):

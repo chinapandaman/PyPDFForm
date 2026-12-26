@@ -21,7 +21,8 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from ..constants import (
+from ...backends.pypdf.adapter import add_object
+from ...core.constants import (
     AP,
     BC,
     BS,
@@ -50,9 +51,8 @@ from ..constants import (
     W,
     Widget,
 )
-from ..constants import Type as PdfType
-from ..middleware.image import Image
-from ..pypdf_adapter import add_object
+from ...core.constants import Type as PdfType
+from ..widgets.image import Image
 from .signature import SignatureField, SignatureWidget
 
 

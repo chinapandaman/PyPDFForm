@@ -13,9 +13,9 @@ from PyPDFForm import (
     PdfArray,
     PdfWrapper,
 )
-from PyPDFForm.lib.constants import Annots, Subtype, Widget
-from PyPDFForm.lib.middleware.checkbox import Checkbox
-from PyPDFForm.lib.middleware.text import Text
+from PyPDFForm._lib.core.constants import Annots, Subtype, Widget
+from PyPDFForm._lib.model.widgets.checkbox import Checkbox
+from PyPDFForm._lib.model.widgets.text import Text
 from tests.support.builders import nest_fields
 from tests.support.checks import assert_error_category, get_widget_states
 

@@ -41,18 +41,10 @@ from typing import (
     cast,
 )
 
-from .adapter import (
-    Readable,
-    fp_or_f_obj_or_f_content_to_content,
-    fp_or_f_obj_or_stream_to_stream,
-    get_position,
-    readable,
-    set_position,
-)
-from .annotations import AnnotationTypes
-from .cache import CachedOutput, cache
-from .clone import ParentCycleError
-from .constants import (
+from ..backends.pypdf.adapter import field_writer
+from ..backends.reportlab.fonts import temporary_font_registration, validate_font
+from ..core.cache import CachedOutput, cache
+from ..core.constants import (
     CHOICES_HOOK,
     DEFAULT_APPEARANCE_HOOKS,
     FEATURE_HOOKS,
@@ -61,14 +53,8 @@ from .constants import (
     JAVASCRIPT_HOOKS,
     PDF_VERSIONS,
 )
-from .coordinate import check_coordinate_grid, generate_coordinate_grid
-from .deprecation import reject_unsupported_kwargs
-from .egress import (
-    appearance_streams_handler,
-    sync_acroform_fields,
-    write_path,
-)
-from .errors import (
+from ..core.deprecation import reject_unsupported_kwargs
+from ..core.errors import (
     InvalidInputError,
     InvalidInputTypeError,
     InvalidInputValueError,
@@ -80,28 +66,15 @@ from .errors import (
     field_label,
     translating,
 )
-from .field_graph import FieldGraph
-from .field_tree import remove_widgets_by_keys
-from .filler import ImageReads, fill
-from .font import (
-    add_font_metrics,
-    get_all_available_fonts,
-    get_font_resource_names,
-    register_font_acroform,
+from ..core.inputs import (
+    Readable,
+    fp_or_f_obj_or_f_content_to_content,
+    fp_or_f_obj_or_stream_to_stream,
+    get_position,
+    readable,
+    set_position,
 )
-from .form_fonts import PageFonts, load_form
-from .hooks import (
-    ClearedSelection,
-    apply_widget_hooks,
-    check_cleared_selections,
-    trigger_widget_hooks,
-)
-from .merge import rename_collisions
-from .middleware.base import FontChange
-from .middleware.dropdown import Dropdown
-from .middleware.image import Image
-from .middleware.radio import Radio
-from .middleware.rules import (
+from ..core.rules import (
     BinarySource,
     Boolean,
     Color,
@@ -113,12 +86,47 @@ from .middleware.rules import (
     String,
     check_placements,
 )
-from .middleware.text import Text
-from .patterns import get_widget_key, is_unchanged, record_pdf_value
-from .pypdf_adapter import field_writer
-from .raw import RawText, RawTypes
-from .reportlab_fonts import temporary_font_registration, validate_font
-from .template import (
+from ..model.annotations import AnnotationTypes
+from ..model.fields import (
+    CheckBoxField,
+    DropdownField,
+    FieldTypes,
+    ImageField,
+    RadioGroup,
+    SignatureField,
+)
+from ..model.raw import RawText, RawTypes
+from ..model.widgets.base import FontChange
+from ..model.widgets.dropdown import Dropdown
+from ..model.widgets.image import Image
+from ..model.widgets.radio import Radio
+from ..model.widgets.text import Text
+from ..operations.coordinate import check_coordinate_grid, generate_coordinate_grid
+from ..operations.draw import (
+    copy_watermark_widgets,
+    create_watermarks_and_draw,
+    merge_watermarks_with_pdf,
+)
+from ..operations.fill import ImageReads, fill
+from ..operations.font import (
+    add_font_metrics,
+    get_all_available_fonts,
+    get_font_resource_names,
+    register_font_acroform,
+)
+from ..operations.merge import rename_collisions
+from ..operations.output import (
+    appearance_streams_handler,
+    sync_acroform_fields,
+    write_path,
+)
+from ..operations.style import (
+    ClearedSelection,
+    apply_widget_hooks,
+    check_cleared_selections,
+    trigger_widget_hooks,
+)
+from ..operations.template import (
     KeyUpdate,
     build_widgets,
     count_widget_occurrences,
@@ -132,7 +140,12 @@ from .template import (
     set_title,
     update_widget_keys,
 )
-from .utils import (
+from ..pdf.copying.clone import ParentCycleError
+from ..pdf.fields.graph import FieldGraph
+from ..pdf.fields.patterns import get_widget_key, is_unchanged, record_pdf_value
+from ..pdf.fields.tree import remove_widgets_by_keys
+from ..pdf.form_fonts import PageFonts, load_form
+from ..pdf.utils import (
     PageSplitter,
     can_need_newer_version,
     get_catalog_version,
@@ -146,25 +159,12 @@ from .utils import (
     merge_pdfs,
     set_version,
 )
-from .watermark import (
-    copy_watermark_widgets,
-    create_watermarks_and_draw,
-    merge_watermarks_with_pdf,
-)
-from .widgets import (
-    CheckBoxField,
-    DropdownField,
-    FieldTypes,
-    ImageField,
-    RadioGroup,
-    SignatureField,
-)
 
 if TYPE_CHECKING:
     from pypdf import PdfWriter
 
-    from .assets.blank import BlankPage
-    from .constants import ScriptHook
+    from ..core.constants import ScriptHook
+    from ..operations.blank import BlankPage
 
 _PENDING_WRITE: ContextVar[tuple[PdfWrapper, ExitStack] | None] = ContextVar(
     "_PENDING_WRITE", default=None

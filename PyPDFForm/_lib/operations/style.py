@@ -24,8 +24,14 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from .adapter import fp_or_f_obj_or_f_content_to_content
-from .constants import (
+from ..backends.pypdf.adapter import (
+    edit_pdf,
+    get_dictionary,
+    get_entry,
+    read_pdf,
+    write_pdf,
+)
+from ..core.constants import (
     AA,
     APPEARANCE_HOOKS,
     CHOICES_HOOK,
@@ -59,13 +65,7 @@ from .constants import (
     V,
     X,
 )
-from .default_appearance import (
-    change_font,
-    change_font_color,
-    change_font_size,
-    read_default_appearance,
-)
-from .errors import (
+from ..core.errors import (
     InvalidInputValueError,
     InvalidOperationValueError,
     PyPDFFormError,
@@ -74,12 +74,19 @@ from .errors import (
     name_field,
     naming_field,
 )
-from .middleware import WidgetType
-from .middleware.base import FontChange
-from .middleware.dropdown import Dropdown, DropdownOption
-from .middleware.rules import Choice
-from .middleware.text import Text
-from .patterns import (
+from ..core.inputs import fp_or_f_obj_or_f_content_to_content
+from ..core.rules import Choice
+from ..model.widgets import WidgetType
+from ..model.widgets.base import FontChange
+from ..model.widgets.dropdown import Dropdown, DropdownOption
+from ..model.widgets.text import Text
+from ..pdf.default_appearance import (
+    change_font,
+    change_font_color,
+    change_font_size,
+    read_default_appearance,
+)
+from ..pdf.fields.patterns import (
     check_field_flag,
     clear_variable_text,
     get_dropdown_choices,
@@ -100,7 +107,6 @@ from .patterns import (
     remove_appearance,
     resolve_inherited_entry,
 )
-from .pypdf_adapter import edit_pdf, get_dictionary, get_entry, read_pdf, write_pdf
 
 
 class _HookTarget(NamedTuple):

@@ -5,14 +5,14 @@ from typing import Any, cast
 from pypdf import PageObject, get_configuration
 from pypdf.generic import DictionaryObject, IndirectObject
 
-from .constants import (
+from ...core.constants import (
     DEFAULT_STREAM_PARSING_BUDGET,
     BaseFont,
     Font,
     FontDescriptor,
     Resources,
 )
-from .pypdf_adapter import (
+from .adapter import (
     get_content_digest,
     get_dictionary,
     get_entry,

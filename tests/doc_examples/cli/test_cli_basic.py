@@ -6,8 +6,8 @@ from pypdf import PdfReader
 from pypdf.generic import DictionaryObject
 from typer.testing import CliRunner
 
-from PyPDFForm.cli.root import cli_app
-from PyPDFForm.lib.constants import AcroForm
+from PyPDFForm._cli.root import cli_app
+from PyPDFForm._lib.core.constants import AcroForm
 from tests.support.checks import assert_cli_error
 
 runner = CliRunner()

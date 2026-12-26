@@ -10,8 +10,8 @@ from pikepdf import Pdf
 from reportlab.pdfgen.canvas import Canvas
 
 from PyPDFForm import CacheControl, PdfWrapper
-from PyPDFForm.lib.cache import cache, cached
-from PyPDFForm.lib.reportlab_drawing import draw_image
+from PyPDFForm._lib.backends.reportlab.drawing import draw_image
+from PyPDFForm._lib.core.cache import cache, cached
 from tests.support.builders import with_encryption
 from tests.support.checks import describe_pdf, record_reads_and_writes
 
@@ -19,7 +19,7 @@ from tests.support.checks import describe_pdf, record_reads_and_writes
 def test_shared_cache_budget(monkeypatch):
     # One key and its result fit, but not two, even across functions.
     CacheControl.clear()
-    monkeypatch.setattr("PyPDFForm.lib.cache._BYTE_LIMIT", 15000)
+    monkeypatch.setattr("PyPDFForm._lib.core.cache._BYTE_LIMIT", 15000)
     calls = []
 
     @cached
@@ -163,14 +163,14 @@ def test_cache_counts_decoded_image(monkeypatch, image_samples):
     # The encoded icon fits, but its decoded pixels alone exceed the limit.
     assert len(stream) < 6000 < len(reader.getRGBData()) <= cache.size
     CacheControl.clear()
-    monkeypatch.setattr("PyPDFForm.lib.cache._BYTE_LIMIT", 6000)
+    monkeypatch.setattr("PyPDFForm._lib.core.cache._BYTE_LIMIT", 6000)
     assert draw() is not draw()
     assert cache.size == 0
 
 
 def test_page_group_charges_source_once_and_skips_page_that_wont_fit(monkeypatch):
     CacheControl.clear()
-    monkeypatch.setattr("PyPDFForm.lib.cache._BYTE_LIMIT", 12000)
+    monkeypatch.setattr("PyPDFForm._lib.core.cache._BYTE_LIMIT", 12000)
     key = (object(), bytes(6000), frozenset())
     builds = []
 
@@ -240,7 +240,7 @@ def test_bulk_outputs_keep_template_cached(monkeypatch, template_stream, write):
     charge = cache.size
     # The template fits, but a synchronized output would evict it.
     monkeypatch.setattr(
-        "PyPDFForm.lib.cache._BYTE_LIMIT", charge + len(template_stream)
+        "PyPDFForm._lib.core.cache._BYTE_LIMIT", charge + len(template_stream)
     )
     for row in range(5):
         form = PdfWrapper(template_stream).fill({"test": str(row)})

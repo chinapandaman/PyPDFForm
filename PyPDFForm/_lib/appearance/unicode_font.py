@@ -10,8 +10,8 @@ from unicodedata import bidirectional
 from fontTools.ttLib import TTFont, TTLibError
 from pikepdf import Dictionary, Name, Pdf, PikepdfError, Stream
 
-from . import thai
-from .constants import (
+from ..backends.fonttools import unicode_scripts
+from ..core.constants import (
     ENCODING_CODECS,
     BaseFont,
     Encoding,
@@ -21,11 +21,11 @@ from .constants import (
     TrueType,
     WinAnsiEncoding,
 )
-from .unicode_tables import unicode_scripts
+from . import thai
 from .variable_text import TextFont, measured_font
 
 if TYPE_CHECKING:
-    from .font import FontHeadTable
+    from ..operations.font import FontHeadTable
 
 
 def _to_unicode(characters: list[str]) -> bytes:

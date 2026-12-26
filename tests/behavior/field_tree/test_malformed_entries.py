@@ -13,7 +13,7 @@ from pypdf.generic import (
 )
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm.lib.field_tree import get_field_keys
+from PyPDFForm._lib.pdf.fields.tree import get_field_keys
 from tests.support.builders import (
     get_field,
     group_fields,

@@ -24,7 +24,18 @@ from pikepdf import (
     parse_content_stream,
 )
 
-from .constants import (
+from ..appearance.unicode_font import (
+    EmbeddedFonts,
+    generated_characters,
+    outside_winansi,
+)
+from ..appearance.variable_text import (
+    TextFont,
+    draw_field_text,
+    get_border_width,
+    read_text_font,
+)
+from ..core.constants import (
     AP,
     AS,
     COMB,
@@ -53,7 +64,8 @@ from .constants import (
     Tx,
     V,
 )
-from .content_section import (
+from ..core.errors import OutputError, UnsupportedFeatureError, translate
+from ..pdf.content_section import (
     empty_variable_text,
     get_state_resets,
     read_variable_text,
@@ -61,18 +73,10 @@ from .content_section import (
     sets_fill_color,
     sets_text_state,
 )
-from .default_appearance import DrawingStyle, read_drawing_style, read_text_colors
-from .errors import OutputError, UnsupportedFeatureError, translate
-from .reportlab_fonts import STANDARD_FONTS
-from .resource_names import get_new_name
-from .unicode_font import EmbeddedFonts, generated_characters, outside_winansi
-from .unicode_tables import glyph_character, standard_encoding
-from .variable_text import (
-    TextFont,
-    draw_field_text,
-    get_border_width,
-    read_text_font,
-)
+from ..pdf.default_appearance import DrawingStyle, read_drawing_style, read_text_colors
+from ..pdf.resources.names import get_new_name
+from .fonttools import glyph_character, standard_encoding
+from .reportlab.fonts import STANDARD_FONTS
 
 _CharacterMap: TypeAlias = list[str] | dict[int, str]
 _Instruction: TypeAlias = ContentStreamInstruction | ContentStreamInlineImage

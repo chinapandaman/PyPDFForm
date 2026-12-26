@@ -4,7 +4,8 @@ from typing import TypeGuard, cast
 
 from pikepdf import Array, Dictionary, Name, Pdf, String
 
-from .constants import (
+from ...backends.pikepdf import copy_dictionary, open_pdf, save_pdf
+from ...core.constants import (
     DA,
     DR,
     RESOURCE_NAME_PREFIXES,
@@ -17,9 +18,8 @@ from .constants import (
     Subtype,
     Widget,
 )
-from .default_appearance import read_font_names, rename_fonts
-from .pikepdf_adapter import copy_dictionary, open_pdf, save_pdf
-from .resource_names import ContentNames, get_new_name, is_undecodable
+from ..default_appearance import read_font_names, rename_fonts
+from .names import ContentNames, get_new_name, is_undecodable
 
 
 def rename_resources(stream: bytes) -> bytes:

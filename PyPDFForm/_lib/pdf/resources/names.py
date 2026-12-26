@@ -39,7 +39,8 @@ from pikepdf import (
 from pypdf import PdfReader
 from pypdf.generic import DictionaryObject, StreamObject
 
-from .constants import (
+from ...backends.pypdf.adapter import get_array, get_dictionary, get_entry
+from ...core.constants import (
     AP,
     DR,
     IX,
@@ -66,7 +67,6 @@ from .constants import (
     Widget,
     XObject,
 )
-from .pypdf_adapter import get_array, get_dictionary, get_entry
 
 # the operators that use a resource: its kind, and the position of the operand
 # that names it, counted from the end, since viewers such as Poppler use the

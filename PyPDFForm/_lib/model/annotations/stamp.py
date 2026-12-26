@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from pypdf.generic import NameObject
 
-from ..middleware.rules import OneOf
+from ...core.rules import OneOf
 from .base import Annotation
 
 

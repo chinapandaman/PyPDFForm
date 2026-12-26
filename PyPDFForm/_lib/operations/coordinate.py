@@ -8,7 +8,14 @@ for debugging and precisely positioning elements when filling or drawing on PDF 
 
 from math import ceil, isfinite
 
-from .constants import (
+from ..backends.pypdf.adapter import read_pdf
+from ..backends.pypdf.drawing import (
+    count_content_tokens,
+    drawing_size,
+    get_parsing_budget,
+)
+from ..backends.reportlab.fonts import text_width
+from ..core.constants import (
     COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO,
     COORDINATE_GRID_MAX_LABELS,
     COORDINATE_GRID_TOKENS_PER_LABEL,
@@ -16,12 +23,9 @@ from .constants import (
     COORDINATE_GRID_TOKENS_PER_PAGE,
     DEFAULT_FONT,
 )
-from .errors import InvalidInputValueError
-from .middleware.text import Text
-from .pypdf_adapter import read_pdf
-from .pypdf_drawing import count_content_tokens, drawing_size, get_parsing_budget
-from .reportlab_fonts import text_width
-from .watermark import create_watermarks_and_draw, merge_watermarks_with_pdf
+from ..core.errors import InvalidInputValueError
+from ..model.widgets.text import Text
+from .draw import create_watermarks_and_draw, merge_watermarks_with_pdf
 
 
 def _grid_steps(length: float, margin: float) -> int | float:

@@ -7,14 +7,14 @@ from pikepdf import Dictionary, Name, Object, Pdf, String
 from pypdf import PdfReader
 
 from PyPDFForm import InvalidInputError, PdfWrapper, UnsupportedFeatureError
-from PyPDFForm.lib import wrapper
-from PyPDFForm.lib.default_appearance import (
+from PyPDFForm._lib.pdf.default_appearance import (
     read_default_appearance,
     read_drawing_style,
     read_font_names,
     read_text_colors,
     rename_fonts,
 )
+from PyPDFForm._lib.wrapper import pdf_wrapper as wrapper
 from tests.support.builders import (
     CHOSEN_DA,
     OTHER_DA,

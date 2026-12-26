@@ -3,8 +3,8 @@ Contains the RawCircle class, which represents a circle that can be drawn
 directly onto a PDF page at specified coordinates and radius.
 """
 
-from ..constants import DEFAULT_FONT_COLOR
-from ..middleware.rules import SHAPE_COLORS, Arguments, Integer, Number
+from ...core.constants import DEFAULT_FONT_COLOR
+from ...core.rules import SHAPE_COLORS, Arguments, Integer, Number
 
 
 class RawCircle(Arguments):

@@ -22,7 +22,8 @@ from PyPDFForm import (
     RawElements,
     UnsupportedFeatureError,
 )
-from PyPDFForm.lib.constants import (
+from PyPDFForm._lib.backends.reportlab.fonts import temporary_font_registration
+from PyPDFForm._lib.core.constants import (
     DEFAULT_ASSUMED_GLYPH_WIDTH,
     DR,
     ENCODING_TABLE_SIZE,
@@ -31,11 +32,10 @@ from PyPDFForm.lib.constants import (
     FontDescriptor,
     Widths,
 )
-from PyPDFForm.lib.font import (
+from PyPDFForm._lib.operations.font import (
     compute_font_glyph_widths,
     get_font_resource_names,
 )
-from PyPDFForm.lib.reportlab_fonts import temporary_font_registration
 from tests.support.builders import (
     blank_pdf,
     damaged_lazy_object,
@@ -128,7 +128,7 @@ def test_draw_preserves_existing_font_encoding(sample_font_stream):
 def test_draw_skips_hashing_unrelated_fonts(template_stream, sample_font_stream):
     # The template uses /F1 for Calibri. ReportLab uses /F1 for Helvetica.
     form = PdfWrapper(template_stream).register_font("body", sample_font_stream)
-    with patch("PyPDFForm.lib.pypdf_drawing.get_content_digest") as digest:
+    with patch("PyPDFForm._lib.backends.pypdf.drawing.get_content_digest") as digest:
         form.draw([RawElements.RawText("first", 1, 100, 100, font="body")])
     digest.assert_not_called()
 
@@ -223,7 +223,7 @@ def test_temporary_font_registration_only_removes_owned_entries(
     existing = TTFont("existing", BytesIO(sample_font_stream))
     font_registry["existing"] = existing
     original = dict(font_registry)
-    with patch("PyPDFForm.lib.reportlab_fonts.uuid4") as uuid:
+    with patch("PyPDFForm._lib.backends.reportlab.fonts.uuid4") as uuid:
         uuid.side_effect = [MagicMock(hex="existing"), MagicMock(hex="temporary")]
         with temporary_font_registration([("same", sample_font_stream)]) as mapping:
             assert mapping == {"same": "temporary"}
@@ -301,7 +301,7 @@ def test_compute_font_widths_raises_for_invalid_ttf():
 
 
 def test_compute_font_glyph_widths_with_missing_tables():
-    with patch("PyPDFForm.lib.font.FT_TTFont") as mock_ttfont:
+    with patch("PyPDFForm._lib.operations.font.FT_TTFont") as mock_ttfont:
         mock_font = MagicMock()
         mock_font.get.side_effect = lambda table: None
         mock_ttfont.return_value = mock_font
@@ -610,7 +610,9 @@ def test_drawing_failure_releases_fonts_and_allows_retry(
     elements = [RawElements.RawText("Retry", 1, 100, 100, font="body")]
     failure = RuntimeError("drawing failed")
     with (
-        patch("PyPDFForm.lib.reportlab_drawing.Canvas.save", side_effect=failure),
+        patch(
+            "PyPDFForm._lib.backends.reportlab.drawing.Canvas.save", side_effect=failure
+        ),
         pytest.raises(RuntimeError) as caught,
     ):
         form.draw(elements)

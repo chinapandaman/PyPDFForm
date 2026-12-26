@@ -16,8 +16,9 @@ from decimal import Decimal
 
 from pikepdf import Array, Dictionary
 
-from . import thai
-from .constants import (
+from ..backends.fonttools import glyph_names
+from ..backends.reportlab.fonts import GlyphMetrics, get_standard_metrics
+from ..core.constants import (
     BC,
     BS,
     MK,
@@ -30,10 +31,9 @@ from .constants import (
     W,
     Widths,
 )
-from .content_section import get_state_resets
-from .default_appearance import DrawingStyle
-from .reportlab_fonts import GlyphMetrics, get_standard_metrics
-from .unicode_tables import glyph_names
+from ..pdf.content_section import get_state_resets
+from ..pdf.default_appearance import DrawingStyle
+from . import thai
 
 _MAX_AUTO_SIZE = Decimal(12)
 _MIN_AUTO_SIZE = Decimal(4)

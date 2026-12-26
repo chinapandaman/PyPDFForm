@@ -14,7 +14,7 @@ from PyPDFForm import (
     PdfWrapper,
     UnsupportedFeatureError,
 )
-from PyPDFForm.lib.utils import PageSplitter
+from PyPDFForm._lib.pdf.utils import PageSplitter
 from tests.support.builders import (
     build_cross_page_form,
     build_cross_page_reset_form,

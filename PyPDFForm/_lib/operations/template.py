@@ -27,9 +27,16 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from .annotations import AnnotationTypes, LinkAnnotation
-from .cache import cached
-from .constants import (
+from ..backends.pypdf.adapter import (
+    edit_pdf,
+    get_dictionary,
+    get_entry,
+    read_pdf,
+    reading_pdf,
+    write_pdf,
+)
+from ..core.cache import cached
+from ..core.constants import (
     COMB,
     JS,
     MULTILINE,
@@ -42,19 +49,19 @@ from .constants import (
     S,
     Title,
 )
-from .errors import (
+from ..core.errors import (
     InvalidInputValueError,
     field_label,
     naming_field,
 )
-from .field_graph import FieldGraph
-from .field_tree import keep_action_targets
-from .middleware import WidgetType
-from .middleware.checkbox import Checkbox
-from .middleware.dropdown import Dropdown
-from .middleware.radio import Radio
-from .middleware.text import Text
-from .patterns import (
+from ..model.annotations import AnnotationTypes, LinkAnnotation
+from ..model.widgets import WidgetType
+from ..model.widgets.checkbox import Checkbox
+from ..model.widgets.dropdown import Dropdown
+from ..model.widgets.radio import Radio
+from ..model.widgets.text import Text
+from ..pdf.fields.graph import FieldGraph
+from ..pdf.fields.patterns import (
     check_field_flag,
     decode_text_stream,
     get_checkbox_value,
@@ -75,14 +82,7 @@ from .patterns import (
     record_pdf_value,
     update_annotation_name,
 )
-from .pypdf_adapter import (
-    edit_pdf,
-    get_dictionary,
-    get_entry,
-    read_pdf,
-    reading_pdf,
-    write_pdf,
-)
+from ..pdf.fields.tree import keep_action_targets
 
 
 def get_title(pdf: bytes) -> str | None:

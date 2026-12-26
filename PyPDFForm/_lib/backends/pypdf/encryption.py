@@ -35,8 +35,8 @@ from typing import Any, cast
 from pypdf import PasswordType, PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, BooleanObject, DictionaryObject, StreamObject
 
-from .cache import cached
-from .constants import (
+from ...core.cache import cached
+from ...core.constants import (
     ID,
     XML,
     ByteRange,
@@ -47,7 +47,7 @@ from .constants import (
     Subtype,
     Type,
 )
-from .pypdf_adapter import add_object, get_entry, read_pdf, stored_bytes, write_pdf
+from .adapter import add_object, get_entry, read_pdf, stored_bytes, write_pdf
 
 
 def get_encryption(reader: PdfReader) -> bytes | None:

@@ -26,9 +26,18 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from .cache import cached
-from .clone import ClonePlan, NamedDestinations, SourceCopies
-from .constants import (
+from ..backends.pypdf.adapter import (
+    add_object,
+    get_array,
+    get_content_digest,
+    get_dictionary,
+    get_entry,
+    read_pdf,
+    reading_pdf,
+    write_pdf,
+)
+from ..core.cache import cached
+from ..core.constants import (
     ALPHA_VERSION,
     CA,
     COMB,
@@ -65,16 +74,7 @@ from .constants import (
     Version,
     ca,
 )
-from .pypdf_adapter import (
-    add_object,
-    get_array,
-    get_content_digest,
-    get_dictionary,
-    get_entry,
-    read_pdf,
-    reading_pdf,
-    write_pdf,
-)
+from .copying.clone import ClonePlan, NamedDestinations, SourceCopies
 
 if TYPE_CHECKING:
     from .form_fonts import PageFonts

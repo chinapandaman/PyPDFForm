@@ -17,27 +17,26 @@ from typing import Any, TypedDict, cast
 from pypdf import PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NameObject
 
-from .adapter import get_position, readable, set_position
-from .constants import Annots, Fields, Kids, Parent, T
-from .errors import (
+from ..appearance.image_button import build_icon, show_icon
+from ..backends.images import get_draw_image_resolutions, get_image_dimensions
+from ..backends.pypdf.adapter import add_object, field_writer, get_array, write_pdf
+from ..core.constants import Annots, Fields, Kids, Parent, T
+from ..core.errors import (
     InvalidInputError,
     UnsupportedFeatureValueError,
     field_label,
     translating,
 )
-from .field_graph import FieldGraph, WidgetOccurrence
-from .field_tree import detach_field
-from .hooks import update_field_readonly
-from .image import get_draw_image_resolutions, get_image_dimensions
-from .image_button import build_icon, show_icon
-from .middleware import WidgetType
-from .middleware.checkbox import Checkbox
-from .middleware.dropdown import Dropdown
-from .middleware.image import Image
-from .middleware.radio import Radio
-from .middleware.signature import Signature
-from .middleware.text import Text
-from .patterns import (
+from ..core.inputs import get_position, readable, set_position
+from ..model.widgets import WidgetType
+from ..model.widgets.checkbox import Checkbox
+from ..model.widgets.dropdown import Dropdown
+from ..model.widgets.image import Image
+from ..model.widgets.radio import Radio
+from ..model.widgets.signature import Signature
+from ..model.widgets.text import Text
+from ..pdf.fields.graph import FieldGraph, WidgetOccurrence
+from ..pdf.fields.patterns import (
     get_on_state,
     get_widget_type,
     is_unchanged,
@@ -46,8 +45,9 @@ from .patterns import (
     update_radio_value,
     update_text_value,
 )
-from .pypdf_adapter import add_object, field_writer, get_array, write_pdf
-from .watermark import create_watermarks_and_draw, merge_watermarks_with_pdf
+from ..pdf.fields.tree import detach_field
+from .draw import create_watermarks_and_draw, merge_watermarks_with_pdf
+from .style import update_field_readonly
 
 
 class _ImagePlacement(TypedDict):

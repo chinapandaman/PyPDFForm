@@ -7,7 +7,7 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm.lib import pikepdf_adapter
+from PyPDFForm._lib.backends import pikepdf as pikepdf_adapter
 from tests.support.builders import (
     color_resources,
     edit_pdf,

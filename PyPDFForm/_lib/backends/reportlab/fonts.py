@@ -15,7 +15,7 @@ from reportlab.pdfbase.pdfmetrics import (
 )
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 
-from .cache import cached
+from ...core.cache import cached
 
 # the PostScript names of the standard 14 fonts
 STANDARD_FONTS = frozenset(standardFonts)

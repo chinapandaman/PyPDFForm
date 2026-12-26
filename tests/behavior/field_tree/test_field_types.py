@@ -7,12 +7,12 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject, NullObject
 
 from PyPDFForm import BlankPage, Fields, PdfArray, PdfWrapper
-from PyPDFForm.lib.constants import PUSHBUTTON, RADIO
-from PyPDFForm.lib.middleware.checkbox import Checkbox
-from PyPDFForm.lib.middleware.dropdown import Dropdown
-from PyPDFForm.lib.middleware.radio import Radio
-from PyPDFForm.lib.middleware.signature import Signature
-from PyPDFForm.lib.middleware.text import Text
+from PyPDFForm._lib.core.constants import PUSHBUTTON, RADIO
+from PyPDFForm._lib.model.widgets.checkbox import Checkbox
+from PyPDFForm._lib.model.widgets.dropdown import Dropdown
+from PyPDFForm._lib.model.widgets.radio import Radio
+from PyPDFForm._lib.model.widgets.signature import Signature
+from PyPDFForm._lib.model.widgets.text import Text
 from tests.support.builders import (
     build_button_group,
     checkbox_field,

@@ -3,8 +3,8 @@ Contains the RawEllipse class, which represents an ellipse that can be drawn
 directly onto a PDF page defined by its bounding box.
 """
 
-from ..constants import DEFAULT_FONT_COLOR
-from ..middleware.rules import SHAPE_COLORS, Arguments, Integer, Number
+from ...core.constants import DEFAULT_FONT_COLOR
+from ...core.rules import SHAPE_COLORS, Arguments, Integer, Number
 
 
 class RawEllipse(Arguments):

@@ -23,7 +23,7 @@ and the registered ones, as `PageFonts` chooses them.
 
 Viewers compare names by their bytes, and pypdf changes the bytes of names that
 aren't UTF-8 whenever it writes a PDF, so `load_form` renames those fonts, and
-the other resources that content streams use, as `resource_names` describes,
+the other resources that content streams use, as `resources.names` describes,
 when a PDF is opened, before pypdf writes it.
 
 A `/DA` can name more than one font. Viewers use the one in effect at the end,
@@ -47,8 +47,18 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from .cache import cached
-from .constants import (
+from ..backends.pikepdf import decrypt
+from ..backends.pypdf.adapter import (
+    get_array,
+    get_content_digest,
+    get_dictionary,
+    get_entry,
+    read_pdf,
+    reading_pdf,
+)
+from ..backends.pypdf.encryption import get_encryption
+from ..core.cache import cached
+from ..core.constants import (
     DA,
     DEFAULT_FONT,
     DR,
@@ -68,24 +78,14 @@ from .constants import (
     Widget,
 )
 from .default_appearance import read_font_names, rename_fonts
-from .encryption import get_encryption
-from .field_graph import FieldGraph, is_widget_annotation
-from .field_tree import share_inline_fields
-from .patterns import check_field_flag, resolve_inherited_entry
-from .pikepdf_adapter import decrypt
-from .pikepdf_fonts import rename_resources
-from .pypdf_adapter import (
-    get_array,
-    get_content_digest,
-    get_dictionary,
-    get_entry,
-    read_pdf,
-    reading_pdf,
-)
-from .resource_names import (
+from .fields.graph import FieldGraph, is_widget_annotation
+from .fields.patterns import check_field_flag, resolve_inherited_entry
+from .fields.tree import share_inline_fields
+from .resources.names import (
     get_new_name,
     has_non_ascii_resource_names,
 )
+from .resources.renames import rename_resources
 from .utils import get_form_font_dictionary, get_form_fonts, get_version, set_version
 
 
@@ -654,9 +654,9 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
     gives, so a missing font stays missing, nor the name of a font of the
     AcroForm.
 
-    `pikepdf_fonts.rename_resources` updates default appearances that name
+    `resources.renames.rename_resources` updates default appearances that name
     an AcroForm font, including those in inline fields and widgets. It finds
-    them through `pikepdf_fonts._get_form_dictionaries`. An annotation that
+    them through `resources.renames._get_form_dictionaries`. An annotation that
     isn't a widget, such as a free text annotation, can have fonts of its own
     in its `/DR`, which PDFNet looks its default appearance up in first. Those
     fonts are renamed too, in its `/DR` and in its default appearance, which

@@ -20,10 +20,14 @@ from typing import (
     overload,
 )
 
-from ..adapter import Readable
-from ..constants import ScriptHook
-from ..errors import InvalidInputAttributeError, InvalidInputTypeError, field_label
-from .rules import Boolean, Choice, Number, Script, String, ValueRule, nullable
+from ...core.constants import ScriptHook
+from ...core.errors import (
+    InvalidInputAttributeError,
+    InvalidInputTypeError,
+    field_label,
+)
+from ...core.inputs import Readable
+from ...core.rules import Boolean, Choice, Number, Script, String, ValueRule, nullable
 
 
 class FontChange(NamedTuple):

@@ -9,10 +9,10 @@ allowing users to add their signature as an image.
 from os import PathLike
 from os.path import expanduser
 
-from ..adapter import Readable, fp_or_f_obj_or_stream_to_stream
-from ..errors import InvalidInputTypeError, field_label
+from ...core.errors import InvalidInputTypeError, field_label
+from ...core.inputs import Readable, fp_or_f_obj_or_stream_to_stream
+from ...core.rules import Boolean, ImageValue, ValueRule
 from .base import Widget
-from .rules import Boolean, ImageValue, ValueRule
 
 
 class Signature(Widget[bytes | str | PathLike | Readable[bytes]]):

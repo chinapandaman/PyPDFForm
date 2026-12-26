@@ -32,7 +32,8 @@ from pypdf.generic import (
     create_string_object,
 )
 
-from .constants import (
+from ...backends.pypdf.adapter import add_object, get_array, get_dictionary, get_entry
+from ...core.constants import (
     AA,
     AP,
     AS,
@@ -72,18 +73,17 @@ from .constants import (
     Widget,
     Yes,
 )
-from .content_section import empty_variable_text
-from .default_appearance import TextStyle, read_default_appearance
-from .errors import UnsupportedFeatureValueError
-from .middleware.checkbox import Checkbox
-from .middleware.dropdown import Dropdown, DropdownOption
-from .middleware.image import Image
-from .middleware.radio import Radio
-from .middleware.rules import Choice
-from .middleware.signature import Signature
-from .middleware.text import Text
-from .pypdf_adapter import add_object, get_array, get_dictionary, get_entry
-from .utils import find_pattern_match, has_name, is_appearance_dictionary
+from ...core.errors import UnsupportedFeatureValueError
+from ...core.rules import Choice
+from ...model.widgets.checkbox import Checkbox
+from ...model.widgets.dropdown import Dropdown, DropdownOption
+from ...model.widgets.image import Image
+from ...model.widgets.radio import Radio
+from ...model.widgets.signature import Signature
+from ...model.widgets.text import Text
+from ..content_section import empty_variable_text
+from ..default_appearance import TextStyle, read_default_appearance
+from ..utils import find_pattern_match, has_name, is_appearance_dictionary
 
 if TYPE_CHECKING:
     from pypdf import PdfWriter

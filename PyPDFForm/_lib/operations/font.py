@@ -2,7 +2,8 @@
 Validate TrueType fonts and embed them in PDF AcroForm resources.
 
 This module reads font names and glyph widths, adds metrics for field
-appearances and delegates temporary ReportLab registration to reportlab_fonts.
+appearances and delegates temporary ReportLab registration to
+`backends.reportlab.fonts`.
 """
 
 from io import BytesIO
@@ -20,9 +21,16 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from .assets.blank import BlankPage
-from .cache import cached
-from .constants import (
+from ..backends.pypdf.adapter import (
+    add_object,
+    edit_pdf,
+    read_pdf,
+    reading_pdf,
+    write_pdf,
+)
+from ..backends.reportlab.fonts import get_base_font_name, temporary_font_registration
+from ..core.cache import cached
+from ..core.constants import (
     DEFAULT_ASSUMED_GLYPH_WIDTH,
     DR,
     EM_TO_PDF_FACTOR,
@@ -55,11 +63,10 @@ from .constants import (
     Widths,
     WinAnsiEncoding,
 )
-from .form_fonts import get_font_names_in_use, get_new_font_name
-from .pypdf_adapter import add_object, edit_pdf, read_pdf, reading_pdf, write_pdf
-from .raw.text import RawText
-from .reportlab_fonts import get_base_font_name, temporary_font_registration
-from .watermark import create_watermarks_and_draw
+from ..model.raw.text import RawText
+from ..pdf.form_fonts import get_font_names_in_use, get_new_font_name
+from .blank import BlankPage
+from .draw import create_watermarks_and_draw
 
 
 class FontHeadTable(Protocol):  # pylint: disable=too-few-public-methods

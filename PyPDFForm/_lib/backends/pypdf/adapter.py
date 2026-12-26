@@ -18,8 +18,13 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from .constants import Length, Resources, XObject
-from .errors import OutputError, PyPDFFormError, UnsupportedFeatureError, translate
+from ...core.constants import Length, Resources, XObject
+from ...core.errors import (
+    OutputError,
+    PyPDFFormError,
+    UnsupportedFeatureError,
+    translate,
+)
 
 
 @contextmanager
@@ -64,7 +69,7 @@ def clone_drawn_xobject(writer: PdfWriter, drawing: bytes) -> IndirectObject:
     """
     Clones the XObject that a disposable drawing paints into a writer.
 
-    The drawing is a one-page PDF, such as `reportlab_drawing.draw_page`
+    The drawing is a one-page PDF, such as `backends.reportlab.drawing.draw_page`
     makes for one image, whose page paints a single XObject. The copy
     includes the objects it refers to, such as an image's soft mask, and
     stays valid once the drawing is closed. The writer then forgets which

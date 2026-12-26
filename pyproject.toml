@@ -42,7 +42,7 @@ Homepage = "https://github.com/chinapandaman/PyPDFForm"
 Documentation = "https://chinapandaman.github.io/PyPDFForm/"
 
 [project.optional-dependencies]
-# update `CLI_DEPENDENCIES` in `PyPDFForm/cli/entry.py` when changing cli dependencies
+# update `CLI_DEPENDENCIES` in `PyPDFForm/_cli/entry.py` when changing cli dependencies
 cli = [
     "typer>=0.26.1,<1.0.0",
     "jsonschema>=4.26.0,<5.0.0",
@@ -67,7 +67,7 @@ dev = [
 ]
 
 [project.scripts]
-pypdfform = "PyPDFForm.cli.entry:main"
+pypdfform = "PyPDFForm._cli.entry:main"
 
 [tool.coverage.run]
 include = ["PyPDFForm/*"]
@@ -161,7 +161,7 @@ reportReturnType = "error"
 reportAssignmentType = "error"
 reportOptionalSubscript = "error"
 executionEnvironments = [
-    { root = "PyPDFForm/lib", extraPaths = ["."], reportArgumentType = "error", reportIndexIssue = "error", reportAttributeAccessIssue = "error" },
+    { root = "PyPDFForm/_lib", extraPaths = ["."], reportArgumentType = "error", reportIndexIssue = "error", reportAttributeAccessIssue = "error" },
 ]
 
 [tool.setuptools.dynamic]

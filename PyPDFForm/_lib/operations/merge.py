@@ -27,16 +27,16 @@ from typing import (
 from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
-from .constants import T
-from .field_graph import FieldGraph
-from .field_tree import (
+from ..backends.pypdf.adapter import edit_pdf, get_entry, write_pdf
+from ..core.constants import T
+from ..pdf.fields.graph import FieldGraph
+from ..pdf.fields.tree import (
     get_full_name,
     keep_action_targets,
 )
-from .form_fonts import FontNames, KeptFonts
-from .pypdf_adapter import edit_pdf, get_entry, write_pdf
+from ..pdf.form_fonts import FontNames, KeptFonts
+from ..pdf.utils import has_name
 from .template import get_keyed_widgets, get_widget_positions
-from .utils import has_name
 
 
 class RenamedFields(NamedTuple):

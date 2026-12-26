@@ -19,8 +19,8 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from ..constants import Annot, Contents, Rect, Subtype, Type
-from ..middleware.rules import BOX_ARGUMENTS, Arguments, String
+from ...core.constants import Annot, Contents, Rect, Subtype, Type
+from ...core.rules import BOX_ARGUMENTS, Arguments, String
 
 
 @dataclass
