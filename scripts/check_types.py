@@ -16,11 +16,9 @@ from PyPDFForm._lib.model.widgets.base import (
 from PyPDFForm._lib.model.widgets.dropdown import Dropdown, DropdownOption
 from PyPDFForm._lib.model.widgets.radio import Radio
 from PyPDFForm._lib.model.widgets.text import Text
-from PyPDFForm._lib.operations.style import (
-    trigger_widget_hooks,
-    update_dropdown_choices,
-    update_field_tooltip,
-)
+from PyPDFForm._lib.operations.style.choices import update_dropdown_choices
+from PyPDFForm._lib.operations.style.fields import update_field_tooltip
+from PyPDFForm._lib.operations.style.hooks import trigger_widget_hooks
 from PyPDFForm._lib.pdf.fields.keys import get_widget_field, get_widget_key
 
 

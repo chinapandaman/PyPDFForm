@@ -24,7 +24,7 @@ from PyPDFForm import (
 from PyPDFForm._lib.backends.pypdf import adapter as pypdf_adapter
 from PyPDFForm._lib.core.constants import PdfVersion
 from PyPDFForm._lib.model.widgets.text import Text
-from PyPDFForm._lib.operations import style as hooks
+from PyPDFForm._lib.operations.style import hooks
 from PyPDFForm._lib.pdf.versions import (
     get_catalog_version,
     get_output_version,
@@ -500,7 +500,7 @@ def test_pending_feature_hooks_are_widget_hooks():
     )  # including those of every widget
     for hook in FEATURE_HOOKS:
         assert hook in hook_names
-        assert callable(getattr(hooks, hook))
+        assert callable(getattr(hooks.HOOK_MODULES[hook], hook))
 
 
 @pytest.mark.parametrize(

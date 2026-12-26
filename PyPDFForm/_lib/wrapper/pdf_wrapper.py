@@ -122,7 +122,7 @@ from ..operations.output import (
 from ..operations.pages import PageSplitter
 from ..operations.prepare.lookup import get_builder
 from ..operations.remove import remove_widgets_by_keys
-from ..operations.style import (
+from ..operations.style.hooks import (
     ClearedSelection,
     apply_widget_hooks,
     check_cleared_selections,
