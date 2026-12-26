@@ -18,8 +18,7 @@ from pypdf.generic import NameObject
 
 import PyPDFForm
 from PyPDFForm import CacheControl, PdfWrapper, PyPDFFormError
-from PyPDFForm.lib import egress
-from PyPDFForm.lib.constants import (
+from PyPDFForm._lib.core.constants import (
     DR,
     AcroForm,
     Annots,
@@ -31,10 +30,11 @@ from PyPDFForm.lib.constants import (
     Subtype,
     Widget,
 )
-from PyPDFForm.lib.field_tree import share_inline_objects
-from PyPDFForm.lib.middleware.checkbox import Checkbox
-from PyPDFForm.lib.patterns import get_widget_field, get_widget_key
-from PyPDFForm.lib.utils import PageSplitter
+from PyPDFForm._lib.model.widgets.checkbox import Checkbox
+from PyPDFForm._lib.operations import output as egress
+from PyPDFForm._lib.pdf.fields.patterns import get_widget_field, get_widget_key
+from PyPDFForm._lib.pdf.fields.tree import share_inline_objects
+from PyPDFForm._lib.pdf.utils import PageSplitter
 from tests.support.builders import get_field, page_annotations, with_actions
 
 # the subtype of a pop-up annotation, and the entry that links to one
@@ -1939,7 +1939,9 @@ def inject_write_failure(monkeypatch, failure):
         raise error
 
     if failure == "hook":
-        monkeypatch.setattr("PyPDFForm.lib.hooks.update_text_field_font_size", fail)
+        monkeypatch.setattr(
+            "PyPDFForm._lib.operations.style.update_text_field_font_size", fail
+        )
     elif failure == "appearance":
         CacheControl.clear()
         monkeypatch.setattr(AcroFormField, "generate_appearance", fail)

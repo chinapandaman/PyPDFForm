@@ -7,8 +7,8 @@ from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringO
 from reportlab.pdfbase.pdfmetrics import _fonts
 
 from PyPDFForm import Annotations, BlankPage, Fields, PdfWrapper
-from PyPDFForm.lib import pypdf_adapter
-from PyPDFForm.lib.constants import (
+from PyPDFForm._lib.backends.pypdf import adapter as pypdf_adapter
+from PyPDFForm._lib.core.constants import (
     DEFAULT_ASSUMED_GLYPH_WIDTH,
     DR,
     IMAGE_IMPORT_JAVASCRIPT,

@@ -10,7 +10,7 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from PyPDFForm.lib import field_tree
+from PyPDFForm._lib.pdf.fields import tree as field_tree
 from tests.support.builders import (
     build_inline_widgets,
     page_annotations,

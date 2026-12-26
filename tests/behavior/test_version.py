@@ -21,10 +21,11 @@ from PyPDFForm import (
     PdfWrapper,
     RawElements,
 )
-from PyPDFForm.lib import hooks, pypdf_adapter
-from PyPDFForm.lib.constants import FEATURE_HOOKS, PdfVersion
-from PyPDFForm.lib.middleware.text import Text
-from PyPDFForm.lib.utils import (
+from PyPDFForm._lib.backends.pypdf import adapter as pypdf_adapter
+from PyPDFForm._lib.core.constants import FEATURE_HOOKS, PdfVersion
+from PyPDFForm._lib.model.widgets.text import Text
+from PyPDFForm._lib.operations import style as hooks
+from PyPDFForm._lib.pdf.utils import (
     get_catalog_version,
     get_output_version,
     get_required_version,

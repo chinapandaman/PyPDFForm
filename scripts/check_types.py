@@ -7,21 +7,21 @@ from typing import assert_type
 from pypdf.generic import DictionaryObject, IndirectObject
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm.lib.hooks import (
-    trigger_widget_hooks,
-    update_dropdown_choices,
-    update_field_tooltip,
-)
-from PyPDFForm.lib.middleware.base import (
+from PyPDFForm._lib.model.widgets.base import (
     PreparedValue,
     PropertyUpdate,
     Widget,
     property_update,
 )
-from PyPDFForm.lib.middleware.dropdown import Dropdown, DropdownOption
-from PyPDFForm.lib.middleware.radio import Radio
-from PyPDFForm.lib.middleware.text import Text
-from PyPDFForm.lib.patterns import get_widget_field, get_widget_key
+from PyPDFForm._lib.model.widgets.dropdown import Dropdown, DropdownOption
+from PyPDFForm._lib.model.widgets.radio import Radio
+from PyPDFForm._lib.model.widgets.text import Text
+from PyPDFForm._lib.operations.style import (
+    trigger_widget_hooks,
+    update_dropdown_choices,
+    update_field_tooltip,
+)
+from PyPDFForm._lib.pdf.fields.patterns import get_widget_field, get_widget_key
 
 
 def check_choices(dropdown: Dropdown, text: Text, radio: Radio) -> None:

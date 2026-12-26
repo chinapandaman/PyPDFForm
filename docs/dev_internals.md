@@ -35,16 +35,16 @@ The Code Standard describes what each [backend adapter](dev_code.md#backends) ow
 
 ### Generated appearances
 
-Filling and widget hooks empty a changed field's old value with `patterns.clear_variable_text`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `lib/egress.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `lib/pikepdf_adapter.py` redraws those whose appearance is missing or shows other text. `_draw_text` draws multiline text and text outside WinAnsi, and qpdf draws the rest. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
+Filling and widget hooks empty a changed field's old value with `patterns.clear_variable_text`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `_lib/operations/output.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `_lib/backends/pikepdf.py` redraws those whose appearance is missing or shows other text. `_draw_text` draws multiline text and text outside WinAnsi, and qpdf draws the rest. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
 
-* `lib/variable_text.py` lays out the text that `_draw_text` draws. For text outside WinAnsi, `lib/unicode_font.py` reads the full TrueType file of a registered font from the form's resources, and `lib/thai.py` picks Thai line breaks and glyph variants.
-* `lib/content_section.py` replaces the value in an existing appearance stream, which keeps its border and background.
+* `_lib/appearance/variable_text.py` lays out the text that `_draw_text` draws. For text outside WinAnsi, `_lib/appearance/unicode_font.py` reads the full TrueType file of a registered font from the form's resources, and `_lib/appearance/thai.py` picks Thai line breaks and glyph variants.
+* `_lib/pdf/content_section.py` replaces the value in an existing appearance stream, which keeps its border and background.
 
 Follow these rules when changing them:
 
 * `_draw_text` must decline anything it can't draw correctly, because only qpdf's appearances are checked afterwards.
 * Measure text with the same glyph variants you draw. When the font lacks a variant, use the original character for both.
-* Get glyph names, the standard encoding and Unicode scripts from `lib/unicode_tables.py`. It imports fontTools' tables on first use, so importing PyPDFForm doesn't load them.
+* Get glyph names, the standard encoding and Unicode scripts from `_lib/backends/fonttools.py`. It imports fontTools' tables on first use, so importing PyPDFForm doesn't load them.
 * When you add a text state operator to `content_section.py`, add its reset too.
 * Widgets can share an appearance dictionary, its states, a stream and its resources. Copy each one before changing it.
 
@@ -55,15 +55,15 @@ Test filled and untouched fields, and check that reading the output again keeps 
 The wrapper keeps each pair of alias and TrueType bytes once, ordered by when it was last registered. The last registration of an alias selects the font, and drawing parses only that font. Replay registers every pair, so a page or merged PDF can switch back to an earlier font without embedding it again. Fields use the PDF's AcroForm resource names. Reopening the bytes keeps those resources but loses the wrapper's aliases.
 
 * Add metrics to the existing AcroForm resource, so generated appearances can refer to the same font.
-* Wrap drawing, and the temporary drawings used for font metrics, in `temporary_font_registration` from `lib/reportlab_fonts.py`. Keep direct access to ReportLab's `_fonts` registry and validation of drawing font names in that module. Use the temporary names it yields only inside the context, since their registry entries disappear when it exits. Test registry changes with nested contexts, collisions and failures in `tests/behavior/test_font.py`.
+* Wrap drawing, and the temporary drawings used for font metrics, in `temporary_font_registration` from `_lib/backends/reportlab/fonts.py`. Keep direct access to ReportLab's `_fonts` registry and validation of drawing font names in that module. Use the temporary names it yields only inside the context, since their registry entries disappear when it exits. Test registry changes with nested contexts, collisions and failures in `tests/behavior/test_font.py`.
 * ReportLab's registry belongs to the process, so callers must [serialize operations with custom fonts](font.md#register-fonts) across threads.
-* When merging a drawing that embeds a custom font, `_reuse_page_fonts` in `lib/pypdf_drawing.py` gives the incoming font a matching destination reference before `merge_page`, so pypdf reuses the name and rewrites the drawing's text operators. ReportLab can give different subsets the same name, so compare fonts with `pypdf_adapter.get_content_digest`, as `_copy_form_fonts` does when merging forms. Check `/BaseFont` first, to avoid hashing unrelated font files on every page that shares them. Keep the full AcroForm font separate from these drawing subsets.
+* When merging a drawing that embeds a custom font, `_reuse_page_fonts` in `_lib/backends/pypdf/drawing.py` gives the incoming font a matching destination reference before `merge_page`, so pypdf reuses the name and rewrites the drawing's text operators. ReportLab can give different subsets the same name, so compare fonts with `get_content_digest` in `_lib/backends/pypdf/adapter.py`, as `_copy_form_fonts` does when merging forms. Check `/BaseFont` first, to avoid hashing unrelated font files on every page that shares them. Keep the full AcroForm font separate from these drawing subsets.
 
 When changing the font matching rules, check resource counts and extract the text after reopening.
 
 ## Field graph
 
-`FieldGraph` in `lib/field_graph.py` links the fields and widgets of one PDF. `PdfWrapper._field_graph` is a read-only view of the stored, decrypted PDF, built on first access after inline fields have been matched to their copies. Opening a wrapper doesn't build it, even with caching disabled. It doesn't see queued edits, assigning a stream discards it, and each wrapper owns its own, even when two wrappers opened the same bytes. Inspection builds `PdfWrapper.widgets` from a temporary graph of the bytes it inspects, including when reading back staged edits.
+`FieldGraph` in `_lib/pdf/fields/graph.py` links the fields and widgets of one PDF. `PdfWrapper._field_graph` is a read-only view of the stored, decrypted PDF, built on first access after inline fields have been matched to their copies. Opening a wrapper doesn't build it, even with caching disabled. It doesn't see queued edits, assigning a stream discards it, and each wrapper owns its own, even when two wrappers opened the same bytes. Inspection builds `PdfWrapper.widgets` from a temporary graph of the bytes it inspects, including when reading back staged edits.
 
 Fill, removal and merge discover the graph of the writer they edit. Fill and output close the source reader once the writer owns the cloned objects. Extraction reads links from the unchanged source reader. Each output has its own working copies.
 

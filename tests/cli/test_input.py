@@ -8,16 +8,16 @@ from pypdf import PdfReader
 from typer.testing import CliRunner
 
 from PyPDFForm import Annotations, Fields, InvalidInputError, PdfWrapper
-from PyPDFForm.cli.common import load_data_options
-from PyPDFForm.cli.root import cli_app
-from PyPDFForm.cli.schemas.create import ANNOTATION_TYPES, FIELD_TYPES, RAW_TYPES
-from PyPDFForm.cli.schemas.update import (
+from PyPDFForm._cli.common import load_data_options
+from PyPDFForm._cli.root import cli_app
+from PyPDFForm._cli.schemas.create import ANNOTATION_TYPES, FIELD_TYPES, RAW_TYPES
+from PyPDFForm._cli.schemas.update import (
     WIDGET_TYPES,
     property_schemas,
     rename_options_schema,
 )
-from PyPDFForm.lib.middleware.rules import Number, Page
-from PyPDFForm.lib.wrapper import RENAME_ARGUMENT_RULES
+from PyPDFForm._lib.core.rules import Number, Page
+from PyPDFForm._lib.wrapper.pdf_wrapper import RENAME_ARGUMENT_RULES
 from tests.support.builders import change_widgets
 from tests.support.checks import assert_cli_error, page_contents
 
@@ -531,7 +531,7 @@ def test_write_failure_is_reported(template_stream, tmp_path, monkeypatch):
     def fail(*_args, **_kwargs):
         raise PermissionError(13, "Permission denied", str(tmp_path))
 
-    monkeypatch.setattr("PyPDFForm.lib.egress.NamedTemporaryFile", fail)
+    monkeypatch.setattr("PyPDFForm._lib.operations.output.NamedTemporaryFile", fail)
     result = _run("fill", pdf, "--test", "a")
 
     assert_cli_error(

@@ -4,7 +4,7 @@ import pytest
 from jsonschema import ValidationError, validate
 
 from PyPDFForm import PdfArray, PdfWrapper
-from PyPDFForm.lib.middleware.base import Widget
+from PyPDFForm._lib.model.widgets.base import Widget
 from tests.support.builders import change_widgets
 
 

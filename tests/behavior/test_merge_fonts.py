@@ -6,7 +6,7 @@ from pikepdf import Array, Dictionary, Name, Pdf, String
 from pypdf import PdfReader
 
 from PyPDFForm import BlankPage, PdfArray, PdfWrapper
-from PyPDFForm.lib.constants import DR, AcroForm, Font, FontDescriptor, Widths
+from PyPDFForm._lib.core.constants import DR, AcroForm, Font, FontDescriptor, Widths
 from tests.support.builders import (
     edit_pdf,
     rename_font,

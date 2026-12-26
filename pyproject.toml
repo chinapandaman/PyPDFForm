@@ -42,7 +42,7 @@ Homepage = "https://github.com/chinapandaman/PyPDFForm"
 Documentation = "https://chinapandaman.github.io/PyPDFForm/"
 
 [project.optional-dependencies]
-# update `CLI_DEPENDENCIES` in `PyPDFForm/cli/entry.py` when changing cli dependencies
+# update `CLI_DEPENDENCIES` in `PyPDFForm/_cli/entry.py` when changing cli dependencies
 cli = [
     "typer>=0.26.1,<1.0.0",
     "jsonschema>=4.26.0,<5.0.0",
@@ -50,6 +50,9 @@ cli = [
 ]
 dev = [
     "coverage>=7.14.1,<8.0.0",
+    # checks the import rules of the Code Standard; 2.18 added `allowed_imports`
+    # and renamed `ignore_imports` to `ignored_imports`
+    "import-linter>=2.18,<3.0.0",
     "mike>=2.2.0,<3.0.0",
     "mkdocs>=1.6.1,<2.0.0",
     "mkdocs-material>=9.7.6,<10.0.0",
@@ -67,7 +70,7 @@ dev = [
 ]
 
 [project.scripts]
-pypdfform = "PyPDFForm.cli.entry:main"
+pypdfform = "PyPDFForm._cli.entry:main"
 
 [tool.coverage.run]
 include = ["PyPDFForm/*"]
@@ -161,8 +164,54 @@ reportReturnType = "error"
 reportAssignmentType = "error"
 reportOptionalSubscript = "error"
 executionEnvironments = [
-    { root = "PyPDFForm/lib", extraPaths = ["."], reportArgumentType = "error", reportIndexIssue = "error", reportAttributeAccessIssue = "error" },
+    { root = "PyPDFForm/_lib", extraPaths = ["."], reportArgumentType = "error", reportIndexIssue = "error", reportAttributeAccessIssue = "error" },
 ]
+
+[tool.importlinter]
+root_package = "PyPDFForm"
+
+[[tool.importlinter.contracts]]
+name = "Each layer of _lib imports only from the layers below it"
+type = "layers"
+containers = ["PyPDFForm._lib"]
+layers = ["wrapper", "operations", "appearance", "pdf", "model", "backends", "core"]
+exhaustive = true
+# Temporary, for #2372: a phase that removes one of these imports removes its
+# entry, and import-linter fails an entry that matches no import.
+ignored_imports = [
+    # P4 moves appearance generation into appearance/generation/.
+    "PyPDFForm._lib.backends.pikepdf -> PyPDFForm._lib.appearance.unicode_font",
+    "PyPDFForm._lib.backends.pikepdf -> PyPDFForm._lib.appearance.variable_text",
+    "PyPDFForm._lib.backends.pikepdf -> PyPDFForm._lib.pdf.content_section",
+    "PyPDFForm._lib.backends.pikepdf -> PyPDFForm._lib.pdf.default_appearance",
+    "PyPDFForm._lib.backends.pikepdf -> PyPDFForm._lib.pdf.resources.names",
+    # P4 moves TrueType reading into backends/fonttools.py.
+    "PyPDFForm._lib.appearance.unicode_font -> PyPDFForm._lib.operations.font",
+]
+
+[[tool.importlinter.contracts]]
+name = "Modules of one layer don't import each other in a cycle"
+type = "acyclic_siblings"
+ancestors = ["PyPDFForm._lib.*"]
+# Temporary, for #2372: P5 breaks these cycles.
+ignored_imports = [
+    "PyPDFForm._lib.pdf.copying.clone -> PyPDFForm._lib.pdf.fields.graph",
+    "PyPDFForm._lib.pdf.utils -> PyPDFForm._lib.pdf.form_fonts",
+]
+
+[[tool.importlinter.contracts]]
+name = "_lib doesn't import _cli"
+type = "forbidden"
+source_modules = ["PyPDFForm._lib"]
+forbidden_modules = ["PyPDFForm._cli"]
+
+[[tool.importlinter.contracts]]
+name = "_cli imports internal names only through _cli/internals.py"
+type = "forbidden"
+source_modules = ["PyPDFForm._cli"]
+forbidden_modules = ["PyPDFForm._lib"]
+allow_indirect_imports = true
+allowed_imports = ["PyPDFForm._cli.internals -> PyPDFForm._lib.**"]
 
 [tool.setuptools.dynamic]
 version = { attr = "PyPDFForm.__version__" }

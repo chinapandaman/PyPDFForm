@@ -5,10 +5,10 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, String
 
 from PyPDFForm import BlankPage, Fields, PdfWrapper
-from PyPDFForm.lib.constants import RADIO, READ_ONLY
-from PyPDFForm.lib.middleware.checkbox import Checkbox
-from PyPDFForm.lib.middleware.radio import Radio
-from PyPDFForm.lib.pypdf_adapter import read_pdf
+from PyPDFForm._lib.backends.pypdf.adapter import read_pdf
+from PyPDFForm._lib.core.constants import RADIO, READ_ONLY
+from PyPDFForm._lib.model.widgets.checkbox import Checkbox
+from PyPDFForm._lib.model.widgets.radio import Radio
 from tests.support.builders import (
     get_field,
     nest_fields,
@@ -495,7 +495,7 @@ def test_cleared_selections_are_checked_in_one_read(sample_template_with_dropdow
         obj.widgets[key].choices = ["foo", "x"]
 
     # the output is read once to check both fields
-    with patch("PyPDFForm.lib.hooks.read_pdf", wraps=read_pdf) as reader:
+    with patch("PyPDFForm._lib.operations.style.read_pdf", wraps=read_pdf) as reader:
         output = obj.fill({"dropdown_1": 1, "dropdown_2": 1}).read()
     assert reader.call_count == 1
     assert PdfWrapper(output).data == {**obj.data, "dropdown_1": 1, "dropdown_2": 1}
@@ -504,10 +504,13 @@ def test_cleared_selections_are_checked_in_one_read(sample_template_with_dropdow
 @pytest.mark.parametrize(
     ("operation", "target"),
     [
-        (lambda obj: obj.fill({"dropdown_1": 1}), "PyPDFForm.lib.wrapper.fill"),
+        (
+            lambda obj: obj.fill({"dropdown_1": 1}),
+            "PyPDFForm._lib.wrapper.pdf_wrapper.fill",
+        ),
         (
             lambda obj: obj.remove_fields(["dropdown_1"]),
-            "PyPDFForm.lib.wrapper.remove_widgets_by_keys",
+            "PyPDFForm._lib.wrapper.pdf_wrapper.remove_widgets_by_keys",
         ),
     ],
     ids=["fill", "remove_fields"],

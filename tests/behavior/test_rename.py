@@ -5,9 +5,9 @@ import pytest
 from pikepdf import Pdf, String
 
 from PyPDFForm import Fields, InvalidInputError, PdfWrapper
-from PyPDFForm.lib.middleware.checkbox import Checkbox
-from PyPDFForm.lib.middleware.radio import Radio
-from PyPDFForm.lib.middleware.text import Text
+from PyPDFForm._lib.model.widgets.checkbox import Checkbox
+from PyPDFForm._lib.model.widgets.radio import Radio
+from PyPDFForm._lib.model.widgets.text import Text
 from tests.support.builders import (
     get_field,
     name_checkbox_like_radio_group,

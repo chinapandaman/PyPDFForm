@@ -4,7 +4,7 @@ import pytest
 from pypdf import PdfReader, apply_configuration
 
 from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfArray, PdfWrapper
-from PyPDFForm.lib.coordinate import check_coordinate_grid
+from PyPDFForm._lib.operations.coordinate import check_coordinate_grid
 from tests.support.builders import blank_pdf, page_with_content
 from tests.support.checks import assert_error_category, requires_parsing_limit
 

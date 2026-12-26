@@ -17,8 +17,8 @@ from pypdf.generic import (
 )
 
 from PyPDFForm import BlankPage, Fields, PdfWrapper, UnsupportedFeatureError
-from PyPDFForm.lib import pypdf_adapter
-from PyPDFForm.lib.patterns import get_widget_key
+from PyPDFForm._lib.backends.pypdf import adapter as pypdf_adapter
+from PyPDFForm._lib.pdf.fields.patterns import get_widget_key
 from tests.support.builders import (
     change_widgets,
     check_without_off_state,
@@ -503,7 +503,7 @@ def test_failed_fill_restores_dropdown(
     choices = obj.widgets["dropdown_1"].choices
 
     with (
-        patch("PyPDFForm.lib.wrapper.fill", side_effect=RuntimeError),
+        patch("PyPDFForm._lib.wrapper.pdf_wrapper.fill", side_effect=RuntimeError),
         pytest.raises(RuntimeError),
     ):
         obj.fill({"test_1": "test_1", "dropdown_1": "new choice"})
@@ -858,7 +858,9 @@ def test_fill_discards_invalid_styles(template_stream, failure):
     widget.font_size = 17
 
     with (
-        patch(f"PyPDFForm.lib.wrapper.{failure}", side_effect=RuntimeError),
+        patch(
+            f"PyPDFForm._lib.wrapper.pdf_wrapper.{failure}", side_effect=RuntimeError
+        ),
         pytest.raises(RuntimeError),
     ):
         form.fill({"test": "filled"})

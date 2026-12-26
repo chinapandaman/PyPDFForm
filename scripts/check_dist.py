@@ -443,7 +443,7 @@ def import_modules(package_dir, cli):
             if (
                 cli
                 or exc.name not in CLI_DEPENDENCIES
-                or not module.startswith(f"{PACKAGE}.cli.")
+                or not module.startswith(f"{PACKAGE}._cli.")
             ):
                 raise
         else:

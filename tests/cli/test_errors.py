@@ -8,9 +8,9 @@ from pikepdf import String
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm.cli.common import library_errors
-from PyPDFForm.cli.root import cli_app
-from PyPDFForm.lib.errors import (
+from PyPDFForm._cli.common import library_errors
+from PyPDFForm._cli.root import cli_app
+from PyPDFForm._lib.core.errors import (
     InvalidInputValueError,
     InvalidOperationValueError,
     OutputOSError,
@@ -681,7 +681,9 @@ def test_unexpected_error_is_not_reported(pdf_samples, tmp_path, monkeypatch):
     def fail(*_args):
         raise error
 
-    monkeypatch.setattr("PyPDFForm.lib.hooks.update_text_field_font_size", fail)
+    monkeypatch.setattr(
+        "PyPDFForm._lib.operations.style.update_text_field_font_size", fail
+    )
     output_path = tmp_path / "output.pdf"
 
     result = runner.invoke(

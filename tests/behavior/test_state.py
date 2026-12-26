@@ -136,7 +136,10 @@ def test_failed_hook_reverts_dropdown_selection(
     assert widget.value == index
 
     with (
-        patch("PyPDFForm.lib.wrapper.trigger_widget_hooks", side_effect=RuntimeError),
+        patch(
+            "PyPDFForm._lib.wrapper.pdf_wrapper.trigger_widget_hooks",
+            side_effect=RuntimeError,
+        ),
         pytest.raises(RuntimeError),
     ):
         obj.read()
@@ -245,7 +248,9 @@ def test_failed_operation_restores_wrapper(
     widgets = dict(obj.widgets)
 
     with (
-        patch("PyPDFForm.lib.wrapper.build_widgets", side_effect=RuntimeError),
+        patch(
+            "PyPDFForm._lib.wrapper.pdf_wrapper.build_widgets", side_effect=RuntimeError
+        ),
         pytest.raises(RuntimeError),
     ):
         operation(obj)
@@ -324,7 +329,7 @@ def test_failed_choices_keep_pdf_selection(sample_template_with_dropdown, monkey
     def fail(*_args):
         raise error
 
-    monkeypatch.setattr("PyPDFForm.lib.hooks.update_dropdown_choices", fail)
+    monkeypatch.setattr("PyPDFForm._lib.operations.style.update_dropdown_choices", fail)
     widget = obj.widgets["dropdown_1"]
     # moves the selection, and the one the PDF holds, which a failed write reverts
     widget.choices = ["foobar", "x"]
@@ -676,7 +681,10 @@ def test_mutation_retry(
     graph = field_graph(form)
 
     with (
-        patch(f"PyPDFForm.lib.wrapper.{failure}", side_effect=RuntimeError("injected")),
+        patch(
+            f"PyPDFForm._lib.wrapper.pdf_wrapper.{failure}",
+            side_effect=RuntimeError("injected"),
+        ),
         pytest.raises(RuntimeError, match="injected"),
     ):
         operation(form)
@@ -709,7 +717,10 @@ def test_registration_retry(template_stream, sample_font_stream):
     before = vars(form)["_stream"]
     state = widget.save_state()
     with (
-        patch("PyPDFForm.lib.wrapper.register_font_acroform", side_effect=RuntimeError),
+        patch(
+            "PyPDFForm._lib.wrapper.pdf_wrapper.register_font_acroform",
+            side_effect=RuntimeError,
+        ),
         pytest.raises(RuntimeError),
     ):
         form.register_font("custom", sample_font_stream)
@@ -738,7 +749,8 @@ def test_failed_font_lookup_discards_batch(template_stream):
     widget.font_size = 17
     with (
         patch(
-            "PyPDFForm.lib.wrapper.get_all_available_fonts", side_effect=RuntimeError
+            "PyPDFForm._lib.wrapper.pdf_wrapper.get_all_available_fonts",
+            side_effect=RuntimeError,
         ),
         pytest.raises(RuntimeError),
     ):
@@ -759,7 +771,7 @@ def test_retry_after_consuming_nonseekable_script(template_stream):
     form.widgets["test"].on_focused_javascript = script
     with (
         patch.object(script, "seek", side_effect=OSError),
-        patch("PyPDFForm.lib.wrapper.set_title", side_effect=RuntimeError),
+        patch("PyPDFForm._lib.wrapper.pdf_wrapper.set_title", side_effect=RuntimeError),
         pytest.raises(RuntimeError),
     ):
         form.title = "Updated"
@@ -780,7 +792,9 @@ def test_failed_getter_keeps_queued_edits(template_stream, name):
     before = vars(form)["_stream"]
     state = widget.save_state()
     with (
-        patch(f"PyPDFForm.lib.wrapper.get_{name}", side_effect=RuntimeError),
+        patch(
+            f"PyPDFForm._lib.wrapper.pdf_wrapper.get_{name}", side_effect=RuntimeError
+        ),
         pytest.raises(RuntimeError),
     ):
         getattr(form, name)

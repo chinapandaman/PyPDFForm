@@ -6,7 +6,7 @@ import pytest
 from pikepdf import Pdf
 
 from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfWrapper
-from PyPDFForm.lib.middleware import Widgets
+from PyPDFForm._lib.model.widgets import Widgets
 from tests.support.builders import (
     change_widgets,
     get_field,

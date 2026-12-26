@@ -1,6 +1,6 @@
 import pytest
 
-from PyPDFForm.lib.content_section import (
+from PyPDFForm._lib.pdf.content_section import (
     empty_variable_text,
     font_operations,
     read_variable_text,

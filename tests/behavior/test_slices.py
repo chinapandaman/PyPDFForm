@@ -4,7 +4,7 @@ import pytest
 from pikepdf import Name, Pdf, String
 
 from PyPDFForm import PdfArray, PdfWrapper
-from PyPDFForm.lib.constants import PUSHBUTTON
+from PyPDFForm._lib.core.constants import PUSHBUTTON
 from tests.support.builders import (
     change_widgets,
     put_under_outer,

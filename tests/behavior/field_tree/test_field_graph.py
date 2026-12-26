@@ -9,8 +9,11 @@ from pypdf import PdfReader
 from pypdf.generic import DictionaryObject, NameObject, StreamObject
 
 from PyPDFForm import CacheControl, PdfWrapper
-from PyPDFForm.lib.field_graph import FieldGraph
-from PyPDFForm.lib.template import count_widget_occurrences, get_widget_positions
+from PyPDFForm._lib.operations.template import (
+    count_widget_occurrences,
+    get_widget_positions,
+)
+from PyPDFForm._lib.pdf.fields.graph import FieldGraph
 from tests.support.builders import (
     checkbox_field,
     nest_fields,

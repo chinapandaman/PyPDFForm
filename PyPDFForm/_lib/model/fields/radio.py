@@ -1,0 +1,129 @@
+"""
+This module defines the `RadioGroup` and `RadioWidget` classes, which are used
+to represent and manipulate radio button groups within PDF documents.
+
+The `RadioGroup` class is a dataclass that encapsulates the properties of a
+radio button group, such as its coordinates and shape.
+
+The `RadioWidget` class extends the base `CheckBoxWidget` class to provide
+specific functionality for interacting with radio button form fields in PDFs.
+"""
+
+from dataclasses import dataclass
+
+from ...core.errors import InvalidInputValueError
+from ...core.rules import Numbers, OneOf
+from ..widgets.radio import Radio
+from .base import REQUIRED_FIELD_ARGUMENTS, Widget
+from .checkbox import CheckBoxField, CheckBoxWidget
+
+
+class RadioWidget(CheckBoxWidget):
+    """
+    Represents a radio button widget in a PDF form.
+
+    This class inherits from the CheckBoxWidget and is designed for handling
+    radio button fields in PDF forms. Radio buttons allow the user to select
+    only one option from a predefined set of choices.
+
+    Attributes:
+        ACRO_FORM_FUNC (str): The name of the AcroForm function to use for
+            creating the radio button, set to "radio".
+    """
+
+    ACRO_FORM_FUNC = "radio"
+
+    def __init__(
+        self,
+        name: str,
+        page_number: int,
+        x: list[float],
+        y: list[float],
+        **kwargs,
+    ) -> None:
+        """
+        Initializes a RadioWidget object.
+
+        The `shape` parameter is added to the checkbox parameter mapping before
+        common widget initialization so ReportLab can render each button with the
+        requested shape.
+
+        Args:
+            name (str): Name of the widget.
+            page_number (int): Page number of the widget.
+            x (list[float]): List of X coordinates for each radio button.
+            y (list[float]): List of Y coordinates for each radio button.
+            **kwargs: Additional keyword arguments.
+        """
+        self.USER_PARAMS.append(("shape", "shape"))
+        super().__init__(name, page_number, x, y, **kwargs)
+
+    def field_parameters(self) -> list[dict]:
+        """Give each option its position and zero-based export value."""
+        return [
+            {
+                **self.acro_form_params,
+                "x": x,
+                "y": self.acro_form_params["y"][i],
+                "value": str(i),
+            }
+            for i, x in enumerate(self.acro_form_params["x"])
+        ]
+
+
+@dataclass
+class RadioGroup(CheckBoxField):
+    """
+    Represents a group of radio buttons in a PDF document.
+
+    This dataclass extends the `CheckBoxField` base class and defines the specific
+    attributes that can be configured for a radio button group. Unlike a single
+    checkbox, a radio group allows for multiple positions (x, y coordinates)
+    where individual radio buttons can be placed, but only one can be selected.
+
+    Attributes:
+        _widget_class (type[Widget]): The widget class associated with this field type.
+        x (list[float]): A list of x-coordinates for each radio button in the
+            group, at least two.
+        y (list[float]): A list of y-coordinates for each radio button in the
+            group, one for each x-coordinate.
+        shape (str | None): The shape of the radio button. Valid values are
+            "circle" or "square". Defaults to None, which typically means a default circle shape.
+    """
+
+    MIDDLEWARE = Radio
+    ARGUMENT_RULES = {
+        **CheckBoxField.ARGUMENT_RULES,
+        "x": Numbers(min_items=2),
+        "y": Numbers(min_items=2),
+        "shape": OneOf("circle", "square"),
+    }
+    NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
+
+    _widget_class: type[Widget] = RadioWidget
+
+    x: list[float]
+    y: list[float]
+    shape: str | None = None
+
+    def check_combination(self, subject: str) -> None:
+        """
+        Checks that the radio group has one `y` for each `x`.
+
+        JSON Schema can't compare the lengths of two arrays, so the CLI's
+        schema doesn't check this, and the CLI reports this error after
+        validating its input.
+
+        Args:
+            subject (str): What the radio group is, for errors.
+
+        Raises:
+            InvalidInputError: If `x` and `y` have different lengths. It is
+                also a `ValueError`.
+        """
+        if len(self.x) != len(self.y):
+            msg = (
+                f"{subject} arguments 'x' and 'y' must have the same number of "
+                f"items, not {len(self.x)} and {len(self.y)}."
+            )
+            raise InvalidInputValueError(msg)

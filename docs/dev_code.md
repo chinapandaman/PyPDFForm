@@ -5,10 +5,10 @@ This page describes how PyPDFForm's source code is organized and written. Follow
 !!! info "Being adopted"
     [#2372](https://github.com/chinapandaman/PyPDFForm/issues/2372) moves the source code to this standard one phase at a time. Until it is complete, these parts don't apply yet:
 
-    * The code is still in `PyPDFForm/lib/` and `PyPDFForm/cli/`, not in the [layers](#package-layout), and import-linter doesn't [check imports](#imports) yet.
-    * Pylint allows [modules](#size) of up to 1,500 lines, and `lib/wrapper.py` and `lib/field_tree.py` are exempt.
-    * `PdfWrapper` is still [one class](#pdfwrapper) in `lib/wrapper.py`.
-    * All [constants](#docstrings-and-naming) are still in `lib/constants.py`.
+    * `ignored_imports` in `pyproject.toml` lists imports that break the [import rules](#imports) until later phases move the code they need.
+    * Pylint allows [modules](#size) of up to 1,500 lines, and `_lib/wrapper/pdf_wrapper.py` and `_lib/pdf/fields/tree.py` are exempt.
+    * `PdfWrapper` is still [one class](#pdfwrapper) in `_lib/wrapper/pdf_wrapper.py`.
+    * All [constants](#docstrings-and-naming) are still in `_lib/core/constants.py`.
 
     Until then, put new code next to the code it works with, and follow the rest of this page.
 
@@ -60,9 +60,9 @@ Put new code in the layer whose description fits it. Within `operations/` and `w
 
 Keep decisions about fields, page selection and rollback in the operation that owns them. Put changes for a particular engine in its adapter and exercise them through the affected operation.
 
-* `lib/reportlab_drawing.py` takes page dimensions and drawing instructions or field parameters, and returns one page as bytes. It owns the canvas, image decoding, colors and AcroForm defaults. Group instructions by page before calling it, and use `field_page` with no fields for an empty page. Font lookup, measurement and registration belong in `lib/reportlab_fonts.py`.
-* `lib/pypdf_adapter.py` opens readers, clones inputs, resolves entries, compares stored content and writes bytes. Use `field_writer` when the source can close as soon as cloning finishes. Use the public `root_object` for the catalog and `add_object` for a new object owned by the destination writer. For references between documents, follow the [copying rules](dev_internals.md#copying-between-documents). Overlay merging and grid parsing limits belong in `lib/pypdf_drawing.py`, and pypdf's encryption internals in `lib/encryption.py`.
-* `lib/pikepdf_adapter.py` opens and saves qpdf documents, decrypts input and [generates appearances](dev_internals.md#generated-appearances). Keep every object inside its document's context, save before leaving it and return bytes. `lib/pikepdf_fonts.py` and `lib/resource_names.py` handle resource names that pypdf would rewrite.
+* `_lib/backends/reportlab/drawing.py` takes page dimensions and drawing instructions or field parameters, and returns one page as bytes. It owns the canvas, image decoding, colors and AcroForm defaults. Group instructions by page before calling it, and use `field_page` with no fields for an empty page. Font lookup, measurement and registration belong in `_lib/backends/reportlab/fonts.py`.
+* `_lib/backends/pypdf/adapter.py` opens readers, clones inputs, resolves entries, compares stored content and writes bytes. Use `field_writer` when the source can close as soon as cloning finishes. Use the public `root_object` for the catalog and `add_object` for a new object owned by the destination writer. For references between documents, follow the [copying rules](dev_internals.md#copying-between-documents). Overlay merging and grid parsing limits belong in `_lib/backends/pypdf/drawing.py`, and pypdf's encryption internals in `_lib/backends/pypdf/encryption.py`.
+* `_lib/backends/pikepdf.py` opens and saves qpdf documents, decrypts input and [generates appearances](dev_internals.md#generated-appearances). Keep every object inside its document's context, save before leaving it and return bytes. `_lib/pdf/resources/renames.py` and `_lib/pdf/resources/names.py` handle resource names that pypdf would rewrite.
 
 ## Imports
 
@@ -71,7 +71,7 @@ Keep decisions about fields, page selection and rollback in the operation that o
 * Inside the package, use relative imports, such as `from ..core.errors import InvalidInputValueError`.
 * `make linting` checks the layer and cycle rules with [import-linter](https://import-linter.readthedocs.io/), using the contracts in `pyproject.toml`. Import-linter sees which modules import which, not how an import is written, so review checks that imports are relative.
 
-Defer an import only when loading the module on first use saves noticeable time, as `lib/unicode_tables.py` does for fontTools' Unicode tables ([#2343](https://github.com/chinapandaman/PyPDFForm/issues/2343)):
+Defer an import only when loading the module on first use saves noticeable time, as `_lib/backends/fonttools.py` does for fontTools' Unicode tables ([#2343](https://github.com/chinapandaman/PyPDFForm/issues/2343)):
 
 * Put the deferred imports for one dependency in one small module, and get them only through it.
 * Suppress the warning on each import's own line, with `# pylint: disable=import-outside-toplevel`, never for the whole file.
@@ -123,7 +123,7 @@ Use built-in generics such as `list[str]`, `X | None` instead of `Optional[X]`, 
 
 PyPDFForm uses annotations for internal checks. The installed package has no `py.typed` marker and makes no typing guarantee to callers.
 
-`make linting` runs `pyright .` with the settings in `pyproject.toml`, which are stricter for `PyPDFForm/lib`. It also checks [these examples](https://github.com/chinapandaman/PyPDFForm/blob/master/scripts/check_types.py) of internal types. Each invalid example names the diagnostic Pyright must report, and the check fails if Pyright stops reporting it. Keep a valid example next to each invalid one. Use `pyright scripts/check_types.py` for a focused check.
+`make linting` runs `pyright .` with the settings in `pyproject.toml`, which are stricter for `PyPDFForm/_lib`. It also checks [these examples](https://github.com/chinapandaman/PyPDFForm/blob/master/scripts/check_types.py) of internal types. Each invalid example names the diagnostic Pyright must report, and the check fails if Pyright stops reporting it. Keep a valid example next to each invalid one. Use `pyright scripts/check_types.py` for a focused check.
 
 When typing PDF objects:
 
@@ -132,7 +132,7 @@ When typing PDF objects:
 
 ## Errors
 
-Raise the errors in `lib/errors.py`, in the category its docstring describes, such as `InvalidInputValueError`. Never raise a built-in exception such as `ValueError` directly. The User Guide [lists the categories](basic.md#handle-errors), so a new category changes the public API.
+Raise the errors in `_lib/core/errors.py`, in the category its docstring describes, such as `InvalidInputValueError`. Never raise a built-in exception such as `ValueError` directly. The User Guide [lists the categories](basic.md#handle-errors), so a new category changes the public API.
 
 ### Backend errors
 
@@ -145,7 +145,7 @@ Test both catch paths, the cause, retry behavior and the CLI diagnostic, with th
 
 ## Caching
 
-Use `cached` in `lib/cache.py` only for results whose data won't grow after insertion. The cache charges the estimated size of each key and result together, including in-memory streams and four bytes per Pillow pixel. An object shared by entries is charged in each. The estimate doesn't bound process memory. [Cache retention](dev_benchmark.md#cache-retention) describes the budget.
+Use `cached` in `_lib/core/cache.py` only for results whose data won't grow after insertion. The cache charges the estimated size of each key and result together, including in-memory streams and four bytes per Pillow pixel. An object shared by entries is charged in each. The estimate doesn't bound process memory. [Cache retention](dev_benchmark.md#cache-retention) describes the budget.
 
 ## Checks
 
@@ -160,7 +160,7 @@ Use `cached` in `lib/cache.py` only for results whose data won't grow after inse
     format
     ```
 
-* `make linting` runs [pylint](https://www.pylint.org/) on `PyPDFForm/`, [Pyright](https://microsoft.github.io/pyright/#/), [Ruff](https://docs.astral.sh/ruff/) and the type check of the User Guide's examples.
+* `make linting` runs [pylint](https://www.pylint.org/) on `PyPDFForm/`, [Pyright](https://microsoft.github.io/pyright/#/), [Ruff](https://docs.astral.sh/ruff/), [import-linter](#imports) and the type check of the User Guide's examples.
 * `make format-code` formats the code with Ruff and sorts its imports.
 
 Fix what a check reports rather than suppressing it. Suppress a check only on the line it misreads, by the name of its rule, and never for a whole file.
