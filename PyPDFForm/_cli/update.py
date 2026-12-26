@@ -15,7 +15,6 @@ from typing import Annotated
 import typer
 
 from .. import PdfWrapper
-from .._lib.core.constants import PdfVersion
 from .common import (
     FieldName,
     InputPdf,
@@ -28,6 +27,7 @@ from .common import (
     load_data_file,
     load_data_options,
 )
+from .internals import PdfVersion
 from .schemas.update import field_options_schema, field_schema, rename_schema
 
 update_cli = typer.Typer(

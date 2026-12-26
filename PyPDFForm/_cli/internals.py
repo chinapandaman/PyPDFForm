@@ -1,0 +1,27 @@
+"""
+The internal names of the library that the CLI uses.
+
+The other CLI modules import these names from here, and anything else from
+the public `PyPDFForm` package. `make linting` fails an import from any other
+CLI module into `PyPDFForm._lib`, so adding a name here is the only way to use
+one more.
+"""
+
+from .._lib.core.constants import PdfVersion
+from .._lib.core.rules import is_finite_number, nullable
+from .._lib.model.widgets.base import Widget
+from .._lib.operations.template import count_widget_occurrences
+from .._lib.pdf.fields.tree import get_field_keys
+from .._lib.pdf.utils import get_page_count
+from .._lib.wrapper.pdf_wrapper import RENAME_ARGUMENT_RULES
+
+__all__ = [
+    "RENAME_ARGUMENT_RULES",
+    "PdfVersion",
+    "Widget",
+    "count_widget_occurrences",
+    "get_field_keys",
+    "get_page_count",
+    "is_finite_number",
+    "nullable",
+]

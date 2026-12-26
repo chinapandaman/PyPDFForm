@@ -30,9 +30,7 @@ from .. import (
     PdfWrapper,
     UnsupportedFeatureError,
 )
-from .._lib.core.rules import is_finite_number
-from .._lib.model.widgets.base import Widget
-from .._lib.pdf.utils import get_page_count
+from .internals import Widget, get_page_count, is_finite_number
 from .schemas.create import group_schema
 
 InputPdf = Annotated[

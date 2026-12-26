@@ -10,7 +10,6 @@ either the requested output path or the original file.
 import typer
 
 from .. import PdfWrapper
-from .._lib.pdf.fields.tree import get_field_keys
 from .common import (
     FieldNames,
     InputPdf,
@@ -18,6 +17,7 @@ from .common import (
     get_widget,
     library_errors,
 )
+from .internals import get_field_keys
 
 remove_cli = typer.Typer(
     context_settings={"help_option_names": ["--help", "-h"]}, no_args_is_help=True
