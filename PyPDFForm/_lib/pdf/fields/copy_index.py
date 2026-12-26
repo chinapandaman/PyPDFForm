@@ -19,6 +19,7 @@ from pypdf.generic import (
 )
 
 from ...backends.pypdf.adapter import get_array, get_dictionary
+from ...core.constants import UNINDEXED
 from ...core.pdf_names import AA, P, Rect, T
 
 
@@ -71,8 +72,6 @@ def _get_entries(obj: DictionaryObject) -> dict:
 # a string or a key counts once more toward the limit for every this many
 # characters
 _CHARACTERS_PER_VALUE = 64
-# the bucket of entries whose /T isn't indexed, as title_key describes
-UNINDEXED = object()
 # a value that value_key doesn't tell apart from other such values
 _OTHER_VALUE = ("other",)
 

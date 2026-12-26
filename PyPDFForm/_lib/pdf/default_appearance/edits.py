@@ -13,14 +13,16 @@ import re
 from collections.abc import Callable
 from decimal import Decimal
 
-from ...core.errors import InvalidInputValueError, UnsupportedFeatureValueError
-from .syntax import (
+from ...core.constants import (
     COLOR_OPERAND_COUNTS,
     FILL_COLOR_OPERATORS,
     FONT_OPERATOR,
     NUMBER_PATTERN,
     RGB_OPERATOR,
     TOKEN_PATTERN,
+)
+from ...core.errors import InvalidInputValueError, UnsupportedFeatureValueError
+from .syntax import (
     Operation,
     decode,
     get_named_fonts,

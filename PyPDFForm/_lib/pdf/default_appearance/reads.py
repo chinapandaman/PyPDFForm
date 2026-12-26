@@ -9,11 +9,9 @@ the relaxed way that `syntax` describes.
 from fractions import Fraction
 from typing import NamedTuple
 
+from ...core.constants import COLOR_OPERAND_COUNTS, FILL_COLOR_OPERATORS, FONT_OPERATOR
 from ...core.pdf_names import ColorSpace, Pattern
 from .syntax import (
-    COLOR_OPERAND_COUNTS,
-    FILL_COLOR_OPERATORS,
-    FONT_OPERATOR,
     Operation,
     get_name,
     get_named_fonts,

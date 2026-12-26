@@ -26,7 +26,7 @@ _TEXT_STATE_OPERATORS = {b"Tc", b"Tw", b"Tz", b"Ts", b"Tr", b'"'}
 # the operations that set each of them back to its initial value
 _TEXT_STATE_RESETS = (b"0 Tc", b"0 Tw", b"100 Tz", b"0 Ts", b"0 Tr")
 _FILL_COLOR_OPERATORS = {b"g", b"rg", b"k", b"cs", b"sc", b"scn"}
-# a number, with ASCII digits as in `default_appearance.syntax`
+# a number, with ASCII digits as in `core.constants.NUMBER_PATTERN`
 _NUMBER = re.compile(rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
 
 

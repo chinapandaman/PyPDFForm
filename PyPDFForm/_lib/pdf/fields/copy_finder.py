@@ -10,9 +10,9 @@ from pypdf import PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
 
 from ...backends.pypdf.adapter import get_array, get_dictionary
+from ...core.constants import UNINDEXED
 from ...core.pdf_names import AcroForm, Annots, Fields, Kids, P, Parent, Rect, T
 from .copy_index import (
-    UNINDEXED,
     Bucket,
     ContainerIndex,
     WidgetCopies,

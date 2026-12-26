@@ -30,29 +30,20 @@ from typing import NamedTuple
 
 from pypdf.generic import NameObject, encode_pdfdocencoding
 
+from ...core.constants import (
+    COLOR_OPERAND_COUNTS,
+    FONT_OPERATOR,
+    NUMBER_PATTERN,
+    TOKEN_PATTERN,
+)
 from ...core.errors import UnsupportedFeatureValueError
 
-# PDF whitespace, a comment, a name, a run of other characters that aren't
-# delimiters, such as a number or an operator, an array or dictionary
-# bracket, a hexadecimal string, or the start of a literal string
-TOKEN_PATTERN = re.compile(
-    r"(?P<space>[\x00\t\n\x0c\r ]+)"
-    r"|(?P<comment>%[^\r\n]*)"
-    r"|(?P<name>/[^\x00\t\n\x0c\r ()<>\[\]{}/%]*)"
-    r"|(?P<word>[^\x00\t\n\x0c\r ()<>\[\]{}/%]+)"
-    r"|(?P<open>\[|<<)"
-    r"|(?P<close>\]|>>)"
-    r"|(?P<hex><[0-9A-Fa-f\x00\t\n\x0c\r ]*>)"
-    r"|(?P<string>\()"
-)
 # a hexadecimal string with characters that aren't hex digits, which viewers
 # such as Poppler still read as one string, up to the next >
 _RELAXED_HEX_PATTERN = re.compile(r"(?P<hex><[^>]*>)")
 # the closing bracket of each array or dictionary bracket, and the kind of
 # the operand it encloses
 _CONTAINERS = {"[": ("]", "array"), "<<": (">>", "dictionary")}
-# ASCII digits only, since \d also matches the digits of other scripts
-NUMBER_PATTERN = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
 # the content stream operators of ISO 32000; any other word is an operand,
 # such as a font name written without its slash
 _OPERATORS = frozenset(
@@ -65,12 +56,6 @@ _OPERATORS = frozenset(
         *("Tm", "Tr", "Ts", "Tw", "Tz", "v", "w", "W", "W*", "y", "'", '"'),
     }
 )
-FONT_OPERATOR = "Tf"
-RGB_OPERATOR = "rg"
-# the gray, RGB, and CMYK fill color operators, and the operands each takes
-COLOR_OPERAND_COUNTS = {"g": 1, RGB_OPERATOR: 3, "k": 4}
-# every operator that changes the fill color, including through a color space
-FILL_COLOR_OPERATORS = frozenset({"cs", "sc", "scn", *COLOR_OPERAND_COUNTS})
 
 
 class _Token(NamedTuple):

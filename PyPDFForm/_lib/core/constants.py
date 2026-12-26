@@ -4,9 +4,11 @@ Constants that several modules use.
 A constant that only one module uses lives in that module, and PDF names, such
 as `T` and `Kids`, are in `pdf_names`. These constants include the PDF versions
 PyPDFForm supports, field flag bits, the widget property hooks that output and
-styling handle specially, and default fonts.
+styling handle specially, default fonts, the tokens and operators of default
+appearances, and the bucket of copied fields that aren't indexed by title.
 """
 
+import re
 from enum import Enum
 from typing import Literal
 
@@ -105,4 +107,34 @@ DEFAULT_FONT = "Helvetica"
 DEFAULT_FONT_SIZE = 12
 DEFAULT_FONT_COLOR = (0, 0, 0)
 
+# the tokens of a default appearance (/DA): PDF whitespace, a comment, a
+# name, a run of other characters that aren't delimiters, such as a number or
+# an operator, an array or dictionary bracket, a hexadecimal string, or the
+# start of a literal string
+TOKEN_PATTERN = re.compile(
+    r"(?P<space>[\x00\t\n\x0c\r ]+)"
+    r"|(?P<comment>%[^\r\n]*)"
+    r"|(?P<name>/[^\x00\t\n\x0c\r ()<>\[\]{}/%]*)"
+    r"|(?P<word>[^\x00\t\n\x0c\r ()<>\[\]{}/%]+)"
+    r"|(?P<open>\[|<<)"
+    r"|(?P<close>\]|>>)"
+    r"|(?P<hex><[0-9A-Fa-f\x00\t\n\x0c\r ]*>)"
+    r"|(?P<string>\()"
+)
+# a number in a default appearance, with ASCII digits only, since \d also
+# matches the digits of other scripts
+NUMBER_PATTERN = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+# the default appearance operators that set the font and size, and an RGB fill
+# color
+FONT_OPERATOR = "Tf"
+RGB_OPERATOR = "rg"
+# the gray, RGB, and CMYK fill color operators, and the operands each takes
+COLOR_OPERAND_COUNTS = {"g": 1, RGB_OPERATOR: 3, "k": 4}
+# every operator that changes the fill color, including through a color space
+FILL_COLOR_OPERATORS = frozenset({"cs", "sc", "scn", *COLOR_OPERAND_COUNTS})
+
 IMAGE_IMPORT_JAVASCRIPT = "event.target.buttonImportIcon();"
+
+# the bucket of the copied fields whose /T `title_key` in
+# `pdf/fields/copy_index.py` doesn't index
+UNINDEXED = object()
