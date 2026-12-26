@@ -59,7 +59,7 @@ dev = [
     "pudb>=2025.1.5,<2027.0.0",
     "pylint>=4.0.5,<5.0.0",
     # renders MuPDF rows in `make viewers`; 2.x needs onnxruntime, which has no Python 3.15 wheels
-    "PyMuPDF>=1.28.2,<2.0.0",
+    "PyMuPDF>=1.28.2,<3.0.0",
     # renders PDFium rows in `make viewers`
     "pypdfium2>=5.15.2,<6.0.0",
     "pyright>=1.1.409,<2.0.0",
