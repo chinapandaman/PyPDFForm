@@ -32,6 +32,7 @@ from ..backends.pypdf.adapter import (
     get_content_digest,
     get_dictionary,
     get_entry,
+    new_pdf,
     read_pdf,
     reading_pdf,
     write_pdf,
@@ -278,7 +279,7 @@ class PageSplitter:
                 shared with another page has a `/Parent` cycle before an entry
                 it inherits, which raises a `ParentCycleError`.
         """
-        writer = PdfWriter()
+        writer = new_pdf()
         source = SourceCopies(self.reader)
         page = source.copy_page(index)
         reference = cast("IndirectObject", page.indirect_reference)
@@ -308,42 +309,41 @@ class PageSplitter:
         return write_pdf(writer)
 
 
-def get_form_font_dictionary(
-    pdf: PdfReader | PdfWriter | SourceCopies,
-) -> DictionaryObject | None:
+def get_form_font_dictionary(catalog: DictionaryObject) -> DictionaryObject | None:
     """
     Gets the dictionary of a PDF's AcroForm fonts, its `/DR` `/Font`.
 
     Its entries are left as they are, so a font that is a reference isn't read.
 
     Args:
-        pdf (PdfReader | PdfWriter | SourceCopies): The PDF, or the working
-            copies of one.
+        catalog (DictionaryObject): The PDF's catalog, or the working copy of
+            one, as `SourceCopies` gives it.
 
     Returns:
         DictionaryObject | None: The dictionary, or None when the PDF has
             none.
     """
-    fonts: DictionaryObject | None = pdf.root_object
+    fonts: DictionaryObject | None = catalog
     for key in (AcroForm, DR, Font):
         fonts = get_dictionary(fonts, key) if fonts is not None else None
     return fonts
 
 
-def get_form_fonts(pdf: PdfReader | PdfWriter | SourceCopies) -> dict[str, PdfObject]:
+def get_form_fonts(catalog: DictionaryObject) -> dict[str, PdfObject]:
     """
     Gets the font resources of a PDF's AcroForm, its `/DR` fonts.
 
     Args:
-        pdf (PdfReader | PdfWriter | SourceCopies): The PDF, or the working
-            copies of one, whose fonts are then working copies too.
+        catalog (DictionaryObject): The PDF's catalog, or the working copy of
+            one, as `SourceCopies` gives it, whose fonts are then working
+            copies too.
 
     Returns:
         dict[str, PdfObject]: Each font dictionary, or the reference to it, by
             its name, such as `/F1`. An entry that isn't a dictionary is left
             out.
     """
-    fonts = get_form_font_dictionary(pdf)
+    fonts = get_form_font_dictionary(catalog)
     if fonts is None:
         return {}
 
@@ -361,7 +361,7 @@ def _guard_fonts(
     names: Container[str] | None = None,
 ) -> None:
     """Check references in the form fonts selected for extraction or merge."""
-    for name, font in get_form_fonts(source).items():
+    for name, font in get_form_fonts(source.root_object).items():
         if names is None or name in names:
             path = f"{AcroForm}{DR}{Font}{name}"
             plan.guard(cast("DictionaryObject", font.get_object()), path, page_number)
@@ -398,7 +398,7 @@ def _copy_form_fonts(
     fonts = DictionaryObject()
     copies: dict[bytes, IndirectObject] = {}
     for source in sources:
-        for name, font in get_form_fonts(source).items():
+        for name, font in get_form_fonts(source.root_object).items():
             if name in fonts or (names is not None and name not in names):
                 continue
             fonts[NameObject(name)] = _copy_font(font, output, copies)
@@ -553,7 +553,7 @@ def merge_pdfs(pdf_list: list[bytes]) -> bytes:
             invalid types, or copied content refers to the source page tree
             or indirect AcroForm.
     """
-    output = PdfWriter()
+    output = new_pdf()
     sources = []
     plans = []
     for number, pdf in enumerate(pdf_list, 1):
@@ -927,7 +927,7 @@ def get_kept_versions(
         ]
         offset += count
 
-        fonts = get_form_fonts(source_reader)
+        fonts = get_form_fonts(source_reader.root_object)
         form = get_dictionary(source_reader.root_object, AcroForm)
         fields = get_array(form, Fields) if form is not None else []
         source_stop = [source_reader.trailer.raw_get(Root)]

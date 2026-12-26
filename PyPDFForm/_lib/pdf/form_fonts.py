@@ -167,7 +167,7 @@ class FontNames:
         used = _get_used_fonts(writer, graph)
         fonts = {
             name: _NamedFont(get_content_digest(font), _is_helvetica(font.get_object()))
-            for name, font in get_form_fonts(writer).items()
+            for name, font in get_form_fonts(writer.root_object).items()
         }
         for _, names in used:
             for name in names:
@@ -550,7 +550,7 @@ def _rename(
             )
             obj[NameObject(DR)] = resources
 
-    fonts = get_form_fonts(writer)
+    fonts = get_form_fonts(writer.root_object)
     acroform = get_dictionary(writer.root_object, AcroForm)
     if fonts and acroform is not None:
         acroform[NameObject(DR)] = DictionaryObject(
@@ -684,7 +684,7 @@ def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:
     """
     # only the names, since reading every font raised the peak memory of
     # merging many forms
-    fonts = get_form_font_dictionary(pdf)
+    fonts = get_form_font_dictionary(pdf.root_object)
     form_ascii = fonts is None or all(name.isascii() for name in fonts)
     if form_ascii and not has_non_ascii_resource_names(pdf):
         return stream
