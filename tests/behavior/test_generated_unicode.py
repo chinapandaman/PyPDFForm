@@ -7,6 +7,7 @@ import pytest
 from fontTools.ttLib import TTFont
 
 from PyPDFForm import BlankPage, Fields, PdfArray, PdfWrapper
+from PyPDFForm._lib.appearance import thai
 from tests.support.builders import save
 from tests.support.checks import (
     find_widget,
@@ -304,6 +305,24 @@ def test_missing_glyph_metrics(thai_font):
     data = BytesIO()
     ttf.save(data)
     assert "/AP" not in find_widget(_unicode_form(data.getvalue(), "ก").read(), "name")
+
+
+@pytest.mark.parametrize(("text", "generated"), [("น้ำ", True), ("น้ำ漢", False)])
+def test_variants_scanned_after_characters(thai_font, monkeypatch, text, generated):
+    # A font without one of the characters is rejected before the text is
+    # scanned for Thai variants, which takes a pass over the whole value.
+    scanned = []
+    glyphs = thai.glyphs
+
+    def recorded(value):
+        for each in glyphs(value):
+            scanned.append(each)
+            yield each
+
+    monkeypatch.setattr(thai, "glyphs", recorded)
+    widget = find_widget(_unicode_form(thai_font, text).read(), "name")
+    assert ("/AP" in widget) is generated
+    assert bool(scanned) is generated
 
 
 @pytest.mark.parametrize(

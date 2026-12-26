@@ -151,11 +151,12 @@ def _read_glyphs(
     """Read the keys, widths and glyph IDs while checking the embedded tables."""
     characters = list(dict.fromkeys(text.replace("\r", "").replace("\n", "")))
     # Keep contextual forms under separate codes. Only bases have an advance.
-    variants = {
-        key: (suffix, suffix in (".less", ".short"))
+    # The backend scans for them only once the font has every character.
+    variants = (
+        (key, (suffix, suffix in (".less", ".short")))
         for key, suffix in thai.glyphs(text)
         if suffix
-    }
+    )
     glyphs = read_glyphs(ttf, characters, variants)
     # the composite font's codes have two bytes, and start at 1
     if glyphs is None or len(glyphs[0]) > 65535:

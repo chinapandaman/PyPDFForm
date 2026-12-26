@@ -8,7 +8,7 @@ tables from this module rather than importing those modules at the top of
 another one.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from functools import cache
 from io import BytesIO
@@ -180,7 +180,7 @@ def read_truetype(data: bytes) -> TrueTypeFont | None:
 def read_glyphs(
     font: TrueTypeFont,
     characters: list[str],
-    variants: Mapping[str, tuple[str, bool]],
+    variants: Iterable[tuple[str, tuple[str, bool]]],
 ) -> tuple[list[str], list[Decimal], list[int]] | None:
     """
     Reads the glyphs of characters, and of the variants of them that a TrueType font has.
@@ -194,10 +194,12 @@ def read_glyphs(
     Args:
         font (TrueTypeFont): The font, as `read_truetype` reads it.
         characters (list[str]): The characters, each once.
-        variants (Mapping[str, tuple[str, bool]]): The suffix of each
-            variant's glyph name and whether the glyph has an advance width,
-            by the variant's key, whose last character is the one it
-            replaces.
+        variants (Iterable[tuple[str, tuple[str, bool]]]): Each variant's
+            key, whose last character is the one it replaces, with the
+            suffix of its glyph name and whether the glyph has an advance
+            width. They're read only once every character has a glyph, so
+            text whose font lacks one isn't scanned for variants. A key given
+            more than once is read at its first place, with its last suffix.
 
     Returns:
         tuple[list[str], list[Decimal], list[int]] | None: The characters
@@ -216,7 +218,7 @@ def read_glyphs(
 def _read_glyphs(
     font: TrueTypeFont,
     characters: list[str],
-    variants: Mapping[str, tuple[str, bool]],
+    variants: Iterable[tuple[str, tuple[str, bool]]],
 ) -> tuple[list[str], list[Decimal], list[int]] | None:
     """
     Reads the glyphs as `read_glyphs` describes, raising fontTools' errors.
@@ -224,8 +226,8 @@ def _read_glyphs(
     Args:
         font (TrueTypeFont): The font.
         characters (list[str]): The characters, each once.
-        variants (Mapping[str, tuple[str, bool]]): The variants, as
-            `read_glyphs` takes them.
+        variants (Iterable[tuple[str, tuple[str, bool]]]): The variants,
+            as `read_glyphs` takes them.
 
     Returns:
         tuple[list[str], list[Decimal], list[int]] | None: The keys, widths
@@ -240,7 +242,7 @@ def _read_glyphs(
         if glyph is None or glyph not in advances or glyph == _FONT_NOTDEF:
             return None
         glyphs.append(glyph)
-    for key, (suffix, has_advance) in variants.items():
+    for key, (suffix, has_advance) in dict(variants).items():
         alternate = cmap[ord(key[-1])] + suffix
         if alternate in advances and (
             advances[alternate][0] > 0 if has_advance else advances[alternate][0] == 0
