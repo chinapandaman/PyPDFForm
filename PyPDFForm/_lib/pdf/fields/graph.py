@@ -8,7 +8,13 @@ from typing import TypeGuard
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject
 
-from ...backends.pypdf.adapter import get_array, get_dictionary, get_entry, read_pdf
+from ...backends.pypdf.adapter import (
+    get_array,
+    get_dictionary,
+    get_entry,
+    new_pdf,
+    read_pdf,
+)
 from ...core.pdf_names import (
     AP,
     AS,
@@ -247,7 +253,7 @@ class FieldGraph:
         Returns:
             FieldGraph: The graph of the stored revision.
         """
-        return cls.discover(read_pdf(stream) if stream else PdfWriter())
+        return cls.discover(read_pdf(stream) if stream else new_pdf())
 
     @classmethod
     def discover(
