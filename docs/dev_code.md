@@ -5,7 +5,6 @@ This page describes how PyPDFForm's source code is organized and written. Follow
 !!! info "Being adopted"
     [#2372](https://github.com/chinapandaman/PyPDFForm/issues/2372) moves the source code to this standard one phase at a time. Until it is complete, these parts don't apply yet:
 
-    * `ignored_imports` in `pyproject.toml` lists imports that break the [import rules](#imports) until later phases move the code they need.
     * Pylint allows [modules](#size) of up to 1,500 lines, and `_lib/wrapper/pdf_wrapper.py` is exempt.
     * `PdfWrapper` is still [one class](#pdfwrapper) in `_lib/wrapper/pdf_wrapper.py`.
 
@@ -81,7 +80,7 @@ Defer an import only when loading the module on first use saves noticeable time,
 ## Size
 
 * A module has at most 800 lines, as pylint counts them, including docstrings and comments. Split a module that grows past this limit, and never exempt it.
-* When a class doesn't fit in one module, move its steps that don't need the instance's state into functions in another module. If they need the state, make the class a base class that holds the state, with one subclass per concern, as [`PdfWrapper`](#pdfwrapper) does.
+* When a class doesn't fit in one module, move its steps that don't need the instance's state into functions in another module. If they need the state, make the class a base class that holds the state, with one subclass per concern, as `ClonePlan` in `_lib/pdf/copying/` and [`PdfWrapper`](#pdfwrapper) do.
 * Functions stay within the limits of pylint's settings in `pyproject.toml` and SonarQube's cognitive complexity limit of 15 ([#2322](https://github.com/chinapandaman/PyPDFForm/issues/2322)). Split a function that grows past them by moving a step with a clear result into a helper.
 
 ## PdfWrapper
