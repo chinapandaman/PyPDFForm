@@ -10,12 +10,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ...core.constants import REQUIRED_FIELD_ARGUMENTS
 from ...core.rules.arguments import Arguments
 from ...core.rules.properties import FieldName, Integer
 from ..widgets.base import Widget as MiddlewareWidget
-
-REQUIRED_FIELD_ARGUMENTS = frozenset({"name", "page_number", "x", "y"})
-"""The arguments every field needs. Field types make their others nullable."""
 
 
 @dataclass

@@ -5,7 +5,8 @@ A constant that only one module uses lives in that module, and PDF names, such
 as `T` and `Kids`, are in `pdf_names`. These constants include the PDF versions
 PyPDFForm supports, field flag bits, the widget property hooks that output and
 styling handle specially, default fonts, the tokens and operators of default
-appearances, and the bucket of copied fields that aren't indexed by title.
+appearances, the arguments every field needs, and the bucket of copied fields
+that aren't indexed by title.
 """
 
 import re
@@ -134,6 +135,10 @@ COLOR_OPERAND_COUNTS = {"g": 1, RGB_OPERATOR: 3, "k": 4}
 FILL_COLOR_OPERATORS = frozenset({"cs", "sc", "scn", *COLOR_OPERAND_COUNTS})
 
 IMAGE_IMPORT_JAVASCRIPT = "event.target.buttonImportIcon();"
+
+# the arguments that every field `bulk_create_fields` creates needs; field
+# types make their others nullable
+REQUIRED_FIELD_ARGUMENTS = frozenset({"name", "page_number", "x", "y"})
 
 # the bucket of the copied fields whose /T `title_key` in
 # `pdf/fields/copy_index.py` doesn't index

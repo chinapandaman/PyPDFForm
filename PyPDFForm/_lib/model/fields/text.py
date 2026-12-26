@@ -5,11 +5,12 @@ dimensions, styling, and behavior.
 
 from dataclasses import dataclass
 
+from ...core.constants import REQUIRED_FIELD_ARGUMENTS
 from ...core.errors import InvalidInputValueError
 from ...core.rules.properties import Number
 from ...core.rules.sequences import Color
 from ..widgets.text import Text
-from .base import REQUIRED_FIELD_ARGUMENTS, Field
+from .base import Field
 
 
 @dataclass
