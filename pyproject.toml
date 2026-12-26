@@ -176,18 +176,6 @@ type = "layers"
 containers = ["PyPDFForm._lib"]
 layers = ["wrapper", "operations", "appearance", "pdf", "model", "backends", "core"]
 exhaustive = true
-# Temporary, for #2372: a phase that removes one of these imports removes its
-# entry, and import-linter fails an entry that matches no import.
-ignored_imports = [
-    # P4 moves appearance generation into appearance/generation/.
-    "PyPDFForm._lib.backends.pikepdf -> PyPDFForm._lib.appearance.unicode_font",
-    "PyPDFForm._lib.backends.pikepdf -> PyPDFForm._lib.appearance.variable_text",
-    "PyPDFForm._lib.backends.pikepdf -> PyPDFForm._lib.pdf.content_section",
-    "PyPDFForm._lib.backends.pikepdf -> PyPDFForm._lib.pdf.default_appearance",
-    "PyPDFForm._lib.backends.pikepdf -> PyPDFForm._lib.pdf.resources.names",
-    # P4 moves TrueType reading into backends/fonttools.py.
-    "PyPDFForm._lib.appearance.unicode_font -> PyPDFForm._lib.operations.font",
-]
 
 [[tool.importlinter.contracts]]
 name = "Modules of one layer don't import each other in a cycle"
