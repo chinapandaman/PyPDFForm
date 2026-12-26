@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the base class for all annotations in PyPDFForm.
 

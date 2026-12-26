@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Finds the variable text sections of an appearance stream in its bytes.
 
@@ -11,7 +10,6 @@ a fill color, can be set back before a new value is drawn in the section.
 
 import re
 from collections.abc import Iterator
-from typing import Optional
 
 from .default_appearance import sets_fill_color_space
 
@@ -84,7 +82,7 @@ def _end_of_comment(data: bytes, index: int) -> int:
     return index
 
 
-def _end_of_token(data: bytes, index: int) -> Optional[int]:
+def _end_of_token(data: bytes, index: int) -> int | None:
     """
     Finds the end of a token that isn't whitespace or a comment.
 
@@ -93,7 +91,7 @@ def _end_of_token(data: bytes, index: int) -> Optional[int]:
         index (int): The offset of the token's first byte.
 
     Returns:
-        Optional[int]: The offset after the token, or None for a string
+        int | None: The offset after the token, or None for a string
             without an end.
     """
     byte = data[index]
@@ -112,7 +110,7 @@ def _end_of_token(data: bytes, index: int) -> Optional[int]:
     return end
 
 
-def _end_of_string(data: bytes, index: int) -> Optional[int]:
+def _end_of_string(data: bytes, index: int) -> int | None:
     """
     Finds the end of a literal string, which can hold balanced parentheses.
 
@@ -121,7 +119,7 @@ def _end_of_string(data: bytes, index: int) -> Optional[int]:
         index (int): The offset of the string's opening parenthesis.
 
     Returns:
-        Optional[int]: The offset after its closing parenthesis, or None when
+        int | None: The offset after its closing parenthesis, or None when
             the data ends first.
     """
     depth = 0
@@ -345,7 +343,7 @@ def _get_font_name(name: bytes, size: bytes) -> bytes:
     return b""
 
 
-def read_variable_text(data: bytes) -> Optional[bytes]:
+def read_variable_text(data: bytes) -> bytes | None:
     """
     Reads the operations in a drawing's first variable text section.
 
@@ -353,7 +351,7 @@ def read_variable_text(data: bytes) -> Optional[bytes]:
         data (bytes): The content stream.
 
     Returns:
-        Optional[bytes]: The operations, without the whitespace before them,
+        bytes | None: The operations, without the whitespace before them,
             or None when the drawing has no section.
     """
     sections = _find_variable_texts(data)
@@ -363,7 +361,7 @@ def read_variable_text(data: bytes) -> Optional[bytes]:
     return data[start:end].lstrip(_WHITESPACE)
 
 
-def empty_variable_text(data: bytes) -> Optional[bytes]:
+def empty_variable_text(data: bytes) -> bytes | None:
     """
     Empties the variable text sections of a drawing, keeping the rest.
 
@@ -374,13 +372,13 @@ def empty_variable_text(data: bytes) -> Optional[bytes]:
         data (bytes): The content stream.
 
     Returns:
-        Optional[bytes]: The drawing with empty sections, or None when
+        bytes | None: The drawing with empty sections, or None when
             `replace_variable_text` can't replace its value.
     """
     return replace_variable_text(data, b"")
 
 
-def replace_variable_text(data: bytes, content: bytes) -> Optional[bytes]:
+def replace_variable_text(data: bytes, content: bytes) -> bytes | None:
     """
     Replaces the value a drawing draws, keeping the rest.
 
@@ -394,7 +392,7 @@ def replace_variable_text(data: bytes, content: bytes) -> Optional[bytes]:
             ending in a line break.
 
     Returns:
-        Optional[bytes]: The drawing with the content, or None when it has no
+        bytes | None: The drawing with the content, or None when it has no
             section and can draw a value, since the value can't be told apart
             from the decoration, or when it ends in a string without an end,
             which would take in the section.

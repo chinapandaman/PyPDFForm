@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Render a single page of drawing instructions or fields with ReportLab."""
 
 from collections.abc import Iterable

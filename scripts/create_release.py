@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Creates a new GitHub release for the version at a target commit.
 

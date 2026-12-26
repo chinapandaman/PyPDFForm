@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Checks a built PyPDFForm sdist and wheel before they are published.
 

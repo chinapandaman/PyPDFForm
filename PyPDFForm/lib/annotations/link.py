@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the class for link annotations in PyPDFForm.
 
@@ -9,8 +8,8 @@ Classes:
     - `LinkAnnotation`: A dataclass representing the properties of a PDF link annotation.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Optional, Sequence
 
 from pypdf.generic import (
     ArrayObject,
@@ -62,8 +61,8 @@ class LinkAnnotation(Annotation):
 
     _annotation_type: str = Link
 
-    uri: Optional[str] = None
-    page: Optional[int] = None
+    uri: str | None = None
+    page: int | None = None
 
     def get_specific_properties(self) -> dict:
         """
@@ -89,7 +88,7 @@ class LinkAnnotation(Annotation):
 
     def get_destination(
         self, page_references: Sequence[IndirectObject]
-    ) -> Optional[ArrayObject]:
+    ) -> ArrayObject | None:
         """
         Gets the destination of a link to an internal page.
 
@@ -104,7 +103,7 @@ class LinkAnnotation(Annotation):
                 of the PDF that will contain the link, in page order.
 
         Returns:
-            Optional[ArrayObject]: The destination that fits the target page in
+            ArrayObject | None: The destination that fits the target page in
                 the window, or None if the link has a URI.
         """
         if self.page is None:

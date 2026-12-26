@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Draws multiline text and text outside WinAnsi in registered fonts.
 
@@ -11,10 +10,9 @@ point apart down to 4 points. Text that doesn't fit is clipped to the field.
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Mapping, Optional
 
 from pikepdf import Array, Dictionary
 
@@ -75,7 +73,7 @@ class TextFont:
             yield key if key in self.codes else key[-1]
 
 
-def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont]:
+def read_text_font(font: Dictionary, characters: list[str]) -> TextFont | None:
     """
     Reads the codes and metrics of a simple font.
 
@@ -92,7 +90,7 @@ def read_text_font(font: Dictionary, characters: list[str]) -> Optional[TextFont
             empty for a code whose character isn't known.
 
     Returns:
-        Optional[TextFont]: The codes and metrics, without the characters
+        TextFont | None: The codes and metrics, without the characters
             that aren't printable or have no width, or the replacement
             character an encoding's undefined code reads as, or None when the
             font isn't a Type 1 or TrueType font, or has neither the widths
@@ -144,7 +142,7 @@ def measured_font(
     standard: GlyphMetrics | None = None,
     *,
     composite: bool = False,
-) -> Optional[TextFont]:
+) -> TextFont | None:
     """Validate vertical metrics before using them to fit text to a field."""
     ascent = _get_number(descriptor.get("/Ascent"))
     descent = _get_number(descriptor.get("/Descent"))
@@ -155,7 +153,7 @@ def measured_font(
     return TextFont(codes, measured, ascent, descent, composite)
 
 
-def _get_number(value: object) -> Optional[Decimal]:
+def _get_number(value: object) -> Decimal | None:
     """
     Reads a number of a font's metrics.
 
@@ -163,7 +161,7 @@ def _get_number(value: object) -> Optional[Decimal]:
         value (object): The value.
 
     Returns:
-        Optional[Decimal]: The number, or None when the value isn't one.
+        Decimal | None: The number, or None when the value isn't one.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         return None
@@ -210,7 +208,7 @@ def draw_field_text(
     quadding: int,
     reset_text_state: bool,
     multiline: bool,
-) -> Optional[bytes]:
+) -> bytes | None:
     """
     Writes the operations that draw a text field's value.
 
@@ -238,7 +236,7 @@ def draw_field_text(
             vertically and reduce its size if it would overflow.
 
     Returns:
-        Optional[bytes]: The operations, each on a line of its own, or None
+        bytes | None: The operations, each on a line of its own, or None
             when the font has no code for a character of the text, the font
             size is negative, or the box has no room for text.
     """
@@ -362,7 +360,7 @@ def _wrap(
     """
     lines = []
     for paragraph in paragraphs:
-        line: Optional[str] = None
+        line: str | None = None
         units = Decimal(0)
         for word in paragraph.split(" "):
             word_units = _units(font, word)

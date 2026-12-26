@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module representing a checkbox widget.
 
@@ -6,7 +5,7 @@ This module defines the Checkbox class, which is a subclass of the
 Widget class. It represents a checkbox form field in a PDF document.
 """
 
-from typing import Any, Optional, TypeVar
+from typing import Any, TypeVar
 
 from .base import Widget
 from .rules import CheckboxValue, Number, ValueRule
@@ -49,7 +48,7 @@ class Checkbox(Widget[_ButtonValue]):
             }
         )
 
-        self.size: Optional[float] = None
+        self.size: float | None = None
 
     def __setattr__(self, name: str, value: Any) -> None:
         """

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module provides functionalities for handling images within PyPDFForm.
 
@@ -11,7 +10,6 @@ import struct
 import sys
 from functools import reduce
 from io import BytesIO
-from typing import List, Tuple
 
 from PIL import Image, ImageChops
 from PIL.TiffImagePlugin import (
@@ -79,7 +77,7 @@ def rotate_image(image_stream: bytes, rotation: float | int) -> bytes:
     return result
 
 
-def get_image_dimensions(image_stream: bytes) -> Tuple[float, float]:
+def get_image_dimensions(image_stream: bytes) -> tuple[float, float]:
     """
     Retrieves the width and height of an image from its byte stream.
 
@@ -93,7 +91,7 @@ def get_image_dimensions(image_stream: bytes) -> Tuple[float, float]:
         image_stream (bytes): The image data as bytes.
 
     Returns:
-        Tuple[float, float]: The width and height of the image in pixels.
+        tuple[float, float]: The width and height of the image in pixels.
 
     Raises:
         OSError: If the data isn't a complete image, such as PIL's
@@ -225,7 +223,7 @@ def _get_color_key_alpha(image_stream: bytes, image: Image.Image) -> Image.Image
     return reduce(ImageChops.lighter, others)
 
 
-def _read_png(image_stream: bytes) -> Tuple[int, int, List[int], bytes]:
+def _read_png(image_stream: bytes) -> tuple[int, int, list[int], bytes]:
     """
     Reads the header, transparent color and image data of a grayscale or RGB PNG.
 
@@ -233,7 +231,7 @@ def _read_png(image_stream: bytes) -> Tuple[int, int, List[int], bytes]:
         image_stream (bytes): The PNG, which Pillow has read.
 
     Returns:
-        Tuple[int, int, List[int], bytes]: Its bit depth and interlace
+        tuple[int, int, list[int], bytes]: Its bit depth and interlace
             method (`IHDR`), the samples of its transparent color (`tRNS`),
             one for a grayscale PNG and three for an RGB one, without bits
             beyond the bit depth, and the image data of its `IDAT` chunks,
@@ -263,7 +261,7 @@ def get_draw_image_resolutions(
     preserve_aspect_ratio: bool,
     image_width: float,
     image_height: float,
-) -> Tuple[float, float, float, float]:
+) -> tuple[float, float, float, float]:
     """
     Calculates the position and dimensions for drawing an image on a PDF page.
 
@@ -283,7 +281,7 @@ def get_draw_image_resolutions(
         image_height (float): The height of the image in pixels.
 
     Returns:
-        Tuple[float, float, float, float]: A tuple containing the x, y coordinates,
+        tuple[float, float, float, float]: A tuple containing the x, y coordinates,
             width, and height of the image to be drawn on the PDF page.
     """
     x = float(widget[Rect][0])

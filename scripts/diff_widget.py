@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Compares and diffs a single widget from two separate PDF files.
 

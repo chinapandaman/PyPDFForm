@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module for adapting different types of input to a consistent byte stream.
 
@@ -160,7 +159,7 @@ def fp_or_f_obj_or_f_content_to_content(
 
     elif isinstance(fp_or_f_obj_or_f_content, str):
         if isfile(fp_or_f_obj_or_f_content):
-            with open(fp_or_f_obj_or_f_content, "r", encoding="utf-8") as _file:
+            with open(fp_or_f_obj_or_f_content, encoding="utf-8") as _file:
                 result = _file.read()
         else:
             result = fp_or_f_obj_or_f_content

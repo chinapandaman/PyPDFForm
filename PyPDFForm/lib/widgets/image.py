@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `ImageField` and `ImageWidget` classes, which are used
 to describe and construct image-import form fields.
@@ -10,7 +9,6 @@ action.
 """
 
 from dataclasses import dataclass
-from typing import Type
 
 from pypdf import PdfWriter
 from pypdf.generic import (
@@ -163,9 +161,9 @@ class ImageField(SignatureField):
     when omitted, the widget resolves them to 160 and 90 points.
 
     Attributes:
-        _widget_class (Type[ImageWidget]): The widget class associated with this field type.
+        _widget_class (type[ImageWidget]): The widget class associated with this field type.
     """
 
     MIDDLEWARE = Image
 
-    _widget_class: Type[ImageWidget] = ImageWidget
+    _widget_class: type[ImageWidget] = ImageWidget

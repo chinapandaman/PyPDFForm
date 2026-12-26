@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Validate TrueType fonts and embed them in PDF AcroForm resources.
 

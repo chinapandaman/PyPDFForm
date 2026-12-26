@@ -6,7 +6,6 @@ This page describes how PyPDFForm's source code is organized and written. Follow
     [#2372](https://github.com/chinapandaman/PyPDFForm/issues/2372) moves the source code to this standard one phase at a time. Until it is complete, these parts don't apply yet:
 
     * The code is still in `PyPDFForm/lib/` and `PyPDFForm/cli/`, not in the [layers](#package-layout), and import-linter doesn't [check imports](#imports) yet.
-    * Ruff doesn't check the [annotation style](#annotations) yet, and modules still start with `# -*- coding: utf-8 -*-`.
     * Pylint allows [modules](#size) of up to 1,500 lines, and `lib/wrapper.py` and `lib/field_tree.py` are exempt.
     * `PdfWrapper` is still [one class](#pdfwrapper) in `lib/wrapper.py`.
     * All [constants](#docstrings-and-naming) are still in `lib/constants.py`.
@@ -109,7 +108,7 @@ def get_page_count(pdf: bytes) -> int:
     """
 ```
 
-* `Args:`, `Returns:`, `Raises:` and `Attributes:` give each item's type in parentheses, as above.
+* `Args:`, `Returns:`, `Raises:` and `Attributes:` give each item's type in parentheses, as above. Write it as in an [annotation](#annotations), such as `dict[str, str] | None`.
 * Update the docstrings a change affects in the same pull request.
 * Start a name with `_` when only its own module uses it. Give a name that another module uses no leading underscore, since Pyright reports private usage as an error.
 * Put a constant in the module that uses it. Constants that modules in two layers use go in `core/constants.py`, and PDF names, such as `T` and `Kids`, in `core/pdf_names.py`.

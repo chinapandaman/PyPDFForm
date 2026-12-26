@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 JSON schemas for the PyPDFForm create CLI commands.
 

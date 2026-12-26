@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 The `raw` package provides classes representing raw drawable elements
 (like text and images) that can be rendered directly onto a PDF document.

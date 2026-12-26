@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines CLI commands for creating PDF files and PDF content.
 

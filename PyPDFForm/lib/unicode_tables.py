@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Load fontTools' tables of glyph names, encodings and scripts on first use.
 
@@ -8,8 +7,8 @@ PyPDFForm doesn't load `fontTools.agl`, `fontTools.encodings` or
 importing those modules at the top of another one.
 """
 
-from functools import lru_cache
-from typing import Mapping
+from collections.abc import Mapping
+from functools import cache
 
 
 def glyph_names() -> Mapping[int, str]:
@@ -43,7 +42,7 @@ def glyph_character(name: str) -> str:
     return toUnicode(name)
 
 
-@lru_cache(maxsize=None)
+@cache
 def standard_encoding() -> tuple[str, ...]:
     """
     Gives the characters of the standard encoding.

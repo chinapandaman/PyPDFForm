@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module related to adding watermarks to a PDF.
 
@@ -10,7 +9,6 @@ and to copy specific widgets from the watermarks to the original PDF.
 
 from collections import defaultdict
 from collections.abc import Callable
-from typing import Dict, List, Optional
 
 from pypdf.generic import DictionaryObject
 
@@ -27,8 +25,8 @@ from .utils import append_annotations, map_page_references
 
 
 def create_watermarks_and_draw(
-    pdf: bytes, to_draw: List[dict], font_mapping: Optional[Dict[str, str]] = None
-) -> List[bytes]:
+    pdf: bytes, to_draw: list[dict], font_mapping: dict[str, str] | None = None
+) -> list[bytes]:
     """
     Creates a watermark PDF for each page of the input PDF based on the drawing instructions.
 
@@ -39,15 +37,15 @@ def create_watermarks_and_draw(
 
     Args:
         pdf (bytes): The original PDF file as a byte stream.
-        to_draw (List[dict]): A list of drawing instructions, where each dictionary
+        to_draw (list[dict]): A list of drawing instructions, where each dictionary
             must contain a "page_number" key (1-based) and a "type" key
             ("image", "text", "line", "rect", "circle", or "ellipse") along
             with type-specific parameters.
-        font_mapping (Optional[Dict[str, str]]): A dictionary mapping original font names
+        font_mapping (dict[str, str] | None): A dictionary mapping original font names
             to temporary unique font names used by ReportLab.
 
     Returns:
-        List[bytes]: A list of watermark PDF byte streams. An empty byte string (b"")
+        list[bytes]: A list of watermark PDF byte streams. An empty byte string (b"")
             is used for pages without any drawing instructions.
     """
     page_to_to_draw = defaultdict(list)
@@ -73,7 +71,7 @@ def create_watermarks_and_draw(
 
 def merge_watermarks_with_pdf(
     pdf: bytes,
-    watermarks: List[bytes],
+    watermarks: list[bytes],
 ) -> bytes:
     """
     Merges the generated watermarks with the original PDF content.
@@ -84,7 +82,7 @@ def merge_watermarks_with_pdf(
 
     Args:
         pdf (bytes): The PDF file as a byte stream.
-        watermarks (List[bytes]): A list of byte streams, where each element represents the
+        watermarks (list[bytes]): A list of byte streams, where each element represents the
             watermark for a specific page.
 
     Returns:
@@ -115,8 +113,8 @@ def _select_widgets(keys: set[str]) -> Callable[[DictionaryObject], bool]:
 
 def copy_watermark_widgets(
     pdf: bytes,
-    watermarks: List[bytes],
-    keys: List[str],
+    watermarks: list[bytes],
+    keys: list[str],
 ) -> bytes:
     """
     Copies specific widgets from the watermarks to the original PDF.
@@ -129,8 +127,8 @@ def copy_watermark_widgets(
 
     Args:
         pdf (bytes): The original PDF file as a byte stream.
-        watermarks (List[bytes]): A list of PDF byte streams, one per page.
-        keys (List[str]): A list of widget keys to copy.
+        watermarks (list[bytes]): A list of PDF byte streams, one per page.
+        keys (list[str]): A list of widget keys to copy.
 
     Returns:
         bytes: The modified PDF byte stream with copied widgets.

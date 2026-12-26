@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module for creating and managing a blank PDF page asset.
 

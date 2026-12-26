@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 The `annotations` package provides classes representing various types of PDF annotations.
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module representing a dropdown widget.
 
@@ -12,13 +11,16 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, NamedTuple, Optional, Sequence
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pypdf.generic import ArrayObject, TextStringObject
 
 from ..errors import InvalidInputValueError, field_label
 from .base import PreparedValue, PropertyUpdate, Widget
 from .rules import FONT_RULES, Choice, Choices, Selection, nullable
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 class AddedOption(NamedTuple):
@@ -135,7 +137,7 @@ class Dropdown(Widget[int]):
     Key attributes:
         font (str): The font of the dropdown field, as the font resource name
             its default appearance uses, such as `/Helv`.
-        choices (Tuple[str | Tuple[str, str], ...]): The available options,
+        choices (tuple[str | tuple[str, str], ...]): The available options,
             stored as a tuple whatever sequence other than a string is
             assigned. Each is a string when its displayed text and export
             value are equal, or a `(display, export)` tuple when they differ.
@@ -181,7 +183,7 @@ class Dropdown(Widget[int]):
                 sizes the text to fit. Defaults to None.
             font_color (tuple): The RGB font color of the dropdown field.
                 Defaults to None.
-            choices (Tuple[str | Tuple[str, str], ...]): The choices for the
+            choices (tuple[str | tuple[str, str], ...]): The choices for the
                 dropdown, as strings or `(display, export)` tuples.
         """
         super().__init__(name, value)
@@ -194,9 +196,9 @@ class Dropdown(Widget[int]):
             }
         )
 
-        self.font: Optional[str] = None
-        self.font_size: Optional[float] = None
-        self.font_color: Optional[tuple] = None
+        self.font: str | None = None
+        self.font_size: float | None = None
+        self.font_color: tuple | None = None
         self.choices: Sequence[Choice] | None = None
 
     def __setattr__(self, name: str, value: Any) -> None:

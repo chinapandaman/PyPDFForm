@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Contains the RawLine class, which represents a line that can be drawn
 directly onto a PDF page at specified coordinates.

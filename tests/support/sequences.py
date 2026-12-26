@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Runs sequences of operations on the corpus samples and checks every step.
 

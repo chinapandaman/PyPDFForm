@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Bumps the package version in specified files.
 

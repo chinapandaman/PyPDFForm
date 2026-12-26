@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Commits the changes to tracked files on the current branch through GitHub's API.
 

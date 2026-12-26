@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module representing an image widget.
 

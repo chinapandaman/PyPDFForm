@@ -1,11 +1,10 @@
-# -*- coding: utf-8 -*-
 """Resolve and compare PDF objects and serialize writers with pypdf."""
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, cast
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import ParseError, PdfReadError, PyPdfError
@@ -128,9 +127,7 @@ def get_array(obj: DictionaryObject, key: str) -> ArrayObject:
     return value if isinstance(value, ArrayObject) else ArrayObject()
 
 
-def get_dictionary(
-    obj: Mapping[str, PdfObject], key: str
-) -> Optional[DictionaryObject]:
+def get_dictionary(obj: Mapping[str, PdfObject], key: str) -> DictionaryObject | None:
     """
     Gets a dictionary entry of a dictionary, resolving indirect references.
 
@@ -139,7 +136,7 @@ def get_dictionary(
         key (str): The entry's key.
 
     Returns:
-        Optional[DictionaryObject]: The resolved dictionary, or None when the
+        DictionaryObject | None: The resolved dictionary, or None when the
             entry is missing, null, or not a dictionary.
     """
     value = obj.get(key)
@@ -164,7 +161,7 @@ def get_entry(obj: Mapping[str, PdfObject], key: str) -> object:
     return None if isinstance(value, NullObject) else value
 
 
-def get_name(obj: DictionaryObject, key: str) -> Optional[NameObject]:
+def get_name(obj: DictionaryObject, key: str) -> NameObject | None:
     """
     Gets a name entry of a dictionary, resolving an indirect reference.
 
@@ -177,7 +174,7 @@ def get_name(obj: DictionaryObject, key: str) -> Optional[NameObject]:
         key (str): The entry's key.
 
     Returns:
-        Optional[NameObject]: The resolved name, or None when the entry is
+        NameObject | None: The resolved name, or None when the entry is
             missing, null, or not a name.
     """
     value = get_entry(obj, key)
@@ -200,8 +197,8 @@ def get_content_digest(obj: PdfObject) -> bytes:
         bytes: The digest.
     """
     digest = sha256()
-    seen: Dict[int, int] = {}
-    pending: List[Any] = [obj]
+    seen: dict[int, int] = {}
+    pending: list[Any] = [obj]
     while pending:
         value = pending.pop()
         if isinstance(value, IndirectObject):
@@ -212,7 +209,7 @@ def get_content_digest(obj: PdfObject) -> bytes:
             value = value.get_object()
 
         description: Any
-        children: List[Any] = []
+        children: list[Any] = []
         if isinstance(value, StreamObject):
             # its length is the length of its stored bytes
             keys = sorted(key for key in value if key != Length)

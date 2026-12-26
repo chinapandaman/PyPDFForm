@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module containing constants used throughout the PyPDFForm library.
 
@@ -18,7 +17,7 @@ meaningful names for frequently used values and reducing the risk of typos.
 from enum import Enum
 from typing import Literal, get_args
 
-VERSION_IDENTIFIER_PREFIX = "%PDF-".encode("utf-8")
+VERSION_IDENTIFIER_PREFIX = b"%PDF-"
 
 
 class PdfVersion(str, Enum):

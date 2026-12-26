@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `RadioGroup` and `RadioWidget` classes, which are used
 to represent and manipulate radio button groups within PDF documents.
@@ -11,7 +10,6 @@ specific functionality for interacting with radio button form fields in PDFs.
 """
 
 from dataclasses import dataclass
-from typing import List, Optional, Type
 
 from ..errors import InvalidInputValueError
 from ..middleware.radio import Radio
@@ -39,8 +37,8 @@ class RadioWidget(CheckBoxWidget):
         self,
         name: str,
         page_number: int,
-        x: List[float],
-        y: List[float],
+        x: list[float],
+        y: list[float],
         **kwargs,
     ) -> None:
         """
@@ -53,8 +51,8 @@ class RadioWidget(CheckBoxWidget):
         Args:
             name (str): Name of the widget.
             page_number (int): Page number of the widget.
-            x (List[float]): List of X coordinates for each radio button.
-            y (List[float]): List of Y coordinates for each radio button.
+            x (list[float]): List of X coordinates for each radio button.
+            y (list[float]): List of Y coordinates for each radio button.
             **kwargs: Additional keyword arguments.
         """
         self.USER_PARAMS.append(("shape", "shape"))
@@ -84,12 +82,12 @@ class RadioGroup(CheckBoxField):
     where individual radio buttons can be placed, but only one can be selected.
 
     Attributes:
-        _widget_class (Type[Widget]): The widget class associated with this field type.
-        x (List[float]): A list of x-coordinates for each radio button in the
+        _widget_class (type[Widget]): The widget class associated with this field type.
+        x (list[float]): A list of x-coordinates for each radio button in the
             group, at least two.
-        y (List[float]): A list of y-coordinates for each radio button in the
+        y (list[float]): A list of y-coordinates for each radio button in the
             group, one for each x-coordinate.
-        shape (Optional[str]): The shape of the radio button. Valid values are
+        shape (str | None): The shape of the radio button. Valid values are
             "circle" or "square". Defaults to None, which typically means a default circle shape.
     """
 
@@ -102,11 +100,11 @@ class RadioGroup(CheckBoxField):
     }
     NULLABLE_ARGUMENTS = frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS
 
-    _widget_class: Type[Widget] = RadioWidget
+    _widget_class: type[Widget] = RadioWidget
 
-    x: List[float]
-    y: List[float]
-    shape: Optional[str] = None
+    x: list[float]
+    y: list[float]
+    shape: str | None = None
 
     def check_combination(self, subject: str) -> None:
         """

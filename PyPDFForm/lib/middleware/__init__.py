@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 The `middleware` package provides intermediate classes used internally
 to manage and manipulate PDF form widgets, abstracting away some of the

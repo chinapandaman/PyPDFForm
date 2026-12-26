@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines widget hooks that allow for dynamic modification of PDF form fields.
 
@@ -12,7 +11,7 @@ and behavior.
 
 import sys
 from collections.abc import Callable, Mapping
-from typing import Any, NamedTuple, Optional, TextIO, cast
+from typing import Any, NamedTuple, TextIO, cast
 
 from pypdf import PdfWriter
 from pypdf.generic import (
@@ -186,7 +185,7 @@ def trigger_widget_hooks(
     widgets: Mapping[str | None, WidgetType],
     use_full_widget_name: bool,
     generate_appearance_streams: bool = False,
-    cleared: Optional[list[ClearedSelection]] = None,
+    cleared: list[ClearedSelection] | None = None,
 ) -> bytes:
     """
     Triggers widget hooks to apply dynamic changes to PDF form fields.
@@ -227,7 +226,7 @@ def trigger_widget_hooks(
         generate_appearance_streams (bool): Whether appearance streams are
             generated, which draw in the appearances of text fields and
             dropdowns that keep their size. Defaults to False.
-        cleared (Optional[list[ClearedSelection]]): Where to collect one for
+        cleared (list[ClearedSelection] | None): Where to collect one for
             each dropdown field whose cleared selection still inherits a value,
             instead of raising, so the operation reading the PDF can give the
             field a value of its own or remove it. Defaults to None, which
@@ -248,7 +247,7 @@ def apply_widget_hooks(
     widgets: Mapping[str | None, WidgetType],
     use_full_widget_name: bool,
     generate_appearance_streams: bool,
-    cleared: Optional[list[ClearedSelection]],
+    cleared: list[ClearedSelection] | None,
 ) -> None:
     """Apply the queued hooks to a working writer without serializing it."""
     acroform = get_dictionary(output.root_object, AcroForm) or DictionaryObject()
@@ -388,7 +387,7 @@ def _read_selections(targets: list[_HookTarget]) -> dict[int, _Selection]:
 def _move_selections(
     selections: dict[int, _Selection],
     targets: list[_HookTarget],
-    cleared: Optional[list[ClearedSelection]],
+    cleared: list[ClearedSelection] | None,
 ) -> None:
     """
     Moves the selection of each dropdown field once, as `_move_dropdown_selection` does.
@@ -400,7 +399,7 @@ def _move_selections(
     Args:
         selections (dict[int, _Selection]): The fields, as `_read_selections` returns them.
         targets (list[_HookTarget]): The widgets with queued hooks, in page order.
-        cleared (Optional[list[ClearedSelection]]): Where to collect one for
+        cleared (list[ClearedSelection] | None): Where to collect one for
             a field whose cleared selection still inherits a value, or None to
             raise.
 
@@ -1100,11 +1099,9 @@ def update_field_hidden(annot: DictionaryObject, val: bool) -> None:
         val (bool): True to hide the field, False to make it visible.
     """
     annot[NameObject(F)] = NumberObject(
-        (
-            int(annot.get(NameObject(F), 0)) | HIDDEN
-            if val
-            else int(annot.get(NameObject(F), 0)) & ~HIDDEN
-        )
+        int(annot.get(NameObject(F), 0)) | HIDDEN
+        if val
+        else int(annot.get(NameObject(F), 0)) & ~HIDDEN
     )
 
 

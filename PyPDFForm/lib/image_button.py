@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Builds the icon and the normal appearance of an image field.
 
@@ -11,7 +10,7 @@ shows it, so the widgets of a field can share one icon. Neither changes the
 page's content or resources.
 """
 
-from typing import Optional, cast
+from typing import cast
 
 from pypdf import PdfWriter
 from pypdf.generic import (
@@ -55,6 +54,7 @@ from .constants import (
 from .constants import Type as PdfType
 from .errors import UnsupportedFeatureValueError
 from .image import get_draw_image_resolutions, get_image_dimensions
+from .patterns import get_field_rect
 from .pypdf_adapter import (
     add_object,
     clone_drawn_xobject,
@@ -63,7 +63,6 @@ from .pypdf_adapter import (
     get_entry,
     get_name,
 )
-from .patterns import get_field_rect
 from .reportlab_drawing import draw_page
 
 # the name the icon gives its image, and the name an appearance gives its icon
@@ -265,9 +264,7 @@ def _get_icon_area(
     border: float,
     size: tuple[float, float],
     full_bounds: bool,
-) -> tuple[
-    tuple[float, float, float, float], Optional[tuple[float, float, float, float]]
-]:
+) -> tuple[tuple[float, float, float, float], tuple[float, float, float, float] | None]:
     """
     Gives the icon area of a widget and the rectangle that clips the icon.
 
@@ -303,7 +300,7 @@ def _get_icon_area(
 
 
 def _paint_background(
-    color: Optional[tuple[float, ...]], width: float, height: float
+    color: tuple[float, ...] | None, width: float, height: float
 ) -> list[bytes]:
     """Fill the widget with its background color, if it has one."""
     if color is None:
@@ -318,8 +315,8 @@ def _paint_background(
 
 def _paint_border(
     style: DictionaryObject,
-    color: Optional[tuple[float, ...]],
-    background: Optional[tuple[float, ...]],
+    color: tuple[float, ...] | None,
+    background: tuple[float, ...] | None,
     border: float,
     size: tuple[float, float],
 ) -> list[bytes]:
@@ -334,9 +331,9 @@ def _paint_border(
     Args:
         style (DictionaryObject): The border style (`/BS`), empty for a
             solid border.
-        color (Optional[tuple[float, ...]]): The border color, or None for no
+        color (tuple[float, ...] | None): The border color, or None for no
             border.
-        background (Optional[tuple[float, ...]]): The background color, or
+        background (tuple[float, ...] | None): The background color, or
             None for no background.
         border (float): The border width.
         size (tuple[float, float]): The width and height of the appearance.
@@ -384,7 +381,7 @@ def _paint_border(
 def _paint_icon(
     icon_size: tuple[float, float],
     area: tuple[float, float, float, float],
-    clip: Optional[tuple[float, float, float, float]],
+    clip: tuple[float, float, float, float] | None,
     preserve_aspect_ratio: bool,
 ) -> list[bytes]:
     """
@@ -395,7 +392,7 @@ def _paint_icon(
             bounding box.
         area (tuple[float, float, float, float]): The x, y, width and height
             of the icon area.
-        clip (Optional[tuple[float, float, float, float]]): The x, y, width
+        clip (tuple[float, float, float, float] | None): The x, y, width
             and height of the box inside the border, or None for the whole
             widget.
         preserve_aspect_ratio (bool): Whether to scale the icon
@@ -453,7 +450,7 @@ def _get_border_style(style: DictionaryObject) -> str:
 
 
 def _get_edge_colors(
-    kind: str, background: Optional[tuple[float, ...]]
+    kind: str, background: tuple[float, ...] | None
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """The colors of the upper left and lower right edges of a border style."""
     light, dark = _BEVELS[kind]
@@ -474,9 +471,7 @@ def _get_dash(style: DictionaryObject) -> tuple[float, ...]:
     return numbers
 
 
-def _get_color(
-    characteristics: DictionaryObject, key: str
-) -> Optional[tuple[float, ...]]:
+def _get_color(characteristics: DictionaryObject, key: str) -> tuple[float, ...] | None:
     """A color of `/MK`, or None when it is transparent or isn't a color."""
     numbers = _get_numbers(get_array(characteristics, key))
     if numbers is None or len(numbers) not in _FILL_COLOR:
@@ -490,7 +485,7 @@ def _fits_bounds(fit: DictionaryObject) -> bool:
     return isinstance(value, BooleanObject) and bool(value.value)
 
 
-def _get_numbers(values: ArrayObject) -> Optional[tuple[float, ...]]:
+def _get_numbers(values: ArrayObject) -> tuple[float, ...] | None:
     """The numbers of an array, or None if it holds anything else."""
     numbers = [_get_number(each.get_object()) for each in values]
     if any(each is None for each in numbers):
@@ -498,7 +493,7 @@ def _get_numbers(values: ArrayObject) -> Optional[tuple[float, ...]]:
     return tuple(cast("float", each) for each in numbers)
 
 
-def _get_number(value: object) -> Optional[float]:
+def _get_number(value: object) -> float | None:
     """A PDF number as a float, or None for anything else, such as a boolean."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -509,7 +504,7 @@ def _form(
     size: tuple[float, float],
     operations: list[bytes],
     xobject: tuple[str, IndirectObject],
-    matrix: Optional[tuple[float, ...]] = None,
+    matrix: tuple[float, ...] | None = None,
 ) -> StreamObject:
     """
     Builds a compressed Form XObject that paints with one named XObject.
@@ -520,7 +515,7 @@ def _form(
         operations (list[bytes]): Its operations, one a line.
         xobject (tuple[str, IndirectObject]): The name its resources give
             the XObject, and the XObject.
-        matrix (Optional[tuple[float, ...]]): Its matrix, or None for none.
+        matrix (tuple[float, ...] | None): Its matrix, or None for none.
 
     Returns:
         StreamObject: The Form XObject.

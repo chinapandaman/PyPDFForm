@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Field edits and matching inline widget copies both depend on object identity.
 # pylint: disable=too-many-lines
 """
@@ -19,7 +18,7 @@ import sys
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from itertools import repeat
-from typing import Dict, List, NamedTuple, Optional, cast
+from typing import NamedTuple, cast
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
@@ -74,7 +73,7 @@ from .utils import get_version, has_name, set_version
 
 
 def remove_widgets_by_keys(
-    pdf: bytes, keys: List[str], use_full_widget_name: bool = False
+    pdf: bytes, keys: list[str], use_full_widget_name: bool = False
 ) -> bytes:
     """
     Removes the form fields with the given keys from a PDF.
@@ -101,7 +100,7 @@ def remove_widgets_by_keys(
 
     Args:
         pdf (bytes): The PDF stream to remove fields from.
-        keys (List[str]): A list of field keys to remove.
+        keys (list[str]): A list of field keys to remove.
         use_full_widget_name (bool): Whether to match fields by their full
             names, including parent names.
 
@@ -233,14 +232,14 @@ def _removal_candidates(graph: FieldGraph) -> Iterator[DictionaryObject]:
 
 
 def _has_ancestor_in(
-    obj: DictionaryObject, objects: Dict[int, DictionaryObject]
+    obj: DictionaryObject, objects: dict[int, DictionaryObject]
 ) -> bool:
     """
     Checks whether any object along the `/Parent` chain of an object is listed.
 
     Args:
         obj (DictionaryObject): A field or widget annotation.
-        objects (Dict[int, DictionaryObject]): Objects keyed by their `id`.
+        objects (dict[int, DictionaryObject]): Objects keyed by their `id`.
 
     Returns:
         bool: True if an ancestor of `obj` is in `objects`.
@@ -256,13 +255,13 @@ def _has_ancestor_in(
     return False
 
 
-def _is_detached(obj: object, detached: Dict[int, DictionaryObject]) -> bool:
+def _is_detached(obj: object, detached: dict[int, DictionaryObject]) -> bool:
     """
     Checks whether an object or one of its ancestors was detached.
 
     Args:
         obj (object): A resolved object, such as a `/CO` entry.
-        detached (Dict[int, DictionaryObject]): Detached objects keyed by `id`.
+        detached (dict[int, DictionaryObject]): Detached objects keyed by `id`.
 
     Returns:
         bool: True if `obj` is a detached field or widget, or a descendant of one.
@@ -334,7 +333,7 @@ def keep_action_targets(writer: PdfWriter, graph: FieldGraph) -> Iterator[None]:
     yield
 
     # an ordered dict for each old name, whose keys are its new names
-    names: Dict[str, Dict[str, None]] = {}
+    names: dict[str, dict[str, None]] = {}
     for field, name in fields:
         names.setdefault(name, {})[get_full_name(field)] = None
     if all(list(new) == [old] for old, new in names.items()):
@@ -348,7 +347,7 @@ def _rename_targets(
     action: DictionaryObject,
     key: str,
     targets: list,
-    names: Dict[str, Dict[str, None]],
+    names: dict[str, dict[str, None]],
 ) -> None:
     """
     Gives the targets of a form action their new names.
@@ -357,7 +356,7 @@ def _rename_targets(
         action (DictionaryObject): The ResetForm, SubmitForm, or Hide action.
         key (str): The entry that names its targets, `/Fields` or `/T`.
         targets (list): Its targets, as `_find_actions` lists them.
-        names (Dict[str, Dict[str, None]]): The new names of each old name,
+        names (dict[str, dict[str, None]]): The new names of each old name,
             in order.
     """
     renamed = []
@@ -389,7 +388,7 @@ def get_full_name(obj: DictionaryObject) -> str:
     """
     parts = []
     seen = set()
-    node: Optional[DictionaryObject] = obj
+    node: DictionaryObject | None = obj
     while node is not None and id(node) not in seen:
         seen.add(id(node))
         name = get_entry(node, T)
@@ -448,7 +447,7 @@ def _find_actions(root: DictionaryObject) -> _FormActions:
     """
     entries = []
     chains = []
-    additional: Dict[int, tuple[DictionaryObject, list]] = {}
+    additional: dict[int, tuple[DictionaryObject, list]] = {}
     stack: list = [root]
     seen = set()
     while stack:
@@ -476,7 +475,7 @@ def _record_action_entry(
     target: object,
     entries: list,
     chains: list,
-    additional: Dict[int, tuple[DictionaryObject, list]],
+    additional: dict[int, tuple[DictionaryObject, list]],
 ) -> None:
     """
     Records an entry of a dictionary that holds or chains actions.
@@ -488,7 +487,7 @@ def _record_action_entry(
         entries (list): The `(dictionary, key)` pairs of the entries that hold
             actions, extended in place.
         chains (list): The actions with a `/Next` entry, extended in place.
-        additional (Dict[int, tuple[DictionaryObject, list]]): Each `/AA`
+        additional (dict[int, tuple[DictionaryObject, list]]): Each `/AA`
             dictionary with the dictionaries that hold it, keyed by its `id`,
             extended in place.
     """
@@ -551,7 +550,7 @@ def _list_actions(entries: list, chains: list) -> tuple[dict, list]:
 
 
 def _remove_action_targets(
-    actions: _FormActions, detached: Dict[int, DictionaryObject], names: set
+    actions: _FormActions, detached: dict[int, DictionaryObject], names: set
 ) -> None:
     """
     Removes removed fields from the form actions that name them.
@@ -581,7 +580,7 @@ def _remove_action_targets(
 
     Args:
         actions (_FormActions): The actions, found before removal.
-        detached (Dict[int, DictionaryObject]): Detached fields and widgets
+        detached (dict[int, DictionaryObject]): Detached fields and widgets
             keyed by `id`.
         names (set): The fully qualified names of the removed fields that no
             remaining field has.
@@ -701,7 +700,7 @@ def _remove_targets(
     action: DictionaryObject,
     key: str,
     targets: list,
-    detached: Dict[int, DictionaryObject],
+    detached: dict[int, DictionaryObject],
     names: set,
 ) -> bool:
     """
@@ -711,7 +710,7 @@ def _remove_targets(
         action (DictionaryObject): A ResetForm, SubmitForm, or Hide action.
         key (str): The entry that names its targets.
         targets (list): Its targets, listed before removal.
-        detached (Dict[int, DictionaryObject]): Detached fields and widgets
+        detached (dict[int, DictionaryObject]): Detached fields and widgets
             keyed by `id`.
         names (set): The fully qualified names of the removed fields.
 
@@ -739,14 +738,14 @@ def _remove_targets(
 
 
 def _is_removed_target(
-    target: object, detached: Dict[int, DictionaryObject], names: set
+    target: object, detached: dict[int, DictionaryObject], names: set
 ) -> bool:
     """
     Checks whether a form action's target is a removed field.
 
     Args:
         target (object): A resolved target, such as a field or a name.
-        detached (Dict[int, DictionaryObject]): Detached fields and widgets
+        detached (dict[int, DictionaryObject]): Detached fields and widgets
             keyed by `id`.
         names (set): The fully qualified names of the removed fields.
 
@@ -798,7 +797,7 @@ def _get_reaching(following: dict, keys: set) -> set:
         set: The `id` of each action in `keys`, and of each action from which
             one of them can be reached through `/Next`.
     """
-    preceding: Dict[int, list] = {}
+    preceding: dict[int, list] = {}
     for key, (_, next_actions) in following.items():
         for each in next_actions:
             preceding.setdefault(id(each.get_object()), []).append(key)
@@ -849,7 +848,7 @@ def _is_no_op(action: DictionaryObject) -> bool:
     )
 
 
-def detach_field(writer: PdfWriter, field: DictionaryObject) -> List[DictionaryObject]:
+def detach_field(writer: PdfWriter, field: DictionaryObject) -> list[DictionaryObject]:
     """
     Detaches a field or widget and its emptied ancestors from the AcroForm tree.
 
@@ -867,7 +866,7 @@ def detach_field(writer: PdfWriter, field: DictionaryObject) -> List[DictionaryO
         field (DictionaryObject): The field or widget annotation to detach.
 
     Returns:
-        List[DictionaryObject]: The detached objects: `field` followed by each
+        list[DictionaryObject]: The detached objects: `field` followed by each
             emptied ancestor.
     """
     result = [field]
@@ -1186,7 +1185,7 @@ class _Bucket:
         Creates an empty bucket.
         """
         super().__init__()
-        self.members: Dict[int, list] = {}
+        self.members: dict[int, list] = {}
         self.total = 0
         self.singles = 0
 
@@ -1249,8 +1248,8 @@ class _WidgetCopies:  # pylint: disable=too-few-public-methods
         super().__init__()
         self.generation = generation
         self.eligible = _Bucket()
-        self.groups: Dict[tuple, _Bucket] = {}
-        self.contents: Dict[tuple, Dict[frozenset, _Bucket]] = {}
+        self.groups: dict[tuple, _Bucket] = {}
+        self.contents: dict[tuple, dict[frozenset, _Bucket]] = {}
 
 
 class _ContainerIndex:
@@ -1273,9 +1272,9 @@ class _ContainerIndex:
         """
         super().__init__()
         self.container = container
-        self.titles: Dict[object, _Bucket] = {}
+        self.titles: dict[object, _Bucket] = {}
         self.others = _Bucket()
-        self.widgets: Dict[object, _WidgetCopies] = {}
+        self.widgets: dict[object, _WidgetCopies] = {}
         for entry in container:
             self.add(entry)
 
@@ -1352,9 +1351,9 @@ class _CopyFinder:
         }
         self._claimed = set()
         # object number -> id of each group that holds the entry -> the group
-        self._where: Dict[int, Dict[int, _Bucket]] = {}
-        self._indexes: Dict[int, _ContainerIndex] = {}
-        self._kids: Dict[int, tuple[ArrayObject, set]] = {}
+        self._where: dict[int, dict[int, _Bucket]] = {}
+        self._indexes: dict[int, _ContainerIndex] = {}
+        self._kids: dict[int, tuple[ArrayObject, set]] = {}
         self._generation = 0
         self._objects = 0
         self._allowance = 0
@@ -1363,7 +1362,7 @@ class _CopyFinder:
 
     def find_widget_copy(
         self, widget: DictionaryObject, page: IndirectObject
-    ) -> tuple[ArrayObject, Optional[IndirectObject]]:
+    ) -> tuple[ArrayObject, IndirectObject | None]:
         """
         Finds the copy of an inline page widget.
 
@@ -1372,7 +1371,7 @@ class _CopyFinder:
             page (IndirectObject): The page whose `/Annots` lists the widget.
 
         Returns:
-            tuple[ArrayObject, Optional[IndirectObject]]: The container
+            tuple[ArrayObject, IndirectObject | None]: The container
                 searched, which is the widget's parent `/Kids` or the
                 AcroForm `/Fields` array, and the copy, or None when the
                 match is not unique or the lookups reached their limit.
@@ -1385,7 +1384,7 @@ class _CopyFinder:
 
     def find_parent_copy(
         self, parent: DictionaryObject, child: IndirectObject
-    ) -> tuple[ArrayObject, Optional[IndirectObject]]:
+    ) -> tuple[ArrayObject, IndirectObject | None]:
         """
         Finds the copy of an inline parent field.
 
@@ -1394,7 +1393,7 @@ class _CopyFinder:
             child (IndirectObject): The child whose `/Parent` it is.
 
         Returns:
-            tuple[ArrayObject, Optional[IndirectObject]]: The container
+            tuple[ArrayObject, IndirectObject | None]: The container
                 searched, which is the parent's own parent `/Kids` or the
                 AcroForm `/Fields` array, and the copy, or None when the
                 match is not unique or the lookups reached their limit.
@@ -1508,17 +1507,15 @@ class _CopyFinder:
             kids[1].add(_reference_key(reference))
         self.changed(cast("DictionaryObject", reference.get_object()), reference)
 
-    def _run(
-        self, find: Callable[[], Optional[IndirectObject]]
-    ) -> Optional[IndirectObject]:
+    def _run(self, find: Callable[[], IndirectObject | None]) -> IndirectObject | None:
         """
         Runs a lookup for one inline object, unless the limit was reached.
 
         Args:
-            find (Callable[[], Optional[IndirectObject]]): The lookup.
+            find (Callable[[], IndirectObject | None]): The lookup.
 
         Returns:
-            Optional[IndirectObject]: The copy it finds, or None when the
+            IndirectObject | None: The copy it finds, or None when the
                 lookups reached their limit.
         """
         self._objects += 1
@@ -1558,7 +1555,7 @@ class _CopyFinder:
             - self._work
         )
 
-    def _equal(self, value: object, other: object, sizes: Dict[int, int]) -> bool:
+    def _equal(self, value: object, other: object, sizes: dict[int, int]) -> bool:
         """
         Compares two values, counting what the comparison can go through.
 
@@ -1571,7 +1568,7 @@ class _CopyFinder:
         Args:
             value (object): A raw value of an entry.
             other (object): A raw value of the inline object.
-            sizes (Dict[int, int]): The sizes of the values of the inline
+            sizes (dict[int, int]): The sizes of the values of the inline
                 object that the lookup counted, by `id`, which this adds to.
 
         Returns:
@@ -1590,14 +1587,14 @@ class _CopyFinder:
         return value == other
 
     def _rect(
-        self, annot: DictionaryObject, cache: Optional[Dict[int, list]] = None
+        self, annot: DictionaryObject, cache: dict[int, list] | None = None
     ) -> list:
         """
         Gets the `/Rect` of an annotation, counting each number as it is read.
 
         Args:
             annot (DictionaryObject): The annotation.
-            cache (Optional[Dict[int, list]]): The rectangles that a lookup
+            cache (dict[int, list] | None): The rectangles that a lookup
                 read, by `id`, which this reads from and adds to, or None to
                 read it again. Defaults to None.
 
@@ -1694,7 +1691,7 @@ class _CopyFinder:
 
     def _find_widget_copy(
         self, container: ArrayObject, widget: DictionaryObject, page: IndirectObject
-    ) -> Optional[IndirectObject]:
+    ) -> IndirectObject | None:
         """
         Finds the copy of an inline page widget in a container.
 
@@ -1704,7 +1701,7 @@ class _CopyFinder:
             page (IndirectObject): The page whose `/Annots` lists the widget.
 
         Returns:
-            Optional[IndirectObject]: The copy, or None when the match is not
+            IndirectObject | None: The copy, or None when the match is not
                 unique.
         """
         index = self._index(container)
@@ -1730,7 +1727,7 @@ class _CopyFinder:
         key: tuple,
         group: _Bucket,
         widget: DictionaryObject,
-    ) -> Optional[IndirectObject]:
+    ) -> IndirectObject | None:
         """
         Picks the copy of an inline page widget among the entries of a group.
 
@@ -1745,7 +1742,7 @@ class _CopyFinder:
             widget (DictionaryObject): The inline widget annotation.
 
         Returns:
-            Optional[IndirectObject]: The only entry, or else the only one
+            IndirectObject | None: The only entry, or else the only one
                 equal to the widget, or None.
         """
         if group.total == 1:
@@ -1759,7 +1756,7 @@ class _CopyFinder:
 
     def _get_contents(
         self, copies: _WidgetCopies, key: tuple, group: _Bucket
-    ) -> Dict[frozenset, _Bucket]:
+    ) -> dict[frozenset, _Bucket]:
         """
         Gets the entries of a group by their content, the first time it is
         needed.
@@ -1770,7 +1767,7 @@ class _CopyFinder:
             group (_Bucket): The group, which has more than one entry.
 
         Returns:
-            Dict[frozenset, _Bucket]: The entries by the key that `_content`
+            dict[frozenset, _Bucket]: The entries by the key that `_content`
                 gives.
         """
         contents = copies.contents.get(key)
@@ -1838,7 +1835,7 @@ class _CopyFinder:
 
     def _add_to_group(
         self,
-        groups: Dict[tuple, _Bucket],
+        groups: dict[tuple, _Bucket],
         key: tuple,
         idnum: int,
         reference: IndirectObject,
@@ -1848,7 +1845,7 @@ class _CopyFinder:
         Adds an entry to the group of a `(rect, page)` pair, creating it if needed.
 
         Args:
-            groups (Dict[tuple, _Bucket]): The groups.
+            groups (dict[tuple, _Bucket]): The groups.
             key (tuple): The pair.
             idnum (int): The entry's object number.
             reference (IndirectObject): The entry's reference.
@@ -1893,7 +1890,7 @@ class _CopyFinder:
 
     def _find_unindexed_widget_copy(
         self, bucket: _Bucket, widget: DictionaryObject, page: IndirectObject
-    ) -> Optional[IndirectObject]:
+    ) -> IndirectObject | None:
         """
         Finds the copy of an inline page widget whose `/T` isn't indexed.
 
@@ -1906,15 +1903,15 @@ class _CopyFinder:
             page (IndirectObject): The page whose `/Annots` lists the widget.
 
         Returns:
-            Optional[IndirectObject]: The copy, or None when the match is not
+            IndirectObject | None: The copy, or None when the match is not
                 unique.
         """
-        tiers: List[Callable[[DictionaryObject], bool]] = [
+        tiers: list[Callable[[DictionaryObject], bool]] = [
             lambda copy: copy.get(P) == page,
             lambda copy: get_dictionary(copy, P) is None,
         ]
-        sizes: Dict[int, int] = {}
-        rects: Dict[int, list] = {}
+        sizes: dict[int, int] = {}
+        rects: dict[int, list] = {}
         for matches in tiers:
             found = []
             for count, reference in bucket.members.values():
@@ -1934,7 +1931,7 @@ class _CopyFinder:
 
     def _find_parent_copy(
         self, container: ArrayObject, parent: DictionaryObject, child: IndirectObject
-    ) -> Optional[IndirectObject]:
+    ) -> IndirectObject | None:
         """
         Finds the copy of an inline parent field in a container.
 
@@ -1944,7 +1941,7 @@ class _CopyFinder:
             child (IndirectObject): The child whose `/Parent` it is.
 
         Returns:
-            Optional[IndirectObject]: The copy, or None when the match is not
+            IndirectObject | None: The copy, or None when the match is not
                 unique.
         """
         index = self._index(container)
@@ -1954,7 +1951,7 @@ class _CopyFinder:
             return None
 
         child_key = _reference_key(child)
-        sizes: Dict[int, int] = {}
+        sizes: dict[int, int] = {}
         found = []
         for count, reference in bucket.members.values():
             self._spend()
@@ -1966,19 +1963,17 @@ class _CopyFinder:
 
         return self._pick(found, parent) if found else None
 
-    def _pick(
-        self, found: List[tuple], obj: DictionaryObject
-    ) -> Optional[IndirectObject]:
+    def _pick(self, found: list[tuple], obj: DictionaryObject) -> IndirectObject | None:
         """
         Picks the copy among the matching entries.
 
         Args:
-            found (List[tuple]): The count and reference of each matching
+            found (list[tuple]): The count and reference of each matching
                 entry.
             obj (DictionaryObject): The inline object.
 
         Returns:
-            Optional[IndirectObject]: The only matching entry, or else the
+            IndirectObject | None: The only matching entry, or else the
                 only one equal to `obj`, or None. No entry is compared when
                 each is listed more than once, since then none can be the
                 only one equal to it.
@@ -1991,7 +1986,7 @@ class _CopyFinder:
 
     def _pick_exact(
         self, members: Iterable, obj: DictionaryObject
-    ) -> Optional[IndirectObject]:
+    ) -> IndirectObject | None:
         """
         Picks the entry equal to an inline object, if it is the only one.
 
@@ -2004,10 +1999,10 @@ class _CopyFinder:
             obj (DictionaryObject): The inline object.
 
         Returns:
-            Optional[IndirectObject]: The entry, or None when no entry, or
+            IndirectObject | None: The entry, or None when no entry, or
                 more than one, is equal to `obj`.
         """
-        sizes: Dict[int, int] = {}
+        sizes: dict[int, int] = {}
         total = 0
         result = None
         for count, reference in members:
@@ -2112,7 +2107,7 @@ def _get_page_tiers(obj: DictionaryObject) -> list:
     return tiers
 
 
-def _rect_key(rect: List[float]) -> Optional[bytes]:
+def _rect_key(rect: list[float]) -> bytes | None:
     """
     Gets the key that `_WidgetCopies` groups a `/Rect` by.
 
@@ -2121,10 +2116,10 @@ def _rect_key(rect: List[float]) -> Optional[bytes]:
     unlike those of numbers, are randomized.
 
     Args:
-        rect (List[float]): The rectangle, as `_get_rect` gives it.
+        rect (list[float]): The rectangle, as `_get_rect` gives it.
 
     Returns:
-        Optional[bytes]: The key, or None when a number is not a number,
+        bytes | None: The key, or None when a number is not a number,
             since such a rectangle is equal to none.
     """
     if any(math.isnan(each) for each in rect):

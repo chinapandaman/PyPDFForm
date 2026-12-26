@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Reports structured information about the active Python zlib module.
 """

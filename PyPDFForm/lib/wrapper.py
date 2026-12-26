@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Public operations stay with their shared state and rollback logic.
 # pylint: disable=too-many-lines
 """
@@ -22,7 +21,7 @@ that merges them when sliced or merged.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import copy, deepcopy
@@ -35,15 +34,8 @@ from typing import (
     TYPE_CHECKING,
     Any,
     BinaryIO,
-    Callable,
-    Collection,
-    Dict,
-    Iterator,
-    List,
     NamedTuple,
-    Sequence,
     TextIO,
-    Tuple,
     TypedDict,
     Unpack,
     cast,
@@ -419,7 +411,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
     def _from_merged(
         self,
         stream: bytes,
-        fonts_without_metrics: Dict[str, bytes],
+        fonts_without_metrics: dict[str, bytes],
         encryption: bytes | None,
         inputs: Sequence[PdfWrapper],
         streams: Sequence[bytes],
@@ -433,7 +425,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
         Args:
             stream (bytes): The merged PDF.
-            fonts_without_metrics (Dict[str, bytes]): The TTF stream of each
+            fonts_without_metrics (dict[str, bytes]): The TTF stream of each
                 font of the merged PDF that still needs metrics in `read()`, by
                 its resource name.
             encryption (bytes | None): The encryption that `read()` encrypts
@@ -544,9 +536,9 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
     @staticmethod
     def _register_fonts(
         other: PdfWrapper,
-        font_resources: Dict[Tuple[str, bytes], str],
-        font_register_events: List[Tuple[str, bytes]],
-        fonts_without_metrics: Dict[str, bytes],
+        font_resources: dict[tuple[str, bytes], str],
+        font_register_events: list[tuple[str, bytes]],
+        fonts_without_metrics: dict[str, bytes],
     ) -> None:
         """
         Registers custom fonts on a wrapper created from another one.
@@ -558,12 +550,12 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
         Args:
             other (PdfWrapper): The new wrapper, of a page or a merged PDF.
-            font_resources (Dict[Tuple[str, bytes], str]): The resource name
+            font_resources (dict[tuple[str, bytes], str]): The resource name
                 of each registered font, by its name and TTF stream.
-            font_register_events (List[Tuple[str, bytes]]): The name and TTF
+            font_register_events (list[tuple[str, bytes]]): The name and TTF
                 stream of each distinct registration, ordered by when each was
                 last registered.
-            fonts_without_metrics (Dict[str, bytes]): The TTF stream of each
+            fonts_without_metrics (dict[str, bytes]): The TTF stream of each
                 font of its PDF that still needs metrics in `read()`, by its
                 resource name.
         """
@@ -646,7 +638,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
         return result
 
-    def _read_queued_scripts(self) -> List[Tuple[str | None, int, str]]:
+    def _read_queued_scripts(self) -> list[tuple[str | None, int, str]]:
         """
         Reads the queued scripts that are readable objects, leaving them queued.
 
@@ -656,7 +648,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         another object raises, so reading can be tried again.
 
         Returns:
-            List[Tuple[str | None, int, str]]: For each script, the key of its
+            list[tuple[str | None, int, str]]: For each script, the key of its
                 widget, its index in the widget's queue, and its text.
         """
 
@@ -684,7 +676,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
         return result
 
-    def _install_scripts(self, scripts: List[Tuple[str | None, int, str]]) -> None:
+    def _install_scripts(self, scripts: list[tuple[str | None, int, str]]) -> None:
         """Give each queued script its own reader without changing shared lists."""
         copied = set()
         for key, index, text in scripts:
@@ -1822,7 +1814,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         return self
 
     def generate_coordinate_grid(
-        self, color: Tuple[float, float, float] = (1, 0, 0), margin: float = 100
+        self, color: tuple[float, float, float] = (1, 0, 0), margin: float = 100
     ) -> PdfWrapper:
         """
         Generates a coordinate grid on the PDF, useful for debugging layout issues.
@@ -1833,7 +1825,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         stay in the AcroForm resources and are not embedded again.
 
         Args:
-            color (Tuple[float, float, float]): The color of the grid lines, specified as an RGB
+            color (tuple[float, float, float]): The color of the grid lines, specified as an RGB
                 tuple (default: red).
             margin (float): The margin around the grid, in points (default: 100).
 
@@ -2286,7 +2278,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
         return self
 
-    def remove_fields(self, keys: List[str]) -> PdfWrapper:
+    def remove_fields(self, keys: list[str]) -> PdfWrapper:
         """
         Removes form fields from the PDF by their keys.
 
@@ -2302,7 +2294,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
         raises, the PDF and widgets are restored.
 
         Args:
-            keys (List[str]): A list of form field keys to remove.
+            keys (list[str]): A list of form field keys to remove.
 
         Returns:
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
@@ -2466,7 +2458,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
     @staticmethod
     def _check_renamed_types(
-        stream: bytes, renamed: List[Tuple[str, str, type]]
+        stream: bytes, renamed: list[tuple[str, str, type]]
     ) -> None:
         """
         Checks that each new key covers fields of one type once renamed.
@@ -2482,7 +2474,7 @@ class PdfWrapper:  # pylint: disable=too-many-instance-attributes
 
         Args:
             stream (bytes): The PDF with the renames made.
-            renamed (List[Tuple[str, str, type]]): The renames made, as
+            renamed (list[tuple[str, str, type]]): The renames made, as
                 `update_widget_keys` gives them.
 
         Raises:
@@ -2635,13 +2627,13 @@ class MergeResult(NamedTuple):
 
     Attributes:
         pdf (PdfWrapper): The merged PDF, a new wrapper.
-        names (List[dict]): For each wrapper of the list, in order, the key in
+        names (list[dict]): For each wrapper of the list, in order, the key in
             `pdf` of each key of its `widgets`. An empty wrapper has no
             widgets.
     """
 
     pdf: PdfWrapper
-    names: List[dict]
+    names: list[dict]
 
 
 # Lists of the same PDF share a lock so concurrent requests build a page
@@ -3114,12 +3106,12 @@ def _get_unresolved_font(widget: Any, hook: str, change: Any) -> str | None:
     return font
 
 
-def _describe_by_input(names: List[List[str]]) -> str:
+def _describe_by_input(names: list[list[str]]) -> str:
     """
     Describes the names of fields of each input, for an error.
 
     Args:
-        names (List[List[str]]): The names of each input.
+        names (list[list[str]]): The names of each input.
 
     Returns:
         str: Such as `input 1 has 'a', 'b'; input 2 has 'c'`, leaving out the

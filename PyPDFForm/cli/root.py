@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the root command-line interface for PyPDFForm.
 

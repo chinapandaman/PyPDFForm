@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Console script entry point for the optional PyPDFForm CLI.
 

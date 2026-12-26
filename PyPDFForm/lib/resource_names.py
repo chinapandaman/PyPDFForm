@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Keeps the resources that content streams use when pypdf writes a PDF.
 
@@ -21,7 +20,7 @@ from collections.abc import Generator, Iterable, Iterator
 from itertools import accumulate
 from re import compile as compile_pattern
 from re import escape, fullmatch
-from typing import Dict, List, NamedTuple, Optional, Set, Tuple, cast
+from typing import NamedTuple, cast
 from zlib import decompressobj
 from zlib import error as zlib_error
 
@@ -72,7 +71,7 @@ from .pypdf_adapter import get_array, get_dictionary, get_entry
 # the operators that use a resource: its kind, and the position of the operand
 # that names it, counted from the end, since viewers such as Poppler use the
 # last operands of an operator that has too many
-_RESOURCE_OPERANDS: Dict[bytes, Tuple[str, int]] = {
+_RESOURCE_OPERANDS: dict[bytes, tuple[str, int]] = {
     b"Tf": (Font, 2),
     b"Do": (XObject, 1),
     b"gs": (ExtGState, 1),
@@ -144,15 +143,15 @@ _IGNORED = (TokenType.space, TokenType.comment, TokenType.eof)
 _ESCAPED_BYTE = compile_pattern(rb"#([0-9A-Fa-f]{2})")
 
 # a token of a content stream: its type and bytes
-_Token = Tuple[TokenType, bytes]
+_Token = tuple[TokenType, bytes]
 # the object numbers and generations of the streams of a content stream, in
 # order
-_Key = Tuple[Tuple[int, int], ...]
+_Key = tuple[tuple[int, int], ...]
 # where a name is in a content stream: the place of its stream in the order,
 # and the token's index in that stream
-_Position = Tuple[int, int]
+_Position = tuple[int, int]
 # the new bytes of tokens of a stream, by their indexes, in order
-_Changes = Tuple[Tuple[int, bytes], ...]
+_Changes = tuple[tuple[int, bytes], ...]
 
 
 class _Operand(NamedTuple):
@@ -163,14 +162,14 @@ class _Operand(NamedTuple):
         is_name (bool): Whether it is a name.
         token_index (int): The index of its token, or of the token that opens
             it, for an array or a dictionary.
-        items (List[int]): For an array or a dictionary, the index of each of
+        items (list[int]): For an array or a dictionary, the index of each of
             its items, or of the token that opens it, for an array or a
             dictionary in it.
     """
 
     is_name: bool
     token_index: int
-    items: List[int]
+    items: list[int]
 
 
 class _ImageSize(NamedTuple):
@@ -215,7 +214,7 @@ def has_non_ascii_resource_names(pdf: PdfReader) -> bool:
     Returns:
         bool: True if a name isn't ASCII.
     """
-    pending: List[Optional[DictionaryObject]] = []
+    pending: list[DictionaryObject | None] = []
     for page in pdf.pages:
         # pypdf gives a page the resources it inherits
         pending.append(get_dictionary(page, Resources))
@@ -229,7 +228,7 @@ def has_non_ascii_resource_names(pdf: PdfReader) -> bool:
 
 def _get_annotation_resources(
     annot: DictionaryObject,
-) -> List[Optional[DictionaryObject]]:
+) -> list[DictionaryObject | None]:
     """
     Gets the resources of an annotation that `has_non_ascii_resource_names` checks.
 
@@ -237,7 +236,7 @@ def _get_annotation_resources(
         annot (DictionaryObject): The annotation.
 
     Returns:
-        List[Optional[DictionaryObject]]: The resources of its appearance
+        list[DictionaryObject | None]: The resources of its appearance
             streams and icons, as `_get_appearance_resources` gives them,
             and its own fonts unless it is a widget.
     """
@@ -248,19 +247,19 @@ def _get_annotation_resources(
     return result
 
 
-def _has_non_ascii_names(pending: List[Optional[DictionaryObject]]) -> bool:
+def _has_non_ascii_names(pending: list[DictionaryObject | None]) -> bool:
     """
     Checks the names in resource dictionaries, and in the ones they lead to.
 
     Args:
-        pending (List[Optional[DictionaryObject]]): The resource dictionaries
+        pending (list[DictionaryObject | None]): The resource dictionaries
             to start from, with None for a stream without one. The list is
             used up.
 
     Returns:
         bool: True if a name isn't ASCII.
     """
-    seen: Set[int] = set()
+    seen: set[int] = set()
     while pending:
         resources = pending.pop()
         if resources is None or id(resources) in seen:
@@ -279,7 +278,7 @@ def _has_non_ascii_names(pending: List[Optional[DictionaryObject]]) -> bool:
 
 def _get_appearance_resources(
     annot: DictionaryObject,
-) -> List[Optional[DictionaryObject]]:
+) -> list[DictionaryObject | None]:
     """
     Gets the resources of an annotation's appearance streams and icons.
 
@@ -291,10 +290,10 @@ def _get_appearance_resources(
         annot (DictionaryObject): The annotation, such as a widget.
 
     Returns:
-        List[Optional[DictionaryObject]]: The resource dictionary of each
+        list[DictionaryObject | None]: The resource dictionary of each
             stream, or None for a stream without one.
     """
-    streams: List[object] = []
+    streams: list[object] = []
     appearances = get_dictionary(annot, AP)
     for key in (N, R, D):
         value = get_entry(appearances, key) if appearances is not None else None
@@ -315,7 +314,7 @@ def _get_appearance_resources(
 
 def _get_inner_resources(
     kind: str, entries: DictionaryObject
-) -> List[Optional[DictionaryObject]]:
+) -> list[DictionaryObject | None]:
     """
     Gets the resources of the content streams that resources lead to.
 
@@ -329,7 +328,7 @@ def _get_inner_resources(
         entries (DictionaryObject): The resources of that kind, by name.
 
     Returns:
-        List[Optional[DictionaryObject]]: Their resource dictionaries, with
+        list[DictionaryObject | None]: Their resource dictionaries, with
             None for a resource without one.
     """
     if kind not in (XObject, Pattern, Font, ExtGState):
@@ -424,7 +423,7 @@ class ContentNames:
         # be several streams, and an operator can be in another stream than
         # its operands, and a stream can be used with several resource
         # dictionaries
-        self._scopes: List[Tuple[Optional[Dictionary], List[Stream]]] = [
+        self._scopes: list[tuple[Dictionary | None, list[Stream]]] = [
             (scope.resources, _get_streams(scope.content)) for scope in scopes
         ]
         # the number of the page of each content stream, and whether it is
@@ -432,13 +431,13 @@ class ContentNames:
         self._page_numbers = [number for number, _ in found]
         self._is_page = [scope.kind == "page" for scope in scopes]
         # the order of streams of each content stream
-        self._keys: List[_Key] = [
+        self._keys: list[_Key] = [
             tuple(stream.objgen for stream in streams) for _, streams in self._scopes
         ]
         # the pages whose content each order of streams is, which can be given
         # copies of streams, and the orders of other content streams
-        self._pages: Dict[_Key, List[Dictionary]] = {}
-        self._others: Set[_Key] = set()
+        self._pages: dict[_Key, list[Dictionary]] = {}
+        self._others: set[_Key] = set()
         for scope, key in zip(scopes, self._keys, strict=True):
             if scope.kind == "page":
                 self._pages.setdefault(key, []).append(
@@ -447,24 +446,24 @@ class ContentNames:
             else:
                 self._others.add(key)
         # the names that each content stream uses, of each kind
-        self._used: List[Dict[str, Set[str]]] = []
+        self._used: list[dict[str, set[str]]] = []
         # the kind and name of each name of a resource, by where it is, for
         # each order of streams
-        self._uses: Dict[_Key, Dict[_Position, Tuple[str, str]]] = {}
-        self._tokens: Dict[Tuple[int, int], List[_Token]] = {}
-        self._streams: Dict[Tuple[int, int], Stream] = {}
+        self._uses: dict[_Key, dict[_Position, tuple[str, str]]] = {}
+        self._tokens: dict[tuple[int, int], list[_Token]] = {}
+        self._streams: dict[tuple[int, int], Stream] = {}
         # the streams that can't be read
-        self._unreadable: Set[Tuple[int, int]] = set()
+        self._unreadable: set[tuple[int, int]] = set()
         # the inline images of each order of streams whose size depends on the
         # color space resources of their page
-        self._sizes: Dict[_Key, List[_ImageSize]] = {}
+        self._sizes: dict[_Key, list[_ImageSize]] = {}
         # the orders of streams that can't be read for sure, which keep their
         # bytes
-        self._unread: Set[_Key] = set()
+        self._unread: set[_Key] = set()
         # the kind and name of each resource that isn't renamed
-        self._kept: Set[Tuple[str, str]] = set()
+        self._kept: set[tuple[str, str]] = set()
 
-    def get_undecodable(self) -> Dict[str, List[str]]:
+    def get_undecodable(self) -> dict[str, list[str]]:
         """
         Gets the names of resources that aren't UTF-8, and that can be renamed.
 
@@ -472,10 +471,10 @@ class ContentNames:
         `read` keeps can't.
 
         Returns:
-            Dict[str, List[str]]: The names of each kind of resource, such as
+            dict[str, list[str]]: The names of each kind of resource, such as
                 `/Font`, in the order they are found.
         """
-        result: Dict[str, List[str]] = {kind: [] for kind in RESOURCE_NAME_PREFIXES}
+        result: dict[str, list[str]] = {kind: [] for kind in RESOURCE_NAME_PREFIXES}
         for resources, _ in self._scopes:
             for kind, entries in _get_entries(resources):
                 for name in cast("Iterable[str]", entries):
@@ -511,7 +510,7 @@ class ContentNames:
         every page with its streams in that order, since they get the same
         changes.
         """
-        found: Dict[_Key, Optional[Dict[str, Set[str]]]] = {}
+        found: dict[_Key, dict[str, set[str]] | None] = {}
         with Pdf.new() as scratch:
             for (_, streams), key in zip(self._scopes, self._keys, strict=True):
                 if key not in found:
@@ -542,21 +541,21 @@ class ContentNames:
         }
 
     def _find(
-        self, scratch: Pdf, key: _Key, streams: List[Stream]
-    ) -> Optional[Dict[str, Set[str]]]:
+        self, scratch: Pdf, key: _Key, streams: list[Stream]
+    ) -> dict[str, set[str]] | None:
         """
         Finds the names of resources in a content stream, and records where they are.
 
         Args:
             scratch (Pdf): Another PDF, to read the tokens of streams in, as
                 `_read_tokens` describes.
-            key (Tuple[Tuple[int, int], ...]): The object numbers and
+            key (tuple[tuple[int, int], ...]): The object numbers and
                 generations of its streams.
-            streams (List[Stream]): The streams of the content stream, in
+            streams (list[Stream]): The streams of the content stream, in
                 order.
 
         Returns:
-            Optional[Dict[str, Set[str]]]: The names that it uses, of each
+            dict[str, set[str]] | None: The names that it uses, of each
                 kind of resource, such as `/Font`, or None when it can't be
                 read for sure, as `read` describes.
         """
@@ -580,9 +579,9 @@ class ContentNames:
         # the index in `tokens` where each stream ends
         ends = list(accumulate(len(part) for part in each))
 
-        result: Dict[str, Set[str]] = {kind: set() for kind in RESOURCE_NAME_PREFIXES}
-        uses: Dict[_Position, Tuple[str, str]] = {}
-        sizes: List[_ImageSize] = []
+        result: dict[str, set[str]] = {kind: set() for kind in RESOURCE_NAME_PREFIXES}
+        uses: dict[_Position, tuple[str, str]] = {}
+        sizes: list[_ImageSize] = []
         try:
             for index, kind in _find_resource_names(tokens, sizes):
                 name = _read_name(tokens[index][1])
@@ -597,7 +596,7 @@ class ContentNames:
         self._sizes[key] = sizes
         return result
 
-    def _get_unclear_scopes(self) -> Set[int]:
+    def _get_unclear_scopes(self) -> set[int]:
         """
         Gets the content streams with an inline image whose data can be too short.
 
@@ -608,9 +607,9 @@ class ContentNames:
         data must be as long as the most components need.
 
         Returns:
-            Set[int]: The indexes of the content streams.
+            set[int]: The indexes of the content streams.
         """
-        spaces: Dict[int, Dict[str, List[object]]] = {}
+        spaces: dict[int, dict[str, list[object]]] = {}
         for (resources, _), number in zip(
             self._scopes, self._page_numbers, strict=True
         ):
@@ -633,7 +632,7 @@ class ContentNames:
 
         return result
 
-    def get_names(self, kind: str, name: str) -> Set[str]:
+    def get_names(self, kind: str, name: str) -> set[str]:
         """
         Gets the names that a new name for a resource can't be.
 
@@ -655,10 +654,10 @@ class ContentNames:
             name (str): Its name.
 
         Returns:
-            Set[str]: The names.
+            set[str]: The names.
         """
         # the names on each page
-        pages: Dict[int, Set[str]] = {}
+        pages: dict[int, set[str]] = {}
         for (resources, _), number, used in zip(
             self._scopes, self._page_numbers, self._used, strict=True
         ):
@@ -673,7 +672,7 @@ class ContentNames:
 
         return result
 
-    def rename(self, renamed: Dict[str, Dict[str, str]]) -> None:
+    def rename(self, renamed: dict[str, dict[str, str]]) -> None:
         """
         Renames resources, and the content streams that use them.
 
@@ -693,7 +692,7 @@ class ContentNames:
         The names that `read` keeps aren't renamed.
 
         Args:
-            renamed (Dict[str, Dict[str, str]]): The new name of each resource
+            renamed (dict[str, dict[str, str]]): The new name of each resource
                 to rename, by its old name, for each kind, such as `/Font`.
         """
         renamed = {
@@ -715,16 +714,16 @@ class ContentNames:
                 self._write_variants(objgen, variants)
 
     def _write_variants(
-        self, objgen: Tuple[int, int], variants: Dict[_Changes, List[Tuple[_Key, int]]]
+        self, objgen: tuple[int, int], variants: dict[_Changes, list[tuple[_Key, int]]]
     ) -> None:
         """
         Writes the changes that renaming makes to a stream.
 
         Args:
-            objgen (Tuple[int, int]): The stream's object number and
+            objgen (tuple[int, int]): The stream's object number and
                 generation.
-            variants (Dict[Tuple[Tuple[int, bytes], ...],
-                List[Tuple[Tuple[Tuple[int, int], ...], int]]]): Its places in
+            variants (dict[tuple[tuple[int, bytes], ...],
+                list[tuple[tuple[tuple[int, int], ...], int]]]): Its places in
                 orders of streams, by the new bytes of its tokens there, as
                 `_get_changes` gives them, with at least one change.
         """
@@ -754,28 +753,28 @@ class ContentNames:
                     _replace_stream(page, place, copy)
 
     def _get_changes(
-        self, renamed: Dict[str, Dict[str, str]]
-    ) -> Dict[Tuple[int, int], Dict[_Changes, List[Tuple[_Key, int]]]]:
+        self, renamed: dict[str, dict[str, str]]
+    ) -> dict[tuple[int, int], dict[_Changes, list[tuple[_Key, int]]]]:
         """
         Gets the changes that renaming makes to each stream.
 
         A content stream that can't be read for sure needs no changes.
 
         Args:
-            renamed (Dict[str, Dict[str, str]]): The new name of each resource
+            renamed (dict[str, dict[str, str]]): The new name of each resource
                 to rename, as `rename` takes them.
 
         Returns:
-            Dict[Tuple[int, int], Dict[Tuple[Tuple[int, bytes], ...],
-                List[Tuple[Tuple[Tuple[int, int], ...], int]]]]: For each
+            dict[tuple[int, int], dict[tuple[tuple[int, bytes], ...],
+                list[tuple[tuple[tuple[int, int], ...], int]]]]: For each
                 stream, by its object number and generation, its places in
                 orders of streams, by the new bytes of its tokens there, in
                 the order they are found.
         """
-        result: Dict[Tuple[int, int], Dict[_Changes, List[Tuple[_Key, int]]]] = {}
+        result: dict[tuple[int, int], dict[_Changes, list[tuple[_Key, int]]]] = {}
         for key in dict.fromkeys(self._keys):
             uses = {} if key in self._unread else self._uses[key]
-            each: List[Dict[int, bytes]] = [{} for _ in key]
+            each: list[dict[int, bytes]] = [{} for _ in key]
             for (place, index), (kind, name) in uses.items():
                 if name in renamed[kind]:
                     each[place][index] = renamed[kind][name].encode()
@@ -788,13 +787,13 @@ class ContentNames:
         return result
 
 
-def _rename_entries(entries: Dictionary, renamed: Dict[str, str]) -> None:
+def _rename_entries(entries: Dictionary, renamed: dict[str, str]) -> None:
     """
     Renames the resources of one kind in a resource dictionary, in place.
 
     Args:
         entries (Dictionary): The resources of the kind, by name.
-        renamed (Dict[str, str]): The new name of each resource of the kind
+        renamed (dict[str, str]): The new name of each resource of the kind
             to rename, by its old name.
     """
     for name, new_name in renamed.items():
@@ -804,15 +803,15 @@ def _rename_entries(entries: Dictionary, renamed: Dict[str, str]) -> None:
             del entries[name]
 
 
-def _get_entries(resources: Optional[Dictionary]) -> Iterator[Tuple[str, Dictionary]]:
+def _get_entries(resources: Dictionary | None) -> Iterator[tuple[str, Dictionary]]:
     """
     Gets the resources of each kind in a resource dictionary.
 
     Args:
-        resources (Optional[Dictionary]): The resource dictionary, or None.
+        resources (Dictionary | None): The resource dictionary, or None.
 
     Yields:
-        Tuple[str, Dictionary]: The kind, such as `/Font`, and its resources
+        tuple[str, Dictionary]: The kind, such as `/Font`, and its resources
             by name.
     """
     if resources is None:
@@ -826,7 +825,7 @@ def _get_entries(resources: Optional[Dictionary]) -> Iterator[Tuple[str, Diction
             yield kind, entries
 
 
-def _get_streams(content: object) -> List[Stream]:
+def _get_streams(content: object) -> list[Stream]:
     """
     Gets the streams of a content stream that `content_scopes` finds.
 
@@ -835,7 +834,7 @@ def _get_streams(content: object) -> List[Stream]:
             is a stream or an array of streams.
 
     Returns:
-        List[Stream]: The streams, in order.
+        list[Stream]: The streams, in order.
     """
     if isinstance(content, Dictionary):
         # pikepdf's get is many times slower when the key is missing
@@ -871,7 +870,7 @@ class _TokenRecorder(TokenFilter):
     Records the tokens of a content stream, which qpdf reads.
 
     Attributes:
-        tokens (List[Tuple[TokenType, bytes]]): The type and bytes of each
+        tokens (list[tuple[TokenType, bytes]]): The type and bytes of each
             token, so joining the bytes gives the stream.
     """
 
@@ -880,7 +879,7 @@ class _TokenRecorder(TokenFilter):
         Initializes the tokens, of no stream yet.
         """
         super().__init__()
-        self.tokens: List[_Token] = []
+        self.tokens: list[_Token] = []
 
     def handle_token(self, token: Token) -> Token:
         """
@@ -896,7 +895,7 @@ class _TokenRecorder(TokenFilter):
         return token
 
 
-def _read_tokens(scratch: Pdf, stream: Stream) -> Optional[List[_Token]]:
+def _read_tokens(scratch: Pdf, stream: Stream) -> list[_Token] | None:
     """
     Reads the tokens of a content stream.
 
@@ -908,7 +907,7 @@ def _read_tokens(scratch: Pdf, stream: Stream) -> Optional[List[_Token]]:
         stream (Stream): The content stream, such as a page's.
 
     Returns:
-        Optional[List[Tuple[TokenType, bytes]]]: The tokens, or None when the
+        list[tuple[TokenType, bytes]] | None: The tokens, or None when the
             data can't be read, such as when its filter isn't supported.
     """
     try:
@@ -922,8 +921,8 @@ def _read_tokens(scratch: Pdf, stream: Stream) -> Optional[List[_Token]]:
 
 
 def _find_resource_names(
-    tokens: List[_Token], sizes: List[_ImageSize]
-) -> Iterator[Tuple[int, str]]:
+    tokens: list[_Token], sizes: list[_ImageSize]
+) -> Iterator[tuple[int, str]]:
     """
     Finds the names of resources in the tokens of a content stream.
 
@@ -934,21 +933,21 @@ def _find_resource_names(
     the bytes `ID`, and it must not be in an array or a dictionary.
 
     Args:
-        tokens (List[Tuple[TokenType, bytes]]): The tokens.
-        sizes (List[_ImageSize]): The inline images whose size depends on the
+        tokens (list[tuple[TokenType, bytes]]): The tokens.
+        sizes (list[_ImageSize]): The inline images whose size depends on the
             color space resources of their page, which these are added to.
 
     Yields:
-        Tuple[int, str]: The index of each name of a resource, and the kind
+        tuple[int, str]: The index of each name of a resource, and the kind
             of the resource, such as `/Font`.
 
     Raises:
         _UnclearImageError: When qpdf can't be sure where the data of an
             inline image ends.
     """
-    operands: List[_Operand] = []
+    operands: list[_Operand] = []
     # the entries of the inline image whose data comes next, if one does
-    entries: Optional[Dict[str, _Operand]] = None
+    entries: dict[str, _Operand] | None = None
     depth = 0
     for index, (type_, raw) in enumerate(tokens):
         if type_ in _IGNORED:
@@ -970,23 +969,23 @@ def _find_resource_names(
 
 
 def _start_image(
-    operands: List[_Operand], tokens: List[_Token], depth: int
-) -> Generator[Tuple[int, str], None, Dict[str, _Operand]]:
+    operands: list[_Operand], tokens: list[_Token], depth: int
+) -> Generator[tuple[int, str], None, dict[str, _Operand]]:
     """
     Reads an inline image's entries, at the `ID` before its data.
 
     Args:
-        operands (List[_Operand]): The operands before `ID`.
-        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+        operands (list[_Operand]): The operands before `ID`.
+        tokens (list[tuple[TokenType, bytes]]): The tokens of the content
             stream.
         depth (int): How many arrays and dictionaries `ID` is in.
 
     Yields:
-        Tuple[int, str]: The index of the name of each color space resource,
+        tuple[int, str]: The index of the name of each color space resource,
             and `/ColorSpace`, as `_get_image_names` gives them.
 
     Returns:
-        Dict[str, _Operand]: The entries, as `_read_image_entries` gives them.
+        dict[str, _Operand]: The entries, as `_read_image_entries` gives them.
 
     Raises:
         _UnclearImageError: When `ID` is in an array or a dictionary, or as
@@ -1002,13 +1001,13 @@ def _start_image(
 
 
 def _read_operand(
-    operands: List[_Operand], depth: int, index: int, type_: TokenType
+    operands: list[_Operand], depth: int, index: int, type_: TokenType
 ) -> int:
     """
     Reads an operand's token, or a token in an array or a dictionary.
 
     Args:
-        operands (List[_Operand]): The operands of the next operator, which
+        operands (list[_Operand]): The operands of the next operator, which
             the token is added to, as an operand or as an item of the last
             one.
         depth (int): How many arrays and dictionaries the token is in.
@@ -1032,17 +1031,17 @@ def _read_operand(
 
 
 def _get_operator_names(
-    operator: bytes, operands: List[_Operand]
-) -> Iterator[Tuple[int, str]]:
+    operator: bytes, operands: list[_Operand]
+) -> Iterator[tuple[int, str]]:
     """
     Gets the name of a resource in the operands of an operator.
 
     Args:
         operator (bytes): The operator, such as `Tf`.
-        operands (List[_Operand]): Its operands.
+        operands (list[_Operand]): Its operands.
 
     Yields:
-        Tuple[int, str]: The index of the name of a resource, and the kind
+        tuple[int, str]: The index of the name of a resource, and the kind
             of the resource, such as `/Font`.
     """
     kind, position = _RESOURCE_OPERANDS.get(operator, ("", 0))
@@ -1051,18 +1050,18 @@ def _get_operator_names(
 
 
 def _read_image_entries(
-    operands: List[_Operand], tokens: List[_Token]
-) -> Dict[str, _Operand]:
+    operands: list[_Operand], tokens: list[_Token]
+) -> dict[str, _Operand]:
     """
     Reads the entries of an inline image, the operands before `ID`.
 
     Args:
-        operands (List[_Operand]): The operands.
-        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+        operands (list[_Operand]): The operands.
+        tokens (list[tuple[TokenType, bytes]]): The tokens of the content
             stream.
 
     Returns:
-        Dict[str, _Operand]: The value of each entry, by its key, such as
+        dict[str, _Operand]: The value of each entry, by its key, such as
             `/Width`, which is given for its abbreviation, such as `/W`.
 
     Raises:
@@ -1074,7 +1073,7 @@ def _read_image_entries(
     if len(operands) % 2 or not all(key.is_name for key in operands[::2]):
         raise _UnclearImageError
 
-    result: Dict[str, _Operand] = {}
+    result: dict[str, _Operand] = {}
     for key, value in zip(operands[::2], operands[1::2], strict=True):
         name = _read_name(tokens[key.token_index][1])
         name = _IMAGE_KEYS.get(name, name)
@@ -1086,8 +1085,8 @@ def _read_image_entries(
 
 
 def _get_image_names(
-    entries: Dict[str, _Operand], tokens: List[_Token]
-) -> Iterator[Tuple[int, str]]:
+    entries: dict[str, _Operand], tokens: list[_Token]
+) -> Iterator[tuple[int, str]]:
     """
     Gets the names of color space resources in the entries of an inline image.
 
@@ -1096,13 +1095,13 @@ def _get_image_names(
     such as the colorant of a separation color space, name no resource.
 
     Args:
-        entries (Dict[str, _Operand]): The entries, as `_read_image_entries`
+        entries (dict[str, _Operand]): The entries, as `_read_image_entries`
             gives them.
-        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+        tokens (list[tuple[TokenType, bytes]]): The tokens of the content
             stream.
 
     Yields:
-        Tuple[int, str]: The index of the name of each color space resource,
+        tuple[int, str]: The index of the name of each color space resource,
             and `/ColorSpace`.
     """
     space = entries.get(ColorSpace)
@@ -1116,13 +1115,13 @@ def _get_image_names(
         yield space.items[1], ColorSpace
 
 
-def _is_indexed(space: _Operand, tokens: List[_Token]) -> bool:
+def _is_indexed(space: _Operand, tokens: list[_Token]) -> bool:
     """
     Checks whether the color space of an inline image is an indexed one.
 
     Args:
         space (_Operand): The value of its color space entry.
-        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+        tokens (list[tuple[TokenType, bytes]]): The tokens of the content
             stream.
 
     Returns:
@@ -1138,10 +1137,10 @@ def _is_indexed(space: _Operand, tokens: List[_Token]) -> bool:
 
 
 def _check_image(
-    entries: Dict[str, _Operand],
-    data: Optional[bytes],
-    tokens: List[_Token],
-    sizes: List[_ImageSize],
+    entries: dict[str, _Operand],
+    data: bytes | None,
+    tokens: list[_Token],
+    sizes: list[_ImageSize],
 ) -> None:
     """
     Checks that the data of an inline image ends where qpdf finds `EI`.
@@ -1160,13 +1159,13 @@ def _check_image(
     rest of the data.
 
     Args:
-        entries (Dict[str, _Operand]): The image's entries, as
+        entries (dict[str, _Operand]): The image's entries, as
             `_read_image_entries` gives them.
-        data (Optional[bytes]): Its data, as qpdf reads it, or None when
+        data (bytes | None): Its data, as qpdf reads it, or None when
             qpdf finds no end of it.
-        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+        tokens (list[tuple[TokenType, bytes]]): The tokens of the content
             stream.
-        sizes (List[_ImageSize]): The inline images whose size depends on the
+        sizes (list[_ImageSize]): The inline images whose size depends on the
             color space resources of their page, which this one is added to
             if it is one.
 
@@ -1186,10 +1185,10 @@ def _check_image(
 
 
 def _check_samples(
-    entries: Dict[str, _Operand],
+    entries: dict[str, _Operand],
     data: bytes,
-    tokens: List[_Token],
-    sizes: List[_ImageSize],
+    tokens: list[_Token],
+    sizes: list[_ImageSize],
 ) -> None:
     """
     Checks that the data of an unfiltered inline image has all of its samples.
@@ -1201,12 +1200,12 @@ def _check_samples(
     checks with the resources of the page.
 
     Args:
-        entries (Dict[str, _Operand]): The image's entries, as
+        entries (dict[str, _Operand]): The image's entries, as
             `_read_image_entries` gives them.
         data (bytes): Its data, as qpdf reads it.
-        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+        tokens (list[tuple[TokenType, bytes]]): The tokens of the content
             stream.
-        sizes (List[_ImageSize]): The inline images whose size depends on the
+        sizes (list[_ImageSize]): The inline images whose size depends on the
             color space resources of their page.
 
     Raises:
@@ -1232,20 +1231,18 @@ def _check_samples(
         raise _UnclearImageError
 
 
-def _get_first_filter(
-    entries: Dict[str, _Operand], tokens: List[_Token]
-) -> Optional[str]:
+def _get_first_filter(entries: dict[str, _Operand], tokens: list[_Token]) -> str | None:
     """
     Gets the first filter of an inline image, which decodes its data first.
 
     Args:
-        entries (Dict[str, _Operand]): The image's entries, as
+        entries (dict[str, _Operand]): The image's entries, as
             `_read_image_entries` gives them.
-        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+        tokens (list[tuple[TokenType, bytes]]): The tokens of the content
             stream.
 
     Returns:
-        Optional[str]: Its name, such as `/Fl`, None when the image has no
+        str | None: Its name, such as `/Fl`, None when the image has no
             filter, or an empty string when its filter can't be read, such as
             an empty array.
     """
@@ -1306,20 +1303,20 @@ def _has_inflated_end(data: bytes) -> bool:
 
 
 def _read_count(
-    entries: Dict[str, _Operand], tokens: List[_Token], key: str
-) -> Optional[int]:
+    entries: dict[str, _Operand], tokens: list[_Token], key: str
+) -> int | None:
     """
     Reads a positive integer entry of an inline image, such as its width.
 
     Args:
-        entries (Dict[str, _Operand]): The image's entries, as
+        entries (dict[str, _Operand]): The image's entries, as
             `_read_image_entries` gives them.
-        tokens (List[Tuple[TokenType, bytes]]): The tokens of the content
+        tokens (list[tuple[TokenType, bytes]]): The tokens of the content
             stream.
         key (str): The entry's key, such as `/Width`.
 
     Returns:
-        Optional[int]: The integer, or None when it isn't a positive integer.
+        int | None: The integer, or None when it isn't a positive integer.
     """
     value = entries.get(key)
     if value is None or tokens[value.token_index][0] != TokenType.integer:
@@ -1328,7 +1325,7 @@ def _read_count(
     return number if number > 0 else None
 
 
-def _count_most_components(spaces: Dict[str, List[object]], name: str) -> Optional[int]:
+def _count_most_components(spaces: dict[str, list[object]], name: str) -> int | None:
     """
     Counts the most color components that a name can give an inline image on a page.
 
@@ -1338,14 +1335,14 @@ def _count_most_components(spaces: Dict[str, List[object]], name: str) -> Option
     kind, such as `/DefaultRGB`, if the page has one.
 
     Args:
-        spaces (Dict[str, List[object]]): The color space resources of the
+        spaces (dict[str, list[object]]): The color space resources of the
             page, by name, with every one that has each name.
         name (str): The name, such as `/CS1` or `/DeviceRGB`.
 
     Returns:
-        Optional[int]: The number, or None when any of them can't be counted.
+        int | None: The number, or None when any of them can't be counted.
     """
-    found: List[object] = spaces.get(name, [])
+    found: list[object] = spaces.get(name, [])
     families = [_get_family(space) for space in found] if found else [name]
     counts = [_count_components(space) for space in found] or [_INLINE_SPACES.get(name)]
     for family in families:
@@ -1370,7 +1367,7 @@ def _get_family(space: object) -> str:
     return _read_name(family.unparse()) if isinstance(family, Name) else ""
 
 
-def _count_components(space: object) -> Optional[int]:
+def _count_components(space: object) -> int | None:
     """
     Counts the color components of a color space resource.
 
@@ -1378,7 +1375,7 @@ def _count_components(space: object) -> Optional[int]:
         space (object): The color space, as pikepdf reads it.
 
     Returns:
-        Optional[int]: The number, or None when it can't be counted.
+        int | None: The number, or None when it can't be counted.
     """
     name = _get_family(space)
     if isinstance(space, Array) and len(space) > 1:

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Keeps the fonts of the fields of PDFs that are opened, merged, split into
 pages, or given a new font.
@@ -38,7 +37,7 @@ as Poppler still use the font of some broken `/DA` strings, such as
 
 from collections.abc import Iterable
 from contextlib import suppress
-from typing import Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple
+from typing import NamedTuple
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
@@ -95,12 +94,12 @@ class KeptFonts(NamedTuple):
     What `FontNames.keep` did to a PDF.
 
     Attributes:
-        renamed (Dict[str, str]): The new name of each font it renamed, by its
+        renamed (dict[str, str]): The new name of each font it renamed, by its
             name before.
         changed (bool): Whether it changed the PDF.
     """
 
-    renamed: Dict[str, str]
+    renamed: dict[str, str]
     changed: bool
 
 
@@ -109,13 +108,13 @@ class _NamedFont(NamedTuple):
     The font that a name is in a PDF.
 
     Attributes:
-        digest (Optional[bytes]): The digest of the font's content, or None for
+        digest (bytes | None): The digest of the font's content, or None for
             a name that fields use but is no font of their PDF.
         helvetica (bool): Whether the font is the standard Helvetica, which
             isn't embedded.
     """
 
-    digest: Optional[bytes]
+    digest: bytes | None
     helvetica: bool
 
 
@@ -127,7 +126,7 @@ class FontNames:
     The names of the fonts of PDFs that are merged, each the name of one font.
 
     Attributes:
-        fonts (Dict[str, _NamedFont]): The font that each name is in the PDFs
+        fonts (dict[str, _NamedFont]): The font that each name is in the PDFs
             so far.
     """
 
@@ -136,7 +135,7 @@ class FontNames:
         Initializes the names, of no PDF yet.
         """
         super().__init__()
-        self.fonts: Dict[str, _NamedFont] = {}
+        self.fonts: dict[str, _NamedFont] = {}
 
     def keep(self, writer: PdfWriter, graph: FieldGraph) -> KeptFonts:
         """
@@ -211,7 +210,7 @@ class FontNames:
         return not (name == HELVETICA_NAME and one_missing and one_helvetica)
 
     def _give(
-        self, font: _NamedFont, own: Dict[str, _NamedFont], local: Set[str]
+        self, font: _NamedFont, own: dict[str, _NamedFont], local: set[str]
     ) -> str:
         """
         Gives a font a name that is no other font.
@@ -225,8 +224,8 @@ class FontNames:
 
         Args:
             font (_NamedFont): The font.
-            own (Dict[str, _NamedFont]): The fonts of its PDF, by name.
-            local (Set[str]): The names of the fonts that annotations of its
+            own (dict[str, _NamedFont]): The fonts of its PDF, by name.
+            local (set[str]): The names of the fonts that annotations of its
                 PDF have of their own.
 
         Returns:
@@ -273,21 +272,21 @@ class PageFonts:
     The fonts that pages extracted from a PDF keep.
 
     Attributes:
-        registered (FrozenSet[str]): The names of the registered fonts, which
+        registered (frozenset[str]): The names of the registered fonts, which
             every page keeps.
     """
 
-    def __init__(self, registered: FrozenSet[str]) -> None:
+    def __init__(self, registered: frozenset[str]) -> None:
         """
         Initializes the fonts.
 
         Args:
-            registered (FrozenSet[str]): The names of the registered fonts.
+            registered (frozenset[str]): The names of the registered fonts.
         """
         super().__init__()
         self.registered = registered
 
-    def keep(self, reader: PdfReader, writer: PdfWriter) -> Set[str]:
+    def keep(self, reader: PdfReader, writer: PdfWriter) -> set[str]:
         """
         Chooses the fonts of a page, whose fields then keep their fonts.
 
@@ -302,7 +301,7 @@ class PageFonts:
             writer (PdfWriter): The PDF of the page, with its annotations.
 
         Returns:
-            Set[str]: The names of the registered fonts and the fonts that the
+            set[str]: The names of the registered fonts and the fonts that the
                 page's fields and annotations use.
         """
         default = _get_document_default(reader)
@@ -315,7 +314,7 @@ class PageFonts:
         return names
 
 
-def _get_effective_fonts(annot: DictionaryObject) -> List[str]:
+def _get_effective_fonts(annot: DictionaryObject) -> list[str]:
     """
     Gets the names of the fonts that a widget or other annotation uses.
 
@@ -326,7 +325,7 @@ def _get_effective_fonts(annot: DictionaryObject) -> List[str]:
         annot (DictionaryObject): The annotation, such as a text annotation.
 
     Returns:
-        List[str]: The names, or none, such as when its `/Parent` chain has a
+        list[str]: The names, or none, such as when its `/Parent` chain has a
             cycle before a `/DA` is found.
     """
     if not is_widget_annotation(annot):
@@ -413,7 +412,7 @@ def _write_document_default(
 
 def _get_used_fonts(
     writer: PdfWriter, graph: FieldGraph
-) -> List[Tuple[DictionaryObject, List[str]]]:
+) -> list[tuple[DictionaryObject, list[str]]]:
     """
     Gets the names of the fonts that fields and annotations use.
 
@@ -425,7 +424,7 @@ def _get_used_fonts(
         graph (FieldGraph): The fields of this writer.
 
     Returns:
-        List[Tuple[DictionaryObject, List[str]]]: Each field, widget, or other
+        list[tuple[DictionaryObject, list[str]]]: Each field, widget, or other
             annotation whose own `/DA` names a font, such as a text
             annotation, and the names, as `get_form_fonts` gives them.
     """
@@ -433,7 +432,7 @@ def _get_used_fonts(
     for page in writer.pages:
         objects.extend(each.get_object() for each in get_array(page, Annots))
 
-    result: Dict[int, Tuple[DictionaryObject, List[str]]] = {}
+    result: dict[int, tuple[DictionaryObject, list[str]]] = {}
     for obj in objects:
         if isinstance(obj, DictionaryObject) and id(obj) not in result:
             names = read_font_names(get_entry(obj, DA))
@@ -443,7 +442,7 @@ def _get_used_fonts(
     return list(result.values())
 
 
-def _get_annotation_fonts(obj: DictionaryObject) -> Optional[DictionaryObject]:
+def _get_annotation_fonts(obj: DictionaryObject) -> DictionaryObject | None:
     """
     Gets the fonts that an annotation other than a widget has of its own.
 
@@ -455,7 +454,7 @@ def _get_annotation_fonts(obj: DictionaryObject) -> Optional[DictionaryObject]:
         obj (DictionaryObject): A field, widget, or other annotation.
 
     Returns:
-        Optional[DictionaryObject]: The fonts by name, or None for a field, a
+        DictionaryObject | None: The fonts by name, or None for a field, a
             widget, or an annotation without fonts of its own.
     """
     subtype = get_entry(obj, Subtype)
@@ -465,7 +464,7 @@ def _get_annotation_fonts(obj: DictionaryObject) -> Optional[DictionaryObject]:
     return get_dictionary(resources, Font) if resources is not None else None
 
 
-def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
+def get_font_names_in_use(writer: PdfWriter) -> set[str]:
     """
     Gets the names of the fonts that fields and annotations use.
 
@@ -477,7 +476,7 @@ def get_font_names_in_use(writer: PdfWriter) -> Set[str]:
         writer (PdfWriter): The PDF.
 
     Returns:
-        Set[str]: The names, such as `/F1`, as `get_form_fonts` gives them.
+        set[str]: The names, such as `/F1`, as `get_form_fonts` gives them.
     """
     result = {
         name
@@ -508,8 +507,8 @@ def get_new_font_name(fonts: Iterable[str]) -> str:
 
 def _rename(
     writer: PdfWriter,
-    used: List[Tuple[DictionaryObject, List[str]]],
-    renamed: Dict[str, str],
+    used: list[tuple[DictionaryObject, list[str]]],
+    renamed: dict[str, str],
 ) -> None:
     """
     Renames fonts of a PDF.
@@ -521,9 +520,9 @@ def _rename(
 
     Args:
         writer (PdfWriter): The PDF.
-        used (List[Tuple[DictionaryObject, str]]): The fonts that fields and
+        used (list[tuple[DictionaryObject, str]]): The fonts that fields and
             annotations use, as `_get_used_fonts` gives them.
-        renamed (Dict[str, str]): The new name of each font to rename.
+        renamed (dict[str, str]): The new name of each font to rename.
     """
     # written as PDF names, such as with #20 for a space
     written = {
@@ -573,9 +572,9 @@ class LoadedForm(NamedTuple):
 
     Attributes:
         stream (bytes): The PDF stream, which isn't encrypted.
-        encryption (Optional[bytes]): The PDF's encryption, from
+        encryption (bytes | None): The PDF's encryption, from
             `get_encryption`, or None when it isn't encrypted.
-        original (Optional[bytes]): The PDF's original bytes, when it is
+        original (bytes | None): The PDF's original bytes, when it is
             encrypted and nothing but decrypting changed it, so that
             `PdfWrapper.read()` can return them; otherwise None. Renaming
             resources or sharing inline fields changes it. Wrappers can
@@ -583,8 +582,8 @@ class LoadedForm(NamedTuple):
     """
 
     stream: bytes
-    encryption: Optional[bytes]
-    original: Optional[bytes]
+    encryption: bytes | None
+    original: bytes | None
 
 
 @cached

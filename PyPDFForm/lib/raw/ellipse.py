@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Contains the RawEllipse class, which represents an ellipse that can be drawn
 directly onto a PDF page defined by its bounding box.

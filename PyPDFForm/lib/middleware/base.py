@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module containing base classes for middleware.
 
@@ -14,10 +13,8 @@ from functools import partial
 from typing import (
     Any,
     Generic,
-    List,
     Literal,
     NamedTuple,
-    Optional,
     TextIO,
     TypeVar,
     overload,
@@ -36,13 +33,13 @@ class FontChange(NamedTuple):
 
     Attributes:
         name (str): The font as assigned, such as `Courier` or `/F1`.
-        resource (Optional[str]): The resource name of the registered font or
+        resource (str | None): The resource name of the registered font or
             the font of the PDF with that name, such as `/F1`, or None when no
             font has it.
     """
 
     name: str
-    resource: Optional[str]
+    resource: str | None
 
 
 NumericHook = Literal[
@@ -296,26 +293,26 @@ class Widget(Generic[_Value]):
         self._name = name
         self._value = value
 
-        self.tooltip: Optional[str] = None
-        self.readonly: Optional[bool] = None
-        self.required: Optional[bool] = None
-        self.hidden: Optional[bool] = None
+        self.tooltip: str | None = None
+        self.readonly: bool | None = None
+        self.required: bool | None = None
+        self.hidden: bool | None = None
         self.hooks_to_trigger: list[PropertyUpdate] = []
 
         # coordinate & dimension
-        self.page_number: Optional[int] = None
-        self.x: Optional[float | List[float]] = None
-        self.y: Optional[float | List[float]] = None
-        self.width: Optional[float | List[float]] = None
-        self.height: Optional[float | List[float]] = None
+        self.page_number: int | None = None
+        self.x: float | list[float] | None = None
+        self.y: float | list[float] | None = None
+        self.width: float | list[float] | None = None
+        self.height: float | list[float] | None = None
 
         # javascript
-        self.on_hovered_over_javascript: Optional[str | TextIO] = None
-        self.on_hovered_off_javascript: Optional[str | TextIO] = None
-        self.on_mouse_pressed_javascript: Optional[str | TextIO] = None
-        self.on_mouse_released_javascript: Optional[str | TextIO] = None
-        self.on_focused_javascript: Optional[str | TextIO] = None
-        self.on_blurred_javascript: Optional[str | TextIO] = None
+        self.on_hovered_over_javascript: str | TextIO | None = None
+        self.on_hovered_off_javascript: str | TextIO | None = None
+        self.on_mouse_pressed_javascript: str | TextIO | None = None
+        self.on_mouse_released_javascript: str | TextIO | None = None
+        self.on_focused_javascript: str | TextIO | None = None
+        self.on_blurred_javascript: str | TextIO | None = None
 
     def __setattr__(self, name: str, value: Any) -> None:
         """

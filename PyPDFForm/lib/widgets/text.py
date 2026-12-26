@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `TextField` and `TextWidget` classes, which are used to
 represent and manipulate text fields within PDF documents.
@@ -11,7 +10,6 @@ functionality for interacting with text form fields in PDFs.
 """
 
 from dataclasses import dataclass
-from typing import Optional, Tuple, Type
 
 from ..errors import InvalidInputValueError
 from ..middleware.rules import Color, Number
@@ -65,22 +63,22 @@ class TextField(Field):
     attributes that can be configured for a text input field.
 
     Attributes:
-        _widget_class (Type[Widget]): The widget class associated with this field type.
-        width (Optional[float]): The width of the text field.
-        height (Optional[float]): The height of the text field.
-        max_length (Optional[int]): The maximum number of characters allowed in the text field.
-        comb (Optional[bool]): If True, the text field will display characters
+        _widget_class (type[Widget]): The widget class associated with this field type.
+        width (float | None): The width of the text field.
+        height (float | None): The height of the text field.
+        max_length (int | None): The maximum number of characters allowed in the text field.
+        comb (bool | None): If True, the text field will display characters
             individually in a row of boxes, one for each of `max_length`
             characters, which must then be set.
-        font (Optional[str]): The font to use for the text field.
-        font_size (Optional[float]): The font size for the text.
-        font_color (Optional[Tuple[float, ...]]): The color of the font as an RGB or RGBA tuple.
-        bg_color (Optional[Tuple[float, ...]]): The background color of the text field.
-        border_color (Optional[Tuple[float, ...]]): The color of the text field's border.
-        border_width (Optional[float]): The width of the text field's border.
-        alignment (Optional[int]): The text alignment within the field (e.g., 0 for left, 1 for
+        font (str | None): The font to use for the text field.
+        font_size (float | None): The font size for the text.
+        font_color (tuple[float, ...] | None): The color of the font as an RGB or RGBA tuple.
+        bg_color (tuple[float, ...] | None): The background color of the text field.
+        border_color (tuple[float, ...] | None): The color of the text field's border.
+        border_width (float | None): The width of the text field's border.
+        alignment (int | None): The text alignment within the field (e.g., 0 for left, 1 for
             center, 2 for right).
-        multiline (Optional[bool]): If True, the text field can display multiple lines of text.
+        multiline (bool | None): If True, the text field can display multiple lines of text.
     """
 
     MIDDLEWARE = Text
@@ -116,20 +114,20 @@ class TextField(Field):
         },
     )
 
-    _widget_class: Type[Widget] = TextWidget
+    _widget_class: type[Widget] = TextWidget
 
-    width: Optional[float] = None
-    height: Optional[float] = None
-    max_length: Optional[int] = None
-    comb: Optional[bool] = None
-    font: Optional[str] = None
-    font_size: Optional[float] = None
-    font_color: Optional[Tuple[float, ...]] = None
-    bg_color: Optional[Tuple[float, ...]] = None
-    border_color: Optional[Tuple[float, ...]] = None
-    border_width: Optional[float] = None
-    alignment: Optional[int] = None
-    multiline: Optional[bool] = None
+    width: float | None = None
+    height: float | None = None
+    max_length: int | None = None
+    comb: bool | None = None
+    font: str | None = None
+    font_size: float | None = None
+    font_color: tuple[float, ...] | None = None
+    bg_color: tuple[float, ...] | None = None
+    border_color: tuple[float, ...] | None = None
+    border_width: float | None = None
+    alignment: int | None = None
+    multiline: bool | None = None
 
     def check_combination(self, subject: str) -> None:
         """

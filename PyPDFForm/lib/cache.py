@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Share the cost of cached PDF, font and image data across the process.
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Renames the fields of PDFs that are merged, so that their names don't collide.
 
@@ -20,15 +19,9 @@ The fonts of the PDFs are renamed too when their names collide, as `FontNames`
 describes, so each field keeps its font.
 """
 
+from collections.abc import Container, Iterable, Sequence
 from typing import (
-    Container,
-    Dict,
-    Iterable,
-    List,
     NamedTuple,
-    Optional,
-    Sequence,
-    Set,
 )
 
 from pypdf import PdfWriter
@@ -51,24 +44,24 @@ class RenamedFields(NamedTuple):
     The PDFs that `rename_collisions` returns, with what it renamed.
 
     Attributes:
-        streams (List[bytes]): Each PDF, with its fields and fonts renamed. A
+        streams (list[bytes]): Each PDF, with its fields and fonts renamed. A
             PDF that doesn't change is the one given.
-        names (List[dict]): For each PDF, the key of each of its fields after
+        names (list[dict]): For each PDF, the key of each of its fields after
             renaming, by its key before.
-        collisions (List[List[str]]): For each PDF, the colliding keys and
+        collisions (list[list[str]]): For each PDF, the colliding keys and
             names, as `_Collisions` reports them.
-        unrenamable (List[List[str]]): For each PDF, the colliding names and
+        unrenamable (list[list[str]]): For each PDF, the colliding names and
             keys that have no part to rename, such as `.`, which only has
             periods.
-        fonts (List[Dict[str, str]]): For each PDF, the new name of each font
+        fonts (list[dict[str, str]]): For each PDF, the new name of each font
             that was renamed, by its name before.
     """
 
-    streams: List[bytes]
-    names: List[dict]
-    collisions: List[List[str]]
-    unrenamable: List[List[str]]
-    fonts: List[Dict[str, str]]
+    streams: list[bytes]
+    names: list[dict]
+    collisions: list[list[str]]
+    unrenamable: list[list[str]]
+    fonts: list[dict[str, str]]
 
 
 class _Earlier(NamedTuple):
@@ -76,15 +69,15 @@ class _Earlier(NamedTuple):
     The names of the fields of the PDFs before one.
 
     Attributes:
-        keys (Set[str]): The keys of the fields.
-        tops (Set[str]): The names of the outermost fields.
-        full_names (Set[str]): The full names of the fields, as
+        keys (set[str]): The keys of the fields.
+        tops (set[str]): The names of the outermost fields.
+        full_names (set[str]): The full names of the fields, as
             `_get_full_names` gives them.
     """
 
-    keys: Set[str]
-    tops: Set[str]
-    full_names: Set[str]
+    keys: set[str]
+    tops: set[str]
+    full_names: set[str]
 
 
 class _Collisions(NamedTuple):
@@ -92,21 +85,21 @@ class _Collisions(NamedTuple):
     The fields of a PDF that collide with an earlier PDF's.
 
     Attributes:
-        reported (List[str]): The colliding keys, in page order, followed by
+        reported (list[str]): The colliding keys, in page order, followed by
             the colliding outermost names that aren't the start of one of
             them, as `a` is of `a.x`, since the key names it, and the
             colliding full names that neither of them names.
-        unrenamable (List[str]): The colliding keys and names with only
+        unrenamable (list[str]): The colliding keys and names with only
             periods, such as `.`, which have no part to replace.
-        parts (List[str]): The parts to replace, in the order they are found.
-        full_names (List[str]): When only widgets are compared, the colliding
+        parts (list[str]): The parts to replace, in the order they are found.
+        full_names (list[str]): When only widgets are compared, the colliding
             full names of widgets whose keys don't collide.
     """
 
-    reported: List[str]
-    unrenamable: List[str]
-    parts: List[str]
-    full_names: List[str]
+    reported: list[str]
+    unrenamable: list[str]
+    parts: list[str]
+    full_names: list[str]
 
 
 class _Names:
@@ -115,11 +108,11 @@ class _Names:
 
     Attributes:
         streams (Sequence[bytes]): The PDFs before renaming.
-        taken (Optional[Set[str]]): The names that renaming doesn't give: the
+        taken (set[str] | None): The names that renaming doesn't give: the
             parts of the names and keys of the PDFs, as `_get_reserved` gives
             them, and the names given. None until a name is first given,
             since reading them takes another pass over every PDF.
-        counts (Dict[str, int]): The next `n` for each name.
+        counts (dict[str, int]): The next `n` for each name.
     """
 
     def __init__(self, streams: Sequence[bytes]) -> None:
@@ -132,8 +125,8 @@ class _Names:
         """
         super().__init__()
         self.streams = streams
-        self.taken: Optional[Set[str]] = None
-        self.counts: Dict[str, int] = {}
+        self.taken: set[str] | None = None
+        self.counts: dict[str, int] = {}
 
     def give(self, name: str) -> str:
         """
@@ -293,7 +286,7 @@ def _get_name(field: DictionaryObject) -> str:
     return "" if name is None else str(name)
 
 
-def _get_reserved(graph: FieldGraph) -> Set[str]:
+def _get_reserved(graph: FieldGraph) -> set[str]:
     """
     Gets the names that a new name of a field can't be.
 
@@ -308,7 +301,7 @@ def _get_reserved(graph: FieldGraph) -> Set[str]:
         graph (FieldGraph): The fields of the PDF.
 
     Returns:
-        Set[str]: The names.
+        set[str]: The names.
     """
     result = set()
     for name in [
@@ -319,7 +312,7 @@ def _get_reserved(graph: FieldGraph) -> Set[str]:
     return result
 
 
-def _get_tops(graph: FieldGraph) -> List[DictionaryObject]:
+def _get_tops(graph: FieldGraph) -> list[DictionaryObject]:
     """
     Gets the outermost fields of a PDF that have a name.
 
@@ -333,7 +326,7 @@ def _get_tops(graph: FieldGraph) -> List[DictionaryObject]:
         graph (FieldGraph): The fields of the PDF.
 
     Returns:
-        List[DictionaryObject]: The fields.
+        list[DictionaryObject]: The fields.
     """
     pending = [graph.last_in_lineage(occurrence.widget) for occurrence in graph.widgets]
     pending.extend(graph.roots)
@@ -354,7 +347,7 @@ def _get_tops(graph: FieldGraph) -> List[DictionaryObject]:
     return result
 
 
-def _get_full_names(graph: FieldGraph, widgets_only: bool) -> List[str]:
+def _get_full_names(graph: FieldGraph, widgets_only: bool) -> list[str]:
     """
     Gets the full names of the fields of a PDF.
 
@@ -367,7 +360,7 @@ def _get_full_names(graph: FieldGraph, widgets_only: bool) -> List[str]:
         widgets_only (bool): Whether to leave out the names of fields.
 
     Returns:
-        List[str]: The names, without empty ones.
+        list[str]: The names, without empty ones.
     """
     names = [key for _, key in get_keyed_widgets(graph, True)]
     if not widgets_only:
@@ -390,7 +383,7 @@ def _first_part(name: str) -> str:
     return next((part for part in name.split(".") if part), "")
 
 
-def _get_starts(keys: Iterable[str], names: Container[str]) -> Set[str]:
+def _get_starts(keys: Iterable[str], names: Container[str]) -> set[str]:
     """
     Gets the names that are the start of a key.
 
@@ -402,7 +395,7 @@ def _get_starts(keys: Iterable[str], names: Container[str]) -> Set[str]:
         names (Container[str]): The names.
 
     Returns:
-        Set[str]: The names that are a key, or the part of one before a
+        set[str]: The names that are a key, or the part of one before a
             period, as `a` and `a.x` are of `a.x.y`.
     """
     result = set()
@@ -442,8 +435,8 @@ def _find_collisions(
     Returns:
         _Collisions: The colliding keys and names, and the parts to replace.
     """
-    collided: Dict[str, None] = {}  # the colliding keys, in page order
-    full: Dict[str, None] = {}  # the other colliding full names, in order
+    collided: dict[str, None] = {}  # the colliding keys, in page order
+    full: dict[str, None] = {}  # the other colliding full names, in order
     for (_, key), (_, full_name) in zip(
         get_keyed_widgets(graph, use_full_widget_name),
         get_keyed_widgets(graph, True),
@@ -476,7 +469,7 @@ def _find_collisions(
     )
 
 
-def _find_top_collisions(graph: FieldGraph, earlier: _Earlier) -> Dict[str, None]:
+def _find_top_collisions(graph: FieldGraph, earlier: _Earlier) -> dict[str, None]:
     """
     Finds the outermost fields of a PDF whose names an earlier PDF's have.
 
@@ -485,9 +478,9 @@ def _find_top_collisions(graph: FieldGraph, earlier: _Earlier) -> Dict[str, None
         earlier (_Earlier): The names of the fields of earlier PDFs.
 
     Returns:
-        Dict[str, None]: The colliding names, in order.
+        dict[str, None]: The colliding names, in order.
     """
-    roots: Dict[str, None] = {}
+    roots: dict[str, None] = {}
     for field in _get_tops(graph):
         name = _get_name(field)
         if name and name in earlier.tops:
@@ -495,20 +488,20 @@ def _find_top_collisions(graph: FieldGraph, earlier: _Earlier) -> Dict[str, None
     return roots
 
 
-def _split_parts(names: List[str]) -> tuple[List[str], List[str]]:
+def _split_parts(names: list[str]) -> tuple[list[str], list[str]]:
     """
     Gets the parts to replace of colliding keys and names.
 
     Args:
-        names (List[str]): The keys and names.
+        names (list[str]): The keys and names.
 
     Returns:
-        tuple[List[str], List[str]]: The first part of each, as `_first_part`
+        tuple[list[str], list[str]]: The first part of each, as `_first_part`
             gives it, without repeats, and the keys and names without one, in
             order.
     """
-    parts: Dict[str, None] = {}
-    unrenamable: Dict[str, None] = {}
+    parts: dict[str, None] = {}
+    unrenamable: dict[str, None] = {}
     for name in names:
         part = _first_part(name)
         if part:
@@ -518,7 +511,7 @@ def _split_parts(names: List[str]) -> tuple[List[str], List[str]]:
     return list(parts), list(unrenamable)
 
 
-def _replace(graph: FieldGraph, new_names: Dict[str, str]) -> None:
+def _replace(graph: FieldGraph, new_names: dict[str, str]) -> None:
     """
     Replaces parts of the names of the fields of a PDF.
 
@@ -530,7 +523,7 @@ def _replace(graph: FieldGraph, new_names: Dict[str, str]) -> None:
 
     Args:
         graph (FieldGraph): The fields of the PDF.
-        new_names (Dict[str, str]): The new name of each part to replace.
+        new_names (dict[str, str]): The new name of each part to replace.
     """
     for node in graph.nodes.values():
         field = node.obj
@@ -562,7 +555,7 @@ def _replace_widgets(
     """
     keys = set(collisions.reported)
     full_names = set(collisions.full_names)
-    new_names: Dict[str, str] = {}
+    new_names: dict[str, str] = {}
     # every name is read before one is written, since it can change them
     for field, key, full_name in [
         (

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 A module for handling deprecation notices within the PyPDFForm library.
 
@@ -8,8 +7,9 @@ deprecated features. It also rejects keyword arguments that are unsupported
 or were removed after deprecation.
 """
 
+from collections.abc import Callable, Mapping, Sequence
 from functools import wraps
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 from warnings import warn
 
 from .constants import (

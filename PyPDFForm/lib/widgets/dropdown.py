@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `DropdownField` and `DropdownWidget` classes, which are
 used to represent and manipulate dropdown form fields within PDF documents.
@@ -11,7 +10,6 @@ specific functionality for interacting with dropdown form fields in PDFs.
 """
 
 from dataclasses import dataclass
-from typing import List, Optional, Tuple, Type
 
 from ..middleware.dropdown import Dropdown, DropdownOption
 from ..middleware.rules import Choice, Choices, Color, Number
@@ -81,19 +79,19 @@ class DropdownField(Field):
     attributes that can be configured for a dropdown selection field.
 
     Attributes:
-        _widget_class (Type[Widget]): The widget class associated with this field type.
-        options (Optional[List[Choice]]): A list of options
+        _widget_class (type[Widget]): The widget class associated with this field type.
+        options (list[Choice] | None): A list of options
             available in the dropdown, at least one, which is selected. Each
             option can be a string, using the same display and export value,
             or a tuple of strings (display value, export value).
-        width (Optional[float]): The width of the dropdown field.
-        height (Optional[float]): The height of the dropdown field.
-        font (Optional[str]): The font to use for the dropdown text.
-        font_size (Optional[float]): The font size for the dropdown text.
-        font_color (Optional[Tuple[float, ...]]): The color of the font as an RGB or RGBA tuple.
-        bg_color (Optional[Tuple[float, ...]]): The background color of the dropdown field.
-        border_color (Optional[Tuple[float, ...]]): The color of the dropdown's border.
-        border_width (Optional[float]): The width of the dropdown's border.
+        width (float | None): The width of the dropdown field.
+        height (float | None): The height of the dropdown field.
+        font (str | None): The font to use for the dropdown text.
+        font_size (float | None): The font size for the dropdown text.
+        font_color (tuple[float, ...] | None): The color of the font as an RGB or RGBA tuple.
+        bg_color (tuple[float, ...] | None): The background color of the dropdown field.
+        border_color (tuple[float, ...] | None): The color of the dropdown's border.
+        border_width (float | None): The width of the dropdown's border.
     """
 
     MIDDLEWARE = Dropdown
@@ -112,15 +110,15 @@ class DropdownField(Field):
         frozenset(ARGUMENT_RULES) - REQUIRED_FIELD_ARGUMENTS - {"options"}
     )
 
-    _widget_class: Type[Widget] = DropdownWidget
+    _widget_class: type[Widget] = DropdownWidget
 
-    options: Optional[List[Choice]] = None
-    width: Optional[float] = None
-    height: Optional[float] = None
+    options: list[Choice] | None = None
+    width: float | None = None
+    height: float | None = None
     # pylint: disable=R0801
-    font: Optional[str] = None
-    font_size: Optional[float] = None
-    font_color: Optional[Tuple[float, ...]] = None
-    bg_color: Optional[Tuple[float, ...]] = None
-    border_color: Optional[Tuple[float, ...]] = None
-    border_width: Optional[float] = None
+    font: str | None = None
+    font_size: float | None = None
+    font_color: tuple[float, ...] | None = None
+    bg_color: tuple[float, ...] | None = None
+    border_color: tuple[float, ...] | None = None
+    border_width: float | None = None

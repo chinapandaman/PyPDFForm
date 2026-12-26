@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 This module defines the `TextAnnotation` class, which is used to represent
 a text annotation (sticky note) in a PDF document.
@@ -8,7 +7,6 @@ such as its location, dimensions, content, title, and the icon to be displayed.
 """
 
 from dataclasses import dataclass
-from typing import Optional
 
 from pypdf.generic import NameObject, TextStringObject
 
@@ -33,8 +31,8 @@ class TextAnnotation(Annotation):
         help_icon (str): The identifier for a "Help" icon.
         key_icon (str): The identifier for a "Key" icon.
         insert_icon (str): The identifier for an "Insert" icon.
-        title (Optional[str]): The title to be displayed in the annotation's title bar.
-        icon (Optional[str]): The icon to be used for the annotation's
+        title (str | None): The title to be displayed in the annotation's title bar.
+        icon (str | None): The icon to be used for the annotation's
             appearance, one of the icons above. Defaults to None, which
             viewers show as the "Note" icon.
     """
@@ -54,8 +52,8 @@ class TextAnnotation(Annotation):
     }
     NULLABLE_ARGUMENTS = frozenset({"title", "icon"})
 
-    title: Optional[str] = None
-    icon: Optional[str] = None
+    title: str | None = None
+    icon: str | None = None
 
     def get_specific_properties(self) -> dict:
         """
