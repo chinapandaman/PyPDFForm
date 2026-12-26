@@ -10,7 +10,8 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from PyPDFForm._lib.pdf.fields import tree as field_tree
+from PyPDFForm._lib.pdf.fields import copy_finder
+from PyPDFForm._lib.pdf.fields.copy_index import Bucket
 from tests.support.builders import (
     build_inline_widgets,
     page_annotations,
@@ -184,8 +185,8 @@ def test_share_inline_objects_stops_at_limit(monkeypatch):
         writer.pages[0]["/Annots"][-1] == writer.root_object["/AcroForm"]["/Fields"][0]
     )
 
-    monkeypatch.setattr(field_tree, "_MATCHING_WORK_FLOOR", 100)
-    monkeypatch.setattr(field_tree, "_MATCHING_WORK_PER_OBJECT", 1)
+    monkeypatch.setattr(copy_finder, "_MATCHING_WORK_FLOOR", 100)
+    monkeypatch.setattr(copy_finder, "_MATCHING_WORK_PER_OBJECT", 1)
     writer = shared_inline(stream)
 
     annots = list(writer.pages[0]["/Annots"])
@@ -208,7 +209,7 @@ def test_share_inline_objects_stops_at_limit(monkeypatch):
 def test_share_inline_objects_counts_values_read(monkeypatch, shape, owner, name):
     # comparing two long arrays, or reading a long /Rect, counts each value
     # toward the limit, so the values read stay near the limit
-    limits = vars(field_tree)
+    limits = vars(copy_finder)
     limit = limits["_MATCHING_WORK_FLOOR"] + 20 * limits["_MATCHING_WORK_PER_OBJECT"]
 
     assert count_calls(monkeypatch, build_inline_widgets(20, shape), owner, name) <= (
@@ -224,7 +225,7 @@ def test_share_inline_objects_counts_values_read(monkeypatch, shape, owner, name
 def test_share_inline_objects_stops_reading_long_value(monkeypatch, shape, owner, name):
     # a /Rect, or an inline widget that is measured to be compared, is read
     # only until it passes what is left of the limit
-    monkeypatch.setattr(field_tree, "_MATCHING_WORK_FLOOR", 1000)
+    monkeypatch.setattr(copy_finder, "_MATCHING_WORK_FLOOR", 1000)
 
     assert count_calls(monkeypatch, with_long_value(shape, 20_000), owner, name) < 5000
 
@@ -239,7 +240,7 @@ def test_share_inline_objects_counts_long_string(monkeypatch):
         writer.pages[0]["/Annots"][0] == writer.root_object["/AcroForm"]["/Fields"][0]
     )
 
-    monkeypatch.setattr(field_tree, "_MATCHING_WORK_FLOOR", 500)
+    monkeypatch.setattr(copy_finder, "_MATCHING_WORK_FLOOR", 500)
     writer = shared_inline(stream)
 
     assert (
@@ -250,7 +251,7 @@ def test_share_inline_objects_counts_long_string(monkeypatch):
 def test_share_inline_objects_unique_copies_with_long_values(monkeypatch):
     # each page widget has one copy with its /T, /Rect, and /P, so it reuses
     # the copy without reading its long /V, also when the limit has no floor
-    monkeypatch.setattr(field_tree, "_MATCHING_WORK_FLOOR", 0)
+    monkeypatch.setattr(copy_finder, "_MATCHING_WORK_FLOOR", 0)
 
     writer = shared_inline(build_inline_widgets(10, "long_copies"))
 
@@ -261,7 +262,7 @@ def test_share_inline_objects_unique_copies_with_long_values(monkeypatch):
 def test_share_inline_objects_large_field(monkeypatch):
     # the entries of the field's /Kids pay for grouping them, so each page
     # widget reuses its copy, also when the limit has no floor
-    monkeypatch.setattr(field_tree, "_MATCHING_WORK_FLOOR", 0)
+    monkeypatch.setattr(copy_finder, "_MATCHING_WORK_FLOOR", 0)
 
     writer = shared_inline(build_inline_widgets(50, "shared_field"))
 
@@ -275,7 +276,7 @@ def test_share_inline_objects_skips_measuring_without_candidate(monkeypatch, sha
     # no entry can be equal to the first widget, or have its /T or its
     # parent's, so its long value isn't measured, and "b" still reuses its
     # copy with a low limit
-    monkeypatch.setattr(field_tree, "_MATCHING_WORK_FLOOR", 1000)
+    monkeypatch.setattr(copy_finder, "_MATCHING_WORK_FLOOR", 1000)
 
     writer = shared_inline(with_large_unmatched_widget(shape, 20_000))
 
@@ -290,7 +291,7 @@ def test_share_inline_objects_skips_repeated_copy(monkeypatch, shape):
     # /Fields lists the first object's copy twice, so it isn't reused, and its
     # long /V isn't read to find out: "b" still reuses its copy with a low
     # limit
-    monkeypatch.setattr(field_tree, "_MATCHING_WORK_FLOOR", 1000)
+    monkeypatch.setattr(copy_finder, "_MATCHING_WORK_FLOOR", 1000)
 
     writer = shared_inline(with_repeated_copy(shape, 128_000))
 
@@ -309,8 +310,6 @@ def test_share_inline_objects_releases_rebuilt_groups(monkeypatch):
     # widgets at its /Rect by content. Using an entry for a page widget then
     # updates only the groups in use: the two of each copy and other widget,
     # and the three of each of the two
-    discards = count_calls(
-        monkeypatch, with_rebuilt_groups(30), vars(field_tree)["_Bucket"], "discard"
-    )
+    discards = count_calls(monkeypatch, with_rebuilt_groups(30), Bucket, "discard")
 
     assert discards <= 4 * 30 + 2 * 3

@@ -29,11 +29,9 @@ from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
 from ..backends.pypdf.adapter import edit_pdf, get_entry, write_pdf
 from ..core.pdf_names import T
+from ..pdf.fields.actions import keep_action_targets
 from ..pdf.fields.graph import FieldGraph
-from ..pdf.fields.tree import (
-    get_full_name,
-    keep_action_targets,
-)
+from ..pdf.fields.names import get_full_name
 from ..pdf.form_fonts import FontNames, KeptFonts
 from ..pdf.objects import has_name
 from .template import get_keyed_widgets, get_widget_positions

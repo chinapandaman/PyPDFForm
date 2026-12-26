@@ -35,8 +35,8 @@ from ..model.widgets.image import Image
 from ..model.widgets.radio import Radio
 from ..model.widgets.signature import Signature
 from ..model.widgets.text import Text
+from ..pdf.fields.detach import detach_field
 from ..pdf.fields.graph import FieldGraph, WidgetOccurrence
-from ..pdf.fields.tree import detach_field
 from ..pdf.fields.types import get_widget_type
 from ..pdf.fields.values import (
     get_on_state,

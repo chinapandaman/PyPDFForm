@@ -49,6 +49,7 @@ from ..model.widgets.checkbox import Checkbox
 from ..model.widgets.dropdown import Dropdown
 from ..model.widgets.radio import Radio
 from ..model.widgets.text import Text
+from ..pdf.fields.actions import keep_action_targets
 from ..pdf.fields.graph import FieldGraph
 from ..pdf.fields.keys import get_widget_field, get_widget_key, update_annotation_name
 from ..pdf.fields.properties import (
@@ -60,7 +61,6 @@ from ..pdf.fields.properties import (
     get_text_field_max_length,
     get_text_field_style,
 )
-from ..pdf.fields.tree import keep_action_targets
 from ..pdf.fields.types import check_field_flag, get_widget_type
 from ..pdf.fields.values import (
     decode_text_stream,

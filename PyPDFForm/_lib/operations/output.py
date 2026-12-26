@@ -73,9 +73,9 @@ from ..model.widgets.text import Text
 from ..pdf.content_section import font_operations
 from ..pdf.fields.graph import FieldGraph
 from ..pdf.fields.inheritance import resolve_inherited_entry
+from ..pdf.fields.inline import share_inline_objects
 from ..pdf.fields.keys import get_widget_field
 from ..pdf.fields.properties import get_field_rect, parse_alignment
-from ..pdf.fields.tree import share_inline_objects
 from ..pdf.fields.types import check_field_flag, get_widget_type
 from ..pdf.fields.values import (
     decode_text_stream,

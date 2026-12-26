@@ -6,7 +6,7 @@ This page describes how PyPDFForm's source code is organized and written. Follow
     [#2372](https://github.com/chinapandaman/PyPDFForm/issues/2372) moves the source code to this standard one phase at a time. Until it is complete, these parts don't apply yet:
 
     * `ignored_imports` in `pyproject.toml` lists imports that break the [import rules](#imports) until later phases move the code they need.
-    * Pylint allows [modules](#size) of up to 1,500 lines, and `_lib/wrapper/pdf_wrapper.py` and `_lib/pdf/fields/tree.py` are exempt.
+    * Pylint allows [modules](#size) of up to 1,500 lines, and `_lib/wrapper/pdf_wrapper.py` is exempt.
     * `PdfWrapper` is still [one class](#pdfwrapper) in `_lib/wrapper/pdf_wrapper.py`.
 
     Until then, put new code next to the code it works with, and follow the rest of this page.

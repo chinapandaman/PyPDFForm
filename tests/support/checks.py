@@ -33,8 +33,8 @@ from PyPDFForm._lib.core.pdf_names import (
 from PyPDFForm._lib.model.widgets.checkbox import Checkbox
 from PyPDFForm._lib.operations import output as egress
 from PyPDFForm._lib.operations.pages import PageSplitter
+from PyPDFForm._lib.pdf.fields.inline import share_inline_objects
 from PyPDFForm._lib.pdf.fields.keys import get_widget_field, get_widget_key
-from PyPDFForm._lib.pdf.fields.tree import share_inline_objects
 from tests.support.builders import get_field, page_annotations, with_actions
 
 # the subtype of a pop-up annotation, and the entry that links to one

@@ -44,7 +44,7 @@ def test_remove_fields_no_keys_specified(template_stream):
 def test_remove_fields_unknown_key_writes_once(template_stream):
     obj = PdfWrapper(template_stream)
 
-    with patch("PyPDFForm._lib.pdf.fields.tree.edit_pdf", wraps=edit_pdf) as writer:
+    with patch("PyPDFForm._lib.operations.remove.edit_pdf", wraps=edit_pdf) as writer:
         obj.remove_fields(["missing"])
 
     # nothing was detached, so the PDF isn't cloned a second time
