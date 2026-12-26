@@ -8,7 +8,6 @@ This page describes how PyPDFForm's source code is organized and written. Follow
     * `ignored_imports` in `pyproject.toml` lists imports that break the [import rules](#imports) until later phases move the code they need.
     * Pylint allows [modules](#size) of up to 1,500 lines, and `_lib/wrapper/pdf_wrapper.py` and `_lib/pdf/fields/tree.py` are exempt.
     * `PdfWrapper` is still [one class](#pdfwrapper) in `_lib/wrapper/pdf_wrapper.py`.
-    * All [constants](#docstrings-and-naming) are still in `_lib/core/constants.py`.
 
     Until then, put new code next to the code it works with, and follow the rest of this page.
 
@@ -69,6 +68,7 @@ Keep decisions about fields, page selection and rollback in the operation that o
 * Import only from your own layer and the layers above it in the [layout](#package-layout). `_lib` never imports `_cli`.
 * Modules of one layer must not import each other in a cycle. Imports inside functions and `TYPE_CHECKING` blocks count, so don't move an import into a function to hide a cycle. Move the code that both modules need instead.
 * Inside the package, use relative imports, such as `from ..core.errors import InvalidInputValueError`.
+* When a module becomes a package, leave its `__init__.py` empty, and import each name from the module that defines it, such as `from ..core.rules.properties import Number`.
 * `make linting` checks the layer and cycle rules with [import-linter](https://import-linter.readthedocs.io/), using the contracts in `pyproject.toml`. Import-linter sees which modules import which, not how an import is written, so review checks that imports are relative.
 
 Defer an import only when loading the module on first use saves noticeable time, as `_lib/backends/fonttools.py` does for fontTools' Unicode tables ([#2343](https://github.com/chinapandaman/PyPDFForm/issues/2343)):
@@ -111,7 +111,7 @@ def get_page_count(pdf: bytes) -> int:
 * `Args:`, `Returns:`, `Raises:` and `Attributes:` give each item's type in parentheses, as above. Write it as in an [annotation](#annotations), such as `dict[str, str] | None`.
 * Update the docstrings a change affects in the same pull request.
 * Start a name with `_` when only its own module uses it. Give a name that another module uses no leading underscore, since Pyright reports private usage as an error.
-* Put a constant in the module that uses it. Constants that modules in two layers use go in `core/constants.py`, and PDF names, such as `T` and `Kids`, in `core/pdf_names.py`.
+* Put a constant in the module that uses it. Constants that several modules use go in `core/constants.py`, and PDF names, such as `T` and `Kids`, in `core/pdf_names.py`. Name a PDF name as PDF writes it, and suppress pylint's `invalid-name` on its line when pylint reports it.
 
 ## Typing
 
