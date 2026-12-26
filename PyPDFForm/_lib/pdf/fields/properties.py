@@ -14,7 +14,7 @@ from ...core.errors import UnsupportedFeatureValueError
 from ...core.pdf_names import DA, TU, F, MaxLen, Opt, Q, Rect
 from ...core.rules.sequences import Choice
 from ...model.widgets.dropdown import DropdownOption
-from ..default_appearance import TextStyle, read_default_appearance
+from ..default_appearance.reads import TextStyle, read_default_appearance
 from .inheritance import get_inherited_value, resolve_inherited_entry
 from .keys import get_widget_field
 

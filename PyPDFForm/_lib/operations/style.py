@@ -81,12 +81,12 @@ from ..model.widgets import WidgetType
 from ..model.widgets.base import FontChange
 from ..model.widgets.dropdown import Dropdown, DropdownOption
 from ..model.widgets.text import Text
-from ..pdf.default_appearance import (
+from ..pdf.default_appearance.edits import (
     change_font,
     change_font_color,
     change_font_size,
-    read_default_appearance,
 )
+from ..pdf.default_appearance.reads import read_default_appearance
 from ..pdf.fields.inheritance import resolve_inherited_entry
 from ..pdf.fields.keys import get_widget_field, get_widget_key
 from ..pdf.fields.properties import (

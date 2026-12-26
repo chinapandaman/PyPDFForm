@@ -42,7 +42,11 @@ from ...pdf.content_section import (
     sets_fill_color,
     sets_text_state,
 )
-from ...pdf.default_appearance import DrawingStyle, read_drawing_style, read_text_colors
+from ...pdf.default_appearance.reads import (
+    DrawingStyle,
+    read_drawing_style,
+    read_text_colors,
+)
 from ...pdf.resources.names import get_new_name
 from ..unicode_font import EmbeddedFonts, outside_winansi
 from ..variable_text import TextFont, draw_field_text, get_border_width, read_text_font

@@ -32,7 +32,7 @@ from ..core.pdf_names import (
     Widths,
 )
 from ..pdf.content_section import get_state_resets
-from ..pdf.default_appearance import DrawingStyle
+from ..pdf.default_appearance.reads import DrawingStyle
 from . import thai
 
 _MAX_AUTO_SIZE = Decimal(12)

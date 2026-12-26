@@ -30,8 +30,8 @@ A `/DA` can name more than one font. Viewers use the one in effect at the end,
 and the `font` property reads the last one, which can be another font, such as
 `/F2` in `/F1 12 Tf q /F2 18 Tf Q 0 g`. So merging, extracting pages, and
 registering a font count every font that a `/DA` names. They read and rename
-fonts the relaxed way that `default_appearance` describes, since viewers such
-as Poppler still use the font of some broken `/DA` strings, such as
+fonts the relaxed way that `default_appearance.syntax` describes, since viewers
+such as Poppler still use the font of some broken `/DA` strings, such as
 `/F1 12 Tf {0} 0 g`.
 """
 
@@ -73,7 +73,8 @@ from ..core.pdf_names import (
     Subtype,
     Widget,
 )
-from .default_appearance import read_font_names, rename_fonts
+from .default_appearance.edits import rename_fonts
+from .default_appearance.reads import read_font_names
 from .fields.graph import FieldGraph, is_widget_annotation
 from .fields.inheritance import resolve_inherited_entry
 from .fields.inline import share_inline_fields
