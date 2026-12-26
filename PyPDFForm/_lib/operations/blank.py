@@ -14,7 +14,7 @@ from functools import cached_property
 
 from ..backends.reportlab.drawing import field_page
 from ..core.rules.properties import Integer, Number
-from ..pdf.utils import merge_pdfs
+from ..pdf.copying.documents import merge_pdfs
 
 # blank page
 _BLANK_PAGE_DEFAULT_WIDTH = 612

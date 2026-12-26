@@ -12,7 +12,7 @@ from .._lib.core.rules.properties import is_finite_number, nullable
 from .._lib.model.widgets.base import Widget
 from .._lib.operations.template import count_widget_occurrences
 from .._lib.pdf.fields.tree import get_field_keys
-from .._lib.pdf.utils import get_page_count
+from .._lib.pdf.objects import get_page_count
 from .._lib.wrapper.pdf_wrapper import RENAME_ARGUMENT_RULES
 
 __all__ = [

@@ -66,7 +66,8 @@ from ...core.pdf_names import (
     Type,
     U,
 )
-from ..utils import get_version, has_name, set_version
+from ..objects import has_name
+from ..versions import get_version, set_version
 from .graph import FieldGraph, is_widget_annotation
 from .patterns import get_widget_key
 

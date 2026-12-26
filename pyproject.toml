@@ -184,7 +184,6 @@ ancestors = ["PyPDFForm._lib.*"]
 # Temporary, for #2372: P5 breaks these cycles.
 ignored_imports = [
     "PyPDFForm._lib.pdf.copying.clone -> PyPDFForm._lib.pdf.fields.graph",
-    "PyPDFForm._lib.pdf.utils -> PyPDFForm._lib.pdf.form_fonts",
 ]
 
 [[tool.importlinter.contracts]]

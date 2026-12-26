@@ -77,12 +77,13 @@ from .default_appearance import read_font_names, rename_fonts
 from .fields.graph import FieldGraph, is_widget_annotation
 from .fields.patterns import check_field_flag, resolve_inherited_entry
 from .fields.tree import share_inline_fields
+from .objects import get_form_font_dictionary, get_form_fonts
 from .resources.names import (
     get_new_name,
     has_non_ascii_resource_names,
 )
 from .resources.renames import rename_resources
-from .utils import get_form_font_dictionary, get_form_fonts, get_version, set_version
+from .versions import get_version, set_version
 
 _HELVETICA_NAME = "/Helv"
 _MISSING_FONT_PREFIX = "/Missing"

@@ -79,7 +79,7 @@ from ...model.widgets.signature import Signature
 from ...model.widgets.text import Text
 from ..content_section import empty_variable_text
 from ..default_appearance import TextStyle, read_default_appearance
-from ..utils import find_pattern_match, has_name, is_appearance_dictionary
+from ..objects import find_pattern_match, has_name, is_appearance_dictionary
 
 if TYPE_CHECKING:
     from pypdf import PdfWriter

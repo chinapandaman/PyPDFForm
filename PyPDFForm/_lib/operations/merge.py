@@ -35,7 +35,7 @@ from ..pdf.fields.tree import (
     keep_action_targets,
 )
 from ..pdf.form_fonts import FontNames, KeptFonts
-from ..pdf.utils import has_name
+from ..pdf.objects import has_name
 from .template import get_keyed_widgets, get_widget_positions
 
 

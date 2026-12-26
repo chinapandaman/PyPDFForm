@@ -86,7 +86,7 @@ from ..pdf.fields.patterns import (
     resolve_inherited_entry,
 )
 from ..pdf.fields.tree import share_inline_objects
-from ..pdf.utils import is_appearance_dictionary
+from ..pdf.objects import is_appearance_dictionary
 
 _FieldKey = tuple[int, int] | tuple[int]
 

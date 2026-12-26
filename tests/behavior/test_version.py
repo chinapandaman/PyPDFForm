@@ -25,7 +25,7 @@ from PyPDFForm._lib.backends.pypdf import adapter as pypdf_adapter
 from PyPDFForm._lib.core.constants import PdfVersion
 from PyPDFForm._lib.model.widgets.text import Text
 from PyPDFForm._lib.operations import style as hooks
-from PyPDFForm._lib.pdf.utils import (
+from PyPDFForm._lib.pdf.versions import (
     get_catalog_version,
     get_output_version,
     get_required_version,

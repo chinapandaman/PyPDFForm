@@ -119,6 +119,7 @@ from ..operations.output import (
     sync_acroform_fields,
     write_path,
 )
+from ..operations.pages import PageSplitter
 from ..operations.prepare.lookup import get_builder
 from ..operations.style import (
     ClearedSelection,
@@ -141,22 +142,21 @@ from ..operations.template import (
     update_widget_keys,
 )
 from ..pdf.copying.clone import ParentCycleError
+from ..pdf.copying.documents import merge_pdfs
 from ..pdf.fields.graph import FieldGraph
 from ..pdf.fields.patterns import get_widget_key, is_unchanged, record_pdf_value
 from ..pdf.fields.tree import remove_widgets_by_keys
 from ..pdf.form_fonts import PageFonts, load_form
-from ..pdf.utils import (
-    PageSplitter,
+from ..pdf.objects import get_page_count
+from ..pdf.versions import (
     can_need_newer_version,
     get_catalog_version,
     get_kept_versions,
     get_newest_version,
     get_older_version,
     get_output_version,
-    get_page_count,
     get_required_version,
     get_version,
-    merge_pdfs,
     set_version,
 )
 
