@@ -329,7 +329,9 @@ def test_failed_choices_keep_pdf_selection(sample_template_with_dropdown, monkey
     def fail(*_args):
         raise error
 
-    monkeypatch.setattr("PyPDFForm._lib.operations.style.update_dropdown_choices", fail)
+    monkeypatch.setattr(
+        "PyPDFForm._lib.operations.style.choices.update_dropdown_choices", fail
+    )
     widget = obj.widgets["dropdown_1"]
     # moves the selection, and the one the PDF holds, which a failed write reverts
     widget.choices = ["foobar", "x"]

@@ -34,7 +34,7 @@ from ..pdf.fields.graph import FieldGraph
 from ..pdf.fields.names import get_full_name
 from ..pdf.form_fonts import FontNames, KeptFonts
 from ..pdf.objects import has_name
-from .template import get_keyed_widgets, get_widget_positions
+from .inspect import get_keyed_widgets, get_widget_positions
 
 
 class RenamedFields(NamedTuple):

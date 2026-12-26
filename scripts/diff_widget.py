@@ -19,7 +19,7 @@ from pprint import pprint
 
 from pypdf.generic import ArrayObject, DictionaryObject
 
-from PyPDFForm._lib.operations.template import get_widgets_by_page
+from PyPDFForm._lib.operations.inspect import get_widgets_by_page
 from PyPDFForm._lib.pdf.fields.keys import get_widget_key
 
 

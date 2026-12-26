@@ -541,7 +541,7 @@ def test_unexpected_error_is_not_changed(template_stream, monkeypatch):
         raise error
 
     monkeypatch.setattr(
-        "PyPDFForm._lib.operations.style.update_text_field_font_size", fail
+        "PyPDFForm._lib.operations.style.text.update_text_field_font_size", fail
     )
     obj = PdfWrapper(template_stream)
     obj.widgets["test"].font_size = 20

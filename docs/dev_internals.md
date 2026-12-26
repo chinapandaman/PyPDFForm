@@ -35,7 +35,7 @@ The Code Standard describes what each [backend adapter](dev_code.md#backends) ow
 
 ### Generated appearances
 
-Filling and widget hooks empty a changed field's old value with `clear_variable_text` in `_lib/pdf/fields/values.py`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `_lib/operations/output.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `_lib/appearance/generation/fields.py` redraws those whose appearance is missing or shows other text. `draw_text` in `drawing.py` draws multiline text and text outside WinAnsi, and qpdf draws the rest. `fonts.py` reads the fonts an appearance names, and the characters their codes show. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
+Filling and widget hooks empty a changed field's old value with `clear_variable_text` in `_lib/pdf/fields/values.py`. With `generate_appearance_streams=True`, `appearance_streams_handler` in `_lib/appearance/streams.py` then reads the text each text field and dropdown shows, and `generate_appearances` in `_lib/appearance/generation/fields.py` redraws those whose appearance is missing or shows other text. `draw_text` in `drawing.py` draws multiline text and text outside WinAnsi, and qpdf draws the rest. `fonts.py` reads the fonts an appearance names, and the characters their codes show. Finally, `_remove_unsupported_appearances` removes the appearances qpdf got wrong, so viewers draw those fields.
 
 * `_lib/appearance/variable_text.py` lays out the text that `draw_text` draws. For text outside WinAnsi, `_lib/appearance/unicode_font.py` reads the full TrueType file of a registered font from the form's resources, with `_lib/backends/fonttools.py`, and `_lib/appearance/thai.py` picks Thai line breaks and glyph variants.
 * `_lib/pdf/content_section.py` replaces the value in an existing appearance stream, which keeps its border and background.
@@ -117,7 +117,7 @@ Private entries on copied fields travel with those fields. Extraction and multi-
 ### Adding a field type
 
 1. Leave discovery independent of the supported types.
-2. Teach `get_widget_type` in `_lib/pdf/fields/types.py` to recognize the type, add its middleware and populate its properties in `template.py`.
+2. Teach `get_widget_type` in `_lib/pdf/fields/types.py` to recognize the type, add its middleware and populate its properties in `_lib/operations/inspect.py`.
 3. Define which entries it inherits and which belong to individual widgets.
 4. Test repeated widgets of one field and separate fields with equal keys. After edits, check the catalog and page annotations independently, including unrelated fields that lack middleware.
 5. Run the [corpus and operation sequence checks](dev_test.md#corpus).

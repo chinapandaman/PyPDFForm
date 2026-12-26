@@ -1940,7 +1940,7 @@ def inject_write_failure(monkeypatch, failure):
 
     if failure == "hook":
         monkeypatch.setattr(
-            "PyPDFForm._lib.operations.style.update_text_field_font_size", fail
+            "PyPDFForm._lib.operations.style.text.update_text_field_font_size", fail
         )
     elif failure == "appearance":
         CacheControl.clear()

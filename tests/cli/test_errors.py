@@ -682,7 +682,7 @@ def test_unexpected_error_is_not_reported(pdf_samples, tmp_path, monkeypatch):
         raise error
 
     monkeypatch.setattr(
-        "PyPDFForm._lib.operations.style.update_text_field_font_size", fail
+        "PyPDFForm._lib.operations.style.text.update_text_field_font_size", fail
     )
     output_path = tmp_path / "output.pdf"
 

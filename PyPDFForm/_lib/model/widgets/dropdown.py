@@ -208,7 +208,7 @@ class Dropdown(Widget[int]):
         Sets an attribute, keeping the selected option when choices are replaced.
 
         Replacing the choices moves the selection to the option that
-        `follow_selection` finds, or clears it, as `_move_dropdown_selection`
+        `follow_selection` finds, or clears it, as `move_dropdown_selection`
         does in the PDF, and so does the selection the PDF holds. Both
         selections from before the first new choices are kept as committed
         values, which a failed read restores, as `revert_property_updates`

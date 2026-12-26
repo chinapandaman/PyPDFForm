@@ -9,7 +9,7 @@ from pypdf import PdfReader
 
 from PyPDFForm import PdfWrapper
 from PyPDFForm._lib.core.errors import UnsupportedFeatureError
-from PyPDFForm._lib.operations.template import get_keyed_widgets
+from PyPDFForm._lib.operations.inspect import get_keyed_widgets
 from PyPDFForm._lib.pdf.fields.graph import FieldGraph
 from PyPDFForm._lib.pdf.fields.keys import get_widget_key
 from PyPDFForm._lib.pdf.fields.types import get_widget_type

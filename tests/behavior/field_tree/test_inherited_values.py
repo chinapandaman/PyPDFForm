@@ -496,7 +496,9 @@ def test_cleared_selections_are_checked_in_one_read(sample_template_with_dropdow
         obj.widgets[key].choices = ["foo", "x"]
 
     # the output is read once to check both fields
-    with patch("PyPDFForm._lib.operations.style.read_pdf", wraps=read_pdf) as reader:
+    with patch(
+        "PyPDFForm._lib.operations.style.hooks.read_pdf", wraps=read_pdf
+    ) as reader:
         output = obj.fill({"dropdown_1": 1, "dropdown_2": 1}).read()
     assert reader.call_count == 1
     assert PdfWrapper(output).data == {**obj.data, "dropdown_1": 1, "dropdown_2": 1}

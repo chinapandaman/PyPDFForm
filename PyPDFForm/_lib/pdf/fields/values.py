@@ -64,7 +64,7 @@ def _get_states(annot: DictionaryObject) -> list:
     an appearance dictionary (`/AP`), or whose `/N` is missing, a stream, or
     any other object, has none. An `/AP` that is a stream isn't an appearance
     dictionary, even when it has an `/N` entry. Filling ignores those states.
-    When writing an untouched checkbox, `_repair_appearance` can recover
+    When writing an untouched checkbox, `repair_appearance` can recover
     the states that identify its inherited value.
 
     Args:

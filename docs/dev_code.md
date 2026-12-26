@@ -32,8 +32,8 @@ PyPDFForm/
     ├── core/         # constants, PDF names, errors, cache, deprecation, input reading, validation rules
     ├── backends/     # pypdf/, pikepdf, reportlab/, images, fonttools
     ├── model/        # fields/ (Fields), widgets/ (Widgets), annotations/, raw/
-    ├── pdf/          # fields/, copying/, resources/, default_appearance/, versions, form fonts
-    ├── appearance/   # text layout, Unicode and Thai text, generation/, image field icons
+    ├── pdf/          # fields/, copying/, resources/, default_appearance/, versions, form fonts, catalog fields
+    ├── appearance/   # text layout, Unicode and Thai text, generation/, image field icons, output streams and repairs
     ├── operations/   # one module or package per User Guide topic
     └── wrapper/      # PdfWrapper and PdfArray
 ```
@@ -45,8 +45,8 @@ The packages in `_lib/` are layers. Each one imports only from the layers above 
 | `core/` | Constants, PDF names, errors, caching, deprecation notices, reading inputs, and the rules that validate values and arguments |
 | `backends/` | The code that calls pypdf, pikepdf, ReportLab, Pillow and fontTools to open, save, encrypt, draw or decode. It knows nothing about forms. |
 | `model/` | The classes users create or get back: `Fields`, `Widgets`, `Annotations` and `RawElements` |
-| `pdf/` | Reading and changing PDF structure that several operations share: the field graph, field keys, types, values and inheritance, form actions, copying between documents, resources, default appearances, versions and form fonts |
-| `appearance/` | Laying out text and building appearance streams |
+| `pdf/` | Reading and changing PDF structure that several operations share: the field graph, field keys, types, values and inheritance, form actions, copying between documents, resources, default appearances, versions, form fonts, and the fields that the catalog lists |
+| `appearance/` | Laying out text, and building and repairing appearance streams |
 | `operations/` | One operation each, such as filling, styling, creating fields or merging. An operation takes bytes, widgets and arguments, never the wrapper. |
 | `wrapper/` | `PdfWrapper` and `PdfArray`: their state, rollback and output, and the public methods that call the operations |
 

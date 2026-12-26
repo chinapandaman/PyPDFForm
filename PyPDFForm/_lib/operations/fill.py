@@ -47,7 +47,7 @@ from ..pdf.fields.values import (
     update_text_value,
 )
 from .draw import create_watermarks_and_draw, merge_watermarks_with_pdf
-from .style import update_field_readonly
+from .style.fields import update_field_readonly
 
 
 class _ImagePlacement(TypedDict):
