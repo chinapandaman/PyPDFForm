@@ -28,7 +28,7 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from ..backends.pikepdf import Position, generate_appearances
+from ..appearance.generation.fields import Position, generate_appearances
 from ..backends.pypdf.adapter import (
     add_object,
     edit_pdf,

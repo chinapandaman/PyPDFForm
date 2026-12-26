@@ -7,7 +7,7 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm._lib.backends import pikepdf as pikepdf_adapter
+from PyPDFForm._lib.appearance.generation import drawing as appearance_drawing
 from tests.support.builders import (
     color_resources,
     edit_pdf,
@@ -302,7 +302,7 @@ def test_generated_multiline_text_wraps(template_stream, value, lines):
 
 def test_generated_multiline_text_wraps_in_linear_time(monkeypatch, template_stream):
     lookups = []
-    read_text_font = pikepdf_adapter.read_text_font
+    read_text_font = appearance_drawing.read_text_font
 
     class CountedWidths(dict):
         def __getitem__(self, key):
@@ -314,7 +314,7 @@ def test_generated_multiline_text_wraps_in_linear_time(monkeypatch, template_str
         assert text_font is not None
         return replace(text_font, widths=CountedWidths(text_font.widths))
 
-    monkeypatch.setattr(pikepdf_adapter, "read_text_font", read_counted)
+    monkeypatch.setattr(appearance_drawing, "read_text_font", read_counted)
     template = with_multiline_text(template_stream, "test")
 
     # a word twice as long takes about twice as many width lookups to break

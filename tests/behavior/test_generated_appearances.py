@@ -4,7 +4,7 @@ import pytest
 from pikepdf import Array, Dictionary, Name, Pdf, Stream, String, parse_content_stream
 
 from PyPDFForm import Fields, PdfWrapper
-from PyPDFForm._lib.backends.pikepdf import COMBO
+from PyPDFForm._lib.appearance.generation.drawing import COMBO
 from tests.support.builders import (
     color_resources,
     edit_pdf,
