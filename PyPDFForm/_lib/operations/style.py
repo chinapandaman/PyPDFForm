@@ -87,26 +87,25 @@ from ..pdf.default_appearance import (
     change_font_size,
     read_default_appearance,
 )
-from ..pdf.fields.patterns import (
-    check_field_flag,
-    clear_variable_text,
+from ..pdf.fields.inheritance import resolve_inherited_entry
+from ..pdf.fields.keys import get_widget_field, get_widget_key
+from ..pdf.fields.properties import (
     get_dropdown_choices,
     get_field_rect,
     get_field_tooltip,
-    get_field_value,
-    get_selected_option,
     get_text_field_alignment,
     get_text_field_max_length,
     get_text_field_style,
-    get_widget_field,
-    get_widget_key,
-    get_widget_type,
     parse_alignment,
-    parse_field_flags,
     parse_max_length,
+)
+from ..pdf.fields.types import check_field_flag, get_widget_type, parse_field_flags
+from ..pdf.fields.values import (
+    clear_variable_text,
+    get_field_value,
+    get_selected_option,
     read_dropdown,
     remove_appearance,
-    resolve_inherited_entry,
 )
 
 # widget property hooks that can change how a text field or dropdown is drawn,

@@ -75,8 +75,9 @@ from ..core.pdf_names import (
 )
 from .default_appearance import read_font_names, rename_fonts
 from .fields.graph import FieldGraph, is_widget_annotation
-from .fields.patterns import check_field_flag, resolve_inherited_entry
+from .fields.inheritance import resolve_inherited_entry
 from .fields.tree import share_inline_fields
+from .fields.types import check_field_flag
 from .objects import get_form_font_dictionary, get_form_fonts
 from .resources.names import (
     get_new_name,

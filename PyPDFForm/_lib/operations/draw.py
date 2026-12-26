@@ -21,7 +21,7 @@ from ..backends.pypdf.drawing import drawing_size, merge_overlay
 from ..backends.reportlab.drawing import draw_page
 from ..pdf.copying.clone import ClonePlan, SourceCopies
 from ..pdf.copying.documents import append_annotations, map_page_references
-from ..pdf.fields.patterns import get_widget_key
+from ..pdf.fields.keys import get_widget_key
 
 
 def create_watermarks_and_draw(

@@ -29,12 +29,8 @@ from ...core.pdf_names import (
     Subtype,
     Widget,
 )
-from .patterns import (
-    InheritedEntry,
-    get_widget_field,
-    get_widget_key,
-    resolve_inherited_entry,
-)
+from .inheritance import InheritedEntry, resolve_inherited_entry
+from .keys import get_widget_field, get_widget_key
 
 
 def is_widget_annotation(obj: object) -> TypeGuard[DictionaryObject]:

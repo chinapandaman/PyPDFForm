@@ -13,7 +13,7 @@ from PyPDFForm._lib.model.widgets.dropdown import Dropdown
 from PyPDFForm._lib.model.widgets.radio import Radio
 from PyPDFForm._lib.model.widgets.signature import Signature
 from PyPDFForm._lib.model.widgets.text import Text
-from PyPDFForm._lib.pdf.fields.patterns import RADIO
+from PyPDFForm._lib.pdf.fields.types import RADIO
 from tests.support.builders import (
     build_button_group,
     checkbox_field,

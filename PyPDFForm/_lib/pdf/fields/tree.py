@@ -69,7 +69,7 @@ from ...core.pdf_names import (
 from ..objects import has_name
 from ..versions import get_version, set_version
 from .graph import FieldGraph, is_widget_annotation
-from .patterns import get_widget_key
+from .keys import get_widget_key
 
 # ResetForm and SubmitForm flag bit: act on every field except the named ones
 _INCLUDE_EXCLUDE = 1 << 0

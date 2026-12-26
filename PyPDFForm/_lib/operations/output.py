@@ -72,20 +72,18 @@ from ..model.widgets.radio import Radio
 from ..model.widgets.text import Text
 from ..pdf.content_section import font_operations
 from ..pdf.fields.graph import FieldGraph
-from ..pdf.fields.patterns import (
-    check_field_flag,
+from ..pdf.fields.inheritance import resolve_inherited_entry
+from ..pdf.fields.keys import get_widget_field
+from ..pdf.fields.properties import get_field_rect, parse_alignment
+from ..pdf.fields.tree import share_inline_objects
+from ..pdf.fields.types import check_field_flag, get_widget_type
+from ..pdf.fields.values import (
     decode_text_stream,
-    get_field_rect,
     get_selected_option,
     get_shown_appearance,
-    get_widget_field,
-    get_widget_type,
     has_format_action,
     is_state_name,
-    parse_alignment,
-    resolve_inherited_entry,
 )
-from ..pdf.fields.tree import share_inline_objects
 from ..pdf.objects import is_appearance_dictionary
 
 _FieldKey = tuple[int, int] | tuple[int]

@@ -50,28 +50,27 @@ from ..model.widgets.dropdown import Dropdown
 from ..model.widgets.radio import Radio
 from ..model.widgets.text import Text
 from ..pdf.fields.graph import FieldGraph
-from ..pdf.fields.patterns import (
-    check_field_flag,
-    decode_text_stream,
-    get_checkbox_value,
+from ..pdf.fields.keys import get_widget_field, get_widget_key, update_annotation_name
+from ..pdf.fields.properties import (
     get_dropdown_choices,
-    get_dropdown_value,
     get_field_hidden,
     get_field_rect,
     get_field_tooltip,
-    get_on_state,
-    get_radio_value,
     get_text_field_alignment,
     get_text_field_max_length,
     get_text_field_style,
-    get_text_value,
-    get_widget_field,
-    get_widget_key,
-    get_widget_type,
-    record_pdf_value,
-    update_annotation_name,
 )
 from ..pdf.fields.tree import keep_action_targets
+from ..pdf.fields.types import check_field_flag, get_widget_type
+from ..pdf.fields.values import (
+    decode_text_stream,
+    get_checkbox_value,
+    get_dropdown_value,
+    get_on_state,
+    get_radio_value,
+    get_text_value,
+    record_pdf_value,
+)
 
 
 def get_title(pdf: bytes) -> str | None:

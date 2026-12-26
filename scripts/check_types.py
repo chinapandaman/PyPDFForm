@@ -21,7 +21,7 @@ from PyPDFForm._lib.operations.style import (
     update_dropdown_choices,
     update_field_tooltip,
 )
-from PyPDFForm._lib.pdf.fields.patterns import get_widget_field, get_widget_key
+from PyPDFForm._lib.pdf.fields.keys import get_widget_field, get_widget_key
 
 
 def check_choices(dropdown: Dropdown, text: Text, radio: Radio) -> None:

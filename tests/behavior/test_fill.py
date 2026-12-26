@@ -18,7 +18,7 @@ from pypdf.generic import (
 
 from PyPDFForm import BlankPage, Fields, PdfWrapper, UnsupportedFeatureError
 from PyPDFForm._lib.backends.pypdf import adapter as pypdf_adapter
-from PyPDFForm._lib.pdf.fields.patterns import get_widget_key
+from PyPDFForm._lib.pdf.fields.keys import get_widget_key
 from tests.support.builders import (
     change_widgets,
     check_without_off_state,

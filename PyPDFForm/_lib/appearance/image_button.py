@@ -63,7 +63,7 @@ from ..core.pdf_names import (
     XObject,
 )
 from ..core.pdf_names import Type as PdfType
-from ..pdf.fields.patterns import get_field_rect
+from ..pdf.fields.properties import get_field_rect
 
 # the name the icon gives its image, and the name an appearance gives its icon
 _IMAGE_NAME = "/Im0"
