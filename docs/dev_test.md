@@ -405,7 +405,7 @@ To generate a test coverage report, run:
     import yaml
     from typer.testing import CliRunner
 
-    from PyPDFForm.cli.root import cli_app
+    from PyPDFForm._cli.root import cli_app
 
     runner = CliRunner()
 
