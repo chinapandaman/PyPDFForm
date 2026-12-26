@@ -35,6 +35,8 @@ from PyPDFForm import (
 from PyPDFForm._lib.backends.reportlab import fonts as reportlab_fonts
 from PyPDFForm._lib.core.pdf_names import TU, Parent, V
 from PyPDFForm._lib.model.widgets.radio import Radio
+from PyPDFForm._lib.operations.prepare.checkbox import CheckBoxWidget
+from PyPDFForm._lib.operations.prepare.radio import RadioWidget
 from PyPDFForm._lib.operations.template import get_widgets_by_page
 from PyPDFForm._lib.pdf.fields.patterns import get_widget_key, is_unchanged
 from PyPDFForm._lib.pdf.resources.names import ContentNames
@@ -5206,3 +5208,27 @@ def test_ppf_2348_copies_keep_action_targets(
     for name in kept:
         assert_image_button(refilled, blank_stream, name, image, area)
     assert_page_ownership(refilled)
+
+
+def test_ppf_2376_radio_groups_keep_checkbox_parameters():
+    # creating radio groups, including in a creation that fails, adds no
+    # parameters to the ones checkboxes use, and radio groups map shape once
+    checkbox_params = list(CheckBoxWidget.USER_PARAMS)
+    radio_params = list(RadioWidget.USER_PARAMS)
+    form = PdfWrapper(BlankPage())
+    for i in range(3):
+        form.bulk_create_fields(
+            [Fields.RadioGroup(f"radio_{i}", 1, [100, 150], [100 + 50 * i] * 2)]
+        )
+    with pytest.raises(InvalidInputError):
+        form.bulk_create_fields(
+            [
+                Fields.RadioGroup("radio_3", 1, [100, 150], [300, 300]),
+                Fields.TextField("text", 1, 100, 400, font="Missing"),
+            ]
+        )
+
+    assert checkbox_params == CheckBoxWidget.USER_PARAMS
+    assert "shape" not in dict(CheckBoxWidget.USER_PARAMS)
+    assert radio_params == RadioWidget.USER_PARAMS
+    assert RadioWidget.USER_PARAMS.count(("shape", "shape")) == 1

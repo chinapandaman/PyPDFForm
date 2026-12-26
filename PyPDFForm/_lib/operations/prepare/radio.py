@@ -15,36 +15,16 @@ class RadioWidget(CheckBoxWidget):
     only one option from a predefined set of choices.
 
     Attributes:
+        USER_PARAMS (list): The checkbox parameters plus `shape`, which
+            ReportLab draws each button with. It is a list of its own, so
+            creating a radio group leaves `CheckBoxWidget.USER_PARAMS`
+            unchanged.
         ACRO_FORM_FUNC (str): The name of the AcroForm function to use for
             creating the radio button, set to "radio".
     """
 
+    USER_PARAMS = [*CheckBoxWidget.USER_PARAMS, ("shape", "shape")]
     ACRO_FORM_FUNC = "radio"
-
-    def __init__(
-        self,
-        name: str,
-        page_number: int,
-        x: list[float],
-        y: list[float],
-        **kwargs,
-    ) -> None:
-        """
-        Initializes a RadioWidget object.
-
-        The `shape` parameter is added to the checkbox parameter mapping before
-        common widget initialization so ReportLab can render each button with the
-        requested shape.
-
-        Args:
-            name (str): Name of the widget.
-            page_number (int): Page number of the widget.
-            x (list[float]): List of X coordinates for each radio button.
-            y (list[float]): List of Y coordinates for each radio button.
-            **kwargs: Additional keyword arguments.
-        """
-        self.USER_PARAMS.append(("shape", "shape"))
-        super().__init__(name, page_number, x, y, **kwargs)
 
     def field_parameters(self) -> list[dict]:
         """Give each option its position and zero-based export value."""
