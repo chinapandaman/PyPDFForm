@@ -13,9 +13,6 @@ from ...backends.pypdf.adapter import read_pdf
 from ...backends.pypdf.drawing import drawing_size
 from ...backends.reportlab.drawing import field_color, field_page
 
-REQUIRED_FIELD_ARGUMENTS = frozenset({"name", "page_number", "x", "y"})
-"""The arguments every field needs. Field types make their others nullable."""
-
 
 class Widget:
     """
