@@ -31,8 +31,8 @@ class TextAnnotation(Annotation):
         help_icon (str): The identifier for a "Help" icon.
         key_icon (str): The identifier for a "Key" icon.
         insert_icon (str): The identifier for an "Insert" icon.
-        title (Optional[str]): The title to be displayed in the annotation's title bar.
-        icon (Optional[str]): The icon to be used for the annotation's
+        title (str | None): The title to be displayed in the annotation's title bar.
+        icon (str | None): The icon to be used for the annotation's
             appearance, one of the icons above. Defaults to None, which
             viewers show as the "Note" icon.
     """

@@ -100,7 +100,7 @@ def remove_widgets_by_keys(
 
     Args:
         pdf (bytes): The PDF stream to remove fields from.
-        keys (List[str]): A list of field keys to remove.
+        keys (list[str]): A list of field keys to remove.
         use_full_widget_name (bool): Whether to match fields by their full
             names, including parent names.
 
@@ -239,7 +239,7 @@ def _has_ancestor_in(
 
     Args:
         obj (DictionaryObject): A field or widget annotation.
-        objects (Dict[int, DictionaryObject]): Objects keyed by their `id`.
+        objects (dict[int, DictionaryObject]): Objects keyed by their `id`.
 
     Returns:
         bool: True if an ancestor of `obj` is in `objects`.
@@ -261,7 +261,7 @@ def _is_detached(obj: object, detached: dict[int, DictionaryObject]) -> bool:
 
     Args:
         obj (object): A resolved object, such as a `/CO` entry.
-        detached (Dict[int, DictionaryObject]): Detached objects keyed by `id`.
+        detached (dict[int, DictionaryObject]): Detached objects keyed by `id`.
 
     Returns:
         bool: True if `obj` is a detached field or widget, or a descendant of one.
@@ -356,7 +356,7 @@ def _rename_targets(
         action (DictionaryObject): The ResetForm, SubmitForm, or Hide action.
         key (str): The entry that names its targets, `/Fields` or `/T`.
         targets (list): Its targets, as `_find_actions` lists them.
-        names (Dict[str, Dict[str, None]]): The new names of each old name,
+        names (dict[str, dict[str, None]]): The new names of each old name,
             in order.
     """
     renamed = []
@@ -487,7 +487,7 @@ def _record_action_entry(
         entries (list): The `(dictionary, key)` pairs of the entries that hold
             actions, extended in place.
         chains (list): The actions with a `/Next` entry, extended in place.
-        additional (Dict[int, tuple[DictionaryObject, list]]): Each `/AA`
+        additional (dict[int, tuple[DictionaryObject, list]]): Each `/AA`
             dictionary with the dictionaries that hold it, keyed by its `id`,
             extended in place.
     """
@@ -580,7 +580,7 @@ def _remove_action_targets(
 
     Args:
         actions (_FormActions): The actions, found before removal.
-        detached (Dict[int, DictionaryObject]): Detached fields and widgets
+        detached (dict[int, DictionaryObject]): Detached fields and widgets
             keyed by `id`.
         names (set): The fully qualified names of the removed fields that no
             remaining field has.
@@ -710,7 +710,7 @@ def _remove_targets(
         action (DictionaryObject): A ResetForm, SubmitForm, or Hide action.
         key (str): The entry that names its targets.
         targets (list): Its targets, listed before removal.
-        detached (Dict[int, DictionaryObject]): Detached fields and widgets
+        detached (dict[int, DictionaryObject]): Detached fields and widgets
             keyed by `id`.
         names (set): The fully qualified names of the removed fields.
 
@@ -745,7 +745,7 @@ def _is_removed_target(
 
     Args:
         target (object): A resolved target, such as a field or a name.
-        detached (Dict[int, DictionaryObject]): Detached fields and widgets
+        detached (dict[int, DictionaryObject]): Detached fields and widgets
             keyed by `id`.
         names (set): The fully qualified names of the removed fields.
 
@@ -866,7 +866,7 @@ def detach_field(writer: PdfWriter, field: DictionaryObject) -> list[DictionaryO
         field (DictionaryObject): The field or widget annotation to detach.
 
     Returns:
-        List[DictionaryObject]: The detached objects: `field` followed by each
+        list[DictionaryObject]: The detached objects: `field` followed by each
             emptied ancestor.
     """
     result = [field]
@@ -1371,7 +1371,7 @@ class _CopyFinder:
             page (IndirectObject): The page whose `/Annots` lists the widget.
 
         Returns:
-            tuple[ArrayObject, Optional[IndirectObject]]: The container
+            tuple[ArrayObject, IndirectObject | None]: The container
                 searched, which is the widget's parent `/Kids` or the
                 AcroForm `/Fields` array, and the copy, or None when the
                 match is not unique or the lookups reached their limit.
@@ -1393,7 +1393,7 @@ class _CopyFinder:
             child (IndirectObject): The child whose `/Parent` it is.
 
         Returns:
-            tuple[ArrayObject, Optional[IndirectObject]]: The container
+            tuple[ArrayObject, IndirectObject | None]: The container
                 searched, which is the parent's own parent `/Kids` or the
                 AcroForm `/Fields` array, and the copy, or None when the
                 match is not unique or the lookups reached their limit.
@@ -1512,10 +1512,10 @@ class _CopyFinder:
         Runs a lookup for one inline object, unless the limit was reached.
 
         Args:
-            find (Callable[[], Optional[IndirectObject]]): The lookup.
+            find (Callable[[], IndirectObject | None]): The lookup.
 
         Returns:
-            Optional[IndirectObject]: The copy it finds, or None when the
+            IndirectObject | None: The copy it finds, or None when the
                 lookups reached their limit.
         """
         self._objects += 1
@@ -1568,7 +1568,7 @@ class _CopyFinder:
         Args:
             value (object): A raw value of an entry.
             other (object): A raw value of the inline object.
-            sizes (Dict[int, int]): The sizes of the values of the inline
+            sizes (dict[int, int]): The sizes of the values of the inline
                 object that the lookup counted, by `id`, which this adds to.
 
         Returns:
@@ -1594,7 +1594,7 @@ class _CopyFinder:
 
         Args:
             annot (DictionaryObject): The annotation.
-            cache (Optional[Dict[int, list]]): The rectangles that a lookup
+            cache (dict[int, list] | None): The rectangles that a lookup
                 read, by `id`, which this reads from and adds to, or None to
                 read it again. Defaults to None.
 
@@ -1701,7 +1701,7 @@ class _CopyFinder:
             page (IndirectObject): The page whose `/Annots` lists the widget.
 
         Returns:
-            Optional[IndirectObject]: The copy, or None when the match is not
+            IndirectObject | None: The copy, or None when the match is not
                 unique.
         """
         index = self._index(container)
@@ -1742,7 +1742,7 @@ class _CopyFinder:
             widget (DictionaryObject): The inline widget annotation.
 
         Returns:
-            Optional[IndirectObject]: The only entry, or else the only one
+            IndirectObject | None: The only entry, or else the only one
                 equal to the widget, or None.
         """
         if group.total == 1:
@@ -1767,7 +1767,7 @@ class _CopyFinder:
             group (_Bucket): The group, which has more than one entry.
 
         Returns:
-            Dict[frozenset, _Bucket]: The entries by the key that `_content`
+            dict[frozenset, _Bucket]: The entries by the key that `_content`
                 gives.
         """
         contents = copies.contents.get(key)
@@ -1845,7 +1845,7 @@ class _CopyFinder:
         Adds an entry to the group of a `(rect, page)` pair, creating it if needed.
 
         Args:
-            groups (Dict[tuple, _Bucket]): The groups.
+            groups (dict[tuple, _Bucket]): The groups.
             key (tuple): The pair.
             idnum (int): The entry's object number.
             reference (IndirectObject): The entry's reference.
@@ -1903,7 +1903,7 @@ class _CopyFinder:
             page (IndirectObject): The page whose `/Annots` lists the widget.
 
         Returns:
-            Optional[IndirectObject]: The copy, or None when the match is not
+            IndirectObject | None: The copy, or None when the match is not
                 unique.
         """
         tiers: list[Callable[[DictionaryObject], bool]] = [
@@ -1941,7 +1941,7 @@ class _CopyFinder:
             child (IndirectObject): The child whose `/Parent` it is.
 
         Returns:
-            Optional[IndirectObject]: The copy, or None when the match is not
+            IndirectObject | None: The copy, or None when the match is not
                 unique.
         """
         index = self._index(container)
@@ -1968,12 +1968,12 @@ class _CopyFinder:
         Picks the copy among the matching entries.
 
         Args:
-            found (List[tuple]): The count and reference of each matching
+            found (list[tuple]): The count and reference of each matching
                 entry.
             obj (DictionaryObject): The inline object.
 
         Returns:
-            Optional[IndirectObject]: The only matching entry, or else the
+            IndirectObject | None: The only matching entry, or else the
                 only one equal to `obj`, or None. No entry is compared when
                 each is listed more than once, since then none can be the
                 only one equal to it.
@@ -1999,7 +1999,7 @@ class _CopyFinder:
             obj (DictionaryObject): The inline object.
 
         Returns:
-            Optional[IndirectObject]: The entry, or None when no entry, or
+            IndirectObject | None: The entry, or None when no entry, or
                 more than one, is equal to `obj`.
         """
         sizes: dict[int, int] = {}
@@ -2116,10 +2116,10 @@ def _rect_key(rect: list[float]) -> bytes | None:
     unlike those of numbers, are randomized.
 
     Args:
-        rect (List[float]): The rectangle, as `_get_rect` gives it.
+        rect (list[float]): The rectangle, as `_get_rect` gives it.
 
     Returns:
-        Optional[bytes]: The key, or None when a number is not a number,
+        bytes | None: The key, or None when a number is not a number,
             since such a rectangle is equal to none.
     """
     if any(math.isnan(each) for each in rect):

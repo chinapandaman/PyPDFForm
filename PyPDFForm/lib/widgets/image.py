@@ -161,7 +161,7 @@ class ImageField(SignatureField):
     when omitted, the widget resolves them to 160 and 90 points.
 
     Attributes:
-        _widget_class (Type[ImageWidget]): The widget class associated with this field type.
+        _widget_class (type[ImageWidget]): The widget class associated with this field type.
     """
 
     MIDDLEWARE = Image

@@ -143,7 +143,7 @@ class FillImages:
         writer (PdfWriter): The writer that `fill` changes, which owns the icons.
         reads (ImageReads): The images read, by key.
         icons (dict[str | None, IndirectObject]): The icon built for each key.
-        to_draw (Dict[int, list[_ImagePlacement]]): The images to draw on
+        to_draw (dict[int, list[_ImagePlacement]]): The images to draw on
             each page, by page number.
     """
 
@@ -303,7 +303,7 @@ def update_widget(
         occurrence (WidgetOccurrence): The widget and the field it belongs to.
         widget (WidgetType): The widget middleware object containing the new value.
         key (str | None): The unique key identifying the widget.
-        radio_options (Dict[str | None, List[WidgetOccurrence]]): The options of
+        radio_options (dict[str | None, list[WidgetOccurrence]]): The options of
             each radio group so far, by key, in the order they are filled.
         images (FillImages): The images of the fill, which gets the images to
             draw on the occurrence's page.
@@ -361,7 +361,7 @@ def handle_image_drawing(
 
     Args:
         result (bytes): The filled PDF as bytes.
-        images_to_draw (Dict[int, list[_ImagePlacement]]): A dictionary mapping page numbers to
+        images_to_draw (dict[int, list[_ImagePlacement]]): A dictionary mapping page numbers to
             lists of image data.
 
     Returns:
@@ -416,13 +416,13 @@ def fill(
 
     Args:
         template (bytes | PdfWriter): The template or a writer with styles applied.
-        widgets (Dict[str | None, WidgetType]): Widgets to fill, keyed by field name.
+        widgets (dict[str | None, WidgetType]): Widgets to fill, keyed by field name.
         generate_appearance_streams (bool): If True, keeps the borders and
             backgrounds of the appearances of the text fields and dropdowns it
             writes, for the generator to draw the values in.
         use_full_widget_name (bool): Whether to use the full widget name when looking up widgets
                                       in the `widgets` dictionary.
-        supplied (Set[str | None]): The keys whose values the caller supplied.
+        supplied (set[str | None]): The keys whose values the caller supplied.
         readonly (bool): Whether to make form fields read-only. Defaults to False.
         reads (ImageReads | None): Where to keep the images it reads, so a
             caller can move their readers back if it fails. Defaults to None,

@@ -98,16 +98,16 @@ def _get_new_names(
     Args:
         content (ContentNames): The content streams, whose names a new name
             avoids.
-        undecodable (Dict[str, List[str]]): The names to replace, for each
+        undecodable (dict[str, list[str]]): The names to replace, for each
             kind, such as `/Font`, with the fonts of the form first.
-        fonts (Dict[str, object]): The fonts of the AcroForm, by name.
-        form_names (Set[str]): Every name of the form, which a new name of a
+        fonts (dict[str, object]): The fonts of the AcroForm, by name.
+        form_names (set[str]): Every name of the form, which a new name of a
             font of the form avoids.
-        own_undecodable (List[str]): The undecodable fonts of annotations.
-        content_fonts (List[str]): The undecodable fonts of content streams.
+        own_undecodable (list[str]): The undecodable fonts of annotations.
+        content_fonts (list[str]): The undecodable fonts of content streams.
 
     Returns:
-        Dict[str, Dict[str, str]]: The new name of each resource, by its old
+        dict[str, dict[str, str]]: The new name of each resource, by its old
             name, for each kind.
     """
     renamed: dict[str, dict[str, str]] = {}
@@ -139,7 +139,7 @@ def _get_acroform_fonts(file: Pdf) -> dict[str, object]:
         file (Pdf): The PDF, as pikepdf reads it.
 
     Returns:
-        Dict[str, object]: Each font by its name, as pikepdf reads it, or an
+        dict[str, object]: Each font by its name, as pikepdf reads it, or an
             empty dictionary when the AcroForm has no fonts.
     """
     acroform = _get(cast("Dictionary", file.Root), AcroForm)
@@ -160,10 +160,10 @@ def _get_default_appearances(
 
     Args:
         file (Pdf): The PDF, as pikepdf reads it.
-        names (Set[str]): The names of fonts, which these are added to.
+        names (set[str]): The names of fonts, which these are added to.
 
     Returns:
-        List[Tuple[Dictionary, List[str], List[str]]]: Each dictionary with a
+        list[tuple[Dictionary, list[str], list[str]]]: Each dictionary with a
             `/DA` string, or that is an annotation with fonts of its own, the
             names of the fonts its `/DA` names, and the names of its own
             fonts if it is an annotation.
@@ -239,11 +239,11 @@ def _rename_form_fonts(
 
     Args:
         file (Pdf): The PDF, as pikepdf reads it.
-        fonts (Dict[str, object]): The AcroForm's fonts, by name.
-        used (List[Tuple[Dictionary, List[str], List[str]]]): The default
+        fonts (dict[str, object]): The AcroForm's fonts, by name.
+        used (list[tuple[Dictionary, list[str], list[str]]]): The default
             appearances and the fonts of annotations, as
             `_get_default_appearances` gives them.
-        renamed (Dict[str, str]): The new name of each font to rename.
+        renamed (dict[str, str]): The new name of each font to rename.
     """
     if not renamed:
         return
@@ -273,7 +273,7 @@ def _rename_resource_fonts(
 
     Args:
         resources (Dictionary): The resource dictionary, such as a `/DR`.
-        renamed (Dict[str, str]): The new name of each font to rename.
+        renamed (dict[str, str]): The new name of each font to rename.
 
     Returns:
         Dictionary: The copy.
@@ -302,7 +302,7 @@ def _get_form_dictionaries(file: Pdf) -> list[Dictionary]:
         file (Pdf): The PDF, as pikepdf reads it.
 
     Returns:
-        List[Dictionary]: The dictionaries.
+        list[Dictionary]: The dictionaries.
     """
     pending: list[object] = []
     acroform = _get(cast("Dictionary", file.Root), AcroForm)
@@ -346,7 +346,7 @@ def _get_own_font_names(obj: object) -> list[str]:
             Anything else has no fonts.
 
     Returns:
-        List[str]: The names, as pikepdf reads them, or an empty list when it
+        list[str]: The names, as pikepdf reads them, or an empty list when it
             has no fonts of its own.
     """
     resources = _get(obj, DR) if isinstance(obj, Dictionary) else None
@@ -382,7 +382,7 @@ def _is_new(node: object, seen: set[tuple[int, int]]) -> TypeGuard[Dictionary]:
 
     Args:
         node (object): The node, such as a field or widget read by pikepdf.
-        seen (Set[Tuple[int, int]]): The object numbers and generations of
+        seen (set[tuple[int, int]]): The object numbers and generations of
             the objects reached so far.
 
     Returns:

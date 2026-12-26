@@ -68,9 +68,9 @@ class Widget:
         Args:
             name (str): Name of the widget.
             page_number (int): Page number of the widget.
-            x (float | List[float]): X coordinate(s) of the widget. Can be a single float or a
+            x (float | list[float]): X coordinate(s) of the widget. Can be a single float or a
                 list of floats.
-            y (float | List[float]): Y coordinate(s) of the widget. Can be a single float or a
+            y (float | list[float]): Y coordinate(s) of the widget. Can be a single float or a
                 list of floats.
             **kwargs: Additional keyword arguments for customizing the widget.
 
@@ -118,11 +118,11 @@ class Widget:
         for each widget individually.
 
         Args:
-            widgets (List[Widget]): A list of Widget objects to be watermarked.
+            widgets (list[Widget]): A list of Widget objects to be watermarked.
             stream (bytes): The PDF stream to be watermarked.
 
         Returns:
-            List[bytes]: A list of watermark streams (bytes), where the index
+            list[bytes]: A list of watermark streams (bytes), where the index
                          corresponds to the 0-based page index of the original PDF.
                          Each element is a byte stream representing the combined
                          watermark for that page. Pages without any widgets will
@@ -177,9 +177,9 @@ class Field(Arguments):
         page_number (int): The 1-based page number on which the field is located.
         x (float): The x-coordinate of the field's position on the page.
         y (float): The y-coordinate of the field's position on the page.
-        required (Optional[bool]): Indicates whether the field is required to be
+        required (bool | None): Indicates whether the field is required to be
             filled by the user. Defaults to None, meaning not explicitly set.
-        tooltip (Optional[str]): A tooltip message that appears when the user
+        tooltip (str | None): A tooltip message that appears when the user
             hovers over the field. Defaults to None.
     """
 

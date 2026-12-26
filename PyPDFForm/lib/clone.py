@@ -77,7 +77,7 @@ class ParentCycleError(UnsupportedFeatureValueError):
     again.
 
     Attributes:
-        full_name_message (Optional[str]): The message naming the field by the
+        full_name_message (str | None): The message naming the field by the
             full name that `ClonePlan`'s `get_full_name` gives, or None when
             the field has no name or `get_full_name` wasn't given.
     """
@@ -155,7 +155,7 @@ class SourceCopies:
             reference (IndirectObject): A reference to the object.
 
         Returns:
-            Optional[PdfObject]: The working copy, or None when the source
+            PdfObject | None: The working copy, or None when the source
                 has no such object.
         """
         if reference.idnum not in self._copies:
@@ -243,7 +243,7 @@ class SourceCopies:
 
         Args:
             value (Any): The source value.
-            reference (Optional[IndirectObject]): The reference of the copy,
+            reference (IndirectObject | None): The reference of the copy,
                 for a source object. Defaults to None, for a direct value.
 
         Returns:
@@ -346,7 +346,7 @@ class NamedDestinations:
         Reads the destinations of the catalog's `/Dests` and of its name tree.
 
         Returns:
-            tuple[Dict[str, Any], Dict[bytes, Any], Dict[str, Any]]: The
+            tuple[dict[str, Any], dict[bytes, Any], dict[str, Any]]: The
                 destinations of the `/Dests` dictionary, by name without its
                 slash, and of the name tree, by the original bytes of each
                 string and by the text of each string that pypdf decodes.
@@ -362,10 +362,10 @@ class NamedDestinations:
         Reads the destinations of the catalog's `/Dests` dictionary.
 
         Args:
-            dests (Optional[DictionaryObject]): The dictionary, or None.
+            dests (DictionaryObject | None): The dictionary, or None.
 
         Returns:
-            Dict[str, Any]: The destinations, by name without its slash.
+            dict[str, Any]: The destinations, by name without its slash.
         """
         names: dict[str, Any] = {}
         if dests is None:
@@ -384,10 +384,10 @@ class NamedDestinations:
         Reads the destinations of the catalog's name tree.
 
         Args:
-            tree (Optional[DictionaryObject]): The catalog's `/Names`, or None.
+            tree (DictionaryObject | None): The catalog's `/Names`, or None.
 
         Returns:
-            tuple[Dict[bytes, Any], Dict[str, Any]]: The destinations, by the
+            tuple[dict[bytes, Any], dict[str, Any]]: The destinations, by the
                 original bytes of each string and by the text of each string
                 that pypdf decodes.
         """
@@ -417,9 +417,9 @@ class NamedDestinations:
 
         Args:
             entries (ArrayObject): The node's `/Names` array, of keys and values.
-            strings (Dict[bytes, Any]): The destinations by the original bytes
+            strings (dict[bytes, Any]): The destinations by the original bytes
                 of each string, extended in place.
-            texts (Dict[str, Any]): The destinations by the text of each string
+            texts (dict[str, Any]): The destinations by the text of each string
                 that pypdf decodes, extended in place.
         """
         for key, value in zip(entries[::2], entries[1::2], strict=False):
@@ -509,18 +509,18 @@ class ClonePlan:
             source (SourceCopies): The working copies of the source PDF, for
                 this writer.
             writer (PdfWriter): The writer the annotations are cloned into.
-            page_references (Dict[int, IndirectObject]): The references that
+            page_references (dict[int, IndirectObject]): The references that
                 replace each selected page, keyed by the object numbers of the
                 source pages. Other pages are excluded.
-            select (Optional[Callable[[DictionaryObject], bool]]): Decides which
+            select (Callable[[DictionaryObject], bool] | None): Decides which
                 annotations of selected pages are cloned. Defaults to all.
-            get_full_name (Optional[Callable[[DictionaryObject], str]]): Gives
+            get_full_name (Callable[[DictionaryObject], str] | None): Gives
                 the full name of a source field with a name, for a
                 `ParentCycleError`'s `full_name_message`. It is called only
                 when that error is raised. Defaults to None.
             input_number (int | None): One-based position in a merge, including
                 empty inputs. Defaults to None for other operations.
-            destinations (Optional[NamedDestinations]): The named
+            destinations (NamedDestinations | None): The named
                 destinations of the source PDF, to share their lookup between
                 the plans of one reader. Defaults to a new lookup.
         """
@@ -602,7 +602,7 @@ class ClonePlan:
 
         Args:
             annot (Any): The entry of the page's `/Annots` array.
-            select (Optional[Callable[[DictionaryObject], bool]]): Decides which
+            select (Callable[[DictionaryObject], bool] | None): Decides which
                 annotations are cloned, or None for all.
             kept (set[int]): The object numbers of kept annotations, extended
                 in place.
@@ -740,7 +740,7 @@ class ClonePlan:
 
         Args:
             annot (DictionaryObject): The annotation dictionary.
-            select (Optional[Callable[[DictionaryObject], bool]]): The
+            select (Callable[[DictionaryObject], bool] | None): The
                 annotation filter, if any.
 
         Returns:
@@ -871,7 +871,7 @@ class ClonePlan:
         reference, so it is left out and its kids aren't followed.
 
         Args:
-            field_names (Dict[str, IndirectObject]): The index, filled in place
+            field_names (dict[str, IndirectObject]): The index, filled in place
                 with references to the working copies of the fields.
         """
         graph = self._full_graph
@@ -1072,8 +1072,8 @@ class ClonePlan:
 
         Args:
             field (DictionaryObject): The button field.
-            kids (List[DictionaryObject]): The remaining kids, in order.
-            keep (List[int]): The original positions of the remaining kids.
+            kids (list[DictionaryObject]): The remaining kids, in order.
+            keep (list[int]): The original positions of the remaining kids.
             page_number (int): The 1-based source page being guarded.
 
         Raises:
@@ -1109,7 +1109,7 @@ class ClonePlan:
 
         Args:
             field (DictionaryObject): The button field.
-            states (Dict[NameObject, NameObject]): The renumbered states.
+            states (dict[NameObject, NameObject]): The renumbered states.
             page_number (int): The 1-based source page being guarded.
 
         Raises:
@@ -1145,8 +1145,8 @@ class ClonePlan:
 
         Args:
             appearances (DictionaryObject): The kid's `/AP` dictionary.
-            states (Dict[NameObject, NameObject]): The renamed states.
-            copies (Dict[int, tuple[DictionaryObject, DictionaryObject]]): The
+            states (dict[NameObject, NameObject]): The renamed states.
+            copies (dict[int, tuple[DictionaryObject, DictionaryObject]]): The
                 state dictionaries copied so far for the field, with their
                 originals kept alive, keyed by the originals' `id`.
 
@@ -1270,7 +1270,7 @@ class ClonePlan:
             skip (Iterable[str]): Keys that are not followed.
 
         Returns:
-            List[tuple[Any, str]]: The dictionaries and arrays its kept entries
+            list[tuple[Any, str]]: The dictionaries and arrays its kept entries
                 refer to, with their locations, in entry order.
 
         Raises:
@@ -1310,7 +1310,7 @@ class ClonePlan:
                 field `/Kids` unpruned.
 
         Returns:
-            List[tuple[Any, str]]: The dictionaries and arrays its kept items
+            list[tuple[Any, str]]: The dictionaries and arrays its kept items
                 refer to, with their locations, in item order.
 
         Raises:
@@ -1338,7 +1338,7 @@ class ClonePlan:
         Guards and clones the selected annotations of each source page.
 
         Returns:
-            List[List[Any]]: The cloned annotations, one list per source page.
+            list[list[Any]]: The cloned annotations, one list per source page.
 
         Raises:
             ValueError: If a selected annotation refers to excluded content,

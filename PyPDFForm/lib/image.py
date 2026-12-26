@@ -91,7 +91,7 @@ def get_image_dimensions(image_stream: bytes) -> tuple[float, float]:
         image_stream (bytes): The image data as bytes.
 
     Returns:
-        Tuple[float, float]: The width and height of the image in pixels.
+        tuple[float, float]: The width and height of the image in pixels.
 
     Raises:
         OSError: If the data isn't a complete image, such as PIL's
@@ -231,7 +231,7 @@ def _read_png(image_stream: bytes) -> tuple[int, int, list[int], bytes]:
         image_stream (bytes): The PNG, which Pillow has read.
 
     Returns:
-        Tuple[int, int, List[int], bytes]: Its bit depth and interlace
+        tuple[int, int, list[int], bytes]: Its bit depth and interlace
             method (`IHDR`), the samples of its transparent color (`tRNS`),
             one for a grayscale PNG and three for an RGB one, without bits
             beyond the bit depth, and the image data of its `IDAT` chunks,
@@ -281,7 +281,7 @@ def get_draw_image_resolutions(
         image_height (float): The height of the image in pixels.
 
     Returns:
-        Tuple[float, float, float, float]: A tuple containing the x, y coordinates,
+        tuple[float, float, float, float]: A tuple containing the x, y coordinates,
             width, and height of the image to be drawn on the PDF page.
     """
     x = float(widget[Rect][0])

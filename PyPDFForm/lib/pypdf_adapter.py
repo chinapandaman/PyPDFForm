@@ -136,7 +136,7 @@ def get_dictionary(obj: Mapping[str, PdfObject], key: str) -> DictionaryObject |
         key (str): The entry's key.
 
     Returns:
-        Optional[DictionaryObject]: The resolved dictionary, or None when the
+        DictionaryObject | None: The resolved dictionary, or None when the
             entry is missing, null, or not a dictionary.
     """
     value = obj.get(key)
@@ -174,7 +174,7 @@ def get_name(obj: DictionaryObject, key: str) -> NameObject | None:
         key (str): The entry's key.
 
     Returns:
-        Optional[NameObject]: The resolved name, or None when the entry is
+        NameObject | None: The resolved name, or None when the entry is
             missing, null, or not a name.
     """
     value = get_entry(obj, key)

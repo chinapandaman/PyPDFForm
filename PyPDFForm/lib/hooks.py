@@ -226,7 +226,7 @@ def trigger_widget_hooks(
         generate_appearance_streams (bool): Whether appearance streams are
             generated, which draw in the appearances of text fields and
             dropdowns that keep their size. Defaults to False.
-        cleared (Optional[list[ClearedSelection]]): Where to collect one for
+        cleared (list[ClearedSelection] | None): Where to collect one for
             each dropdown field whose cleared selection still inherits a value,
             instead of raising, so the operation reading the PDF can give the
             field a value of its own or remove it. Defaults to None, which
@@ -399,7 +399,7 @@ def _move_selections(
     Args:
         selections (dict[int, _Selection]): The fields, as `_read_selections` returns them.
         targets (list[_HookTarget]): The widgets with queued hooks, in page order.
-        cleared (Optional[list[ClearedSelection]]): Where to collect one for
+        cleared (list[ClearedSelection] | None): Where to collect one for
             a field whose cleared selection still inherits a value, or None to
             raise.
 

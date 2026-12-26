@@ -137,7 +137,7 @@ class Dropdown(Widget[int]):
     Key attributes:
         font (str): The font of the dropdown field, as the font resource name
             its default appearance uses, such as `/Helv`.
-        choices (Tuple[str | Tuple[str, str], ...]): The available options,
+        choices (tuple[str | tuple[str, str], ...]): The available options,
             stored as a tuple whatever sequence other than a string is
             assigned. Each is a string when its displayed text and export
             value are equal, or a `(display, export)` tuple when they differ.
@@ -183,7 +183,7 @@ class Dropdown(Widget[int]):
                 sizes the text to fit. Defaults to None.
             font_color (tuple): The RGB font color of the dropdown field.
                 Defaults to None.
-            choices (Tuple[str | Tuple[str, str], ...]): The choices for the
+            choices (tuple[str | tuple[str, str], ...]): The choices for the
                 dropdown, as strings or `(display, export)` tuples.
         """
         super().__init__(name, value)

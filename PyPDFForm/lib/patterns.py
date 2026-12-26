@@ -242,7 +242,7 @@ def _get_on_states(annot: DictionaryObject) -> list[NameObject]:
         annot (DictionaryObject): The checkbox or radio button annotation.
 
     Returns:
-        List[NameObject]: The states, in the order they are stored.
+        list[NameObject]: The states, in the order they are stored.
     """
     return [
         NameObject(each)
@@ -261,7 +261,7 @@ def get_on_state(annot: DictionaryObject) -> NameObject | None:
         annot (DictionaryObject): The checkbox or radio button annotation.
 
     Returns:
-        Optional[NameObject]: The state, or None when the widget has none.
+        NameObject | None: The state, or None when the widget has none.
     """
     states = _get_on_states(annot)
     return states[0] if states else None
@@ -515,7 +515,7 @@ def get_selected_option(annot: DictionaryObject) -> DropdownOption | None:
         annot (DictionaryObject): The dropdown annotation dictionary.
 
     Returns:
-        Optional[DropdownOption]: The selected option, or None when no option
+        DropdownOption | None: The selected option, or None when no option
             matches the value.
     """
     dropdown = read_dropdown(annot)
@@ -609,7 +609,7 @@ def get_shown_appearance(annot: DictionaryObject) -> StreamObject | None:
         annot (DictionaryObject): The widget annotation.
 
     Returns:
-        Optional[StreamObject]: The stream, or None when the widget shows
+        StreamObject | None: The stream, or None when the widget shows
             none.
     """
     _, reference = _find_shown_appearance(annot)
@@ -631,7 +631,7 @@ def _find_shown_appearance(
         annot (DictionaryObject): The widget annotation.
 
     Returns:
-        tuple[Optional[DictionaryObject], Optional[PdfObject]]: The
+        tuple[DictionaryObject | None, PdfObject | None]: The
             dictionary of states, or None when `/N` isn't one, and the
             entry, unresolved, or None when there is none.
     """
@@ -850,7 +850,7 @@ def get_text_field_style(
 
     Args:
         widget (DictionaryObject): The widget dictionary.
-        acroform (Optional[DictionaryObject]): The AcroForm dictionary, or
+        acroform (DictionaryObject | None): The AcroForm dictionary, or
             None when the PDF has none.
 
     Returns:
@@ -1081,7 +1081,7 @@ def resolve_inherited_entry(
     Args:
         widget (DictionaryObject): The widget annotation.
         key (str): The entry to resolve, such as `/DA`.
-        acroform (Optional[DictionaryObject]): The AcroForm dictionary, or
+        acroform (DictionaryObject | None): The AcroForm dictionary, or
             None for an entry without a document default.
 
     Returns:

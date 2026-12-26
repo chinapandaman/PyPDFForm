@@ -331,9 +331,9 @@ def _paint_border(
     Args:
         style (DictionaryObject): The border style (`/BS`), empty for a
             solid border.
-        color (Optional[tuple[float, ...]]): The border color, or None for no
+        color (tuple[float, ...] | None): The border color, or None for no
             border.
-        background (Optional[tuple[float, ...]]): The background color, or
+        background (tuple[float, ...] | None): The background color, or
             None for no background.
         border (float): The border width.
         size (tuple[float, float]): The width and height of the appearance.
@@ -392,7 +392,7 @@ def _paint_icon(
             bounding box.
         area (tuple[float, float, float, float]): The x, y, width and height
             of the icon area.
-        clip (Optional[tuple[float, float, float, float]]): The x, y, width
+        clip (tuple[float, float, float, float] | None): The x, y, width
             and height of the box inside the border, or None for the whole
             widget.
         preserve_aspect_ratio (bool): Whether to scale the icon
@@ -515,7 +515,7 @@ def _form(
         operations (list[bytes]): Its operations, one a line.
         xobject (tuple[str, IndirectObject]): The name its resources give
             the XObject, and the XObject.
-        matrix (Optional[tuple[float, ...]]): Its matrix, or None for none.
+        matrix (tuple[float, ...] | None): Its matrix, or None for none.
 
     Returns:
         StreamObject: The Form XObject.

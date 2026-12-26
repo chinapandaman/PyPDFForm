@@ -51,8 +51,8 @@ class RadioWidget(CheckBoxWidget):
         Args:
             name (str): Name of the widget.
             page_number (int): Page number of the widget.
-            x (List[float]): List of X coordinates for each radio button.
-            y (List[float]): List of Y coordinates for each radio button.
+            x (list[float]): List of X coordinates for each radio button.
+            y (list[float]): List of Y coordinates for each radio button.
             **kwargs: Additional keyword arguments.
         """
         self.USER_PARAMS.append(("shape", "shape"))
@@ -82,12 +82,12 @@ class RadioGroup(CheckBoxField):
     where individual radio buttons can be placed, but only one can be selected.
 
     Attributes:
-        _widget_class (Type[Widget]): The widget class associated with this field type.
-        x (List[float]): A list of x-coordinates for each radio button in the
+        _widget_class (type[Widget]): The widget class associated with this field type.
+        x (list[float]): A list of x-coordinates for each radio button in the
             group, at least two.
-        y (List[float]): A list of y-coordinates for each radio button in the
+        y (list[float]): A list of y-coordinates for each radio button in the
             group, one for each x-coordinate.
-        shape (Optional[str]): The shape of the radio button. Valid values are
+        shape (str | None): The shape of the radio button. Valid values are
             "circle" or "square". Defaults to None, which typically means a default circle shape.
     """
 

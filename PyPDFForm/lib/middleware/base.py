@@ -33,7 +33,7 @@ class FontChange(NamedTuple):
 
     Attributes:
         name (str): The font as assigned, such as `Courier` or `/F1`.
-        resource (Optional[str]): The resource name of the registered font or
+        resource (str | None): The resource name of the registered font or
             the font of the PDF with that name, such as `/F1`, or None when no
             font has it.
     """

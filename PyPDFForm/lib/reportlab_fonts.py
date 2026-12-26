@@ -49,7 +49,7 @@ def get_standard_metrics(font: str) -> GlyphMetrics | None:
         font (str): The font's PostScript name, such as `Helvetica`.
 
     Returns:
-        Optional[GlyphMetrics]: Its metrics, or None when it isn't one of the
+        GlyphMetrics | None: Its metrics, or None when it isn't one of the
             standard 14 fonts.
     """
     if font not in STANDARD_FONTS:

@@ -90,7 +90,7 @@ def read_text_font(font: Dictionary, characters: list[str]) -> TextFont | None:
             empty for a code whose character isn't known.
 
     Returns:
-        Optional[TextFont]: The codes and metrics, without the characters
+        TextFont | None: The codes and metrics, without the characters
             that aren't printable or have no width, or the replacement
             character an encoding's undefined code reads as, or None when the
             font isn't a Type 1 or TrueType font, or has neither the widths
@@ -161,7 +161,7 @@ def _get_number(value: object) -> Decimal | None:
         value (object): The value.
 
     Returns:
-        Optional[Decimal]: The number, or None when the value isn't one.
+        Decimal | None: The number, or None when the value isn't one.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         return None
@@ -236,7 +236,7 @@ def draw_field_text(
             vertically and reduce its size if it would overflow.
 
     Returns:
-        Optional[bytes]: The operations, each on a line of its own, or None
+        bytes | None: The operations, each on a line of its own, or None
             when the font has no code for a character of the text, the font
             size is negative, or the box has no room for text.
     """

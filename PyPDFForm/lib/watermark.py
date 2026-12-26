@@ -37,15 +37,15 @@ def create_watermarks_and_draw(
 
     Args:
         pdf (bytes): The original PDF file as a byte stream.
-        to_draw (List[dict]): A list of drawing instructions, where each dictionary
+        to_draw (list[dict]): A list of drawing instructions, where each dictionary
             must contain a "page_number" key (1-based) and a "type" key
             ("image", "text", "line", "rect", "circle", or "ellipse") along
             with type-specific parameters.
-        font_mapping (Optional[Dict[str, str]]): A dictionary mapping original font names
+        font_mapping (dict[str, str] | None): A dictionary mapping original font names
             to temporary unique font names used by ReportLab.
 
     Returns:
-        List[bytes]: A list of watermark PDF byte streams. An empty byte string (b"")
+        list[bytes]: A list of watermark PDF byte streams. An empty byte string (b"")
             is used for pages without any drawing instructions.
     """
     page_to_to_draw = defaultdict(list)
@@ -82,7 +82,7 @@ def merge_watermarks_with_pdf(
 
     Args:
         pdf (bytes): The PDF file as a byte stream.
-        watermarks (List[bytes]): A list of byte streams, where each element represents the
+        watermarks (list[bytes]): A list of byte streams, where each element represents the
             watermark for a specific page.
 
     Returns:
@@ -127,8 +127,8 @@ def copy_watermark_widgets(
 
     Args:
         pdf (bytes): The original PDF file as a byte stream.
-        watermarks (List[bytes]): A list of PDF byte streams, one per page.
-        keys (List[str]): A list of widget keys to copy.
+        watermarks (list[bytes]): A list of PDF byte streams, one per page.
+        keys (list[str]): A list of widget keys to copy.
 
     Returns:
         bytes: The modified PDF byte stream with copied widgets.

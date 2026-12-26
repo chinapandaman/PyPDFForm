@@ -103,7 +103,7 @@ class LinkAnnotation(Annotation):
                 of the PDF that will contain the link, in page order.
 
         Returns:
-            Optional[ArrayObject]: The destination that fits the target page in
+            ArrayObject | None: The destination that fits the target page in
                 the window, or None if the link has a URI.
         """
         if self.page is None:

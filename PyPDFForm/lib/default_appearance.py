@@ -123,7 +123,7 @@ class _Operation(NamedTuple):
     Attributes:
         operator (str): The operator, such as `Tf`.
         end (int): The index after the operator.
-        operands (List[_Token]): Its operands, in order.
+        operands (list[_Token]): Its operands, in order.
     """
 
     operator: str
@@ -192,7 +192,7 @@ def _closes_other(match: re.Match[str], containers: list[tuple[str, int]]) -> bo
 
     Args:
         match (re.Match[str]): The token.
-        containers (List[tuple[str, int]]): The open arrays and dictionaries,
+        containers (list[tuple[str, int]]): The open arrays and dictionaries,
             innermost last, each with the bracket that opened it and its
             index.
 
@@ -218,7 +218,7 @@ def _skip_unexpected(
     Args:
         default_appearance (str): The `/DA` string.
         position (int): The index where it starts.
-        match (Optional[re.Match[str]]): The token, or None for a character
+        match (re.Match[str] | None): The token, or None for a character
             that can't start one.
         change (str): What is being changed, such as `font size`, for errors.
         relaxed (bool): Whether to skip it instead of raising.
@@ -248,11 +248,11 @@ def _read_token(
         match (re.Match[str]): The token, which can come where it is.
         start (int): The index of its first character.
         end (int): The index after its last character.
-        containers (List[tuple[str, int]]): The open arrays and dictionaries,
+        containers (list[tuple[str, int]]): The open arrays and dictionaries,
             changed in place when the token opens or closes one.
 
     Returns:
-        Optional[_Token]: The operator or operand, a whole array or
+        _Token | None: The operator or operand, a whole array or
             dictionary when the token closes the outermost one, or None for
             whitespace, a comment, or a token inside a container.
     """
@@ -287,7 +287,7 @@ def _match_bad_hex(
         change (str): What is being changed, such as `font size`, for errors.
 
     Returns:
-        Optional[re.Match[str]]: The string, or None when the position has no
+        re.Match[str] | None: The string, or None when the position has no
             `<`.
 
     Raises:
@@ -372,7 +372,7 @@ def _parse(
             docstring describes, instead of raising. Defaults to False.
 
     Returns:
-        List[_Operation]: The operations, in order.
+        list[_Operation]: The operations, in order.
 
     Raises:
         ValueError: If the string can't be read as tokens. Unless `relaxed` is
@@ -466,11 +466,11 @@ def _get_font_operations(
 
     Args:
         default_appearance (str): The `/DA` string, for errors.
-        operations (List[_Operation]): Its operations.
+        operations (list[_Operation]): Its operations.
         change (str): What is being changed, such as `font size`, for errors.
 
     Returns:
-        List[_Operation]: Every `Tf` operation, each with a font and a size.
+        list[_Operation]: Every `Tf` operation, each with a font and a size.
 
     Raises:
         ValueError: If there is no `Tf` operation, or one doesn't have a font
@@ -501,7 +501,7 @@ def _replace(default_appearance: str, replacements: list[tuple]) -> str:
 
     Args:
         default_appearance (str): The `/DA` string.
-        replacements (List[tuple]): `(start, end, text)` tuples of parts
+        replacements (list[tuple]): `(start, end, text)` tuples of parts
             that don't overlap.
 
     Returns:
@@ -551,7 +551,7 @@ def _read_operations(
             docstring describes. Defaults to False.
 
     Returns:
-        Tuple[str, List[_Operation]]: The value, as `_decode` gives it, and
+        tuple[str, list[_Operation]]: The value, as `_decode` gives it, and
             its operations in order, both empty when the value isn't a string
             or can't be read.
     """
@@ -577,7 +577,7 @@ def _rewrite(
     Args:
         default_appearance (object): The resolved `/DA` value.
         change (str): What is being changed, such as `font size`, for errors.
-        get_replacements (Callable[[str, List[_Operation]], List[tuple]]):
+        get_replacements (Callable[[str, list[_Operation]], list[tuple]]):
             Returns the `(start, end, text)` replacements for the `/DA` string
             and its operations.
         relaxed (bool): Whether to read the string the way the module
@@ -730,10 +730,10 @@ def _get_named_fonts(
     Args:
         default_appearance (object): The resolved `/DA` value.
         text (str): The `/DA` string, as `_decode` reads the value.
-        operations (List[_Operation]): Its operations, read with `relaxed`.
+        operations (list[_Operation]): Its operations, read with `relaxed`.
 
     Returns:
-        List[Tuple[_Token, str]]: Each font operand, and its name, as
+        list[tuple[_Token, str]]: Each font operand, and its name, as
             `_get_name` gives it.
     """
     fonts = [
@@ -760,7 +760,7 @@ def rename_fonts(default_appearance: object, renamed: dict[str, str]) -> str | b
 
     Args:
         default_appearance (object): The resolved `/DA` value.
-        renamed (Dict[str, str]): The new name of each font, by its name as
+        renamed (dict[str, str]): The new name of each font, by its name as
             `read_font_names` gives it. A new name is written as a PDF name,
             such as `/My#20Font`.
 
@@ -815,11 +815,11 @@ def _get_color_replacements(
 
     Args:
         default_appearance (str): The `/DA` string, for errors.
-        operations (List[_Operation]): Its operations.
+        operations (list[_Operation]): Its operations.
         color (str): The `rg` operation that sets the new color.
 
     Returns:
-        List[tuple]: The `(start, end, text)` replacements.
+        list[tuple]: The `(start, end, text)` replacements.
 
     Raises:
         ValueError: If a gray, RGB, or CMYK fill color operation doesn't have
@@ -892,11 +892,11 @@ class TextStyle(NamedTuple):
     The font, font size, and font color that a default appearance sets.
 
     Attributes:
-        font (Optional[str]): The font resource name, as the `/DA` writes it,
+        font (str | None): The font resource name, as the `/DA` writes it,
             such as `/Helv` or `/My#20Font`.
-        font_size (Optional[float]): The font size, where 0 sizes the text to
+        font_size (float | None): The font size, where 0 sizes the text to
             fit.
-        font_color (Optional[tuple]): The fill color, as an RGB tuple.
+        font_color (tuple | None): The fill color, as an RGB tuple.
     """
 
     font: str | None
@@ -954,9 +954,9 @@ class TextColors(NamedTuple):
     The color operations of a default appearance.
 
     Attributes:
-        operations (List[str]): The color operations, as the `/DA` writes
+        operations (list[str]): The color operations, as the `/DA` writes
             them.
-        resources (List[Tuple[str, str]]): The resources they name, each as
+        resources (list[tuple[str, str]]): The resources they name, each as
             its category, `/ColorSpace` or `/Pattern`, and its name, as
             `_get_name` gives it. A device color space, such as `/DeviceRGB`,
             isn't a resource.
@@ -997,7 +997,7 @@ def read_drawing_style(default_appearance: object) -> DrawingStyle | None:
         default_appearance (object): The resolved `/DA` value, or None.
 
     Returns:
-        Optional[DrawingStyle]: The font, font size, and color operations, or
+        DrawingStyle | None: The font, font size, and color operations, or
             None when the value isn't a string or can't be read, has no `Tf`
             with a font name and a numeric size, or has another operation,
             such as character spacing (`Tc`), which changes how wide the
@@ -1051,7 +1051,7 @@ def sets_fill_color_space(colors: list[str]) -> bool:
     `scn` alone set a color in the current fill color space.
 
     Args:
-        colors (List[str]): The color operations, as `TextColors` gives them.
+        colors (list[str]): The color operations, as `TextColors` gives them.
 
     Returns:
         bool: True when one of them is `g`, `rg`, `k` or `cs`.
@@ -1068,7 +1068,7 @@ def _get_colors(
     Args:
         default_appearance (object): The resolved `/DA` value, for the names.
         text (str): The value, as `_decode` gives it.
-        operations (List[_Operation]): Its operations.
+        operations (list[_Operation]): Its operations.
 
     Returns:
         TextColors: The color operations, as written, and their resources.
@@ -1098,10 +1098,10 @@ def _get_color_resources(
     Args:
         default_appearance (object): The resolved `/DA` value, for the names.
         text (str): The value, as `_decode` gives it.
-        operations (List[_Operation]): Its operations.
+        operations (list[_Operation]): Its operations.
 
     Returns:
-        List[Tuple[str, str]]: Each resource's category and name, as
+        list[tuple[str, str]]: Each resource's category and name, as
             `TextColors` describes, in order.
     """
     resources = []
@@ -1128,7 +1128,7 @@ def read_font_names(default_appearance: object) -> list[str]:
         default_appearance (object): The resolved `/DA` value, or None.
 
     Returns:
-        List[str]: The name of the font of each `Tf` with a font name and a
+        list[str]: The name of the font of each `Tf` with a font name and a
             size, in order and without repeats, as `_get_name` gives it, such
             as `/F1` for `/F#31`. It is empty when there is none, or the value
             can't be read.

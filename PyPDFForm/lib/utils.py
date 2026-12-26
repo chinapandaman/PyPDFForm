@@ -131,7 +131,7 @@ def map_page_references(
             as their source pages.
 
     Returns:
-        Dict[int, IndirectObject]: Writer page references keyed by the object
+        dict[int, IndirectObject]: Writer page references keyed by the object
             numbers of their source pages.
     """
     return {
@@ -201,10 +201,10 @@ class PageSplitter:
 
         Args:
             pdf (bytes): The PDF as a bytes stream.
-            get_full_name (Optional[Callable[[DictionaryObject], str]]): Gives
+            get_full_name (Callable[[DictionaryObject], str] | None): Gives
                 the full name of a field with a name, for a `ParentCycleError`'s
                 `full_name_message`, as `ClonePlan` describes. Defaults to None.
-            page_fonts (Optional[PageFonts]): Chooses the fonts that each page
+            page_fonts (PageFonts | None): Chooses the fonts that each page
                 keeps. Defaults to no fonts.
         """
         super().__init__()
@@ -275,7 +275,7 @@ def get_form_font_dictionary(
             copies of one.
 
     Returns:
-        Optional[DictionaryObject]: The dictionary, or None when the PDF has
+        DictionaryObject | None: The dictionary, or None when the PDF has
             none.
     """
     fonts: DictionaryObject | None = pdf.root_object
@@ -293,7 +293,7 @@ def get_form_fonts(pdf: PdfReader | PdfWriter | SourceCopies) -> dict[str, PdfOb
             copies of one, whose fonts are then working copies too.
 
     Returns:
-        Dict[str, PdfObject]: Each font dictionary, or the reference to it, by
+        dict[str, PdfObject]: Each font dictionary, or the reference to it, by
             its name, such as `/F1`. An entry that isn't a dictionary is left
             out.
     """
@@ -346,7 +346,7 @@ def _copy_form_fonts(
         sources (Sequence[SourceCopies]): The working copies of the PDFs,
             which the fonts are copied through.
         output (PdfWriter): The output PDF, which has no AcroForm.
-        names (Optional[Container[str]]): The names of the fonts to copy.
+        names (Container[str] | None): The names of the fonts to copy.
             Defaults to all of them.
     """
     fonts = DictionaryObject()
@@ -375,7 +375,7 @@ def _copy_font(
     Args:
         font (PdfObject): The font, as a form's fonts hold it.
         output (PdfWriter): The output PDF.
-        copies (Dict[bytes, IndirectObject]): The fonts already copied, by
+        copies (dict[bytes, IndirectObject]): The fonts already copied, by
             the digest of their content, which the copy is added to.
 
     Returns:
@@ -443,7 +443,7 @@ def _keep_highest_levels(entries: dict[int | None, tuple], value: PdfObject) -> 
     Keeps the highest entry for each extension of one developer prefix.
 
     Args:
-        entries (Dict[Optional[int], tuple]): The level and dictionary of the
+        entries (dict[int | None, tuple]): The level and dictionary of the
             highest entry kept for each extension, by its level for PDF 2.0
             or later, and None for older ones, updated in place.
         value (PdfObject): The prefix's entry in an `/Extensions`, a
@@ -863,7 +863,7 @@ def get_kept_versions(
             Defaults to False.
 
     Returns:
-        List[Optional[str]]: For each source, the highest minimum version
+        list[str | None]: For each source, the highest minimum version
             among the features found, or None when there are none.
     """
     reader = read_pdf(merged)

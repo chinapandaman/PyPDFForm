@@ -38,7 +38,7 @@ class RubberStampAnnotation(Annotation):
         top_secret (str): The identifier for a "TopSecret" stamp.
         draft (str): The identifier for a "Draft" stamp.
         for_public_release (str): The identifier for a "ForPublicRelease" stamp.
-        name (Optional[str]): The stamp to be used, one of the stamps above.
+        name (str | None): The stamp to be used, one of the stamps above.
             Defaults to None, which viewers show as the "Draft" stamp.
     """
 

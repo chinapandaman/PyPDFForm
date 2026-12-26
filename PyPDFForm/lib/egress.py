@@ -196,7 +196,7 @@ def _get_shown_texts(writer: PdfWriter) -> dict[Position, str | None]:
         writer (PdfWriter): The PDF.
 
     Returns:
-        Dict[Position, Optional[str]]: The text `_get_shown_text` reads for
+        dict[Position, str | None]: The text `_get_shown_text` reads for
             each widget, by its page's index and its index in the page's
             `/Annots`.
     """
@@ -230,7 +230,7 @@ def _get_shown_text(widget: DictionaryObject, _type: type) -> str | None:
         _type (type): The widget's middleware type, `Text` or `Dropdown`.
 
     Returns:
-        Optional[str]: The text, or None when it isn't known: for a field with
+        str | None: The text, or None when it isn't known: for a field with
             a format or keystroke action, as `has_format_action` describes,
             except an empty one that shows no appearance stream, and a value
             that isn't text, such as a stream that can't be decoded.
@@ -300,7 +300,7 @@ def _can_generator_draw(
     Args:
         widget (DictionaryObject): The widget annotation, with the appearance
             qpdf generated.
-        acroform (Optional[DictionaryObject]): The AcroForm dictionary, or None.
+        acroform (DictionaryObject | None): The AcroForm dictionary, or None.
 
     Returns:
         bool: False for a widget that `_remove_unsupported_appearances`
@@ -327,7 +327,7 @@ def _can_generator_draw_value(
         widget (DictionaryObject): The widget annotation, with the appearance
             qpdf generated.
         _type (type): The widget's middleware type, `Text` or `Dropdown`.
-        acroform (Optional[DictionaryObject]): The AcroForm dictionary, or None.
+        acroform (DictionaryObject | None): The AcroForm dictionary, or None.
 
     Returns:
         bool: False for a missing font, a character the font's encoding
@@ -373,10 +373,10 @@ def _get_generator_encoding(
     Args:
         widget (DictionaryObject): The widget annotation, with the appearance
             qpdf generated.
-        acroform (Optional[DictionaryObject]): The AcroForm dictionary, or None.
+        acroform (DictionaryObject | None): The AcroForm dictionary, or None.
 
     Returns:
-        Optional[str]: None without a text draw or a usable font, `cp1252` for
+        str | None: None without a text draw or a usable font, `cp1252` for
             `/WinAnsiEncoding`, `mac_roman` for `/MacRomanEncoding`, and
             `ascii` otherwise.
     """
@@ -411,12 +411,12 @@ def _find_font(
     Finds the font a `Tf` selects.
 
     Args:
-        resources (Optional[DictionaryObject]): The stream's resources.
-        defaults (Optional[DictionaryObject]): The AcroForm's default resources.
+        resources (DictionaryObject | None): The stream's resources.
+        defaults (DictionaryObject | None): The AcroForm's default resources.
         operand (bytes): The font's name, as the stream has it.
 
     Returns:
-        Optional[DictionaryObject]: The font of the stream's resources, else of
+        DictionaryObject | None: The font of the stream's resources, else of
             the default resources, or None if neither has it.
     """
     name = _resource_name(operand)
@@ -434,7 +434,7 @@ def _read_shown_appearance(
         widget (DictionaryObject): The widget annotation.
 
     Returns:
-        tuple[Optional[DictionaryObject], bytes]: The appearance's resources,
+        tuple[DictionaryObject | None, bytes]: The appearance's resources,
             or None, and its decoded content, empty without an appearance.
     """
     stream = get_shown_appearance(widget)
@@ -447,12 +447,12 @@ def _get_drawn_codec(active_codec: str | None, qpdf_codec: str) -> str | None:
     Gets the codec of a value qpdf drew, from the fonts at its `Tj`.
 
     Args:
-        active_codec (Optional[str]): The codec of the font in use, or None
+        active_codec (str | None): The codec of the font in use, or None
             without a usable font.
         qpdf_codec (str): The codec qpdf encoded the value in.
 
     Returns:
-        Optional[str]: None without a usable font, the codec when both agree,
+        str | None: None without a usable font, the codec when both agree,
             and `ascii` otherwise.
     """
     if active_codec is None:
@@ -467,12 +467,12 @@ def _get_state_codec(
     Gets the codec of the font in use after a `gs`.
 
     Args:
-        resources (Optional[DictionaryObject]): The stream's resources.
+        resources (DictionaryObject | None): The stream's resources.
         operand (bytes): The name of the graphics state, as the stream has it.
-        active_codec (Optional[str]): The codec of the font in use before.
+        active_codec (str | None): The codec of the font in use before.
 
     Returns:
-        Optional[str]: The codec of the graphics state's font, as `_font_codec`
+        str | None: The codec of the graphics state's font, as `_font_codec`
             gives it, or `active_codec` when the state sets no font.
     """
     state = _resource(resources, ExtGState, _resource_name(operand))
@@ -506,7 +506,7 @@ def _font_codec(font: object) -> str | None:
         font (object): The resolved font resource or graphics state font.
 
     Returns:
-        Optional[str]: None without a font dictionary, the known codec for
+        str | None: None without a font dictionary, the known codec for
             WinAnsi or MacRoman, or ASCII for other encodings.
     """
     if not isinstance(font, DictionaryObject):
@@ -521,13 +521,13 @@ def _resource(
     Looks up a dictionary in an appearance or form resource category.
 
     Args:
-        resources (Optional[DictionaryObject]): The stream's resources or
+        resources (DictionaryObject | None): The stream's resources or
             the AcroForm's default resources.
         category (str): The resource category, `/Font` or `/ExtGState`.
         name (str): The decoded resource name.
 
     Returns:
-        Optional[DictionaryObject]: The named dictionary, or None if missing.
+        DictionaryObject | None: The named dictionary, or None if missing.
     """
     entries = get_dictionary(resources, category) if resources is not None else None
     return get_dictionary(entries, name) if entries is not None else None
@@ -542,7 +542,7 @@ def _resolve_entry(
     Args:
         widget (DictionaryObject): The widget annotation.
         key (str): The entry to resolve, such as `/Q`.
-        acroform (Optional[DictionaryObject]): The AcroForm dictionary, or None
+        acroform (DictionaryObject | None): The AcroForm dictionary, or None
             for an entry without a document default.
 
     Returns:
@@ -588,7 +588,7 @@ def sync_acroform_fields(
     Args:
         pdf (bytes): The PDF stream whose AcroForm fields should be updated.
             It isn't encrypted.
-        encryption (Optional[bytes]): The encryption to write the PDF with,
+        encryption (bytes | None): The encryption to write the PDF with,
             from `get_encryption`, or None to write it without encryption.
             Defaults to None.
         keep_unchanged (bool): Whether to return `pdf` as it is when no page
@@ -793,7 +793,7 @@ def _repair_normal_states(
         writer (PdfWriter): The writer to add empty streams to.
         widget (DictionaryObject): The page widget annotation.
         normal (DictionaryObject | ArrayObject): Its normal appearance (`/N`).
-        changes (Dict[str, Optional[DictionaryObject]]): The changed entries
+        changes (dict[str, DictionaryObject | None]): The changed entries
             of its appearance dictionary, which gets a new `/N` when one is
             built.
 
@@ -830,7 +830,7 @@ def _repair_button_states(
         _type (type): Its middleware type, `Checkbox` or `Radio`.
         normal (DictionaryObject | ArrayObject): Its normal appearance
             (`/N`), which doesn't select a valid appearance.
-        changes (Dict[str, Optional[DictionaryObject]]): The changed entries
+        changes (dict[str, DictionaryObject | None]): The changed entries
             of its appearance dictionary, which gets a new `/N` when one is
             built.
     """
@@ -887,7 +887,7 @@ def _get_inherited_name(widget: DictionaryObject) -> NameObject | None:
         widget (DictionaryObject): The checkbox widget.
 
     Returns:
-        Optional[NameObject]: The inherited value when it is a name, or None.
+        NameObject | None: The inherited value when it is a name, or None.
     """
     inherited = _resolve_entry(widget, V, None)
 
@@ -908,7 +908,7 @@ def _replace_appearance(
     Args:
         widget (DictionaryObject): The widget annotation.
         appearance (DictionaryObject): Its appearance dictionary (`/AP`).
-        changes (Dict[str, Optional[DictionaryObject]]): The new value of
+        changes (dict[str, DictionaryObject | None]): The new value of
             each changed entry, or None for an entry to remove.
     """
     appearance = DictionaryObject(appearance.items())
@@ -1086,7 +1086,7 @@ def _get_stream_states(entry: object) -> DictionaryObject | None:
             appearance, which is neither a stream nor a dictionary of streams.
 
     Returns:
-        Optional[DictionaryObject]: A new dictionary of its states that are
+        DictionaryObject | None: A new dictionary of its states that are
             streams, or None, which removes the entry, when it isn't a
             dictionary or none of its states is a stream.
     """

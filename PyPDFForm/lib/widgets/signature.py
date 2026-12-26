@@ -139,14 +139,14 @@ class SignatureWidget:
         array. Pages without widgets are represented by an empty byte string.
 
         Args:
-            widgets (List[SignatureWidget]): Widgets to package into carrier PDFs.
+            widgets (list[SignatureWidget]): Widgets to package into carrier PDFs.
             stream (bytes): Source PDF used to determine page count and page size.
             annotation_builder (Callable): Function that receives the destination
                 writer and a widget, creates the annotation and its dependent
                 objects, and returns the annotation object or reference.
 
         Returns:
-            List[bytes]: Page-aligned PDF streams. Each non-empty entry is
+            list[bytes]: Page-aligned PDF streams. Each non-empty entry is
             a single-page PDF containing the annotations for that source page.
         """
         page_to_widgets = defaultdict(list)
@@ -313,11 +313,11 @@ class SignatureWidget:
         packages the annotations by source page.
 
         Args:
-            widgets (List[SignatureWidget]): Widgets to construct.
+            widgets (list[SignatureWidget]): Widgets to construct.
             stream (bytes): Source PDF used to determine page count and page size.
 
         Returns:
-            List[bytes]: Page-aligned PDF streams containing the constructed widgets.
+            list[bytes]: Page-aligned PDF streams containing the constructed widgets.
         """
         return cls.build_widget_watermarks(widgets, stream, cls._build_annotation)
 
@@ -331,9 +331,9 @@ class SignatureField(Field):
     dimensions that can be configured for a signature input field.
 
     Attributes:
-        _widget_class (Type[SignatureWidget]): The widget class associated with this field type.
-        width (Optional[float]): The width of the signature field.
-        height (Optional[float]): The height of the signature field.
+        _widget_class (type[SignatureWidget]): The widget class associated with this field type.
+        width (float | None): The width of the signature field.
+        height (float | None): The height of the signature field.
     """
 
     MIDDLEWARE = Signature

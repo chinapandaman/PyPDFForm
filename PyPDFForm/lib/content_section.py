@@ -91,7 +91,7 @@ def _end_of_token(data: bytes, index: int) -> int | None:
         index (int): The offset of the token's first byte.
 
     Returns:
-        Optional[int]: The offset after the token, or None for a string
+        int | None: The offset after the token, or None for a string
             without an end.
     """
     byte = data[index]
@@ -119,7 +119,7 @@ def _end_of_string(data: bytes, index: int) -> int | None:
         index (int): The offset of the string's opening parenthesis.
 
     Returns:
-        Optional[int]: The offset after its closing parenthesis, or None when
+        int | None: The offset after its closing parenthesis, or None when
             the data ends first.
     """
     depth = 0
@@ -351,7 +351,7 @@ def read_variable_text(data: bytes) -> bytes | None:
         data (bytes): The content stream.
 
     Returns:
-        Optional[bytes]: The operations, without the whitespace before them,
+        bytes | None: The operations, without the whitespace before them,
             or None when the drawing has no section.
     """
     sections = _find_variable_texts(data)
@@ -372,7 +372,7 @@ def empty_variable_text(data: bytes) -> bytes | None:
         data (bytes): The content stream.
 
     Returns:
-        Optional[bytes]: The drawing with empty sections, or None when
+        bytes | None: The drawing with empty sections, or None when
             `replace_variable_text` can't replace its value.
     """
     return replace_variable_text(data, b"")
@@ -392,7 +392,7 @@ def replace_variable_text(data: bytes, content: bytes) -> bytes | None:
             ending in a line break.
 
     Returns:
-        Optional[bytes]: The drawing with the content, or None when it has no
+        bytes | None: The drawing with the content, or None when it has no
             section and can draw a value, since the value can't be told apart
             from the decoration, or when it ends in a string without an end,
             which would take in the section.

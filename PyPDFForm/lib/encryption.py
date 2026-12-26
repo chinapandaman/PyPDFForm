@@ -61,7 +61,7 @@ def get_encryption(reader: PdfReader) -> bytes | None:
         reader (PdfReader): The PDF, as pypdf reads it.
 
     Returns:
-        Optional[bytes]: A tiny empty PDF encrypted the same way, or None when
+        bytes | None: A tiny empty PDF encrypted the same way, or None when
             the PDF isn't encrypted. None too when it needs a password to
             open, so that pypdf raises its usual error when the PDF is read.
     """
