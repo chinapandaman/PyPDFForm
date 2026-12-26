@@ -32,6 +32,7 @@ class RadioWidget(CheckBoxWidget):
     """
 
     ACRO_FORM_FUNC = "radio"
+    USER_PARAMS = [*CheckBoxWidget.USER_PARAMS, ("shape", "shape")]
 
     def __init__(
         self,
@@ -44,9 +45,8 @@ class RadioWidget(CheckBoxWidget):
         """
         Initializes a RadioWidget object.
 
-        The `shape` parameter is added to the checkbox parameter mapping before
-        common widget initialization so ReportLab can render each button with the
-        requested shape.
+        The `shape` parameter is included in the radio widget's parameter mapping
+        so ReportLab can render each button with the requested shape.
 
         Args:
             name (str): Name of the widget.
@@ -55,7 +55,6 @@ class RadioWidget(CheckBoxWidget):
             y (list[float]): List of Y coordinates for each radio button.
             **kwargs: Additional keyword arguments.
         """
-        self.USER_PARAMS.append(("shape", "shape"))
         super().__init__(name, page_number, x, y, **kwargs)
 
     def field_parameters(self) -> list[dict]:
