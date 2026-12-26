@@ -10,13 +10,15 @@ from pypdf.generic import ArrayObject, DictionaryObject, NameObject
 
 from ..backends.pypdf.adapter import new_pdf, read_pdf, reading_pdf, write_pdf
 from ..core.pdf_names import Annots, B, Parent
-from ..pdf.copying.clone import ClonePlan, NamedDestinations, SourceCopies
+from ..pdf.copying.clone import ClonePlan
+from ..pdf.copying.destinations import NamedDestinations
 from ..pdf.copying.documents import (
     copy_extensions,
     copy_form_fonts,
     guard_extensions,
     guard_fonts,
 )
+from ..pdf.copying.sources import SourceCopies
 from ..pdf.versions import read_catalog_version
 
 if TYPE_CHECKING:

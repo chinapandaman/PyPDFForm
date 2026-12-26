@@ -42,7 +42,8 @@ from ...core.pdf_names import (
 )
 from ..objects import get_form_fonts
 from ..versions import get_newest_version, read_version_entry, version_number
-from .clone import ClonePlan, SourceCopies
+from .clone import ClonePlan
+from .sources import SourceCopies
 
 
 def map_page_references(

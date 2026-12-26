@@ -142,8 +142,8 @@ from ..operations.template import (
     set_title,
     update_widget_keys,
 )
-from ..pdf.copying.clone import ParentCycleError
 from ..pdf.copying.documents import merge_pdfs
+from ..pdf.copying.pruning import ParentCycleError
 from ..pdf.fields.graph import FieldGraph
 from ..pdf.fields.keys import get_widget_key
 from ..pdf.fields.values import is_unchanged, record_pdf_value
