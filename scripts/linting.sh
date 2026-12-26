@@ -19,6 +19,7 @@ run_check() {
 run_check pylint PyPDFForm/
 run_check pyright .
 run_check ruff check .
+run_check lint-imports
 run_check python ./scripts/doc_examples_type_check.py
 
 exit "$status"
