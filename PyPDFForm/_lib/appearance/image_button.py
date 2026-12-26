@@ -33,7 +33,8 @@ from ..backends.pypdf.adapter import (
     get_name,
 )
 from ..backends.reportlab.drawing import draw_page
-from ..core.constants import (
+from ..core.errors import UnsupportedFeatureValueError
+from ..core.pdf_names import (
     AP,
     BC,
     BG,
@@ -61,8 +62,7 @@ from ..core.constants import (
     W,
     XObject,
 )
-from ..core.constants import Type as PdfType
-from ..core.errors import UnsupportedFeatureValueError
+from ..core.pdf_names import Type as PdfType
 from ..pdf.fields.patterns import get_field_rect
 
 # the name the icon gives its image, and the name an appearance gives its icon

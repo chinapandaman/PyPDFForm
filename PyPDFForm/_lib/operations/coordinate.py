@@ -15,17 +15,20 @@ from ..backends.pypdf.drawing import (
     get_parsing_budget,
 )
 from ..backends.reportlab.fonts import text_width
-from ..core.constants import (
-    COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO,
-    COORDINATE_GRID_MAX_LABELS,
-    COORDINATE_GRID_TOKENS_PER_LABEL,
-    COORDINATE_GRID_TOKENS_PER_LINE,
-    COORDINATE_GRID_TOKENS_PER_PAGE,
-    DEFAULT_FONT,
-)
+from ..core.constants import DEFAULT_FONT, DEFAULT_FONT_SIZE
 from ..core.errors import InvalidInputValueError
 from ..model.widgets.text import Text
 from .draw import create_watermarks_and_draw, merge_watermarks_with_pdf
+
+_COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO = DEFAULT_FONT_SIZE / 100
+_COORDINATE_GRID_MAX_LABELS = 100_000
+"""The most coordinate labels a grid may draw on a PDF, which bounds its time and memory."""
+_COORDINATE_GRID_TOKENS_PER_LABEL = 23
+_COORDINATE_GRID_TOKENS_PER_LINE = 12
+# with the 11 tokens pypdf adds when it merges a grid into a page: a clipping
+# path and q and Q around the page's content and around the grid
+_COORDINATE_GRID_TOKENS_PER_PAGE = 25
+"""Counts of content stream tokens for grid labels, lines and pages after pypdf merges the grid."""
 
 
 def _grid_steps(length: float, margin: float) -> int | float:
@@ -81,7 +84,7 @@ def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
     Checks that a grid with a margin can be drawn on a PDF, before it is built.
 
     A label is drawn where each vertical line crosses each horizontal line.
-    The grid may have at most `COORDINATE_GRID_MAX_LABELS` labels on the PDF,
+    The grid may have at most `_COORDINATE_GRID_MAX_LABELS` labels on the PDF,
     which bounds its time and memory; for this count, a page narrower or
     shorter than the margin counts as one column or row, so it also bounds
     the lines drawn on such a page. The grid is merged into each page's
@@ -108,9 +111,9 @@ def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
     ]
 
     labels = sum(max(columns, 1) * max(rows, 1) for columns, rows in steps)
-    if labels > COORDINATE_GRID_MAX_LABELS:
+    if labels > _COORDINATE_GRID_MAX_LABELS:
         msg = (
-            f"{subject} must give at most {COORDINATE_GRID_MAX_LABELS:,} "
+            f"{subject} must give at most {_COORDINATE_GRID_MAX_LABELS:,} "
             f"coordinate labels on this PDF, not {labels:,}."
         )
         raise InvalidInputValueError(msg)
@@ -126,9 +129,9 @@ def check_coordinate_grid(pdf: bytes, margin: float, subject: str) -> None:
             continue
         tokens = (
             count_content_tokens(page)
-            + COORDINATE_GRID_TOKENS_PER_LABEL * columns * rows
-            + COORDINATE_GRID_TOKENS_PER_LINE * (columns + rows)
-            + COORDINATE_GRID_TOKENS_PER_PAGE
+            + _COORDINATE_GRID_TOKENS_PER_LABEL * columns * rows
+            + _COORDINATE_GRID_TOKENS_PER_LINE * (columns + rows)
+            + _COORDINATE_GRID_TOKENS_PER_PAGE
         )
         if tokens > budget:
             msg = (
@@ -196,7 +199,7 @@ def generate_coordinate_grid(
         for x in columns:
             for y in rows:
                 value = f"({x}, {y})"
-                font_size = margin * COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO
+                font_size = margin * _COORDINATE_GRID_FONT_SIZE_MARGIN_RATIO
                 text = Text("new_coordinate", value)
                 text.font = DEFAULT_FONT
                 text.font_size = font_size

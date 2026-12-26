@@ -18,7 +18,7 @@ from pikepdf import Array, Dictionary
 
 from ..backends.fonttools import glyph_names
 from ..backends.reportlab.fonts import GlyphMetrics, get_standard_metrics
-from ..core.constants import (
+from ..core.pdf_names import (
     BC,
     BS,
     MK,

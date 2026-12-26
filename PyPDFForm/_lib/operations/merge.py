@@ -28,7 +28,7 @@ from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
 from ..backends.pypdf.adapter import edit_pdf, get_entry, write_pdf
-from ..core.constants import T
+from ..core.pdf_names import T
 from ..pdf.fields.graph import FieldGraph
 from ..pdf.fields.tree import (
     get_full_name,

@@ -35,15 +35,13 @@ from ..appearance.variable_text import (
     get_border_width,
     read_text_font,
 )
-from ..core.constants import (
+from ..core.constants import COMB, ENCODING_CODECS, MULTILINE
+from ..core.errors import OutputError, UnsupportedFeatureError, translate
+from ..core.pdf_names import (
     AP,
     AS,
-    COMB,
-    COMBO,
     DR,
-    ENCODING_CODECS,
     MK,
-    MULTILINE,
     AcroForm,
     BaseFont,
     BBox,
@@ -64,7 +62,6 @@ from ..core.constants import (
     Tx,
     V,
 )
-from ..core.errors import OutputError, UnsupportedFeatureError, translate
 from ..pdf.content_section import (
     empty_variable_text,
     get_state_resets,
@@ -77,6 +74,10 @@ from ..pdf.default_appearance import DrawingStyle, read_drawing_style, read_text
 from ..pdf.resources.names import get_new_name
 from .fonttools import glyph_character, standard_encoding
 from .reportlab.fonts import STANDARD_FONTS
+
+# the field flag bit of a dropdown that is a combo box
+COMBO = 1 << 17
+
 
 _CharacterMap: TypeAlias = list[str] | dict[int, str]
 _Instruction: TypeAlias = ContentStreamInstruction | ContentStreamInlineImage

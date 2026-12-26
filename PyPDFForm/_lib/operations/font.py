@@ -30,17 +30,8 @@ from ..backends.pypdf.adapter import (
 )
 from ..backends.reportlab.fonts import get_base_font_name, temporary_font_registration
 from ..core.cache import cached
-from ..core.constants import (
-    DEFAULT_ASSUMED_GLYPH_WIDTH,
+from ..core.pdf_names import (
     DR,
-    EM_TO_PDF_FACTOR,
-    ENCODING_TABLE_SIZE,
-    FIRST_CHAR_CODE,
-    FONT_CMAP,
-    FONT_HEAD,
-    FONT_HMTX,
-    FONT_NOTDEF,
-    LAST_CHAR_CODE,
     AcroForm,
     BaseFont,
     Encoding,
@@ -67,6 +58,17 @@ from ..model.raw.text import RawText
 from ..pdf.form_fonts import get_font_names_in_use, get_new_font_name
 from .blank import BlankPage
 from .draw import create_watermarks_and_draw
+
+_FONT_HEAD = "head"
+_FONT_CMAP = "cmap"
+_FONT_HMTX = "hmtx"
+_FONT_NOTDEF = ".notdef"
+
+_FIRST_CHAR_CODE = 0
+_LAST_CHAR_CODE = 255
+ENCODING_TABLE_SIZE = 256
+_EM_TO_PDF_FACTOR = 1000
+DEFAULT_ASSUMED_GLYPH_WIDTH = 300
 
 
 class FontHeadTable(Protocol):  # pylint: disable=too-few-public-methods
@@ -145,13 +147,13 @@ def compute_font_glyph_widths(ttf_file: BytesIO, missing_width: float) -> list[f
     Returns:
         list[float]: A list of floats, where each float represents the scaled advance
                      width of a glyph in PDF text space units (1000 units per EM).
-                     The list covers glyphs from `FIRST_CHAR_CODE` to `LAST_CHAR_CODE`.
+                     The list covers glyphs from `_FIRST_CHAR_CODE` to `_LAST_CHAR_CODE`.
                      If font tables are missing, the list will be filled with `missing_width`.
     """
     font = FT_TTFont(ttf_file)
-    head_table = font.get(FONT_HEAD)
-    cmap_table = font.get(FONT_CMAP)
-    hmtx_table = font.get(FONT_HMTX)
+    head_table = font.get(_FONT_HEAD)
+    cmap_table = font.get(_FONT_CMAP)
+    hmtx_table = font.get(_FONT_HMTX)
 
     widths: list[float] = []
     if head_table and cmap_table and hmtx_table:
@@ -160,9 +162,9 @@ def compute_font_glyph_widths(ttf_file: BytesIO, missing_width: float) -> list[f
             units_per_em: int = cast("FontHeadTable", head_table).unitsPerEm or 1
 
             for codepoint in range(ENCODING_TABLE_SIZE):
-                glyph_name: str = cmap.get(codepoint, FONT_NOTDEF)
+                glyph_name: str = cmap.get(codepoint, _FONT_NOTDEF)
                 advance_width, _ = hmtx_table[glyph_name]
-                pdf_width: float = (advance_width / units_per_em) * EM_TO_PDF_FACTOR
+                pdf_width: float = (advance_width / units_per_em) * _EM_TO_PDF_FACTOR
                 widths.append(pdf_width)
     else:
         widths: list[float] = [missing_width] * ENCODING_TABLE_SIZE
@@ -238,8 +240,8 @@ def _add_metrics(
 
         font_dict.update(
             {
-                NameObject(FirstChar): NumberObject(FIRST_CHAR_CODE),
-                NameObject(LastChar): NumberObject(LAST_CHAR_CODE),
+                NameObject(FirstChar): NumberObject(_FIRST_CHAR_CODE),
+                NameObject(LastChar): NumberObject(_LAST_CHAR_CODE),
                 NameObject(Widths): ArrayObject(FloatObject(width) for width in widths),
             }
         )

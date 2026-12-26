@@ -18,13 +18,13 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from ...core.constants import Length, Resources, XObject
 from ...core.errors import (
     OutputError,
     PyPDFFormError,
     UnsupportedFeatureError,
     translate,
 )
+from ...core.pdf_names import Length, Resources, XObject
 
 
 @contextmanager

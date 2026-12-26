@@ -40,14 +40,12 @@ from ..backends.pypdf.adapter import (
 )
 from ..backends.pypdf.encryption import use_encryption
 from ..core.cache import cached
-from ..core.constants import (
+from ..core.constants import COMB, ENCODING_CODECS, MULTILINE, PASSWORD
+from ..core.errors import OutputOSError
+from ..core.pdf_names import (
     AP,
     AS,
-    COMB,
     DR,
-    ENCODING_CODECS,
-    MULTILINE,
-    PASSWORD,
     XFA,
     AcroForm,
     Annots,
@@ -68,7 +66,6 @@ from ..core.constants import (
     V,
     XObject,
 )
-from ..core.errors import OutputOSError
 from ..model.widgets.checkbox import Checkbox
 from ..model.widgets.dropdown import Dropdown
 from ..model.widgets.radio import Radio

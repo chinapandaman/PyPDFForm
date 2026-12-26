@@ -12,15 +12,28 @@ from functools import wraps
 from typing import Any
 from warnings import warn
 
-from .constants import (
-    DEPRECATION_NOTICE,
-    DEPRECATION_REPLACE_NOTICE,
-    REMOVED_KWARG_NOTICE,
-    REMOVED_KWARGS,
-    SUPPORTED_KWARGS_NOTICE,
-    UNEXPECTED_KWARG_NOTICE,
-)
 from .errors import InvalidInputTypeError
+
+_DEPRECATION_NOTICE = "{} will be deprecated soon."
+_DEPRECATION_REPLACE_NOTICE = "Use {} instead."
+_UNEXPECTED_KWARG_NOTICE = "{}() got an unexpected keyword argument '{}'."
+_REMOVED_KWARG_NOTICE = "It was removed in PyPDFForm {}. {}"
+_SUPPORTED_KWARGS_NOTICE = "Supported keyword arguments: {}."
+# method name -> removed keyword -> (version removed, migration guidance)
+_REMOVED_KWARGS = {
+    "__init__": {
+        "preserve_metadata": (
+            "6.0.0",
+            "Remove it; input PDF metadata is preserved automatically.",
+        ),
+    },
+    "fill": {
+        "flatten": (
+            "6.0.0",
+            "Use readonly=True to make fields read-only; there is no form-flattening replacement.",
+        ),
+    },
+}
 
 
 def deprecation_notice(to_replace: str, param: str = "") -> Callable:
@@ -64,10 +77,10 @@ def deprecation_notice(to_replace: str, param: str = "") -> Callable:
             if param
             else f"{class_name}.{method_name}"
         )
-        notice = DEPRECATION_NOTICE.format(to_deprecate)
+        notice = _DEPRECATION_NOTICE.format(to_deprecate)
         if to_replace:
             replacement = f"{class_name}.{to_replace}"
-            notice = f"{notice} {DEPRECATION_REPLACE_NOTICE.format(replacement)}"
+            notice = f"{notice} {_DEPRECATION_REPLACE_NOTICE.format(replacement)}"
         warn(notice, DeprecationWarning, stacklevel=stacklevel)
 
     def decorator(func: Callable) -> Callable:
@@ -92,7 +105,7 @@ def reject_unsupported_kwargs(
     Raises a TypeError for the first keyword argument a method does not support.
 
     The message names the keyword like Python's own unexpected-keyword error.
-    Keywords listed for the method in `REMOVED_KWARGS` add the version that
+    Keywords listed for the method in `_REMOVED_KWARGS` add the version that
     removed them and their migration guidance; other keywords list the
     supported ones.
 
@@ -110,13 +123,13 @@ def reject_unsupported_kwargs(
     name = obj.__class__.__name__
     if method_name != "__init__":
         name = f"{name}.{method_name}"
-    removed = REMOVED_KWARGS.get(method_name, {})
+    removed = _REMOVED_KWARGS.get(method_name, {})
 
     for key in kwargs:
         if key not in supported:
-            msg = UNEXPECTED_KWARG_NOTICE.format(name, key)
+            msg = _UNEXPECTED_KWARG_NOTICE.format(name, key)
             if key in removed:
-                msg = f"{msg} {REMOVED_KWARG_NOTICE.format(*removed[key])}"
+                msg = f"{msg} {_REMOVED_KWARG_NOTICE.format(*removed[key])}"
             else:
-                msg = f"{msg} {SUPPORTED_KWARGS_NOTICE.format(', '.join(supported))}"
+                msg = f"{msg} {_SUPPORTED_KWARGS_NOTICE.format(', '.join(supported))}"
             raise InvalidInputTypeError(msg)

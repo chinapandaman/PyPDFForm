@@ -26,13 +26,14 @@ from pypdf.generic import (
 )
 
 from ...backends.pypdf.adapter import get_array, get_dictionary, get_entry, get_name
-from ...core.constants import (
+from ...core.constants import NAMED_TARGETS
+from ...core.errors import UnsupportedFeatureValueError, field_label, name_field
+from ...core.pdf_names import (
     AP,
     AS,
     CO,
     DV,
     FT,
-    NAMED_TARGETS,
     A,
     AcroForm,
     Annot,
@@ -60,7 +61,6 @@ from ...core.constants import (
     V,
     Widget,
 )
-from ...core.errors import UnsupportedFeatureValueError, field_label, name_field
 
 if TYPE_CHECKING:
     from ..fields.graph import FieldGraph

@@ -13,9 +13,10 @@ from PyPDFForm import (
     PdfArray,
     PdfWrapper,
 )
-from PyPDFForm._lib.core.constants import Annots, Subtype, Widget
+from PyPDFForm._lib.core.pdf_names import Annots, Subtype, Widget
 from PyPDFForm._lib.model.widgets.checkbox import Checkbox
 from PyPDFForm._lib.model.widgets.text import Text
+from PyPDFForm._lib.operations.prepare.text import TextWidget
 from tests.support.builders import nest_fields
 from tests.support.checks import assert_error_category, get_widget_states
 
@@ -798,3 +799,32 @@ def test_create_fields_iterable_by_index(template_stream):
     obj = PdfWrapper(template_stream).bulk_create_fields(by_index)
 
     assert "by_index" in PdfWrapper(obj.read()).widgets
+
+
+def test_create_field_subclass(template_stream):
+    # a subclass of a field type is created by its type's builder
+    class Choice(Fields.DropdownField):
+        pass
+
+    obj = PdfWrapper(template_stream).bulk_create_fields(
+        [Choice("choice", 1, 100, 100, options=["a", "b"])]
+    )
+
+    assert PdfWrapper(obj.read()).widgets["choice"].choices == ("a", "b")
+
+
+def test_create_field_widget_class(template_stream):
+    # a builder given in _widget_class creates the field instead
+    built = []
+
+    class Builder(TextWidget):
+        def field_parameters(self):
+            built.append(self.name)
+            return super().field_parameters()
+
+    obj = PdfWrapper(template_stream).bulk_create_fields(
+        [Fields.TextField("built", 1, 100, 100, _widget_class=Builder)]
+    )
+
+    assert built == ["built"]
+    assert isinstance(PdfWrapper(obj.read()).widgets["built"], Text)

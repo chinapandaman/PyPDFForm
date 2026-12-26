@@ -5,13 +5,7 @@ from typing import Any, cast
 from pypdf import PageObject, get_configuration
 from pypdf.generic import DictionaryObject, IndirectObject
 
-from ...core.constants import (
-    DEFAULT_STREAM_PARSING_BUDGET,
-    BaseFont,
-    Font,
-    FontDescriptor,
-    Resources,
-)
+from ...core.pdf_names import BaseFont, Font, FontDescriptor, Resources
 from .adapter import (
     get_content_digest,
     get_dictionary,
@@ -19,6 +13,9 @@ from .adapter import (
     read_pdf,
     reading_pdf,
 )
+
+_DEFAULT_STREAM_PARSING_BUDGET = 2_000_000
+"""The most tokens pypdf 7 parses in a content stream, for pypdf versions without such a limit."""
 
 
 def drawing_size(page: PageObject) -> tuple[float, float]:
@@ -105,7 +102,7 @@ def get_parsing_budget() -> int:
     return getattr(
         get_configuration(),
         "stream_parsing_work_maximum_count",
-        DEFAULT_STREAM_PARSING_BUDGET,
+        _DEFAULT_STREAM_PARSING_BUDGET,
     )
 
 

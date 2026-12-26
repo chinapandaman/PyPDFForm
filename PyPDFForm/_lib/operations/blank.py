@@ -13,9 +13,12 @@ from __future__ import annotations
 from functools import cached_property
 
 from ..backends.reportlab.drawing import field_page
-from ..core.constants import BLANK_PAGE_DEFAULT_HEIGHT, BLANK_PAGE_DEFAULT_WIDTH
-from ..core.rules import Integer, Number
+from ..core.rules.properties import Integer, Number
 from ..pdf.utils import merge_pdfs
+
+# blank page
+_BLANK_PAGE_DEFAULT_WIDTH = 612
+_BLANK_PAGE_DEFAULT_HEIGHT = 792
 
 
 class BlankPage:
@@ -29,17 +32,17 @@ class BlankPage:
 
     def __init__(
         self,
-        width: float = BLANK_PAGE_DEFAULT_WIDTH,
-        height: float = BLANK_PAGE_DEFAULT_HEIGHT,
+        width: float = _BLANK_PAGE_DEFAULT_WIDTH,
+        height: float = _BLANK_PAGE_DEFAULT_HEIGHT,
     ) -> None:
         """
         Initializes a BlankPage object.
 
         Args:
             width (float): The width of the blank page in points. Defaults to
-                           BLANK_PAGE_DEFAULT_WIDTH (612 points).
+                           _BLANK_PAGE_DEFAULT_WIDTH (612 points).
             height (float): The height of the blank page in points. Defaults to
-                            BLANK_PAGE_DEFAULT_HEIGHT (792 points).
+                            _BLANK_PAGE_DEFAULT_HEIGHT (792 points).
 
         Raises:
             InvalidInputError: If the width or height isn't a number, which is

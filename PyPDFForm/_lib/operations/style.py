@@ -32,18 +32,29 @@ from ..backends.pypdf.adapter import (
     write_pdf,
 )
 from ..core.constants import (
-    AA,
-    APPEARANCE_HOOKS,
     CHOICES_HOOK,
     COMB,
-    DA,
     DEFAULT_APPEARANCE_HOOKS,
     HIDDEN,
-    JS,
-    KEY_I,
     MULTILINE,
     READ_ONLY,
     REQUIRED,
+)
+from ..core.errors import (
+    InvalidInputValueError,
+    InvalidOperationValueError,
+    PyPDFFormError,
+    UnsupportedFeatureValueError,
+    field_label,
+    name_field,
+    naming_field,
+)
+from ..core.inputs import fp_or_f_obj_or_f_content_to_content
+from ..core.pdf_names import (
+    AA,
+    DA,
+    JS,
+    KEY_I,
     TU,
     AcroForm,
     Action,
@@ -65,17 +76,7 @@ from ..core.constants import (
     V,
     X,
 )
-from ..core.errors import (
-    InvalidInputValueError,
-    InvalidOperationValueError,
-    PyPDFFormError,
-    UnsupportedFeatureValueError,
-    field_label,
-    name_field,
-    naming_field,
-)
-from ..core.inputs import fp_or_f_obj_or_f_content_to_content
-from ..core.rules import Choice
+from ..core.rules.sequences import Choice
 from ..model.widgets import WidgetType
 from ..model.widgets.base import FontChange
 from ..model.widgets.dropdown import Dropdown, DropdownOption
@@ -106,6 +107,20 @@ from ..pdf.fields.patterns import (
     read_dropdown,
     remove_appearance,
     resolve_inherited_entry,
+)
+
+# widget property hooks that can change how a text field or dropdown is drawn,
+# so its appearance (/AP) no longer matches and is removed when they do
+_APPEARANCE_HOOKS = DEFAULT_APPEARANCE_HOOKS | frozenset(
+    {
+        "update_text_field_alignment",
+        "update_text_field_multiline",
+        "update_text_field_comb",
+        "update_text_field_max_length",
+        CHOICES_HOOK,
+        "update_field_width",
+        "update_field_height",
+    }
 )
 
 
@@ -347,7 +362,7 @@ def _find_hook_targets(
             widget_type = type(widget)
 
             drawn = widget_type in (Text, Dropdown) and any(
-                hook in APPEARANCE_HOOKS for hook, _ in widget.hooks_to_trigger
+                hook in _APPEARANCE_HOOKS for hook, _ in widget.hooks_to_trigger
             )
             # read before any hook runs, since the widgets of a field share
             # the entries that a hook changes on the field

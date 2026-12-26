@@ -20,9 +20,9 @@ from PyPDFForm import (
 )
 from PyPDFForm._cli.root import cli_app
 from PyPDFForm._lib.backends.pypdf.encryption import get_encryption
-from PyPDFForm._lib.core.constants import V
 from PyPDFForm._lib.core.deprecation import deprecation_notice
 from PyPDFForm._lib.core.errors import name_field, translate
+from PyPDFForm._lib.core.pdf_names import V
 from PyPDFForm._lib.operations import output as egress
 from PyPDFForm._lib.operations.output import sync_acroform_fields
 from tests.support.builders import (

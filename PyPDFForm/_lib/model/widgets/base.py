@@ -27,7 +27,9 @@ from ...core.errors import (
     field_label,
 )
 from ...core.inputs import Readable
-from ...core.rules import Boolean, Choice, Number, Script, String, ValueRule, nullable
+from ...core.rules.properties import Boolean, Number, Script, String, nullable
+from ...core.rules.sequences import Choice
+from ...core.rules.values import ValueRule
 
 
 class FontChange(NamedTuple):
@@ -196,7 +198,7 @@ class Widget(Generic[_Value]):
             Subclasses add their own, such as `size`. A radio group stores
             the ones read back from the PDF as one value per option.
         PROPERTY_RULES (dict): The rule that checks the values of each hooked
-            property, from `rules.py`, such as `Boolean()` for `readonly`.
+            property, from `core/rules/`, such as `Boolean()` for `readonly`.
             Subclasses add rules for their own properties.
         READ_PROPERTIES (frozenset): Hooked properties read back from the PDF
             when a wrapper is opened, by the `_populate_*` functions in

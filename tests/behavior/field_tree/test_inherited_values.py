@@ -6,9 +6,10 @@ from pikepdf import Array, Dictionary, Name, Pdf, String
 
 from PyPDFForm import BlankPage, Fields, PdfWrapper
 from PyPDFForm._lib.backends.pypdf.adapter import read_pdf
-from PyPDFForm._lib.core.constants import RADIO, READ_ONLY
+from PyPDFForm._lib.core.constants import READ_ONLY
 from PyPDFForm._lib.model.widgets.checkbox import Checkbox
 from PyPDFForm._lib.model.widgets.radio import Radio
+from PyPDFForm._lib.pdf.fields.patterns import RADIO
 from tests.support.builders import (
     get_field,
     nest_fields,

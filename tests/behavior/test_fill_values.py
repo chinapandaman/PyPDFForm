@@ -7,7 +7,7 @@ from pikepdf import Pdf, String
 from PIL import UnidentifiedImageError
 
 from PyPDFForm import InvalidInputError, PdfWrapper
-from PyPDFForm._lib.core.rules import is_finite_number
+from PyPDFForm._lib.core.rules.properties import is_finite_number
 from tests.support.builders import get_field, save, under_parents
 from tests.support.checks import assert_error_category, get_option_states
 

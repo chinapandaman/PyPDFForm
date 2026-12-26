@@ -4,7 +4,8 @@ directly onto a PDF page defined by its bounding box.
 """
 
 from ...core.constants import DEFAULT_FONT_COLOR
-from ...core.rules import SHAPE_COLORS, Arguments, Integer, Number
+from ...core.rules.arguments import SHAPE_COLORS, Arguments
+from ...core.rules.properties import Integer, Number
 
 
 class RawEllipse(Arguments):

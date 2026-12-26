@@ -9,7 +9,7 @@ document, allowing users to select one option from a group of choices.
 from typing import Any
 
 from ...core.errors import field_label
-from ...core.rules import Selection
+from ...core.rules.values import Selection
 from .base import PreparedValue, PropertyUpdate
 from .checkbox import Checkbox
 

@@ -36,24 +36,13 @@ from ..backends.pypdf.adapter import (
     write_pdf,
 )
 from ..core.cache import cached
-from ..core.constants import (
-    COMB,
-    JS,
-    MULTILINE,
-    READ_ONLY,
-    REQUIRED,
-    Annots,
-    Dest,
-    JavaScript,
-    OpenAction,
-    S,
-    Title,
-)
+from ..core.constants import COMB, MULTILINE, READ_ONLY, REQUIRED
 from ..core.errors import (
     InvalidInputValueError,
     field_label,
     naming_field,
 )
+from ..core.pdf_names import JS, Annots, Dest, JavaScript, OpenAction, S, Title
 from ..model.annotations import AnnotationTypes, LinkAnnotation
 from ..model.widgets import WidgetType
 from ..model.widgets.checkbox import Checkbox

@@ -58,15 +58,11 @@ from ..backends.pypdf.adapter import (
 )
 from ..backends.pypdf.encryption import get_encryption
 from ..core.cache import cached
-from ..core.constants import (
+from ..core.constants import DEFAULT_FONT, FONT_NAME_PREFIX, PUSHBUTTON
+from ..core.pdf_names import (
     DA,
-    DEFAULT_FONT,
     DR,
-    FONT_NAME_PREFIX,
     FT,
-    HELVETICA_NAME,
-    MISSING_FONT_PREFIX,
-    PUSHBUTTON,
     AcroForm,
     Annots,
     BaseFont,
@@ -87,6 +83,9 @@ from .resources.names import (
 )
 from .resources.renames import rename_resources
 from .utils import get_form_font_dictionary, get_form_fonts, get_version, set_version
+
+_HELVETICA_NAME = "/Helv"
+_MISSING_FONT_PREFIX = "/Missing"
 
 
 class KeptFonts(NamedTuple):
@@ -207,7 +206,7 @@ class FontNames:
         # a missing /Helv can be the standard Helvetica
         one_missing = _MISSING in (earlier, font)
         one_helvetica = earlier.helvetica or font.helvetica
-        return not (name == HELVETICA_NAME and one_missing and one_helvetica)
+        return not (name == _HELVETICA_NAME and one_missing and one_helvetica)
 
     def _give(
         self, font: _NamedFont, own: dict[str, _NamedFont], local: set[str]
@@ -234,9 +233,9 @@ class FontNames:
         names = {*self.fonts, *own, *local}
         if font == _MISSING:
             number = 1
-            while f"{MISSING_FONT_PREFIX}{number}" in names:
+            while f"{_MISSING_FONT_PREFIX}{number}" in names:
                 number += 1
-            return f"{MISSING_FONT_PREFIX}{number}"
+            return f"{_MISSING_FONT_PREFIX}{number}"
 
         # a default appearance can't have a NUL in a name
         known = (

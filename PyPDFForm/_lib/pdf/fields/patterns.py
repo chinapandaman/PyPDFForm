@@ -33,20 +33,17 @@ from pypdf.generic import (
 )
 
 from ...backends.pypdf.adapter import add_object, get_array, get_dictionary, get_entry
-from ...core.constants import (
+from ...core.constants import HIDDEN, IMAGE_IMPORT_JAVASCRIPT, PASSWORD, PUSHBUTTON
+from ...core.errors import UnsupportedFeatureValueError
+from ...core.pdf_names import (
     AA,
     AP,
     AS,
     DA,
     DV,
     FT,
-    HIDDEN,
-    IMAGE_IMPORT_JAVASCRIPT,
     JS,
     KEY_I,
-    PASSWORD,
-    PUSHBUTTON,
-    RADIO,
     TU,
     A,
     Btn,
@@ -73,8 +70,7 @@ from ...core.constants import (
     Widget,
     Yes,
 )
-from ...core.errors import UnsupportedFeatureValueError
-from ...core.rules import Choice
+from ...core.rules.sequences import Choice
 from ...model.widgets.checkbox import Checkbox
 from ...model.widgets.dropdown import Dropdown, DropdownOption
 from ...model.widgets.image import Image
@@ -87,6 +83,11 @@ from ..utils import find_pattern_match, has_name, is_appearance_dictionary
 
 if TYPE_CHECKING:
     from pypdf import PdfWriter
+
+
+# the field flag bit of a radio button
+RADIO = 1 << 15
+
 
 # an image field is a pushbutton, so it is found by the action that imports
 # its image before its field type is read

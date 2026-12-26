@@ -41,12 +41,12 @@ from ...backends.pypdf.adapter import (
     read_pdf,
     write_pdf,
 )
-from ...core.constants import (
+from ...core.constants import NAMED_TARGETS
+from ...core.errors import UnsupportedFeatureValueError, field_label, naming_field
+from ...core.pdf_names import (
     AA,
     CO,
-    INCLUDE_EXCLUDE,
     NA,
-    NAMED_TARGETS,
     PA,
     A,
     AcroForm,
@@ -66,10 +66,12 @@ from ...core.constants import (
     Type,
     U,
 )
-from ...core.errors import UnsupportedFeatureValueError, field_label, naming_field
 from ..utils import get_version, has_name, set_version
 from .graph import FieldGraph, is_widget_annotation
 from .patterns import get_widget_key
+
+# ResetForm and SubmitForm flag bit: act on every field except the named ones
+_INCLUDE_EXCLUDE = 1 << 0
 
 
 def remove_widgets_by_keys(
@@ -567,7 +569,7 @@ def _remove_action_targets(
     a Hide action without targets has nothing to act on, so an action that
     would be left without targets stops acting instead: it becomes a no-op in
     place, as described in `_make_no_op`. A ResetForm or SubmitForm action
-    that acts on every field except the ones it names (`INCLUDE_EXCLUDE`) is
+    that acts on every field except the ones it names (`_INCLUDE_EXCLUDE`) is
     kept with an empty `/Fields`, which still means every field. No action is
     taken out of a `/Next`, since some viewers, such as PDFium, stop running a
     trigger's actions when they reach one a second time, so every chain keeps
@@ -729,7 +731,7 @@ def _remove_targets(
     flags = get_entry(action, Flags)
     if not remaining and (
         get_name(action, S) == Hide
-        or not (isinstance(flags, int) and flags & INCLUDE_EXCLUDE)
+        or not (isinstance(flags, int) and flags & _INCLUDE_EXCLUDE)
     ):
         return True
 

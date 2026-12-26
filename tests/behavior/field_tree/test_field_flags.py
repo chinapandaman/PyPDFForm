@@ -6,9 +6,10 @@ from pypdf import PdfWriter
 from pypdf.generic import NameObject, NullObject
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm._lib.core.constants import COMB, MULTILINE, RADIO, READ_ONLY, REQUIRED
+from PyPDFForm._lib.core.constants import COMB, MULTILINE, READ_ONLY, REQUIRED
 from PyPDFForm._lib.model.widgets.radio import Radio
 from PyPDFForm._lib.operations.style import update_field_readonly
+from PyPDFForm._lib.pdf.fields.patterns import RADIO
 from tests.support.builders import (
     OTHER_FLAG,
     get_field,

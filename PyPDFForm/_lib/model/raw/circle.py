@@ -4,7 +4,8 @@ directly onto a PDF page at specified coordinates and radius.
 """
 
 from ...core.constants import DEFAULT_FONT_COLOR
-from ...core.rules import SHAPE_COLORS, Arguments, Integer, Number
+from ...core.rules.arguments import SHAPE_COLORS, Arguments
+from ...core.rules.properties import Integer, Number
 
 
 class RawCircle(Arguments):

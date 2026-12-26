@@ -23,16 +23,10 @@ from PyPDFForm import (
     UnsupportedFeatureError,
 )
 from PyPDFForm._lib.backends.reportlab.fonts import temporary_font_registration
-from PyPDFForm._lib.core.constants import (
-    DEFAULT_ASSUMED_GLYPH_WIDTH,
-    DR,
-    ENCODING_TABLE_SIZE,
-    AcroForm,
-    Font,
-    FontDescriptor,
-    Widths,
-)
+from PyPDFForm._lib.core.pdf_names import DR, AcroForm, Font, FontDescriptor, Widths
 from PyPDFForm._lib.operations.font import (
+    DEFAULT_ASSUMED_GLYPH_WIDTH,
+    ENCODING_TABLE_SIZE,
     compute_font_glyph_widths,
     get_font_resource_names,
 )

@@ -8,10 +8,9 @@ from reportlab.pdfbase.pdfmetrics import _fonts
 
 from PyPDFForm import Annotations, BlankPage, Fields, PdfWrapper
 from PyPDFForm._lib.backends.pypdf import adapter as pypdf_adapter
-from PyPDFForm._lib.core.constants import (
-    DEFAULT_ASSUMED_GLYPH_WIDTH,
+from PyPDFForm._lib.core.constants import IMAGE_IMPORT_JAVASCRIPT
+from PyPDFForm._lib.core.pdf_names import (
     DR,
-    IMAGE_IMPORT_JAVASCRIPT,
     AcroForm,
     Font,
     FontDescriptor,
@@ -22,6 +21,7 @@ from PyPDFForm._lib.core.constants import (
     Subtype,
     Widths,
 )
+from PyPDFForm._lib.operations.font import DEFAULT_ASSUMED_GLYPH_WIDTH
 from tests.support.builders import page_annotations, text_fields
 
 
