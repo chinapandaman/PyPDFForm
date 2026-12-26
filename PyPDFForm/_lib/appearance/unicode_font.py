@@ -2,15 +2,16 @@
 
 import re
 from decimal import Decimal
-from io import BytesIO
-from struct import error as struct_error
-from typing import TYPE_CHECKING, cast
 from unicodedata import bidirectional
 
-from fontTools.ttLib import TTFont, TTLibError
 from pikepdf import Dictionary, Name, Pdf, PikepdfError, Stream
 
-from ..backends.fonttools import unicode_scripts
+from ..backends.fonttools import (
+    TrueTypeFont,
+    read_glyphs,
+    read_truetype,
+    unicode_scripts,
+)
 from ..core.constants import ENCODING_CODECS
 from ..core.pdf_names import (
     BaseFont,
@@ -23,9 +24,6 @@ from ..core.pdf_names import (
 )
 from . import thai
 from .variable_text import TextFont, measured_font
-
-if TYPE_CHECKING:
-    from ..operations.font import FontHeadTable
 
 
 def _to_unicode(characters: list[str]) -> bytes:
@@ -93,7 +91,7 @@ class EmbeddedFonts:
 
     def __init__(self):
         super().__init__()
-        self._fonts: dict[tuple[int, int], TTFont] = {}
+        self._fonts: dict[tuple[int, int], TrueTypeFont] = {}
 
     def for_text(
         self, pdf: Pdf, font: Dictionary, text: str, multiline: bool
@@ -117,60 +115,53 @@ class EmbeddedFonts:
         ):
             return None
         file = descriptor.get(FontFile2)
-        if not isinstance(file, Stream):
-            return None
-        try:
-            if file.objgen not in self._fonts:
-                self._fonts[file.objgen] = TTFont(BytesIO(file.read_bytes()))
-            glyphs = _read_glyphs(text, self._fonts[file.objgen])
-        except (
-            AssertionError,
-            TTLibError,
-            PikepdfError,
-            KeyError,
-            struct_error,
-            IndexError,
-            ValueError,
-        ):
-            # fontTools also uses assertions to validate lazy cmap and head reads.
-            glyphs = None
+        ttf = self._read(file) if isinstance(file, Stream) else None
+        glyphs = _read_glyphs(text, ttf) if ttf is not None else None
         if glyphs is None:
             return None
         return _composite(pdf, font, descriptor, *glyphs)
 
+    def _read(self, file: Stream) -> TrueTypeFont | None:
+        """
+        Reads an embedded TrueType file, or gets the font read from it before.
+
+        Only a file that was read is kept, so one that wasn't is read again.
+
+        Args:
+            file (Stream): The file, a font descriptor's `/FontFile2`.
+
+        Returns:
+            TrueTypeFont | None: The font, or None when the stream can't be
+                decoded or fontTools can't read the file.
+        """
+        ttf = self._fonts.get(file.objgen)
+        if ttf is None:
+            try:
+                ttf = read_truetype(file.read_bytes())
+            except (PikepdfError, ValueError):
+                return None
+            if ttf is not None:
+                self._fonts[file.objgen] = ttf
+        return ttf
+
 
 def _read_glyphs(
-    text: str, ttf: TTFont
+    text: str, ttf: TrueTypeFont
 ) -> tuple[list[str], list[Decimal], bytes] | None:
     """Read the keys, widths and glyph IDs while checking the embedded tables."""
-    cmap = ttf.getBestCmap() or {}
-    advances = ttf["hmtx"].metrics
     characters = list(dict.fromkeys(text.replace("\r", "").replace("\n", "")))
-    glyphs: list[str] = []
-    for character in characters:
-        glyph = cmap.get(ord(character))
-        if glyph is None or glyph not in advances or glyph == ".notdef":
-            return None
-        glyphs.append(glyph)
     # Keep contextual forms under separate codes. Only bases have an advance.
-    variants = {key: suffix for key, suffix in thai.glyphs(text) if suffix}
-    for key, suffix in variants.items():
-        alternate = cmap[ord(key[-1])] + suffix
-        if alternate in advances and (
-            advances[alternate][0] > 0
-            if suffix in (".less", ".short")
-            else advances[alternate][0] == 0
-        ):
-            characters.append(key)
-            glyphs.append(alternate)
-    if len(characters) > 65535 or not (
-        units := cast("FontHeadTable", ttf["head"]).unitsPerEm
-    ):
+    variants = {
+        key: (suffix, suffix in (".less", ".short"))
+        for key, suffix in thai.glyphs(text)
+        if suffix
+    }
+    glyphs = read_glyphs(ttf, characters, variants)
+    # the composite font's codes have two bytes, and start at 1
+    if glyphs is None or len(glyphs[0]) > 65535:
         return None
-    scale = Decimal(1000) / units
-    widths = [round(advances[g][0] * scale, 3) for g in glyphs]
-    ids = b"\0\0" + b"".join(ttf.getGlyphID(g).to_bytes(2, "big") for g in glyphs)
-    return characters, widths, ids
+    keys, widths, ids = glyphs
+    return keys, widths, b"\0\0" + b"".join(each.to_bytes(2, "big") for each in ids)
 
 
 def _composite(

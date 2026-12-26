@@ -1,17 +1,16 @@
 """
 Validate TrueType fonts and embed them in PDF AcroForm resources.
 
-This module reads font names and glyph widths, adds metrics for field
-appearances and delegates temporary ReportLab registration to
-`backends.reportlab.fonts`.
+This module reads font names, adds metrics for field appearances with the
+glyph widths that `backends.fonttools` reads, and delegates temporary
+ReportLab registration to `backends.reportlab.fonts`.
 """
 
 from io import BytesIO
 from re import sub
-from typing import Protocol, cast
+from typing import cast
 from zlib import compress
 
-from fontTools.ttLib import TTFont as FT_TTFont
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
@@ -21,6 +20,7 @@ from pypdf.generic import (
     StreamObject,
 )
 
+from ..backends.fonttools import compute_font_glyph_widths
 from ..backends.pypdf.adapter import (
     add_object,
     edit_pdf,
@@ -59,22 +59,9 @@ from ..pdf.form_fonts import get_font_names_in_use, get_new_font_name
 from .blank import BlankPage
 from .draw import create_watermarks_and_draw
 
-_FONT_HEAD = "head"
-_FONT_CMAP = "cmap"
-_FONT_HMTX = "hmtx"
-_FONT_NOTDEF = ".notdef"
-
 _FIRST_CHAR_CODE = 0
 _LAST_CHAR_CODE = 255
-ENCODING_TABLE_SIZE = 256
-_EM_TO_PDF_FACTOR = 1000
 DEFAULT_ASSUMED_GLYPH_WIDTH = 300
-
-
-class FontHeadTable(Protocol):  # pylint: disable=too-few-public-methods
-    """fontTools populates this field dynamically when reading the head table."""
-
-    unitsPerEm: int  # noqa: N815
 
 
 def _get_additional_font_params(pdf: bytes, base_font_name: str) -> tuple:
@@ -120,56 +107,6 @@ def _get_additional_font_params(pdf: bytes, base_font_name: str) -> tuple:
             break
 
     return font_descriptor_params, font_dict_params
-
-
-def compute_font_glyph_widths(ttf_file: BytesIO, missing_width: float) -> list[float]:
-    """
-    Computes the advance widths for all glyphs in a TrueType font, scaled for PDF text space.
-
-    This function utilizes the `fontTools` library to parse the provided TTF stream
-    and extract necessary metrics from the 'head', 'cmap', and 'hmtx' tables.
-    It calculates the width for each glyph based on its advance width and the font's
-    `unitsPerEm`, then scales these widths to a 1000-unit text space, which is standard
-    for PDF font metrics.
-
-    If any of the required font tables ('head', 'cmap', 'hmtx') are missing, the
-    function returns a list populated with a specified `missing_width` for all expected
-    glyphs. When the tables exist, widths are generated from the best cmap for codepoints
-    in the 0-255 WinAnsi range.
-
-    Args:
-        ttf_file (BytesIO): A BytesIO stream containing the TrueType Font (TTF) data.
-                            This stream should be seekable and readable.
-        missing_width (float): The default width to be used for all glyphs if the
-                                necessary font tables (head, cmap, hmtx) are not found
-                                within the TTF file.
-
-    Returns:
-        list[float]: A list of floats, where each float represents the scaled advance
-                     width of a glyph in PDF text space units (1000 units per EM).
-                     The list covers glyphs from `_FIRST_CHAR_CODE` to `_LAST_CHAR_CODE`.
-                     If font tables are missing, the list will be filled with `missing_width`.
-    """
-    font = FT_TTFont(ttf_file)
-    head_table = font.get(_FONT_HEAD)
-    cmap_table = font.get(_FONT_CMAP)
-    hmtx_table = font.get(_FONT_HMTX)
-
-    widths: list[float] = []
-    if head_table and cmap_table and hmtx_table:
-        cmap = cmap_table.getBestCmap()
-        if cmap:
-            units_per_em: int = cast("FontHeadTable", head_table).unitsPerEm or 1
-
-            for codepoint in range(ENCODING_TABLE_SIZE):
-                glyph_name: str = cmap.get(codepoint, _FONT_NOTDEF)
-                advance_width, _ = hmtx_table[glyph_name]
-                pdf_width: float = (advance_width / units_per_em) * _EM_TO_PDF_FACTOR
-                widths.append(pdf_width)
-    else:
-        widths: list[float] = [missing_width] * ENCODING_TABLE_SIZE
-
-    return widths
 
 
 @cached

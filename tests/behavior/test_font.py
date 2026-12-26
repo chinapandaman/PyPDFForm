@@ -22,12 +22,14 @@ from PyPDFForm import (
     RawElements,
     UnsupportedFeatureError,
 )
+from PyPDFForm._lib.backends.fonttools import (
+    ENCODING_TABLE_SIZE,
+    compute_font_glyph_widths,
+)
 from PyPDFForm._lib.backends.reportlab.fonts import temporary_font_registration
 from PyPDFForm._lib.core.pdf_names import DR, AcroForm, Font, FontDescriptor, Widths
 from PyPDFForm._lib.operations.font import (
     DEFAULT_ASSUMED_GLYPH_WIDTH,
-    ENCODING_TABLE_SIZE,
-    compute_font_glyph_widths,
     get_font_resource_names,
 )
 from tests.support.builders import (
@@ -295,7 +297,7 @@ def test_compute_font_widths_raises_for_invalid_ttf():
 
 
 def test_compute_font_glyph_widths_with_missing_tables():
-    with patch("PyPDFForm._lib.operations.font.FT_TTFont") as mock_ttfont:
+    with patch("PyPDFForm._lib.backends.fonttools.TTFont") as mock_ttfont:
         mock_font = MagicMock()
         mock_font.get.side_effect = lambda table: None
         mock_ttfont.return_value = mock_font
