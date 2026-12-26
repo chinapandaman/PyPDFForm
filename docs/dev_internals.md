@@ -117,7 +117,7 @@ Private entries on copied fields travel with those fields. Extraction and multi-
 ### Adding a field type
 
 1. Leave discovery independent of the supported types.
-2. Teach `get_widget_type` in `_lib/pdf/fields/types.py` to recognize the type, add its middleware and populate its properties in `template.py`.
+2. Teach `get_widget_type` in `_lib/pdf/fields/types.py` to recognize the type, add its middleware and populate its properties in `_lib/operations/inspect.py`.
 3. Define which entries it inherits and which belong to individual widgets.
 4. Test repeated widgets of one field and separate fields with equal keys. After edits, check the catalog and page annotations independently, including unrelated fields that lack middleware.
 5. Run the [corpus and operation sequence checks](dev_test.md#corpus).

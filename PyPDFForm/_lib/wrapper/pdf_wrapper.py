@@ -100,6 +100,8 @@ from ..model.widgets.dropdown import Dropdown
 from ..model.widgets.image import Image
 from ..model.widgets.radio import Radio
 from ..model.widgets.text import Text
+from ..operations.acro_js import get_on_open_javascript, set_on_open_javascript
+from ..operations.annotation import create_annotations
 from ..operations.coordinate import check_coordinate_grid, generate_coordinate_grid
 from ..operations.draw import (
     copy_watermark_widgets,
@@ -113,6 +115,12 @@ from ..operations.font import (
     get_font_resource_names,
     register_font_acroform,
 )
+from ..operations.inspect import (
+    build_widgets,
+    count_widget_occurrences,
+    get_key_types,
+    get_widget_positions,
+)
 from ..operations.merge import rename_collisions
 from ..operations.output import (
     appearance_streams_handler,
@@ -122,26 +130,14 @@ from ..operations.output import (
 from ..operations.pages import PageSplitter
 from ..operations.prepare.lookup import get_builder
 from ..operations.remove import remove_widgets_by_keys
+from ..operations.rename import KeyUpdate, update_widget_keys
 from ..operations.style.hooks import (
     ClearedSelection,
     apply_widget_hooks,
     check_cleared_selections,
     trigger_widget_hooks,
 )
-from ..operations.template import (
-    KeyUpdate,
-    build_widgets,
-    count_widget_occurrences,
-    create_annotations,
-    get_key_types,
-    get_on_open_javascript,
-    get_title,
-    get_widget_positions,
-    read_title,
-    set_on_open_javascript,
-    set_title,
-    update_widget_keys,
-)
+from ..operations.style.title import get_title, read_title, set_title
 from ..pdf.copying.documents import merge_pdfs
 from ..pdf.copying.pruning import ParentCycleError
 from ..pdf.fields.graph import FieldGraph

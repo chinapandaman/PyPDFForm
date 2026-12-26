@@ -202,7 +202,7 @@ class Widget(Generic[_Value]):
             Subclasses add rules for their own properties.
         READ_PROPERTIES (frozenset): Hooked properties read back from the PDF
             when a wrapper is opened, by the `_populate_*` functions in
-            `template.py`. Other hooked properties, such as fonts and
+            `inspect.py`. Other hooked properties, such as fonts and
             JavaScript, exist only on the widget.
         CLEARABLE_PROPERTIES (frozenset): Read properties that are absent from
             the PDF when None. Assigning None removes them from the PDF.

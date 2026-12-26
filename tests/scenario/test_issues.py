@@ -35,9 +35,9 @@ from PyPDFForm import (
 from PyPDFForm._lib.backends.reportlab import fonts as reportlab_fonts
 from PyPDFForm._lib.core.pdf_names import TU, Parent, V
 from PyPDFForm._lib.model.widgets.radio import Radio
+from PyPDFForm._lib.operations.inspect import get_widgets_by_page
 from PyPDFForm._lib.operations.prepare.checkbox import CheckBoxWidget
 from PyPDFForm._lib.operations.prepare.radio import RadioWidget
-from PyPDFForm._lib.operations.template import get_widgets_by_page
 from PyPDFForm._lib.pdf.fields.keys import get_widget_key
 from PyPDFForm._lib.pdf.fields.values import is_unchanged
 from PyPDFForm._lib.pdf.resources.content_names import ContentNames

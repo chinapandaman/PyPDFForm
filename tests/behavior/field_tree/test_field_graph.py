@@ -9,7 +9,7 @@ from pypdf import PdfReader
 from pypdf.generic import DictionaryObject, NameObject, StreamObject
 
 from PyPDFForm import CacheControl, PdfWrapper
-from PyPDFForm._lib.operations.template import (
+from PyPDFForm._lib.operations.inspect import (
     count_widget_occurrences,
     get_widget_positions,
 )
