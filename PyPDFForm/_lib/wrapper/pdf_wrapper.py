@@ -42,6 +42,7 @@ from typing import (
     get_args,
 )
 
+from ..appearance.streams import appearance_streams_handler
 from ..backends.pypdf.adapter import field_writer
 from ..backends.reportlab.fonts import temporary_font_registration, validate_font
 from ..core.cache import CachedOutput, cache
@@ -122,11 +123,7 @@ from ..operations.inspect import (
     get_widget_positions,
 )
 from ..operations.merge import rename_collisions
-from ..operations.output import (
-    appearance_streams_handler,
-    sync_acroform_fields,
-    write_path,
-)
+from ..operations.output import sync_acroform_fields, write_path
 from ..operations.pages import PageSplitter
 from ..operations.prepare.lookup import get_builder
 from ..operations.remove import remove_widgets_by_keys
