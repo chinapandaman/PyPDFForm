@@ -10,11 +10,17 @@ An applicant can fill a form and sign it with a digital ID in one call. A caller
 | `draw_on_page=True` | Handwritten image | Keep today's placement, transparency and removal of the matching widgets. A drawing alone creates no digital signature. |
 | Either, with no pending image | Omitted or `None` | Leave the field alone. Changing the setting alone does no PDF work. |
 
-**Breaking change.** Existing [signature image calls](../docs/fill.md#fill-signature-field) must opt into drawing before supplying their images. A PNG on the default path must fail with a migration hint. Never guess from the extension, try the other mode on failure, or report success with an unsigned drawing. Keep [image button behavior](../docs/fill.md#fill-image-field) unchanged. Follow [issue triage](../docs/dev_intro.md#issue-triage) for the major release and use `!` in breaking commit and PR titles. No release number is assigned here.
+## Breaking changes
+
+* Existing [signature image calls](../docs/fill.md#fill-signature-field) must opt into drawing. A PKCS#12 parse error must name the field and suggest `draw_on_page=True` (`draw_on_page: true` in CLI files). See B for password errors. Never inspect the image format, guess from an extension or fall back to a drawing. Keep [image button behavior](../docs/fill.md#fill-image-field) unchanged.
+* [Today a rewrite can invalidate an existing signature](../docs/basic.md#verification-status). D will reject edits even on PDFs signed elsewhere. This affects callers who only fill another field, set `readonly`, extract a page or merge a signed contract with other pages. Keep an unsigned original for edits. Neither milestone offers a way to discard signatures.
+* A default-mode `fill()` that changes text or a dropdown and signs the PDF will fail if the viewer would have to draw the new value. Use `PdfWrapper(template, generate_appearance_streams=True)` or `pypdfform --generate-appearance-streams fill input.pdf -f data.yaml -o output.pdf` for mixed fills. E.4 explains the checks and the [generator's limits](../docs/basic.md#built-in-generator). Drawing alone keeps its current appearance modes.
+
+Follow [issue triage](../docs/dev_intro.md#issue-triage) for the major release and use `!` in breaking commit and PR titles. No release number is assigned here.
 
 ## Proposed usage
 
-These examples describe the target API. The first milestone accepts one digital ID per call. Fill the other fields in that call or earlier.
+These examples describe the target API. The first milestone accepts one digital ID per call. Other fields can be filled in that call or earlier on the same wrapper. Choose the appearance mode before filling them.
 
 ```python
 from getpass import getpass
@@ -50,7 +56,9 @@ signature:
   preserve_aspect_ratio: true
 ```
 
-A nested `path` without the flag, or with `false`, also selects digital signing. Prompt privately for the password of each digital field, naming the field. Enter selects an unprotected ID. For automation, the proposal is an explicit `--signature-passwords-from-stdin` switch reading a separate JSON object keyed by the exact digital field names, with string passwords or `null`. Reject missing, extra or duplicate entries. Never accept literal passwords in fill files or arguments. With no terminal or explicit password source, fail clearly instead of waiting or echoing a secret. Image-only calls never prompt.
+A nested `path` without the flag, or with `false`, also selects digital signing. On signature fields the CLI accepts `preserve_aspect_ratio` only alongside `draw_on_page: true` in the same entry. Python stores the setting on the widget and uses it only when drawing. It has no effect on a digital signature.
+
+Prompt privately for the password of each digital field, naming the field. Enter selects an unprotected ID. For automation, the proposal is an explicit `--signature-passwords-from-stdin` switch reading a separate JSON object keyed by the exact digital field names, with string passwords or `null`. Reject missing, extra or duplicate entries. Never accept literal passwords in fill files or arguments. With no terminal or explicit password source, fail clearly instead of waiting or echoing a secret. Image-only calls never prompt.
 
 ### Follow-up for several signers
 
@@ -58,10 +66,12 @@ A nested `path` without the flag, or with `false`, also selects digital signing.
 
 ```python
 pdf = PdfWrapper("pdf_samples/input/sample_template_with_full_key.pdf")
-pdf.fill({
-    "Signature17": DigitalSignature("john.p12", password=john_password),
-    "Signature19": DigitalSignature("jane.p12", password=jane_password),
-}).write("both.pdf")
+pdf.fill(
+    {
+        "Signature17": DigitalSignature("john.p12", password=john_password),
+        "Signature19": DigitalSignature("jane.p12", password=jane_password),
+    }
+).write("both.pdf")
 ```
 
 Sign in the order of the supplied mapping, or the field entries as read by the CLI. Collect ordinary edits and drawings before signing, regardless of where they occur. If the second signer fails, return no signed result and restore the unsigned wrapper. Only the final PDF survives a successful call. A later call adding a signer to an externally supplied signed PDF remains outside both milestones.
@@ -126,7 +136,9 @@ from pathlib import Path
 import pikepdf
 from PyPDFForm import PdfWrapper
 
-blank = Path("pdf_samples/input/signature/sample_template_with_signature.pdf").read_bytes()
+blank = Path(
+    "pdf_samples/input/signature/sample_template_with_signature.pdf"
+).read_bytes()
 signed = Path("temp/sample_template_with_signature_signed.pdf").read_bytes()
 assert (
     sha256(signed).hexdigest()
@@ -150,11 +162,46 @@ for label, raw in [("blank", blank), ("drawn", drawn), ("Acrobat", signed)]:
             assert gap.startswith(b"<") and gap.endswith(b">")
             assert bytes.fromhex(gap[1:-1].decode("ascii")) == bytes(sig.Contents)
             with pikepdf.open(BytesIO(blank)) as original:
-                assert page.Contents.read_bytes() == original.pages[0].Contents.read_bytes()
+                assert (
+                    page.Contents.read_bytes()
+                    == original.pages[0].Contents.read_bytes()
+                )
 print("Signed bytes preserved by read()", PdfWrapper(signed).read() == signed)
 ```
 
 The example checks this template's structure. Run `pdfsig -nocert temp/sample_template_with_signature_signed.pdf` separately to verify the signature. The field's presence, its appearance and `pdf.data` alone cannot establish validity.
+
+To repeat the OpenSSL check, continue in the same Python session. This example selects Homebrew's `openssl@3`. On other systems set `openssl` to the path of the OpenSSL 3 executable instead of looking up the Homebrew prefix. Send the original DER to standard input and pass the two joined ranges as detached content. Reuse the original offsets for both negative checks because the baseline rewrite leaves them unchanged.
+
+```python
+from subprocess import DEVNULL, check_output, run
+from tempfile import TemporaryDirectory
+
+prefix = check_output(["brew", "--prefix", "openssl@3"], text=True).strip()
+openssl = Path(prefix) / "bin/openssl"
+run([openssl, "version"], check=True)
+verify = [openssl, "cms", "-verify", "-binary", "-inform", "DER", "-noverify"]
+
+slot = bytes.fromhex(signed[length + 1 : resume - 1].decode("ascii"))
+assert slot[:2] == b"\x30\x82"  # This sample uses two DER length octets.
+end = 4 + int.from_bytes(slot[2:4], "big")
+assert end == 1355 and slot[end:] == bytes(897)
+assert signed[:8] == b"%PDF-1.6"
+changed = signed[:7] + b"5" + signed[8:]
+
+with TemporaryDirectory() as folder:
+    content = Path(folder) / "signed.data"
+    for label, data in [
+        ("original", signed),
+        ("changed header", changed),
+        ("read()", PdfWrapper(signed).read()),
+    ]:
+        content.write_bytes(data[:length] + data[resume : resume + tail])
+        result = run(verify + ["-content", content], input=slot[:end], stdout=DEVNULL)
+        print(label, result.returncode)
+```
+
+With OpenSSL 3.5.10 at `de2a6c2c`, expect `original 0`, `changed header 4` and `read() 4`. The two verification failures are intentional. After D, `read()` should give the original bytes and exit code 0. This extraction depends on the checked sample's DER header and offsets. A's tests must resolve each output's own signature.
 
 ### Results at the planning baseline
 
@@ -172,7 +219,9 @@ The example checks this template's structure. Run `pdfsig -nocert temp/sample_te
 
 ## A. Establish independent regression checks
 
-Record the target behavior above in the issue. Confirm the remaining proposals before enabling the default, especially password input, the supported certificate profile and errors for signed documents. Characterize today's broken round trip without enshrining invalid output in a snapshot. Use the [fixture review process](../docs/dev_test.md#reviewing-a-fixture-change) before adding [the signed attachment](https://github.com/user-attachments/files/36882729/sample_template_with_signature_signed.pdf) as a test input, or verify a synthetic equivalent against it. Keep private IDs and passwords out of fixtures, logs and issues. Keep [the existing drawing snapshot](../pdf_samples/expected/doc_examples/lib/test_fill/test_fill_sig.pdf). A clean checkout must run offline without Acrobat, private IDs, files in `temp/` or a configured certificate store.
+Record the breaking changes above in the issue. Protect signed inputs from any producer and defer any option to discard signatures beyond both milestones. Show that assigning `readonly`, extracting a page and merging currently succeed on the Acrobat sample so D can test their rejection. Reproduce the broken round trip without making the invalid output an expected snapshot. Confirm the supported certificate profile before enabling the default.
+
+Use the [fixture review process](../docs/dev_test.md#reviewing-a-fixture-change) before adding [the signed attachment](https://github.com/user-attachments/files/36882729/sample_template_with_signature_signed.pdf) as a test input, or verify a synthetic equivalent against it. Keep private IDs and passwords out of fixtures, logs and issues. Keep [the existing drawing snapshot](../pdf_samples/expected/doc_examples/lib/test_fill/test_fill_sig.pdf). A clean checkout must run offline without Acrobat, private IDs, files in `temp/` or a configured certificate store.
 
 1. Extend [test support](../tests/support/checks.py) to walk catalog fields and page annotations independently, compare actual widget ownership, flags and decoded page drawings, and follow the invoked appearance resources. Use the existing drawing checks for placement, alpha and removal. The blank form passes neither test. The two completed forms each pass just their own test.
 2. Verify each signature from the **actual output bytes**. Resolve the selected field's signature object in the signed revision. Confirm ordered in-bounds ranges beginning at zero, a single gap exactly at its own serialized `/Contents` token and coverage to the expected revision end. Check DER length and zero padding separately. Trimming trailing zero bytes can lose valid data.
@@ -184,6 +233,13 @@ Record the target behavior above in the issue. Confirm the remaining proposals b
 Use the existing [cryptography dependency](../pyproject.toml) behind a small [backend adapter](../docs/dev_code.md#backends). Keep it internal. Use [PKCS#12 loading and PKCS7SignatureBuilder](https://cryptography.io/en/51.0.1/hazmat/primitives/asymmetric/serialization/#pkcs12) with SHA-256, RSA PKCS#1 v1.5, DER, `DetachedSignature` and `Binary`. Preserve line endings and sign the supplied content once. Include the signing certificate and appropriate intermediates. Use library operations for all cryptography.
 
 Propose RSA keys from 2048 through 4096 bits, including the supplied profile. Check the matching key and certificate, supported algorithm, signing key usage when present and certificate dates. Reject unusable IDs with a field-specific, sanitized error. Distinguish a local signing time from a trusted timestamp. Leave certificate trust, revocation, timestamp services, certification signatures, PAdES profiles, remote signing and hardware keys out of scope.
+
+Translate PKCS#12 load failures to a field-specific `InvalidInputError`. Test these messages in the adapter now and through Python and the CLI in E. Substitute the caller's field key.
+
+* When the loader cannot deserialize the source, report “Cannot parse the digital ID for signature field 'signature' as PKCS#12. To draw an image, set `draw_on_page=True`.” Test PNG, JPEG and a truncated bundle. No image detection is needed.
+* When the loader reports a password or data error, report “Cannot unlock the digital ID for signature field 'signature'. Check the ID and password.” Test missing and incorrect passwords. A damaged bundle can also give this error.
+
+Check both outcomes at the supported dependency bounds. Keep backend wording private and give separate errors for a successfully parsed but unusable ID.
 
 Use disposable test identities with positive serials. Verify protected and unprotected sources, incorrect and missing passwords, damaged input, missing key or certificate, incompatible keys and an extra certificate. Test binary data with mixed newlines. Never store credentials in cached function arguments or results, widget values, hooks, public data, representations, serialized state, temporary files or diagnostics. Redact `DigitalSignature` in representations and prevent pickling it. A self-signed test verifies integrity without installing a trust anchor.
 
@@ -201,23 +257,26 @@ Use disposable test identities with positive serials. Verify protected and unpro
 
 The [loader](../PyPDFForm/_lib/pdf/form_fonts.py) can normalize names and inline fields. The [wrapper](../PyPDFForm/_lib/wrapper/core.py) normally stages edits, repairs appearances, synchronizes fields and changes the header. Capture the exact bytes before any normalization on reopen. Identify signed signature fields through actual PDF values, including separate field/widget dictionaries. Treat the presence of a signature as a reason to preserve bytes, without claiming to validate it. Keep unrelated encrypted-template and usage-rights behavior covered by existing tests.
 
-* Preserve committed signed bytes independently of `_last_output`. Default `read()` and [`write()`](../PyPDFForm/_lib/wrapper/output.py) must return them verbatim after signing, reopening, cache clearing, copying and failed writes. Allow inspection and an exact single-document copy. Preserve atomic path replacement, short-write errors and public `read()` overrides. Reject an override's altered signed output before writing it.
-* Protect the signed wrapper, including retained widget references. Reject later fills, PDF-changing assignments or queued hooks, output setting changes requiring a rewrite, rename, removal, drawing, font changes, page extraction, slicing and combining documents. Check constructor edits on reopen as well. Reject before changing state. Do not silently drop a requested edit, remove the signature or sign again. A new unsigned original is the starting point for edits.
+* Store the committed bytes and edit protection in wrapper state that survives `__getstate__`, independently of `_last_output`. Default `read()` and [`write()`](../PyPDFForm/_lib/wrapper/output.py) must return those bytes verbatim after signing, reopening, cache clearing and failed writes. Allow inspection, `copy.copy(pdf)`, `copy.deepcopy(pdf)` and a pickle round trip. Check the bytes and the edit guard on every copy. A one-item slice of whole wrappers such as `PdfArray([pdf])[0:1]` returns the same wrapper. Preserve atomic path replacement, short-write errors and public `read()` overrides. Reject an override's altered signed output before writing it.
+* Protect both newly signed and externally signed PDFs, including retained widget references. Reject later fills, PDF-changing assignments such as `widget.readonly = True`, queued hooks, output options requiring a rewrite, rename, removal, drawing and font changes. Check constructor edits on reopen. Reject before changing state. Neither milestone removes existing signatures or allows an opt-out.
+* Reject [page extraction and merging](../docs/utils.md#merge-multiple-pdfs) with a signed input. This includes `pdf.pages[0]` and `pdf.pages[0:1]` even for a one-page form, a multi-item `PdfArray` slice containing a signed PDF, `PdfArray.merge()` even with one input, and CLI `create extract` and `create merge`. Each builds a new PDF. Check that failures leave the sources and destination unchanged.
 * Use [existing error categories](../docs/dev_code.md#errors). Use `InvalidInputError` for caller values or credentials, `InvalidOperationError` for forbidden changes or an ambiguous target, `UnsupportedFeatureError` for unsupported PDF structures and `OutputError` for writing failures. Preserve appropriate causes without echoing sensitive input. Include the new compatibility boundary in the guide and docstrings when exposed.
 
 ## E. Switch the default and migrate callers
 
 Keep the change to documented behavior, both interfaces, docstrings and affected expectations in the same PR.
 
-1. Add `draw_on_page: bool = False` to [Signature](../PyPDFForm/_lib/model/widgets/signature.py) using the same local settings, property registry and strict boolean validation as [Image](../PyPDFForm/_lib/model/widgets/image.py). Image subclasses Signature. Dispatch images first, preserve both image modes and keep image sizing defaults. Signatures still preserve proportions by default when drawn. Test renaming, rebuilding, copying one document and the reset of local options on reopening, extracting or merging unsigned forms.
+1. Add `draw_on_page: bool = False` to [Signature](../PyPDFForm/_lib/model/widgets/signature.py) using the same local settings, property registry and strict boolean validation as [Image](../PyPDFForm/_lib/model/widgets/image.py). Image subclasses Signature. Dispatch images first, preserve both image modes and keep image sizing defaults. In Python, store either boolean for `preserve_aspect_ratio` in either signature mode. Test that it affects only drawings (default `True`), survives toggling the mode and never changes the digital appearance. Test renaming, rebuilding, copying one document and the reset of local options on reopening, extracting or merging unsigned forms.
 2. In [wrapper fill](../PyPDFForm/_lib/wrapper/fill.py), separate digital inputs from the ordinary value assignments before `prepare_fill`. Accept `DigitalSignature` only on digital signature fields. Reject an explicit credential for a missing key or the wrong type. Accept bare PKCS#12 sources through the fill mapping only. Reject non-null direct `widget.value` assignments in digital mode so credentials never enter `data`, `stream` or `held_value`. Keep pending image assignments in drawing mode. Require cancelling one with `value = None` before switching modes.
 3. Check the complete request before mutation. Reject more than one digital target in milestone 1. Within [the rollback boundary](../docs/dev_internals.md#queued-properties-and-output) apply pending styles, scripts, other values, images, drawings and `readonly` first. A target must initially be writable. A requested read-only fill applies the flag to all survivors before signing. Only page drawings enter [the detachment and watermark pass](../PyPDFForm/_lib/operations/fill.py). Finish deferred selection checks and output work, then sign once and commit the exact bytes in D. No ordinary PDF writer runs on the result.
-4. Always give the signature its own appearance. Test normal and generated output. For signing, reject an effective `/NeedAppearances true` after preparation, with guidance to generate appearances before signing. Do not silently let a viewer redraw a signed form. Keep drawing-only output working in all three modes. Check mixed text, retained and drawn images, a drawn signature, a signed field, another empty field and unrelated annotations.
+4. Always give the signature its own appearance. After output preparation and before signing, reject an effective `/NeedAppearances true` or a missing normal appearance stream (`/AP/N`) on any surviving text or dropdown widget this wrapper filled or restyled. Track those edits across earlier calls and pending changes, including renames and rollback. Leave untouched template fields eligible even if they never had a stream. Report `InvalidOperationError`, name affected fields where applicable and suggest `generate_appearance_streams=True` or `--generate-appearance-streams`. Never switch modes implicitly. Check the prepared result even in generated mode, since the generator can leave fields for the viewer.
+   * Test signing alone in default mode, rejection of mixed text or dropdown edits in default mode, a generated mixed fill that succeeds and a field the generator cannot draw. Cover a prior fill and a style-only change. Fail atomically before signing.
+   * Keep drawing-only output working in all three modes. Check a successful mixed fill with text, retained and drawn images, a drawn signature, a signed field, another empty field and unrelated annotations.
 5. Maintain identity for surviving widgets. Keep the signature key with `value`, `stream` and `data[key]` equal to `None` after success and reopening. Treat this as absence of a reusable input. Keep the string-or-null schema. Use a fictitious `.p12` path for unsigned digital sample data and the image example for drawing and image widgets. Omit signed fields from sample data. Never infer validity from inspected values.
 6. On failure after staging, restore original bytes, widget references, settings, pending changes, version and output state. Read each digital source once. Restore seekable readers on failure. Require a fresh source on retry for a consumed nonseekable credential, since retaining its bytes would retain the private key. Keep existing image retry behavior. A failed destination write after success should only require retrying `write()`.
-7. Extend [CLI fill](../PyPDFForm/_cli/root.py) and [input validation](../PyPDFForm/_cli/common.py) for shorthand and nested values, per-field prompting and redirected secrets. Preserve data-file precedence and full names. Check all inputs before publishing, redact invalid password data even when the underlying parser includes it in an error, and prevent a CLI output path from replacing an ID file. Cover cancellation, missing terminal, in-place writes, output errors, and exit statuses 2 for bad input/operations and 1 for unsupported PDFs/output.
+7. Extend [CLI fill](../PyPDFForm/_cli/root.py) and [input validation](../PyPDFForm/_cli/common.py) for shorthand and nested values, per-field prompting and redirected secrets. For signature entries, reject either value of `preserve_aspect_ratio` before prompting if `draw_on_page` is absent or false. Test both values with `draw_on_page: true` and keep image button options unchanged. Check both load errors from B. Preserve data-file precedence and full names. Check all inputs before publishing, redact invalid password data even when the underlying parser includes it in an error, and prevent a CLI output path from replacing an ID file. Cover cancellation, missing terminal, in-place writes, output errors, and exit statuses 2 for bad input/operations and 1 for unsupported PDFs/output.
 8. Replace today's rejection of the flag on signatures in [library](../tests/behavior/test_fill_images.py) and [CLI](../tests/cli/test_input.py) tests. Migrate drawing calls in behavior tests, [overlap snapshots](../tests/snapshots/test_fill_image.py), [shared snapshots](../tests/support/snapshots.py), [PDFgear](../tests/scenario/test_tools.py), issue cases 2100, 2360 and 2361, merge tests, doc examples and both [plain](../yaml_samples/test_fill_sig.yaml) and [ratio](../yaml_samples/test_fill_sig_ratio.yaml) YAML samples. Require unchanged drawing bytes where deterministic. Avoid snapshots for new signatures.
-9. Update [Fill](../docs/fill.md), [Basic Usage](../docs/basic.md#verification-status), [Inspect](../docs/inspect.md), [Prepare](../docs/prepare.md#create-a-signature-field), [Internals](../docs/dev_internals.md), the [benchmark description](../docs/dev_benchmark.md#tasks) and Python and CLI examples. Explain the migration, trusted path selection, visible certificate details, protection after signing and how to check a signature. A read-only field flag or image does not sign a PDF.
+9. Update [Fill](../docs/fill.md), [Basic Usage](../docs/basic.md#verification-status), [merging and extraction](../docs/utils.md#extract-pages), [Inspect](../docs/inspect.md), [Prepare](../docs/prepare.md#create-a-signature-field), [Internals](../docs/dev_internals.md), the [benchmark description](../docs/dev_benchmark.md#tasks) and Python and CLI examples. Explain all three breaking changes, trusted path selection, visible certificate details, protection of externally signed files and how to check a signature. A read-only field flag or image does not sign a PDF.
 
 ## F. Verify the first milestone
 
@@ -229,13 +288,13 @@ Extend the focused checks in [the viewer matrix](../docs/dev_test.md#checking-vi
 
 Keep the first revision from C exact. For the second and subsequent fields use a signing-only incremental writer in [the backend](../PyPDFForm/_lib/backends/pypdf/adapter.py). Exercise [pypdf incremental writing](https://pypdf.readthedocs.io/en/stable/modules/PdfWriter.html) at both supported dependency bounds. Use only earlier revisions produced in the current unsigned-input transaction. Never route them through full output processing or expose an edit bypass on a signed wrapper.
 
-* Preflight every field and ID, restrictions and appearances first. Apply ordinary edits and select the final version once. Reserve each unsigned target by field identity, resolving it anew in each revision. With `readonly=True`, keep later signing targets writable until their own turn and ensure every surviving field is read-only by the end.
+* Preflight every field and ID, restrictions and appearances first. Apply ordinary edits, check E.4 and select the final version before the first signature. Reserve each unsigned target by field identity, resolving it anew in each revision. With `readonly=True`, keep later signing targets writable until their own turn and ensure every surviving field is read-only by the end.
 * Append only the new signature, its field/widget value and appearance, necessary private resources and incremental bookkeeping. Require an exact previous-byte prefix and a valid cross-reference chain. Reject unrelated edits, unsupported transforms and permission changes. No signature may be replaced. Each new range starts at byte zero and covers the earlier signatures as well as the new revision except its own token.
 * With two and three different disposable IDs, validate every revision independently. The newest range ends at the final EOF. Earlier signatures cover their own revisions and allow the subsequent signatures. A byte change in an earlier covered span must fail all signatures covering it. A change unique to a later revision must leave the earlier signed bytes intact and fail the affected later checks.
 
 ## H. Release batch filling through both interfaces
 
-Lift only the one-digital-field limit. Exercise the page 5 example in both orders, including a CLI file whose order differs from page order. Reject duplicate signing keys before a YAML or JSON parser or field-option normalization can collapse them. Test full-name disambiguation, mixed drawing and signing, per-field passwords, no-password inputs and absence of prompts for drawings. Do not change existing behavior for unrelated fills.
+Lift only the one-digital-field limit. Exercise the page 5 example in both orders, including a CLI file whose order differs from page order. Reject duplicate signing keys before a YAML or JSON parser or field-option normalization can collapse them. Test full-name disambiguation, mixed drawing and signing with generated text appearances, per-field passwords, no-password inputs and absence of prompts for drawings. Do not change existing behavior for unrelated fills.
 
 Fail the second ID, appearance, append and final write independently. Before commit, ensure no partial wrapper, intermediate output, secrets or changed destination escape. After a successful batch, retry a failed destination from the same bytes without signing again. Reopen the final PDF and repeat D's protection tests. Keep externally signed inputs and later signing calls protected.
 
