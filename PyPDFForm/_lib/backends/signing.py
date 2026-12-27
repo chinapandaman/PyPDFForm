@@ -280,12 +280,22 @@ def _check_certificate(certificate: x509.Certificate, subject: str) -> None:
             neither digital signatures nor nonrepudiation, or the current
             time isn't within its validity. It is also a `ValueError`.
     """
-    # cryptography reads the extensions when they are first used; its error
-    # for an extension that is there twice needs more arguments than a
-    # message, so `translate` can't give one of its class
+    # cryptography reads the extensions when they are first used. Besides
+    # a ValueError, it raises its own errors for an extension that is there
+    # twice or a general name type it doesn't support, such as an x400Address
+    # or EDIPartyName, a TypeError for an empty TLS Feature, and, before
+    # cryptography 51, a KeyError for an unknown TLS feature. Its error for an
+    # extension that is there twice needs more arguments than a message, so
+    # `translate` can't give one of its class
     try:
         extensions = certificate.extensions
-    except (ValueError, x509.DuplicateExtension) as error:
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        x509.DuplicateExtension,
+        x509.UnsupportedGeneralNameType,
+    ) as error:
         msg = f"{subject} has extensions that can't be read."
         raise InvalidInputValueError(msg) from error
     try:

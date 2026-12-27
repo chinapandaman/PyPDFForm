@@ -436,33 +436,57 @@ def test_reject_unusable_digital_id(contents, message):
     assert_hides_secrets(error.value, PASSWORD, PASSWORD.encode())
 
 
+def _with_extension(oid, value):
+    # a certificate maker for "key" whose extension of this OID has these
+    # bytes, encoded as hexadecimal, as its value
+    extension = x509.UnrecognizedExtension(oid, bytes.fromhex(value))
+    return lambda key: make_certificate(
+        key, "Jane Roe", usage="none", extensions=[extension]
+    )
+
+
 @pytest.mark.parametrize(
-    ("certificate", "cause"),
+    ("certificate", "causes"),
     [
-        (
-            lambda key: make_certificate(
-                key,
-                "Jane Roe",
-                usage="none",
-                extensions=[
-                    x509.UnrecognizedExtension(ExtensionOID.KEY_USAGE, b"\x05\x00")
-                ],
-            ),
-            ValueError,
-        ),
+        (_with_extension(ExtensionOID.KEY_USAGE, "0500"), (ValueError,)),
         (
             lambda key: with_repeated_extensions(
                 make_certificate(key, "Jane Roe"), key
             ),
-            x509.DuplicateExtension,
+            (x509.DuplicateExtension,),
+        ),
+        # a subject alternative name that is an EDIPartyName, and one that is
+        # an x400Address
+        (
+            _with_extension(
+                ExtensionOID.SUBJECT_ALTERNATIVE_NAME, "3007a505a1030c0141"
+            ),
+            (x509.UnsupportedGeneralNameType,),
+        ),
+        (
+            _with_extension(ExtensionOID.SUBJECT_ALTERNATIVE_NAME, "3004a3023000"),
+            (x509.UnsupportedGeneralNameType,),
+        ),
+        (_with_extension(ExtensionOID.TLS_FEATURE, "3000"), (TypeError,)),
+        # cryptography 50 raises a KeyError for the unknown feature 1, and 51 a
+        # ValueError
+        (
+            _with_extension(ExtensionOID.TLS_FEATURE, "3003020101"),
+            (KeyError, ValueError),
         ),
     ],
-    ids=["key-usage-null", "repeated"],
+    ids=[
+        "key-usage-null",
+        "repeated",
+        "edi-party-name",
+        "x400-address",
+        "tls-feature-empty",
+        "tls-feature-unknown",
+    ],
 )
-def test_reject_unreadable_extensions(certificate, cause):
+def test_reject_unreadable_extensions(certificate, causes):
     # the bundle loads, and cryptography reads the extensions only when the
-    # key usage is checked: a key usage that is a DER NULL, or each
-    # extension twice
+    # key usage is checked
     key = make_key()
     data = make_digital_id(key, certificate(key), password=PASSWORD.encode())
 
@@ -473,7 +497,7 @@ def test_reject_unreadable_extensions(certificate, cause):
         f"The certificate of the {DESCRIBED} has extensions that can't be read."
     )
     assert_error_category(error.value, InvalidInputError, ValueError)
-    assert type(error.value.__cause__) is cause
+    assert type(error.value.__cause__) in causes
     assert_hides_secrets(error.value, PASSWORD, PASSWORD.encode())
 
 
