@@ -127,6 +127,7 @@ from tests.support.builders import (
     with_reversed_contents,
     with_rewrite,
     with_shared_button,
+    with_shared_empty_kids,
     with_split_widgets,
     with_trailing_bytes,
     with_unnamed_kid_cycle,
@@ -5891,6 +5892,7 @@ PPF_2398_OTHERS = {
         (partial(with_unnamed_widget_parent, name="test"), "test"),
         (partial(with_empty_widget_kids, name="test"), "test"),
         (partial(with_nested_unnamed_kids, name="test", depth=3), "test"),
+        (partial(with_shared_empty_kids, names=["test", "test_2"]), "test"),
     ],
     ids=[
         "unnamed-parent",
@@ -5898,6 +5900,7 @@ PPF_2398_OTHERS = {
         "unnamed-widget-parent",
         "empty-widget-kids",
         "nested-unnamed-kids",
+        "shared-empty-kids",
     ],
 )
 def test_ppf_2398_catalog_walks_follow_unnamed_fields(
@@ -5907,7 +5910,8 @@ def test_ppf_2398_catalog_walks_follow_unnamed_fields(
     # with its widget merged with it or split into two kids without a name,
     # or one of its two widgets is the kid of a field without a name below
     # it, or its widget is a kid with an empty /Kids or inside three nested
-    # direct fields without a name; the catalog checks find "test" once,
+    # direct fields without a name, or it is its own widget and shares an
+    # indirect empty /Kids with "test_2"; the catalog checks find "test" once,
     # with its value, by its fully qualified name, which leaves out the
     # fields without a name, and find neither those fields, "outer" nor the
     # widgets as fields; the corpus reader finds the widgets in the catalog

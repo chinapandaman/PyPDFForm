@@ -2461,6 +2461,16 @@ def with_empty_widget_kids(stream, name):
         return save(pdf)
 
 
+def with_shared_empty_kids(stream, names):
+    # the fields with these names, each its own widget, share one indirect
+    # empty /Kids
+    with Pdf.open(BytesIO(stream)) as pdf:
+        empty = pdf.make_indirect(Array())
+        for name in names:
+            get_field(pdf, name).Kids = empty
+        return save(pdf)
+
+
 def with_unnamed_kid_cycle(stream, name, to_field):
     # the field with this name gets a kid widget, as split_widgets makes it,
     # and a field without a name after it, whose only kid is itself, or the

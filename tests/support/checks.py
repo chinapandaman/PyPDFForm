@@ -239,15 +239,16 @@ def _split_field_kids(field, seen):
     # other kids, except those with kids of their own, which are fields
     # without a name; as section 12.7.3.1 of the PDF standard says, those are
     # part of the field, so their kids are the field's too. A widget can have
-    # an empty /Kids. "seen" holds the fields and /Kids arrays that the walk
-    # has entered, and entering one again, through a cycle or a repeated
-    # reference, fails
+    # an empty /Kids. "seen" holds the fields and nonempty /Kids arrays that
+    # the walk has entered, and entering one again, through a cycle or a
+    # repeated reference, fails; fields can share an empty /Kids, which
+    # repeats nothing
     fields, widgets, members = [], [], [field]
     while members:
         member = members.pop()
         _assert_first_visit(member, seen, "the field tree")
         kids = member.get(Kids)
-        if kids is None:
+        if not kids:
             continue
         _assert_first_visit(kids, seen, "the field tree")
         for kid in kids:
