@@ -83,7 +83,7 @@ Sign in the order of the supplied mapping, or the field entries as read by the C
 
 ## What Acrobat saved
 
-The maintainer signed [the blank form](../pdf_samples/input/signature/sample_template_with_signature.pdf) in Acrobat using a local RSA-2048 digital ID. The original signed reference is `temp/sample_template_with_signature_signed.pdf`, 12,562 bytes, SHA-256 `7792db8abafd410e1f781bb074efdd7f08b13331765e9a1f5bea62fd09096baa`. The checksum identifies only that file. All comparisons below used its original bytes. [Issue #2388](https://github.com/chinapandaman/PyPDFForm/issues/2388) includes a [rendering of the field](https://github.com/user-attachments/assets/376f6a2d-73a1-490d-bb81-3bd55d9c0a1a). To check the digital signature, use the PDF itself. Keep the private ID and password out of issues, fixtures and logs.
+The maintainer signed [the blank form](../pdf_samples/input/signature/sample_template_with_signature.pdf) in Acrobat using a local RSA-2048 digital ID and attached [the signed PDF](https://github.com/user-attachments/files/36882729/sample_template_with_signature_signed.pdf) to [this comment on #2388](https://github.com/chinapandaman/PyPDFForm/issues/2388#issuecomment-8111835647). The [rendering of the field](https://github.com/user-attachments/assets/376f6a2d-73a1-490d-bb81-3bd55d9c0a1a) shows the appearance. Use the original PDF bytes for signature checks. They match the 12,562-byte file used for the comparisons below. No private ID or password is needed to verify it.
 
 | Page 1 and catalog | Blank form | Current fill with [the PNG](../image_samples/sample_signature.png) | Acrobat save |
 | --- | --- | --- | --- |
@@ -110,9 +110,17 @@ Acrobat signed `[0, 3528)` and `[8034, 12562)`. The 4,506-byte gap is exactly th
 
 ### Reproduce the comparison
 
-At `de2a6c2c`, run `make check-zlib` and follow [the runner instructions](../AGENTS.md). Use the original reference if available. To make an equivalent file, open the linked blank form in Acrobat, sign the existing field with a disposable RSA-2048 digital ID, leave document locking off and save a new copy. Expect different lengths, dates, certificate details and offsets.
+From the repository root, run `make check-zlib` and follow [the GitHub access and runner instructions](../AGENTS.md). If you don't already have the attachment, download it with the GitHub CLI. Keep the blank template unchanged.
+
+```shell
+mkdir -p temp
+gh api https://github.com/user-attachments/files/36882729/sample_template_with_signature_signed.pdf > temp/sample_template_with_signature_signed.pdf
+```
+
+The example reproduces the comparison at `de2a6c2c`. It checks the attachment's SHA-256 before opening the PDF. Independently signed files can have different dates, certificates, lengths and byte ranges.
 
 ```python
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import pikepdf
@@ -120,6 +128,10 @@ from PyPDFForm import PdfWrapper
 
 blank = Path("pdf_samples/input/signature/sample_template_with_signature.pdf").read_bytes()
 signed = Path("temp/sample_template_with_signature_signed.pdf").read_bytes()
+assert (
+    sha256(signed).hexdigest()
+    == "7792db8abafd410e1f781bb074efdd7f08b13331765e9a1f5bea62fd09096baa"
+)
 form = PdfWrapper(blank)
 # After E, set form.widgets["signature"].draw_on_page = True here.
 drawn = form.fill({"signature": "image_samples/sample_signature.png"}).read()
@@ -160,7 +172,7 @@ The example checks this template's structure. Run `pdfsig -nocert temp/sample_te
 
 ## A. Establish independent regression checks
 
-Record the target behavior above in the issue. Confirm the remaining proposals before enabling the default, especially password input, the supported certificate profile and errors for signed documents. Characterize today's broken round trip without enshrining invalid output in a snapshot. Use the [fixture review process](../docs/dev_test.md#reviewing-a-fixture-change) for a redistributable signed input or generate an independent test equivalent. Keep [the existing drawing snapshot](../pdf_samples/expected/doc_examples/lib/test_fill/test_fill_sig.pdf). A clean checkout must run offline without Acrobat, private IDs, files in `temp/` or a configured certificate store.
+Record the target behavior above in the issue. Confirm the remaining proposals before enabling the default, especially password input, the supported certificate profile and errors for signed documents. Characterize today's broken round trip without enshrining invalid output in a snapshot. Use the [fixture review process](../docs/dev_test.md#reviewing-a-fixture-change) before adding [the signed attachment](https://github.com/user-attachments/files/36882729/sample_template_with_signature_signed.pdf) as a test input, or verify a synthetic equivalent against it. Keep private IDs and passwords out of fixtures, logs and issues. Keep [the existing drawing snapshot](../pdf_samples/expected/doc_examples/lib/test_fill/test_fill_sig.pdf). A clean checkout must run offline without Acrobat, private IDs, files in `temp/` or a configured certificate store.
 
 1. Extend [test support](../tests/support/checks.py) to walk catalog fields and page annotations independently, compare actual widget ownership, flags and decoded page drawings, and follow the invoked appearance resources. Use the existing drawing checks for placement, alpha and removal. The blank form passes neither test. The two completed forms each pass just their own test.
 2. Verify each signature from the **actual output bytes**. Resolve the selected field's signature object in the signed revision. Confirm ordered in-bounds ranges beginning at zero, a single gap exactly at its own serialized `/Contents` token and coverage to the expected revision end. Check DER length and zero padding separately. Trimming trailing zero bytes can lose valid data.
@@ -211,7 +223,7 @@ Keep the change to documented behavior, both interfaces, docstrings and affected
 
 Verify the actual files produced by Python and the CLI with A's checks, OpenSSL and Poppler. Have the maintainer or a delegate inspect the Acrobat signature panel on a fresh open. Record the field, signer, covered revision, integrity, trust and any subsequent modifications separately. Confirm that a covered-byte change fails. Record whether the original Acrobat-created ID works in a private local trial. If unavailable, report that gap and use a disposable equivalent.
 
-Extend the focused checks in [the viewer matrix](../docs/dev_test.md#checking-viewers). Compare the original save, candidate, drawn PNG and blank template. Check visible name and time, placement, clipping, overlapping page content, print flags and hidden annotations with the same engines as the baseline. Check the drawn image with both aspect ratio settings. Record OS, tool versions, pages, modes, differences and unverified cases in [viewer results](../docs/viewers.md) and developer notes. Never use a printed PDF to validate a signature. A rendering or a successful viewer open alone cannot close F.
+Extend the focused checks in [the viewer matrix](../docs/dev_test.md#checking-viewers). Compare [the maintainer's signed PDF](https://github.com/user-attachments/files/36882729/sample_template_with_signature_signed.pdf), candidate, drawn PNG and blank template. Check visible name and time, placement, clipping, overlapping page content, print flags and hidden annotations with the same engines as the baseline. Check the drawn image with both aspect ratio settings. Record OS, tool versions, pages, modes, differences and unverified cases in [viewer results](../docs/viewers.md) and developer notes. Never use a printed PDF to validate a signature. A rendering or a successful viewer open alone cannot close F.
 
 ## G. Append additional signatures internally
 
