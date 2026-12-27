@@ -1,15 +1,24 @@
 import os
 import re
 import struct
+import warnings
 import zlib
 from datetime import UTC, datetime
 from functools import cache, partial
 from io import BytesIO
 
+from asn1crypto import x509 as asn1_x509
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives.serialization import Encoding, pkcs7
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
+from cryptography.hazmat.primitives.serialization import (
+    BestAvailableEncryption,
+    Encoding,
+    NoEncryption,
+    pkcs7,
+    pkcs12,
+)
+from cryptography.utils import CryptographyDeprecationWarning
 from cryptography.x509.oid import NameOID
 from pikepdf import (
     Array,
@@ -1245,6 +1254,149 @@ def get_fingerprint(name):
     # the SHA-256 fingerprint of the certificate that make_signer makes for
     # this common name, as hexadecimal text, as assert_signed_field takes it
     return make_signer(name)[1].fingerprint(hashes.SHA256()).hex()
+
+
+# Digital IDs
+# the start and end of a certificate that is valid now, as make_signer's is
+VALID = (datetime(2026, 1, 1, tzinfo=UTC), datetime(2036, 1, 1, tzinfo=UTC))
+# the key usages that make_certificate gives a certificate, by name: digital
+# signatures only, nonrepudiation only, encrypting keys only, and none, which
+# leaves the extension out
+USAGES = {
+    "signing": {"digital_signature": True},
+    "nonrepudiation": {"content_commitment": True},
+    "encryption": {"key_encipherment": True},
+    "none": None,
+}
+_NO_USAGE = dict.fromkeys(
+    (
+        "digital_signature",
+        "content_commitment",
+        "key_encipherment",
+        "data_encipherment",
+        "key_agreement",
+        "key_cert_sign",
+        "crl_sign",
+        "encipher_only",
+        "decipher_only",
+    ),
+    False,
+)
+
+
+@cache
+def make_key(kind="rsa", size=2048, label=""):
+    # a private key made in memory once per process for each kind, size and
+    # label: an RSA key of "size" bits, an elliptic curve key on P-256 or an
+    # Ed25519 key; a different label gives a different key
+    del label
+    if kind == "ec":
+        return ec.generate_private_key(ec.SECP256R1())
+    if kind == "ed25519":
+        return ed25519.Ed25519PrivateKey.generate()
+    return rsa.generate_private_key(public_exponent=65537, key_size=size)
+
+
+def make_certificate(key, name, issuer=None, valid=VALID, usage="signing", ca=False):
+    # a certificate of the public key of "key" for this common name, or this
+    # x509.Name as its subject, with a positive serial number and the key
+    # usage that USAGES names; "issuer", a key and a common name, signs it as
+    # that name, or "key" itself does, for a self-signed certificate; a
+    # certificate authority's certificate can also sign certificates
+    subject = (
+        name
+        if isinstance(name, x509.Name)
+        else x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    )
+    signing_key, issuer_subject = key, subject
+    if issuer is not None:
+        signing_key = issuer[0]
+        issuer_subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, issuer[1])])
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer_subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(valid[0])
+        .not_valid_after(valid[1])
+        .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+    )
+    if ca:
+        usages = {**_NO_USAGE, "key_cert_sign": True, "crl_sign": True}
+        builder = builder.add_extension(x509.KeyUsage(**usages), critical=True)
+    elif USAGES[usage] is not None:
+        usages = {**_NO_USAGE, **USAGES[usage]}
+        builder = builder.add_extension(x509.KeyUsage(**usages), critical=True)
+    algorithm = (
+        None if isinstance(signing_key, ed25519.Ed25519PrivateKey) else hashes.SHA256()
+    )
+    return builder.sign(signing_key, algorithm)
+
+
+def make_digital_id(key, certificate, others=(), password=None):
+    # PKCS#12 data, as in a .p12 file, with the key, its certificate and the
+    # other certificates, protected by the password, bytes, or by none
+    encryption = (
+        NoEncryption() if password is None else BestAvailableEncryption(password)
+    )
+    return pkcs12.serialize_key_and_certificates(
+        b"id", key, certificate, list(others) or None, encryption
+    )
+
+
+def make_signing_chain():
+    # the keys and certificates of a root certificate authority, of an
+    # intermediate one that the root issued, and of a signer named Jane Roe
+    # that the intermediate issued, by name: "root", "intermediate" and
+    # "signer", each a key and its certificate
+    root_key = make_key(label="root")
+    intermediate_key = make_key(label="intermediate")
+    signer_key = make_key()
+    return {
+        "root": (root_key, make_certificate(root_key, "Root CA", ca=True)),
+        "intermediate": (
+            intermediate_key,
+            make_certificate(
+                intermediate_key, "Intermediate CA", (root_key, "Root CA"), ca=True
+            ),
+        ),
+        "signer": (
+            signer_key,
+            make_certificate(
+                signer_key, "Jane Roe", (intermediate_key, "Intermediate CA")
+            ),
+        ),
+    }
+
+
+def get_certificate_fingerprint(certificate):
+    # the SHA-256 fingerprint of a certificate's DER, as hexadecimal text, as
+    # assert_signed_field and assert_detached_cms take it
+    return certificate.fingerprint(hashes.SHA256()).hex()
+
+
+def with_serial_number(certificate, key, serial):
+    # the certificate with this serial number, signed again by "key" with
+    # SHA-256 and RSA PKCS #1 v1.5; cryptography's builder accepts only
+    # positive serial numbers, and warns when it loads others, as with the
+    # certificate in PPF-2388.pdf, so that warning is ignored here
+    original = asn1_x509.Certificate.load(certificate.public_bytes(Encoding.DER))
+    tbs = original["tbs_certificate"].copy()
+    tbs["serial_number"] = serial
+    signature = key.sign(tbs.dump(force=True), padding.PKCS1v15(), hashes.SHA256())
+    der = asn1_x509.Certificate(
+        {
+            "tbs_certificate": tbs,
+            "signature_algorithm": original["signature_algorithm"],
+            "signature_value": signature,
+        }
+    ).dump()
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", "Parsed a serial number", CryptographyDeprecationWarning
+        )
+        return x509.load_der_x509_certificate(der)
 
 
 def _read_byte_range(stream):
