@@ -280,9 +280,9 @@ def _action_fields(action):
     pending = [action]
     while pending:
         action = pending.pop()
-        if not isinstance(action, (Array, Dictionary)) or not _first_visit(
-            action, seen
-        ):
+        if not isinstance(action, (Array, Dictionary)):
+            continue
+        if not _first_visit(action, seen):
             continue
         if isinstance(action, Array):
             pending.extend(action)

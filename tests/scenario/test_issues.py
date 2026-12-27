@@ -5906,15 +5906,11 @@ PPF_2398_OTHERS = {
 def test_ppf_2398_catalog_walks_follow_unnamed_fields(
     template_filled_stream, assert_catalog_fields, change, name
 ):
-    # "test" is below "inner", below a field without a name, below "outer",
-    # with its widget merged with it or split into two kids without a name,
-    # or one of its two widgets is the kid of a field without a name below
-    # it, or its widget is a kid with an empty /Kids or inside three nested
-    # direct fields without a name, or it is its own widget and shares an
-    # indirect empty /Kids with "test_2"; the catalog checks find "test" once,
-    # with its value, by its fully qualified name, which leaves out the
-    # fields without a name, and find neither those fields, "outer" nor the
-    # widgets as fields; the corpus reader finds the widgets in the catalog
+    # each builder puts fields without a name, or /Kids arrays that list no
+    # kid, in the tree of "test"; the catalog checks find "test" once, with its
+    # value, by its fully qualified name, which leaves out the fields without
+    # a name, and find neither those fields, "outer" nor the widgets as
+    # fields; the corpus reader finds the widgets in the catalog
     stream = change(template_filled_stream)
     fields = {**PPF_2398_OTHERS, name: "test"}
 

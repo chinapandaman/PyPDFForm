@@ -235,14 +235,12 @@ def assert_catalog_fields(stream, names):
 
 
 def _split_field_kids(field, seen):
-    # the kids of a field that are fields with names, and its widgets: its
-    # other kids, except those with kids of their own, which are fields
-    # without a name; as section 12.7.3.1 of the PDF standard says, those are
-    # part of the field, so their kids are the field's too. A widget can have
-    # an empty /Kids. "seen" holds the fields and nonempty /Kids arrays that
-    # the walk has entered, and entering one again, through a cycle or a
-    # repeated reference, fails; fields can share an empty /Kids, which
-    # repeats nothing
+    # the kids of a field that are fields with names, and its widgets; a kid
+    # without a name that has kids is part of the field, as section 12.7.3.1
+    # of the PDF standard says, so its kids are the field's too, and any
+    # other kid is a widget, even with an empty /Kids. Entering a field or a
+    # nonempty /Kids that "seen" holds fails; an empty /Kids repeats nothing,
+    # so fields can share one
     fields, widgets, members = [], [], [field]
     while members:
         member = members.pop()
