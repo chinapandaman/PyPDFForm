@@ -6,6 +6,7 @@ import sys
 import zlib
 from decimal import localcontext
 from functools import partial
+from hashlib import sha256
 from io import BytesIO
 from unittest.mock import patch
 
@@ -59,6 +60,7 @@ from tests.support.builders import (
     edit_pdf,
     font_resources,
     get_field,
+    get_fingerprint,
     graphics_state_resources,
     gray_tiff,
     hidden_group,
@@ -83,13 +85,19 @@ from tests.support.builders import (
     with_appearance_block_last,
     with_appearance_content,
     with_appearance_graphics_state,
+    with_appearance_states,
     with_appended_appearance,
+    with_appended_revision,
+    with_changed_byte,
+    with_contents_bytes,
     with_copied_icon,
     with_drawing_graphics_state,
     with_encryption,
     with_field_entry,
+    with_flipped_contents_byte,
     with_flipped_images,
     with_font_name,
+    with_form_entry,
     with_gray_rollover,
     with_icon_states,
     with_image_icons,
@@ -104,9 +112,13 @@ from tests.support.builders import (
     with_raw_names,
     with_registered_groups,
     with_renamed_xobject,
+    with_resigned,
     with_reversed_contents,
+    with_rewrite,
     with_shared_button,
+    with_trailing_bytes,
     with_unused_group,
+    with_value_above,
     with_wrapped_contents,
     without_icon_use,
     without_soft_masks,
@@ -115,6 +127,9 @@ from tests.support.checks import (
     assert_drawn_image,
     assert_drawn_raw_images,
     assert_image_button,
+    assert_ready_to_sign,
+    assert_signature_widget,
+    assert_signed_field,
     count_font_files,
     describe_annotations,
     describe_encryption,
@@ -5233,3 +5248,386 @@ def test_ppf_2376_radio_groups_keep_checkbox_parameters():
     assert "shape" not in dict(CheckBoxWidget.USER_PARAMS)
     assert radio_params == RadioWidget.USER_PARAMS
     assert RadioWidget.USER_PARAMS.count(("shape", "shape")) == 1
+
+
+# the PDF of #2388, which Acrobat saved after signing the field of
+# sample_template_with_signature, by its SHA-256, and the SHA-256 fingerprint
+# of the self-signed certificate that signed it
+PPF_2388_SHA256 = "7792db8abafd410e1f781bb074efdd7f08b13331765e9a1f5bea62fd09096baa"
+PPF_2388_SIGNER = "d014a6ef1ef550c99b071cccaa9a4fa0d1f0230a172e4254e7fefad9d5a62a01"
+# where its signature's /ByteRange ends, which is the end of the PDF, and how
+# many bytes the CMS object at the start of its /Contents string takes
+PPF_2388_END = 12562
+PPF_2388_CMS_LENGTH = 1355
+# where filling the field draws sample_signature.png, 820 x 200 pixels,
+# fitted in the 212 x 77 rectangle and centered, from the widget's lower left
+# corner
+PPF_2388_DRAWN_HEIGHT = 200 * 212 / 820
+PPF_2388_DRAWN_AREA = (0, (77 - PPF_2388_DRAWN_HEIGHT) / 2, 212, PPF_2388_DRAWN_HEIGHT)
+
+
+def test_ppf_2388_acrobat_signs_field(
+    issue_pdf_directory, sample_template_with_signature
+):
+    # Acrobat kept the field as the page's only annotation and signed the
+    # whole PDF, which doesn't ask viewers to draw fields; PyPDFForm reads
+    # the field without a value, as in the blank template
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        reference = f.read()
+
+    assert sha256(reference).hexdigest() == PPF_2388_SHA256
+    assert reference.startswith(b"%PDF-1.6")
+    assert_signature_widget(reference, sample_template_with_signature, "signature")
+    assert_signed_field(reference, "signature", PPF_2388_SIGNER)
+    assert_ready_to_sign(reference)
+    for stream in (reference, sample_template_with_signature):
+        assert PdfWrapper(stream).data == {"signature": None}
+
+
+def test_ppf_2388_signature_checks_tell_fills_apart(
+    issue_pdf_directory, expected_pdfs, sample_template_with_signature, image_samples
+):
+    # the expected PDF of the signature example, which draws the PNG on the
+    # page, passes the drawing check and neither signature check; Acrobat's
+    # signature passes both signature checks and not the drawing check, and
+    # the blank template passes none of them
+    template = sample_template_with_signature
+    image = os.path.join(image_samples, "sample_signature.png")
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        reference = f.read()
+    with open(
+        os.path.join(
+            expected_pdfs, "doc_examples", "lib", "test_fill", "test_fill_sig.pdf"
+        ),
+        "rb",
+    ) as f:
+        drawn = f.read()
+
+    assert_drawn_image(drawn, template, "signature", image, PPF_2388_DRAWN_AREA)
+    for stream in (reference, template):
+        with pytest.raises(AssertionError, match="the template's without signature"):
+            assert_drawn_image(
+                stream, template, "signature", image, PPF_2388_DRAWN_AREA
+            )
+    with pytest.raises(AssertionError, match="the fields or annotations changed"):
+        assert_signature_widget(drawn, template, "signature")
+    with pytest.raises(AssertionError, match="the form has 0 fields named signature"):
+        assert_signed_field(drawn, "signature", PPF_2388_SIGNER)
+    with pytest.raises(AssertionError, match="^signature has no signature dictionary"):
+        assert_signature_widget(template, template, "signature")
+    with pytest.raises(AssertionError, match="^signature has no signature dictionary"):
+        assert_signed_field(template, "signature", PPF_2388_SIGNER)
+
+
+@pytest.mark.parametrize(
+    ("change", "end", "message"),
+    [
+        (
+            partial(with_changed_byte, index=7, value=b"5"),
+            None,
+            "doesn't match the covered bytes",
+        ),
+        (
+            partial(with_flipped_contents_byte, index=PPF_2388_CMS_LENGTH - 1),
+            None,
+            "the signature of signature isn't valid",
+        ),
+        (
+            partial(with_contents_bytes, index=PPF_2388_CMS_LENGTH, value=b"\x01"),
+            None,
+            "has other bytes than zeros after it",
+        ),
+        (
+            partial(with_contents_bytes, index=2, value=b"\x08\xcc"),
+            None,
+            "is longer than its /Contents",
+        ),
+        (
+            partial(with_contents_bytes, index=0, value=b"\x31"),
+            None,
+            "doesn't hold a DER sequence",
+        ),
+        (
+            partial(with_resigned, signer="Jane Roe"),
+            None,
+            f"is by [0-9a-f]{{64}}, not {PPF_2388_SIGNER}",
+        ),
+        (
+            partial(with_resigned, signer="Jane Roe", byte_range=[0, 3529, 8034, 4528]),
+            None,
+            "the gap in the signature of signature doesn't follow /Contents",
+        ),
+        (
+            partial(with_resigned, signer="Jane Roe", byte_range=[0, 3528, 8034, 4520]),
+            PPF_2388_END - 8,
+            f"byte {PPF_2388_END - 8} doesn't end a revision",
+        ),
+        (
+            partial(with_trailing_bytes, data=b"\n"),
+            None,
+            f"covers {PPF_2388_END} bytes, not {PPF_2388_END + 1}",
+        ),
+        (with_appended_revision, None, f"covers {PPF_2388_END} bytes, not "),
+        (with_rewrite, None, "covers bytes past the end"),
+        (
+            partial(
+                with_field_entry,
+                name="signature",
+                key="/ByteRange",
+                value=pikepdf.Array([0, 3528, 8034, 2000, 10034, 2528]),
+                inside=("/V",),
+            ),
+            None,
+            "has 6 /ByteRange numbers",
+        ),
+        (
+            partial(
+                with_field_entry,
+                name="signature",
+                key="/SubFilter",
+                value=pikepdf.Name("/ETSI.CAdES.detached"),
+                inside=("/V",),
+            ),
+            None,
+            "isn't /adbe.pkcs7.detached",
+        ),
+    ],
+    ids=[
+        "covered-byte",
+        "damaged-cms",
+        "padding",
+        "der-length",
+        "not-der",
+        "wrong-signer",
+        "shifted-gap",
+        "partial-revision",
+        "trailing-bytes",
+        "appended-revision",
+        "rewrite",
+        "two-gaps",
+        "subfilter",
+    ],
+)
+def test_ppf_2388_signed_field_check_rejects_edits(
+    issue_pdf_directory, change, end, message
+):
+    # each edit of Acrobat's save breaks something that the signature check
+    # requires; the CMS objects by Jane Roe sign the bytes that their
+    # /ByteRange covers, so only the signer, the gap or the end is wrong
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        stream = change(f.read())
+
+    with pytest.raises(AssertionError, match=message):
+        assert_signed_field(stream, "signature", PPF_2388_SIGNER, end)
+
+
+def test_ppf_2388_signed_field_check_allows_other_signers_and_revisions(
+    issue_pdf_directory,
+):
+    # a CMS object by another key that signs the same bytes is that key's
+    # signature, and Acrobat's signature, with a revision appended, still
+    # signs its own revision
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        reference = f.read()
+
+    assert_signed_field(
+        with_resigned(reference, "Jane Roe"), "signature", get_fingerprint("Jane Roe")
+    )
+    assert_signed_field(
+        with_appended_revision(reference), "signature", PPF_2388_SIGNER, PPF_2388_END
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            partial(
+                with_field_entry, name="signature", key="/FT", value=pikepdf.Name.Tx
+            ),
+            "signature changed /FT",
+        ),
+        (
+            partial(
+                with_field_entry,
+                name="signature",
+                key="/Type",
+                value=pikepdf.Name.DocTimeStamp,
+                inside=("/V",),
+            ),
+            "the value of signature isn't /Sig",
+        ),
+        (
+            partial(
+                with_field_entry,
+                name="signature",
+                key="/Rect",
+                value=pikepdf.Array([107.5, 688, 319.5, 760]),
+            ),
+            "signature changed /Rect",
+        ),
+        (
+            partial(
+                with_field_entry,
+                name="signature",
+                key="/MK",
+                value=pikepdf.Dictionary(BC=pikepdf.Array([1, 0, 0])),
+            ),
+            "signature changed /MK",
+        ),
+        (
+            partial(with_field_entry, name="signature", key="/F", value=4),
+            "signature has the flags 4, not 132",
+        ),
+        (
+            partial(with_form_entry, key="/SigFlags", value=1),
+            "the form's /SigFlags is 1, not 3",
+        ),
+        (
+            partial(with_gray_rollover, name="signature"),
+            "signature has a rollover appearance",
+        ),
+        (
+            partial(
+                with_appearance_content,
+                name="signature",
+                old=b"/FRM Do",
+                new=b"/FRX Do",
+            ),
+            r"names resources that it doesn't have: \[b'/FRX'\]",
+        ),
+        (
+            partial(
+                with_appearance_content,
+                name="signature",
+                old=b"/FRM Do",
+                new=b"0 0 9 9 re S",
+            ),
+            "the normal appearance of signature shows no text",
+        ),
+        (partial(with_page_content, number=1), "page 1 draws something else"),
+        (
+            partial(with_optional_widget, name="signature", membership=hidden_group),
+            "signature is in optional content that is off by default",
+        ),
+    ],
+    ids=[
+        "field-type",
+        "value-type",
+        "rect",
+        "border",
+        "flags",
+        "signature-flags",
+        "rollover",
+        "missing-resource",
+        "no-text",
+        "page-content",
+        "hidden-widget",
+    ],
+)
+def test_ppf_2388_signature_widget_check_rejects_edits(
+    issue_pdf_directory, sample_template_with_signature, change, message
+):
+    # each edit of Acrobat's save breaks something that the check of the
+    # signed widget requires
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        stream = change(f.read())
+
+    with pytest.raises(AssertionError, match=message):
+        assert_signature_widget(stream, sample_template_with_signature, "signature")
+
+
+@pytest.mark.parametrize(
+    ("template", "data", "name"),
+    [
+        ("sample_template.pdf", {"test": "hello"}, "test"),
+        (
+            os.path.join("dropdown", "sample_template_with_dropdown.pdf"),
+            {"dropdown_1": 0},
+            "dropdown_1",
+        ),
+    ],
+    ids=["text", "dropdown"],
+)
+def test_ppf_2388_signing_after_fill_needs_generated_appearances(
+    pdf_samples, template, data, name
+):
+    # with a signature field added, the template can be signed, since its
+    # empty fields need no appearance; filling a text field, or selecting a
+    # dropdown's first option, which isn't empty, removes the field's
+    # appearance, so the fill can't be signed, also after reopening it,
+    # until it is reopened with generated appearance streams
+    prepared = (
+        PdfWrapper(os.path.join(pdf_samples, template))
+        .bulk_create_fields(
+            [Fields.SignatureField("sign", 1, 300, 30, width=200, height=50)]
+        )
+        .read()
+    )
+    filled = PdfWrapper(prepared).fill(data).read()
+
+    assert_ready_to_sign(prepared)
+    for stream in (filled, PdfWrapper(filled).read()):
+        with pytest.raises(
+            AssertionError, match=f"^{name} on page 1 has a value but no normal"
+        ):
+            assert_ready_to_sign(stream)
+    assert_ready_to_sign(PdfWrapper(filled, generate_appearance_streams=True).read())
+
+
+def test_ppf_2388_signing_needs_generated_appearances_for_viewer_drawn_form(
+    issue_pdf_directory,
+):
+    # PPF-1162.pdf asks viewers to draw its fields; with a signature field
+    # added, it can be signed only with generated appearance streams, which
+    # remove /NeedAppearances
+    path = os.path.join(issue_pdf_directory, "PPF-1162.pdf")
+    field = Fields.SignatureField("sign", 1, 300, 30, width=200, height=50)
+
+    with pytest.raises(AssertionError, match="^the form sets /NeedAppearances"):
+        assert_ready_to_sign(PdfWrapper(path).bulk_create_fields([field]).read())
+    assert_ready_to_sign(
+        PdfWrapper(path, generate_appearance_streams=True)
+        .bulk_create_fields([field])
+        .read()
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            partial(with_form_entry, key="/NeedAppearances", value=True),
+            "^the form sets /NeedAppearances",
+        ),
+        (
+            partial(with_value_above, names=["test"], above="hello"),
+            "^outer.test on page 1 has a value but no normal appearance",
+        ),
+    ],
+    ids=["need-appearances", "inherited-value"],
+)
+def test_ppf_2388_signing_check_rejects_form_and_values(
+    template_stream, change, message
+):
+    # /NeedAppearances true stops signing, and so does a value that a field
+    # inherits without an appearance
+    with pytest.raises(AssertionError, match=message):
+        assert_ready_to_sign(change(template_stream))
+
+
+def test_ppf_2388_signing_check_allows_need_appearances_false(template_stream):
+    # only /NeedAppearances true asks viewers to draw the fields
+    assert_ready_to_sign(with_form_entry(template_stream, "/NeedAppearances", False))
+
+
+def test_ppf_2388_signing_check_follows_selected_state(template_stream):
+    # a value's appearance can be the state of /N that /AS selects, which must
+    # exist
+    stream = with_appearance_states(template_stream, "test", b"BT ET", "hello")
+
+    assert_ready_to_sign(stream)
+    with pytest.raises(AssertionError, match="^test on page 1 has a value but no"):
+        assert_ready_to_sign(
+            with_field_entry(stream, "test", "/AS", pikepdf.Name("/Missing"))
+        )
