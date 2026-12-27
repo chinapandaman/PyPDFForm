@@ -50,6 +50,8 @@ from tests.support.builders import (
     all_on_membership,
     any_on_membership,
     below_unnamed_parent,
+    below_unnamed_parent_cycle,
+    build_cross_page_reset_chain,
     build_named_destination_bytes,
     build_named_destination_link,
     build_named_destination_tables,
@@ -105,9 +107,11 @@ from tests.support.builders import (
     with_icon_states,
     with_image_icons,
     with_indirect_entry,
+    with_kids_array_cycle,
     with_marked_appearance,
     with_marked_drawing,
     with_names_of_same_text,
+    with_nested_unnamed_kids,
     with_notes,
     with_optional_appearance_form,
     with_optional_icon,
@@ -5886,12 +5890,14 @@ PPF_2398_OTHERS = {
         ),
         (partial(with_unnamed_widget_parent, name="test"), "test"),
         (partial(with_empty_widget_kids, name="test"), "test"),
+        (partial(with_nested_unnamed_kids, name="test", depth=3), "test"),
     ],
     ids=[
         "unnamed-parent",
         "split-widgets",
         "unnamed-widget-parent",
         "empty-widget-kids",
+        "nested-unnamed-kids",
     ],
 )
 def test_ppf_2398_catalog_walks_follow_unnamed_fields(
@@ -5900,11 +5906,11 @@ def test_ppf_2398_catalog_walks_follow_unnamed_fields(
     # "test" is below "inner", below a field without a name, below "outer",
     # with its widget merged with it or split into two kids without a name,
     # or one of its two widgets is the kid of a field without a name below
-    # it, or its widget is a kid with an empty /Kids; the catalog checks find
-    # "test" once, with its value, by its fully qualified name, which leaves
-    # out the fields without a name, and find neither those fields, "outer"
-    # nor the widgets as fields; the corpus reader finds the widgets in the
-    # catalog
+    # it, or its widget is a kid with an empty /Kids or inside three nested
+    # direct fields without a name; the catalog checks find "test" once,
+    # with its value, by its fully qualified name, which leaves out the
+    # fields without a name, and find neither those fields, "outer" nor the
+    # widgets as fields; the corpus reader finds the widgets in the catalog
     stream = change(template_filled_stream)
     fields = {**PPF_2398_OTHERS, name: "test"}
 
@@ -5917,23 +5923,68 @@ def test_ppf_2398_catalog_walks_follow_unnamed_fields(
         }
 
 
-@pytest.mark.parametrize("to_field", [False, True], ids=["self", "field"])
+@pytest.mark.parametrize(
+    ("change", "repeated"),
+    [
+        (
+            partial(with_unnamed_kid_cycle, name="test", to_field=False),
+            lambda field: field.Kids[1],
+        ),
+        (
+            partial(with_unnamed_kid_cycle, name="test", to_field=True),
+            lambda field: field,
+        ),
+        (partial(with_kids_array_cycle, name="test"), lambda field: field.Kids),
+    ],
+    ids=["self", "field", "kids-array"],
+)
 def test_ppf_2398_catalog_walks_stop_at_unnamed_cycle(
-    template_filled_stream, assert_catalog_fields, to_field
+    template_filled_stream, assert_catalog_fields, change, repeated
 ):
-    # after the widget of "test", a field without a name has itself, or
-    # "test", as its only kid; each catalog check fails when it reaches that
-    # object again, and names it
-    stream = with_unnamed_kid_cycle(template_filled_stream, "test", to_field)
+    # after the widget of "test", a field without a name has itself or
+    # "test" as its only kid, or is a direct kid in the indirect /Kids of
+    # "test" and has that array as its /Kids; each catalog check fails when
+    # it reaches that object again, and names it, and the corpus reader
+    # reads each object once and finds the widget in the catalog
+    stream = change(template_filled_stream)
     with pikepdf.open(BytesIO(stream)) as pdf:
-        field = get_field(pdf, "test")
-        number, generation = (field if to_field else field.Kids[1]).objgen
+        number, generation = repeated(get_field(pdf, "test")).objgen
+        assert read_pdf(pdf)["catalog"] == {
+            "without_widgets": [],
+            "unlisted_widgets": 0,
+        }
     message = f"^the field tree reaches {number} {generation} R twice"
 
     with pytest.raises(AssertionError, match=message):
         describe_catalog(stream)
     with pytest.raises(AssertionError, match=message):
         assert_catalog_fields(stream, [*PPF_2398_OTHERS, "test"])
+
+
+def test_ppf_2398_full_names_stop_at_parent_cycle(template_filled_stream):
+    # "test" is below "inner", below a field without a name, below "outer",
+    # and the field without a name is its own parent; describe_catalog fails
+    # when the full name of "test" reaches that field again, and names it
+    stream = below_unnamed_parent_cycle(template_filled_stream, ["test"])
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        number, generation = get_field(pdf, "outer").Kids[0].objgen
+
+    with pytest.raises(
+        AssertionError, match=f"^the /Parent chain reaches {number} {generation} R"
+    ):
+        describe_catalog(stream)
+
+
+@pytest.mark.parametrize("cycle", [False, True], ids=["chain", "cycle"])
+def test_ppf_2398_corpus_reader_follows_direct_actions(cycle):
+    # a button on page 1 starts a chain of six direct actions, by /Next, of
+    # which only the last resets a field on page 2, or a chain of three
+    # whose last /Next is an indirect array that holds the last action; the
+    # corpus reader reads each action once and finds that page 1 can't be
+    # extracted
+    stream = build_cross_page_reset_chain(3 if cycle else 6, cycle)
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        assert read_pdf(pdf)["cross_page_pages"] == [0]
 
 
 @pytest.mark.parametrize(

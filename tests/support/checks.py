@@ -239,19 +239,18 @@ def _split_field_kids(field, seen):
     # other kids, except those with kids of their own, which are fields
     # without a name; as section 12.7.3.1 of the PDF standard says, those are
     # part of the field, so their kids are the field's too. A widget can have
-    # an empty /Kids. "seen" holds the objects of the fields that the walk
+    # an empty /Kids. "seen" holds the fields and /Kids arrays that the walk
     # has entered, and entering one again, through a cycle or a repeated
     # reference, fails
     fields, widgets, members = [], [], [field]
     while members:
         member = members.pop()
-        if member.is_indirect:
-            number, generation = member.objgen
-            assert member.objgen not in seen, (
-                f"the field tree reaches {number} {generation} R twice"
-            )
-            seen.add(member.objgen)
-        for kid in member.get(Kids, []):
+        _assert_first_visit(member, seen, "the field tree")
+        kids = member.get(Kids)
+        if kids is None:
+            continue
+        _assert_first_visit(kids, seen, "the field tree")
+        for kid in kids:
             if "/T" in kid:
                 fields.append(kid)
             elif kid.get(Kids):
@@ -259,6 +258,17 @@ def _split_field_kids(field, seen):
             else:
                 widgets.append(kid)
     return fields, widgets
+
+
+def _assert_first_visit(obj, seen, path):
+    # a walk that reaches an object again fails, with its reference; only an
+    # indirect object can be reached again, since a direct one belongs to a
+    # single object, and Python can give the wrapper of a direct object the
+    # id of one that is gone, so objects are known by their references
+    if obj.is_indirect:
+        number, generation = obj.objgen
+        assert obj.objgen not in seen, f"{path} reaches {number} {generation} R twice"
+        seen.add(obj.objgen)
 
 
 def assert_round_trip(pdf, data):
@@ -470,8 +480,11 @@ def get_values(field):
 
 
 def get_full_name(field):
-    parts = []
+    # the names of the field and its ancestors, leaving out those without a
+    # name; a /Parent cycle fails
+    parts, seen = [], set()
     while field is not None:
+        _assert_first_visit(field, seen, "the /Parent chain")
         if "/T" in field:
             parts.append(str(field.T))
         field = field.get(Parent)
