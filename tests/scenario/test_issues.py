@@ -84,6 +84,7 @@ from tests.support.builders import (
     viewed_off_group,
     with_appearance_block_last,
     with_appearance_content,
+    with_appearance_form_content,
     with_appearance_graphics_state,
     with_appearance_states,
     with_appended_appearance,
@@ -5295,6 +5296,8 @@ PPF_2388_CMS_LENGTH = 1355
 # fitted in the 212 x 77 rectangle and centered, from the widget's lower left
 # corner
 PPF_2388_DRAWN_HEIGHT = 200 * 212 / 820
+# a literal string, without parentheses inside, in its appearance's content
+PPF_2388_STRING = rb"\((?:\\.|[^\\()])*\)"
 PPF_2388_DRAWN_AREA = (0, (77 - PPF_2388_DRAWN_HEIGHT) / 2, 212, PPF_2388_DRAWN_HEIGHT)
 
 
@@ -5571,6 +5574,46 @@ def test_ppf_2388_signed_field_check_reads_signed_revision(
             ),
             "the normal appearance of signature shows no text",
         ),
+        (
+            partial(
+                with_appearance_form_content,
+                name="signature",
+                names=["/FRM", "/n2"],
+                old=PPF_2388_STRING,
+                new=b"()",
+            ),
+            "the normal appearance of signature shows no text",
+        ),
+        (
+            partial(
+                with_appearance_form_content,
+                name="signature",
+                names=["/FRM", "/n2"],
+                old=rb" 0 Tr",
+                new=b" 3 Tr",
+            ),
+            "the normal appearance of signature shows no text",
+        ),
+        (
+            partial(
+                with_appearance_form_content,
+                name="signature",
+                names=["/FRM", "/n2"],
+                old=rb"0 g(\s+/T1_0)",
+                new=rb"/CS0 cs 0 sc\1",
+            ),
+            r"names resources that it doesn't have: \[b'/CS0', b'/CS0'\]",
+        ),
+        (
+            partial(
+                with_appearance_form_content,
+                name="signature",
+                names=["/FRM", "/n2"],
+                old=rb"/T1_0 1 Tf",
+                new=b"/T1_9 1 Tf",
+            ),
+            r"names resources that it doesn't have: \[b'/T1_9', b'/T1_9'\]",
+        ),
     ],
     ids=[
         "field-type",
@@ -5585,6 +5628,10 @@ def test_ppf_2388_signed_field_check_reads_signed_revision(
         "page-content",
         "hidden-widget",
         "hidden-text",
+        "empty-text",
+        "invisible-text",
+        "missing-color-space",
+        "missing-font",
     ],
 )
 def test_ppf_2388_signature_widget_check_rejects_edits(
@@ -5599,15 +5646,41 @@ def test_ppf_2388_signature_widget_check_rejects_edits(
         assert_signature_widget(stream, sample_template_with_signature, "signature")
 
 
-def test_ppf_2388_signature_widget_check_allows_shown_text(
-    issue_pdf_directory, sample_template_with_signature
+@pytest.mark.parametrize(
+    "change",
+    [
+        partial(
+            with_optional_appearance_form,
+            name="signature",
+            names=["/FRM", "/n2"],
+            membership=shown_group,
+        ),
+        partial(
+            with_appearance_form_content,
+            name="signature",
+            names=["/FRM", "/n2"],
+            old=rb"0 g(\s+/T1_0)",
+            new=rb"/DeviceGray cs 0 sc\1",
+        ),
+        partial(
+            with_appearance_form_content,
+            name="signature",
+            names=["/FRM", "/n2"],
+            old=PPF_2388_STRING + rb"Tj",
+            new=b"()Tj",
+        ),
+    ],
+    ids=["shown-text", "device-gray", "tj-array-only"],
+)
+def test_ppf_2388_signature_widget_check_allows_equivalent_text(
+    issue_pdf_directory, sample_template_with_signature, change
 ):
     # the Form XObject that shows the text of Acrobat's appearance can be in
-    # optional content that is on by default
+    # optional content that is on by default, can set its color in a built-in
+    # color space, which needs no resource, and shows text when only the
+    # strings of its TJ array have characters
     with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
-        stream = with_optional_appearance_form(
-            f.read(), "signature", ["/FRM", "/n2"], shown_group
-        )
+        stream = change(f.read())
 
     assert_signature_widget(stream, sample_template_with_signature, "signature")
 

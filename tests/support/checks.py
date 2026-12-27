@@ -809,6 +809,12 @@ RESOURCE_OPERANDS = {
     "BDC": ("/Properties", 1),
     "DP": ("/Properties", 1),
 }
+# the color spaces that cs and CS name without a /ColorSpace resource
+BUILT_IN_COLOR_SPACES = {"/DeviceGray", "/DeviceRGB", "/DeviceCMYK", "/Pattern"}
+# the operators that show text, and the text rendering modes that paint
+# nothing: invisible, and clipping only
+TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
+UNPAINTED_TEXT_MODES = {3, 7}
 
 
 def get_name_bytes(name):
@@ -1012,6 +1018,8 @@ class _Graphics(NamedTuple):
     alpha: float = 1.0
     masked: bool = False
     blend: str = "/Normal"
+    # the text rendering mode
+    text_mode: float = 0.0
 
 
 class _Painted(NamedTuple):
@@ -1051,13 +1059,16 @@ class _Drawing(NamedTuple):
     # the optional content dictionaries of each instruction that belongs to
     # any, as (its index, the dictionaries)
     optional: list
+    # the index of each instruction that shows characters in a text rendering
+    # mode that paints them
+    texts: list
 
 
 def _get_drawing(content, resources, matrix=IDENTITY, clip=None):
     # what a page or Form XObject draws, as a _Drawing, following the
     # instructions of its content and of each Form XObject that they paint,
     # from the matrix and the clip
-    drawing = _Drawing([], [], [], [])
+    drawing = _Drawing([], [], [], [], [])
     _follow(content, resources, _Graphics(matrix, clip), _Inherited(), drawing, {})
     return drawing
 
@@ -1108,6 +1119,14 @@ def _follow(content, resources, graphics, inherited, drawing, described):
             graphics = graphics._replace(matrix=matrix)
         elif operator == "gs" and isinstance(resource, Dictionary):
             graphics = _set_transparency(graphics, resource)
+        elif operator == "Tr" and numbers and len(operands) == 1:
+            graphics = graphics._replace(text_mode=operands[0])
+        elif operator in TEXT_OPERATORS:
+            if (
+                _shows_characters(instruction)
+                and graphics.text_mode not in UNPAINTED_TEXT_MODES
+            ):
+                drawing.texts.append(len(drawing.steps))
         elif operator == "re" and numbers and len(operands) == 4:
             x, y, width, height = operands
             path.append(((x, y, x + width, y + height), graphics.matrix))
@@ -1137,6 +1156,15 @@ def _follow(content, resources, graphics, inherited, drawing, described):
         _add_step(drawing, (operator, operands), optional)
 
 
+def _shows_characters(instruction):
+    # whether a text-showing instruction has a string with any character code,
+    # as an operand or in an array of strings and positions
+    strings = []
+    for each in instruction.operands:
+        strings.extend(each if isinstance(each, Array) else [each])
+    return any(isinstance(each, pikepdf.String) and bytes(each) for each in strings)
+
+
 def _describe_instruction(instruction, resources, described):
     # the operator of an instruction, its operands as _plain describes them,
     # with a resource that it names described in place of the name, which can
@@ -1146,7 +1174,9 @@ def _describe_instruction(instruction, resources, described):
     kind, index = RESOURCE_OPERANDS.get(operator, ("", 0))
     name = instruction.operands[index] if kind and operands else None
     resource = None
-    if isinstance(name, Name):
+    if isinstance(name, Name) and not (
+        kind == ColorSpace and str(name) in BUILT_IN_COLOR_SPACES
+    ):
         resource = resources.get(kind, Dictionary()).get(name)
         operands[index] = (
             ("missing", get_name_bytes(name))
@@ -1189,7 +1219,8 @@ def _paint(xobject, resources, graphics, inside, drawing, described):
         matrix = _multiply(tuple(float(each) for each in form_matrix), graphics.matrix)
         bounds = xobject.get("/BBox")
         # a Form XObject clips what it paints to its bounding box; what makes
-        # it transparent is inherited, so its content starts without
+        # it transparent is inherited, so its content starts without, and it
+        # starts with the text rendering mode
         clip = (
             UNMEASURED
             if bounds is None
@@ -1198,7 +1229,7 @@ def _paint(xobject, resources, graphics, inside, drawing, described):
         _follow(
             xobject,
             xobject.get("/Resources", resources),
-            _Graphics(matrix, clip),
+            _Graphics(matrix, clip, text_mode=graphics.text_mode),
             inside._replace(forms=(*inside.forms, xobject)),
             drawing,
             described,
@@ -1913,8 +1944,6 @@ SIGNATURE_FLAGS = 3
 # the subfilter of a detached PKCS #7 signature, which signs the bytes that
 # its /ByteRange covers
 DETACHED = Name("/adbe.pkcs7.detached")
-# the operators that show text
-TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
 # PDF's white-space characters, as a regular expression
 WHITE_SPACE = rb"[\x00\t\n\x0c\r ]"
 
@@ -1985,9 +2014,10 @@ def _assert_same_signature_field(widget, original, name):
 
 def _assert_signature_appearance(is_hidden, widget, name):
     # a signed widget has only a normal appearance, a Form XObject that shows
-    # text and names only resources that it has, and neither the widget nor
-    # the text is in optional content that "is_hidden", which _get_visibility
-    # gave for its PDF, hides
+    # characters in a text rendering mode that paints them and names only
+    # resources that it has, other than built-in color spaces, and neither
+    # the widget nor the text is in optional content that "is_hidden", which
+    # _get_visibility gave for its PDF, hides
     assert "/OC" not in widget or not is_hidden(widget.OC), (
         f"{name} is in optional content that is off by default"
     )
@@ -2010,11 +2040,7 @@ def _assert_signature_appearance(is_hidden, widget, name):
     )
     assert not missing, f"{what} names resources that it doesn't have: {missing}"
     hidden = _get_hidden_steps(is_hidden, drawing)
-    assert any(
-        step[0] in TEXT_OPERATORS
-        for at, step in enumerate(drawing.steps)
-        if at not in hidden
-    ), f"{what} shows no text"
+    assert any(at not in hidden for at in drawing.texts), f"{what} shows no text"
 
 
 def assert_signed_field(stream, name, signer, end=None):

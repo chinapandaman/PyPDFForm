@@ -887,16 +887,33 @@ def with_optional_widget(stream, name, membership):
     return edit_pdf(stream, change)
 
 
-def with_optional_appearance_form(stream, name, names, membership):
+def _get_appearance_form(pdf, name, names):
     # the Form XObject that the normal appearance of a field's widget paints
-    # through the XObjects "names", each in the resources of the one before,
-    # belongs to the optional content that "membership" makes, a group or a
-    # membership dictionary
+    # through the XObjects "names", each in the resources of the one before
+    form = get_field(pdf, name).AP.N
+    for each in names:
+        form = form.Resources.XObject[each]
+    return form
+
+
+def with_optional_appearance_form(stream, name, names, membership):
+    # the Form XObject that _get_appearance_form finds belongs to the optional
+    # content that "membership" makes, a group or a membership dictionary
     def change(pdf):
-        form = get_field(pdf, name).AP.N
-        for each in names:
-            form = form.Resources.XObject[each]
-        form.OC = membership(pdf)
+        _get_appearance_form(pdf, name, names).OC = membership(pdf)
+
+    return edit_pdf(stream, change)
+
+
+def with_appearance_form_content(stream, name, names, old, new):
+    # replaces each match of the regular expression "old", of which there is
+    # at least one, with "new" in the content of the Form XObject that
+    # _get_appearance_form finds
+    def change(pdf):
+        form = _get_appearance_form(pdf, name, names)
+        content, count = re.subn(old, new, form.read_bytes())
+        assert count
+        form.write(content)
 
     return edit_pdf(stream, change)
 
