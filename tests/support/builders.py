@@ -2,9 +2,15 @@ import os
 import re
 import struct
 import zlib
-from functools import partial
+from datetime import UTC, datetime
+from functools import cache, partial
 from io import BytesIO
 
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import Encoding, pkcs7
+from cryptography.x509.oid import NameOID
 from pikepdf import (
     Array,
     Dictionary,
@@ -583,6 +589,29 @@ def with_field_entry(stream, name, key, value, inside=()):
     return edit_pdf(stream, change)
 
 
+def with_indirect_entry(stream, name, key, value=None, inside=()):
+    # an entry of a field, or of the object that the entries "inside" lead to
+    # from the field, is an indirect object, with "value" in place of the
+    # entry's value if it is given; since pikepdf numbers the objects in the
+    # order that it writes them, two PDFs that differ only after the entry
+    # store it with the same object number
+    def change(pdf):
+        obj = get_field(pdf, name)
+        for each in inside:
+            obj = obj[each]
+        obj[key] = pdf.make_indirect(obj[key] if value is None else pdf_value(value))
+
+    return edit_pdf(stream, change)
+
+
+def without_field_entry(stream, name, key):
+    # removes an entry of a field
+    def change(pdf):
+        del get_field(pdf, name)[key]
+
+    return edit_pdf(stream, change)
+
+
 def with_appearance_content(stream, name, old, new):
     # replaces the bytes "old" in the normal appearance of a field's widget
     def change(pdf):
@@ -854,6 +883,37 @@ def with_optional_widget(stream, name, membership):
     # makes, a group or a membership dictionary
     def change(pdf):
         get_field(pdf, name).OC = membership(pdf)
+
+    return edit_pdf(stream, change)
+
+
+def _get_appearance_form(pdf, name, names):
+    # the Form XObject that the normal appearance of a field's widget paints
+    # through the XObjects "names", each in the resources of the one before
+    form = get_field(pdf, name).AP.N
+    for each in names:
+        form = form.Resources.XObject[each]
+    return form
+
+
+def with_optional_appearance_form(stream, name, names, membership):
+    # the Form XObject that _get_appearance_form finds belongs to the optional
+    # content that "membership" makes, a group or a membership dictionary
+    def change(pdf):
+        _get_appearance_form(pdf, name, names).OC = membership(pdf)
+
+    return edit_pdf(stream, change)
+
+
+def with_appearance_form_content(stream, name, names, old, new):
+    # replaces each match of the regular expression "old", of which there is
+    # at least one, with "new" in the content of the Form XObject that
+    # _get_appearance_form finds
+    def change(pdf):
+        form = _get_appearance_form(pdf, name, names)
+        content, count = re.subn(old, new, form.read_bytes())
+        assert count
+        form.write(content)
 
     return edit_pdf(stream, change)
 
@@ -1140,6 +1200,197 @@ def build_action(spec, test):
     elif following is not None:
         action.Next = build_action(following, test)
     return action
+
+
+# Digital signatures
+# the numbers of a signature's /ByteRange, in the PDF's bytes
+BYTE_RANGE = re.compile(rb"/ByteRange\s*\[([^\]]*)\]")
+
+
+@cache
+def make_signer(name):
+    # a 2048-bit RSA key and a self-signed certificate for it with this common
+    # name, valid from 2026 to 2036 and for signing only; made in memory once
+    # per process and never saved, so no test needs a private key on disk
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime(2026, 1, 1, tzinfo=UTC))
+        .not_valid_after(datetime(2036, 1, 1, tzinfo=UTC))
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=False,
+                crl_sign=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    return key, certificate
+
+
+def get_fingerprint(name):
+    # the SHA-256 fingerprint of the certificate that make_signer makes for
+    # this common name, as hexadecimal text, as assert_signed_field takes it
+    return make_signer(name)[1].fingerprint(hashes.SHA256()).hex()
+
+
+def _read_byte_range(stream):
+    # the match of the only /ByteRange in the PDF's bytes, and its numbers
+    (match,) = BYTE_RANGE.finditer(stream)
+    return match, [int(each) for each in match[1].split()]
+
+
+def _write_contents(stream, before, resume, slot):
+    # the PDF with the bytes "slot" as the hexadecimal digits of the string
+    # from byte "before" to "resume", which has as many digits
+    digits = slot.hex().encode()
+    assert len(digits) == resume - before - 2
+    return stream[: before + 1] + digits + stream[resume - 1 :]
+
+
+def _with_contents(stream, change):
+    # the only signature of the PDF holds what "change" gives for the bytes
+    # of its /Contents string, which its /ByteRange skips, and which take as
+    # many bytes
+    _, (_, before, resume, _) = _read_byte_range(stream)
+    slot = bytes.fromhex(stream[before + 1 : resume - 1].decode())
+    return _write_contents(stream, before, resume, change(slot))
+
+
+def with_contents_bytes(stream, index, value):
+    # the bytes of the only signature's /Contents string from "index" are
+    # the bytes "value"
+    return _with_contents(
+        stream, lambda slot: slot[:index] + value + slot[index + len(value) :]
+    )
+
+
+def with_flipped_contents_byte(stream, index):
+    # the byte at "index" of the only signature's /Contents string has its
+    # lowest bit flipped
+    return _with_contents(
+        stream,
+        lambda slot: slot[:index] + bytes([slot[index] ^ 1]) + slot[index + 1 :],
+    )
+
+
+def with_changed_byte(stream, index, value):
+    # the PDF with the byte at "index" replaced by the bytes "value"
+    return stream[:index] + value + stream[index + 1 :]
+
+
+def with_trailing_bytes(stream, data):
+    # the PDF followed by the bytes "data", which no revision has
+    return stream + data
+
+
+def with_rewrite(stream):
+    # the PDF as pikepdf writes it again, with the same objects at other
+    # places
+    return edit_pdf(stream, lambda _: None)
+
+
+def _with_byte_range(stream, byte_range):
+    # the PDF with the four numbers "byte_range" in place of the numbers of
+    # its only /ByteRange, padded to the width of the old ones
+    match, _ = _read_byte_range(stream)
+    numbers = " ".join(str(each) for each in byte_range).encode()
+    numbers = numbers.rjust(len(match[1]))
+    assert len(numbers) == len(match[1])
+    return stream[: match.start(1)] + numbers + stream[match.end(1) :]
+
+
+def with_resigned(stream, signer, byte_range=None):
+    # the only signature of the PDF is signed again by "signer", a common name,
+    # with the key and certificate that make_signer makes for it: a detached
+    # CMS object with SHA-256 that signs what the /ByteRange covers, followed
+    # by zeros, fills the /Contents string that the /ByteRange skips. With
+    # "byte_range", four numbers, the /ByteRange first gets those numbers, as
+    # _with_byte_range writes them; the /Contents string stays where the old
+    # numbers skipped it
+    _, (_, before, resume, _) = _read_byte_range(stream)
+    if byte_range is not None:
+        stream = _with_byte_range(stream, byte_range)
+    start, length, offset, rest = _read_byte_range(stream)[1]
+    key, certificate = make_signer(signer)
+    der = (
+        pkcs7.PKCS7SignatureBuilder()
+        .set_data(stream[start : start + length] + stream[offset : offset + rest])
+        .add_signer(certificate, key, hashes.SHA256())
+        .sign(
+            Encoding.DER,
+            [pkcs7.PKCS7Options.DetachedSignature, pkcs7.PKCS7Options.Binary],
+        )
+    )
+    size = (resume - before - 2) // 2
+    assert len(der) <= size
+    return _write_contents(stream, before, resume, der.ljust(size, b"\0"))
+
+
+def with_resigned_around_contents(stream, signer):
+    # the only signature of the PDF, whose /Contents string can be elsewhere
+    # than its /ByteRange says, such as after pikepdf writes the PDF again,
+    # gets a /ByteRange that covers the whole PDF but that string, and is
+    # signed again by "signer" as with_resigned signs it
+    (match,) = re.finditer(rb"/Contents\s*(<[0-9A-Fa-f]*>)", stream)
+    before, resume = match.span(1)
+    byte_range = [0, before, resume, len(stream) - resume]
+    return with_resigned(_with_byte_range(stream, byte_range), signer)
+
+
+def _append_revision(stream, change):
+    # the PDF with a revision appended after its bytes, as an incremental
+    # update does, that has what "change" changes with pypdf's writer; in
+    # incremental mode, pypdf reads the PDF to update from its first argument
+    writer = PdfWriter(BytesIO(stream), incremental=True)
+    change(writer)
+    with BytesIO() as f:
+        writer.write(f)
+        updated = f.getvalue()
+    assert updated.startswith(stream)
+    return updated
+
+
+def with_appended_revision(stream):
+    # the PDF with a revision appended that changes its title
+    return _append_revision(
+        stream, lambda writer: writer.add_metadata({"/Title": "changed"})
+    )
+
+
+def with_renamed_in_revision(stream, name, new_name):
+    # the PDF with a revision appended that renames the top-level field
+    # "name" to "new_name"
+    def change(writer):
+        (field,) = (
+            each.get_object()
+            for each in writer.root_object[AcroForm][NameObject("/Fields")]
+            if each.get_object().get(T) == name
+        )
+        field[NameObject(T)] = TextStringObject(new_name)
+
+    return _append_revision(stream, change)
+
+
+def with_form_entry(stream, key, value):
+    # sets an entry of the PDF's AcroForm
+    def change(pdf):
+        pdf.Root.AcroForm[key] = pdf_value(value)
+
+    return edit_pdf(stream, change)
 
 
 # Forms across pages

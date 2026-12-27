@@ -1,7 +1,9 @@
+import asyncio
 import json
 import os
 import re
 import time
+import warnings
 from collections import Counter
 from contextlib import contextmanager
 from decimal import Decimal
@@ -11,8 +13,11 @@ from typing import NamedTuple, cast
 
 import pikepdf
 import pytest
+from asn1crypto import cms
+from cryptography.utils import CryptographyDeprecationWarning
 from pikepdf import AcroFormField, Array, Dictionary, Name, Pdf, Stream
 from PIL import Image
+from pyhanko_certvalidator import ValidationContext
 from pypdf import PdfReader, PdfWriter, get_configuration
 from pypdf.generic import NameObject
 
@@ -36,6 +41,14 @@ from PyPDFForm._lib.operations.pages import PageSplitter
 from PyPDFForm._lib.pdf.fields.inline import share_inline_objects
 from PyPDFForm._lib.pdf.fields.keys import get_widget_field, get_widget_key
 from tests.support.builders import get_field, page_annotations, with_actions
+
+with warnings.catch_warnings():
+    # pyHanko's signers import cryptography's DSA keys, which cryptography 51
+    # deprecates; the signature checks don't use DSA
+    warnings.filterwarnings(
+        "ignore", "DSA is deprecated", CryptographyDeprecationWarning
+    )
+    from pyhanko.sign.validation.generic_cms import async_validate_detached_cms
 
 # the subtype of a pop-up annotation, and the entry that links to one
 POPUP = "/Popup"
@@ -796,6 +809,12 @@ RESOURCE_OPERANDS = {
     "BDC": ("/Properties", 1),
     "DP": ("/Properties", 1),
 }
+# the color spaces that cs and CS name without a /ColorSpace resource
+BUILT_IN_COLOR_SPACES = {"/DeviceGray", "/DeviceRGB", "/DeviceCMYK", "/Pattern"}
+# the operators that show text, and the text rendering modes that paint
+# nothing: invisible, and clipping only
+TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
+UNPAINTED_TEXT_MODES = {3, 7}
 
 
 def get_name_bytes(name):
@@ -957,7 +976,8 @@ def _plain(obj, described, seen=frozenset()):
     # its numbers are written or on how its streams are stored: a stream as
     # its other entries and a digest of its decoded data, and "seen" for a
     # reference back to an object being described; "described" keeps the
-    # indirect objects already described
+    # indirect objects of the same PDF already described, by their numbers,
+    # which only that PDF gives them
     if isinstance(obj, bool) or obj is None:
         return obj
     if isinstance(obj, (int, float, Decimal)):
@@ -998,6 +1018,8 @@ class _Graphics(NamedTuple):
     alpha: float = 1.0
     masked: bool = False
     blend: str = "/Normal"
+    # the text rendering mode
+    text_mode: float = 0.0
 
 
 class _Painted(NamedTuple):
@@ -1037,13 +1059,16 @@ class _Drawing(NamedTuple):
     # the optional content dictionaries of each instruction that belongs to
     # any, as (its index, the dictionaries)
     optional: list
+    # the index of each instruction that shows characters in a text rendering
+    # mode that paints them
+    texts: list
 
 
 def _get_drawing(content, resources, matrix=IDENTITY, clip=None):
     # what a page or Form XObject draws, as a _Drawing, following the
     # instructions of its content and of each Form XObject that they paint,
     # from the matrix and the clip
-    drawing = _Drawing([], [], [], [])
+    drawing = _Drawing([], [], [], [], [])
     _follow(content, resources, _Graphics(matrix, clip), _Inherited(), drawing, {})
     return drawing
 
@@ -1094,6 +1119,14 @@ def _follow(content, resources, graphics, inherited, drawing, described):
             graphics = graphics._replace(matrix=matrix)
         elif operator == "gs" and isinstance(resource, Dictionary):
             graphics = _set_transparency(graphics, resource)
+        elif operator == "Tr" and numbers and len(operands) == 1:
+            graphics = graphics._replace(text_mode=operands[0])
+        elif operator in TEXT_OPERATORS:
+            if (
+                _shows_characters(instruction)
+                and graphics.text_mode not in UNPAINTED_TEXT_MODES
+            ):
+                drawing.texts.append(len(drawing.steps))
         elif operator == "re" and numbers and len(operands) == 4:
             x, y, width, height = operands
             path.append(((x, y, x + width, y + height), graphics.matrix))
@@ -1123,6 +1156,15 @@ def _follow(content, resources, graphics, inherited, drawing, described):
         _add_step(drawing, (operator, operands), optional)
 
 
+def _shows_characters(instruction):
+    # whether a text-showing instruction has a string with any character code,
+    # as an operand or in an array of strings and positions
+    strings = []
+    for each in instruction.operands:
+        strings.extend(each if isinstance(each, Array) else [each])
+    return any(isinstance(each, pikepdf.String) and bytes(each) for each in strings)
+
+
 def _describe_instruction(instruction, resources, described):
     # the operator of an instruction, its operands as _plain describes them,
     # with a resource that it names described in place of the name, which can
@@ -1132,7 +1174,9 @@ def _describe_instruction(instruction, resources, described):
     kind, index = RESOURCE_OPERANDS.get(operator, ("", 0))
     name = instruction.operands[index] if kind and operands else None
     resource = None
-    if isinstance(name, Name):
+    if isinstance(name, Name) and not (
+        kind == ColorSpace and str(name) in BUILT_IN_COLOR_SPACES
+    ):
         resource = resources.get(kind, Dictionary()).get(name)
         operands[index] = (
             ("missing", get_name_bytes(name))
@@ -1175,7 +1219,8 @@ def _paint(xobject, resources, graphics, inside, drawing, described):
         matrix = _multiply(tuple(float(each) for each in form_matrix), graphics.matrix)
         bounds = xobject.get("/BBox")
         # a Form XObject clips what it paints to its bounding box; what makes
-        # it transparent is inherited, so its content starts without
+        # it transparent is inherited, so its content starts without, and it
+        # starts with the text rendering mode
         clip = (
             UNMEASURED
             if bounds is None
@@ -1184,7 +1229,7 @@ def _paint(xobject, resources, graphics, inside, drawing, described):
         _follow(
             xobject,
             xobject.get("/Resources", resources),
-            _Graphics(matrix, clip),
+            _Graphics(matrix, clip, text_mode=graphics.text_mode),
             inside._replace(forms=(*inside.forms, xobject)),
             drawing,
             described,
@@ -1572,16 +1617,16 @@ def _get_inherited(field, key):
 def _assert_same_button(widget, original, name):
     # a widget keeps the type, flags, rectangle, actions and appearance
     # characteristics of a pushbutton, other than its icon and how it fits,
-    # and has no value
-    described = {}
+    # and has no value; each PDF has its own cache for _plain
+    described, kept = {}, {}
     for key in ("/FT", "/Ff"):
         assert _plain(_get_inherited(widget, key), described) == _plain(
-            _get_inherited(original, key), described
+            _get_inherited(original, key), kept
         ), f"{name} changed {key}"
     for key in ("/F", "/Rect"):
-        assert _plain(widget.get(key), described) == _plain(
-            original.get(key), described
-        ), f"{name} changed {key}"
+        assert _plain(widget.get(key), described) == _plain(original.get(key), kept), (
+            f"{name} changed {key}"
+        )
     assert describe_actions(widget.get("/A"), _describe_action) == describe_actions(
         original.get("/A"), _describe_action
     ), f"{name} changed its action"
@@ -1589,11 +1634,11 @@ def _assert_same_button(widget, original, name):
     assert _get_inherited(widget, "/DV") is None, f"{name} has a default value"
     characteristics = [
         {
-            key: _plain(value, described)
+            key: _plain(value, cache)
             for key, value in each.get("/MK", Dictionary()).items()
             if key not in ("/I", "/IF", "/RI", "/IX")
         }
-        for each in (widget, original)
+        for each, cache in ((widget, described), (original, kept))
     ]
     assert characteristics[0] == characteristics[1], f"{name} changed /MK"
 
@@ -1890,6 +1935,332 @@ def _assert_drawn_page(visibility, page, original, drawings, number):
         what = f"the image on page {number}"
         placed = (width, 0, 0, height, x, y)
         _assert_picture(visibility[0], picture, placed, expected, True, what)
+
+
+# what signing a field sets: the Locked flag of its widget, and the form's
+# SignaturesExist and AppendOnly signature flags
+LOCKED = 1 << 7
+SIGNATURE_FLAGS = 3
+# the subfilter of a detached PKCS #7 signature, which signs the bytes that
+# its /ByteRange covers
+DETACHED = Name("/adbe.pkcs7.detached")
+# PDF's white-space characters, as a regular expression
+WHITE_SPACE = rb"[\x00\t\n\x0c\r ]"
+
+
+def assert_signature_widget(stream, template, name):
+    # each widget of the signature field of the template with this fully
+    # qualified name is still the field's widget on its page, with the
+    # template's field type, field flags, rectangle, border and appearance
+    # characteristics, and the template's annotation flags with Locked
+    # added; the field, which had no value, has a signature dictionary as
+    # its value, the form's signature flags are 3, and each widget has only
+    # the normal appearance that _assert_signature_appearance checks; the
+    # fields, the other annotations and what the pages draw are the
+    # template's. This checks no bytes or cryptography, as
+    # assert_signed_field does
+    membership = _describe_membership(template)
+    assert any((Widget, name) in page for page in membership[1]), f"no {name}"
+    assert _describe_membership(stream) == membership, (
+        "the fields or annotations changed"
+    )
+    assert_catalog_fields(stream, membership[0])
+    assert_page_ownership(stream)
+    assert_annotations_preserved(template, stream, [name])
+    with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(stream)) as pdf:
+        visibility = _get_visibility(pdf), _get_visibility(before)
+        for number, (page, original) in enumerate(
+            zip(pdf.pages, before.pages, strict=True), 1
+        ):
+            drawing = _get_page_drawing(page)
+            original_drawing = _get_page_drawing(original)
+            assert drawing.steps == original_drawing.steps, (
+                f"page {number} draws something else"
+            )
+            _assert_kept_visibility(visibility, drawing, original_drawing, 0, number)
+            for widget, kept in zip(
+                _get_widgets(page, name), _get_widgets(original, name), strict=True
+            ):
+                _assert_same_signature_field(widget, kept, name)
+                _assert_signature_appearance(visibility[0], widget, name)
+        flags = pdf.Root.AcroForm.get("/SigFlags")
+        assert flags == SIGNATURE_FLAGS, f"the form's /SigFlags is {flags}, not 3"
+
+
+def _assert_same_signature_field(widget, original, name):
+    # a widget of a signature field keeps the template's field type and
+    # flags, rectangle, border and appearance characteristics, and its
+    # annotation flags with Locked added, and its field has a signature
+    # dictionary as its value, which it didn't have; each PDF has its own
+    # cache for _plain
+    described, kept = {}, {}
+    assert _get_inherited(original, "/FT") == Name.Sig, f"{name} isn't a signature"
+    assert _get_inherited(original, "/V") is None, f"the template's {name} is signed"
+    value = _get_inherited(widget, "/V")
+    assert isinstance(value, Dictionary), f"{name} has no signature dictionary"
+    assert value.get("/Type", Name.Sig) == Name.Sig, f"the value of {name} isn't /Sig"
+    for key in ("/FT", "/Ff"):
+        assert _plain(_get_inherited(widget, key), described) == _plain(
+            _get_inherited(original, key), kept
+        ), f"{name} changed {key}"
+    for key in ("/Rect", "/Border", "/BS", "/MK"):
+        assert _plain(widget.get(key), described) == _plain(original.get(key), kept), (
+            f"{name} changed {key}"
+        )
+    flags, expected = int(widget.get("/F", 0)), int(original.get("/F", 0)) | LOCKED
+    assert flags == expected, f"{name} has the flags {flags}, not {expected}"
+
+
+def _assert_signature_appearance(is_hidden, widget, name):
+    # a signed widget has only a normal appearance, a Form XObject that shows
+    # characters in a text rendering mode that paints them and names only
+    # resources that it has, other than built-in color spaces, and neither
+    # the widget nor the text is in optional content that "is_hidden", which
+    # _get_visibility gave for its PDF, hides
+    assert "/OC" not in widget or not is_hidden(widget.OC), (
+        f"{name} is in optional content that is off by default"
+    )
+    appearances = widget.get("/AP", Dictionary())
+    assert "/N" in appearances, f"{name} has no normal appearance"
+    assert "/R" not in appearances, f"{name} has a rollover appearance"
+    assert "/D" not in appearances, f"{name} has a down appearance"
+    appearance = appearances.N
+    what = f"the normal appearance of {name}"
+    assert isinstance(appearance, Stream), f"{what} has appearance states"
+    assert appearance.get(Subtype) == Name.Form, f"{what} isn't a Form XObject"
+    assert "/BBox" in appearance, f"{what} has no /BBox"
+    drawing = _get_appearance_drawing(widget, appearance)
+    missing = sorted(
+        operand[1]
+        for step in drawing.steps
+        if len(step) > 1 and isinstance(step[1], list)
+        for operand in step[1]
+        if isinstance(operand, tuple) and operand[:1] == ("missing",)
+    )
+    assert not missing, f"{what} names resources that it doesn't have: {missing}"
+    hidden = _get_hidden_steps(is_hidden, drawing)
+    assert any(at not in hidden for at in drawing.texts), f"{what} shows no text"
+
+
+def assert_signed_field(stream, name, signer, end=None):
+    # the revision that ends at "end", by default the end of the PDF, has a
+    # field with this fully qualified name whose signature dictionary, /V,
+    # is an indirect object with a detached PKCS #7 /SubFilter, whose
+    # /ByteRange covers the PDF from its first byte to "end", except for one
+    # gap that is exactly the dictionary's own /Contents string; the string
+    # holds a DER-encoded CMS object, followed by nothing but zeros, that
+    # signs the covered bytes with SHA-256 by the certificate whose SHA-256
+    # fingerprint, of its DER, is "signer", hexadecimal text; whether the
+    # certificate is trusted isn't checked
+    end = len(stream) if end is None else end
+    assert 0 < end <= len(stream), f"byte {end} isn't in the PDF"
+    # the field, its signature and where they are stored as the signed
+    # revision has them, since a later revision can rename, replace or move
+    # them
+    revision = stream[:end]
+    assert re.search(rb"%%EOF(\r\n|\r|\n)?\Z", revision), (
+        f"byte {end} doesn't end a revision"
+    )
+    location, contents, byte_range = _get_signature(revision, name)
+    what = f"the signature of {name}"
+    assert len(byte_range) == 4, f"{what} has {len(byte_range)} /ByteRange numbers"
+    assert all(each >= 0 for each in byte_range), (
+        f"the /ByteRange of {what} isn't four counts of bytes"
+    )
+    start, before, resume, after = byte_range
+    assert start == 0, f"{what} doesn't start at byte 0"
+    assert 0 < before < resume, f"{what} has spans out of order"
+    assert after > 0, f"{what} covers nothing after its gap"
+    assert resume + after <= len(stream), f"{what} covers bytes past the end"
+    assert resume + after == end, f"{what} covers {resume + after} bytes, not {end}"
+    gap = revision[before:resume]
+    _assert_own_contents(revision, location, before, resume, what)
+    assert re.fullmatch(rb"<([0-9A-Fa-f]{2})*>", gap), (
+        f"the gap in {what} isn't a hexadecimal string"
+    )
+    slot = bytes.fromhex(gap[1:-1].decode())
+    assert slot == contents, f"the gap in {what} isn't its /Contents"
+    der = slot[: _get_der_length(slot, what)]
+    assert not any(slot[len(der) :]), f"{what} has other bytes than zeros after it"
+    _assert_cms(revision[start:before] + revision[resume:], der, signer, what)
+
+
+def _get_signature(stream, name):
+    # where the signature dictionary of the field with this fully qualified
+    # name starts and ends in the PDF's bytes, the bytes of its /Contents and
+    # its /ByteRange numbers
+    with Pdf.open(BytesIO(stream)) as pdf:
+        acroform = pdf.Root.get(AcroForm, Dictionary())
+        pending, fields = list(acroform.get(Fields, [])), []
+        while pending:
+            field = pending.pop()
+            # a kid with a name or with kids of its own is a field, and the
+            # others are the field's widgets; the kids of a field without a
+            # name can be fields with names
+            pending.extend(
+                kid for kid in field.get(Kids, []) if "/T" in kid or Kids in kid
+            )
+            if "/T" in field and get_full_name(field) == name:
+                fields.append(field)
+        assert len(fields) == 1, f"the form has {len(fields)} fields named {name}"
+        (field,) = fields
+        assert _get_inherited(field, "/FT") == Name.Sig, f"{name} isn't a signature"
+        value = _get_inherited(field, "/V")
+        assert isinstance(value, Dictionary), f"{name} has no signature dictionary"
+        assert value.is_indirect, f"the signature dictionary of {name} is direct"
+        assert value.get("/SubFilter") == DETACHED, (
+            f"the signature of {name} isn't {DETACHED}"
+        )
+        entries = {key: value.get(key) for key in ("/ByteRange", "/Contents")}
+        for key, entry in entries.items():
+            assert entry is not None, f"the signature of {name} has no {key}"
+            assert not entry.is_indirect, (
+                f"the {key} of the signature of {name} isn't direct"
+            )
+        assert isinstance(entries["/ByteRange"], Array), (
+            f"the /ByteRange of the signature of {name} isn't an array"
+        )
+        assert isinstance(entries["/Contents"], pikepdf.String), (
+            f"the /Contents of the signature of {name} isn't a string"
+        )
+        number, generation = value.objgen
+        # the numbers as plain integers, which outlive the open PDF; an entry
+        # that isn't an integer becomes -1, which isn't a count of bytes either
+        byte_range = [
+            each if type(each) is int else -1 for each in entries["/ByteRange"]
+        ]
+        contents = bytes(entries["/Contents"])
+    # pikepdf doesn't give where an object is stored, so read it from the
+    # cross-reference table that pypdf reads
+    offset = PdfReader(BytesIO(stream)).xref.get(generation, {}).get(number)
+    assert offset is not None, f"the signature of {name} isn't stored as an object"
+    header = rb"%d%s+%d%s+obj" % (number, WHITE_SPACE, generation, WHITE_SPACE)
+    assert re.match(header, stream[offset:]), (
+        f"the cross-reference table doesn't give where the signature of {name} is"
+    )
+    finish = stream.find(b"endobj", offset)
+    assert finish != -1, f"the signature of {name} doesn't end"
+    return (offset, finish), contents, byte_range
+
+
+def _assert_own_contents(stream, location, before, resume, what):
+    # the gap from byte "before" to "resume" is in the signature dictionary
+    # that starts and ends at "location", right after its /Contents key
+    start, finish = location
+    assert start < before < resume <= finish, (
+        f"the gap in {what} isn't in its signature dictionary"
+    )
+    assert re.search(rb"/Contents%s*\Z" % WHITE_SPACE, stream[start:before]), (
+        f"the gap in {what} doesn't follow /Contents"
+    )
+
+
+def _get_der_length(slot, what):
+    # the number of bytes of the DER-encoded sequence that the bytes start
+    # with: its tag, its length, which takes one byte or, after a byte that
+    # counts them, up to four, and its content
+    assert slot[:1] == b"\x30", f"{what} doesn't hold a DER sequence"
+    if slot[1] < 0x80:
+        size, count = slot[1], 0
+    else:
+        count = slot[1] & 0x7F
+        assert 1 <= count <= 4, f"{what} doesn't give a DER length"
+        size = int.from_bytes(slot[2 : 2 + count], "big")
+    length = 2 + count + size
+    assert length <= len(slot), f"{what} is longer than its /Contents"
+    return length
+
+
+def _assert_cms(covered, der, signer, what):
+    # the DER is a detached CMS object with one signer, whose certificate
+    # has the SHA-256 fingerprint "signer", that signs the covered bytes with
+    # SHA-256; pyHanko checks the digest and the signature, without any
+    # certificate to trust or going online
+    content = cms.ContentInfo.load(der, strict=True)
+    assert content["content_type"].native == "signed_data", (
+        f"{what} doesn't hold signed data"
+    )
+    signed_data = content["content"]
+    assert signed_data["encap_content_info"]["content"].native is None, (
+        f"{what} isn't detached"
+    )
+    signers = signed_data["signer_infos"]
+    assert len(signers) == 1, f"{what} has {len(signers)} signers"
+    digest = signers[0]["digest_algorithm"]["algorithm"].native
+    assert digest == "sha256", f"{what} uses {digest}, not SHA-256"
+    status = asyncio.run(
+        async_validate_detached_cms(
+            covered,
+            signed_data,
+            signer_validation_context=ValidationContext(
+                trust_roots=[], allow_fetching=False
+            ),
+        )
+    )
+    assert status.intact, f"{what} doesn't match the covered bytes"
+    assert status.valid, f"{what} isn't valid"
+    fingerprint = sha256(status.signing_cert.dump()).hexdigest()
+    assert fingerprint == signer, f"{what} is by {fingerprint}, not {signer}"
+
+
+def assert_ready_to_sign(stream):
+    # the form doesn't ask viewers to draw its fields, with /NeedAppearances
+    # true, and each widget on a page of a text or choice field whose value,
+    # its own or inherited, isn't empty has a normal appearance stream: /AP/N,
+    # or the state of /N that /AS selects; a field without a value may lack
+    # one. #2392 signs only such a PDF, since a signature covers the
+    # appearances, and a viewer that draws a field could show what it
+    # doesn't cover
+    problems = []
+    with Pdf.open(BytesIO(stream)) as pdf:
+        acroform = pdf.Root.get(AcroForm, Dictionary())
+        if acroform.get("/NeedAppearances") is True:
+            problems.append("the form sets /NeedAppearances")
+        for number, page in enumerate(pdf.pages, 1):
+            for annot in page.get(Annots, []):
+                if annot.get(Subtype) != Name.Widget or _get_inherited(
+                    annot, "/FT"
+                ) not in (Name.Tx, Name.Ch):
+                    continue
+                value = _get_inherited(annot, "/V")
+                if not _is_empty(value) and not _has_normal_stream(annot):
+                    problems.append(
+                        f"{get_full_name(annot)} on page {number} has a value but "
+                        "no normal appearance"
+                    )
+    assert not problems, "; ".join(problems)
+
+
+def _is_empty(value):
+    # whether a field's value is missing or has no text
+    if value is None:
+        return True
+    if isinstance(value, pikepdf.String):
+        # decoded, so that a UTF-16BE string with only its byte order mark
+        # is empty too
+        return str(value) == ""
+    if isinstance(value, Array):
+        return all(_is_empty(each) for each in value)
+    if isinstance(value, Stream):
+        return value.read_bytes() == b""
+    return False
+
+
+def _has_normal_stream(annot):
+    # whether a widget has a normal appearance stream, /AP/N, or a state of
+    # /N that /AS selects
+    appearances = annot.get("/AP")
+    if not isinstance(appearances, Dictionary):
+        return False
+    normal = appearances.get("/N")
+    if isinstance(normal, Stream):
+        return True
+    state = annot.get("/AS")
+    return (
+        isinstance(normal, Dictionary)
+        and isinstance(state, Name)
+        and isinstance(normal.get(state), Stream)
+    )
 
 
 # Typer colors its output in GitHub Actions, which splits the text matched
