@@ -50,7 +50,7 @@ signature:
   preserve_aspect_ratio: true
 ```
 
-A nested `path` without the flag, or with `false`, also selects digital signing. Prompt privately for the password of each digital field, naming the field. Enter selects an unprotected ID. For automation, the proposal is an explicit `--signature-passwords-stdin` switch reading a separate JSON object keyed by the exact digital field names, with string passwords or `null`. Reject missing, extra or duplicate entries. Never accept literal passwords in fill files or arguments. With no terminal or explicit password source, fail clearly instead of waiting or echoing a secret. Image-only calls never prompt.
+A nested `path` without the flag, or with `false`, also selects digital signing. Prompt privately for the password of each digital field, naming the field. Enter selects an unprotected ID. For automation, the proposal is an explicit `--signature-passwords-from-stdin` switch reading a separate JSON object keyed by the exact digital field names, with string passwords or `null`. Reject missing, extra or duplicate entries. Never accept literal passwords in fill files or arguments. With no terminal or explicit password source, fail clearly instead of waiting or echoing a secret. Image-only calls never prompt.
 
 ### Follow-up for several signers
 
