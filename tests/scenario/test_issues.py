@@ -94,6 +94,7 @@ from tests.support.builders import (
     with_contents_bytes,
     with_copied_icon,
     with_drawing_graphics_state,
+    with_empty_widget_kids,
     with_encryption,
     with_field_entry,
     with_flipped_contents_byte,
@@ -124,6 +125,7 @@ from tests.support.builders import (
     with_shared_button,
     with_split_widgets,
     with_trailing_bytes,
+    with_unnamed_kid_cycle,
     with_unnamed_widget_parent,
     with_unused_group,
     with_value_above,
@@ -5883,8 +5885,14 @@ PPF_2398_OTHERS = {
             "outer.inner.test",
         ),
         (partial(with_unnamed_widget_parent, name="test"), "test"),
+        (partial(with_empty_widget_kids, name="test"), "test"),
     ],
-    ids=["unnamed-parent", "split-widgets", "unnamed-widget-parent"],
+    ids=[
+        "unnamed-parent",
+        "split-widgets",
+        "unnamed-widget-parent",
+        "empty-widget-kids",
+    ],
 )
 def test_ppf_2398_catalog_walks_follow_unnamed_fields(
     template_filled_stream, assert_catalog_fields, change, name
@@ -5892,10 +5900,11 @@ def test_ppf_2398_catalog_walks_follow_unnamed_fields(
     # "test" is below "inner", below a field without a name, below "outer",
     # with its widget merged with it or split into two kids without a name,
     # or one of its two widgets is the kid of a field without a name below
-    # it; the catalog checks find "test" once, with its value, by its fully
-    # qualified name, which leaves out the fields without a name, and find
-    # neither those fields, "outer" nor the widgets as fields; the corpus
-    # reader finds the widgets in the catalog
+    # it, or its widget is a kid with an empty /Kids; the catalog checks find
+    # "test" once, with its value, by its fully qualified name, which leaves
+    # out the fields without a name, and find neither those fields, "outer"
+    # nor the widgets as fields; the corpus reader finds the widgets in the
+    # catalog
     stream = change(template_filled_stream)
     fields = {**PPF_2398_OTHERS, name: "test"}
 
@@ -5906,6 +5915,25 @@ def test_ppf_2398_catalog_walks_follow_unnamed_fields(
             "without_widgets": [],
             "unlisted_widgets": 0,
         }
+
+
+@pytest.mark.parametrize("to_field", [False, True], ids=["self", "field"])
+def test_ppf_2398_catalog_walks_stop_at_unnamed_cycle(
+    template_filled_stream, assert_catalog_fields, to_field
+):
+    # after the widget of "test", a field without a name has itself, or
+    # "test", as its only kid; each catalog check fails when it reaches that
+    # object again, and names it
+    stream = with_unnamed_kid_cycle(template_filled_stream, "test", to_field)
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        field = get_field(pdf, "test")
+        number, generation = (field if to_field else field.Kids[1]).objgen
+    message = f"^the field tree reaches {number} {generation} R twice"
+
+    with pytest.raises(AssertionError, match=message):
+        describe_catalog(stream)
+    with pytest.raises(AssertionError, match=message):
+        assert_catalog_fields(stream, [*PPF_2398_OTHERS, "test"])
 
 
 @pytest.mark.parametrize(

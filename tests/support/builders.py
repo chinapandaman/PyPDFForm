@@ -2421,6 +2421,28 @@ def with_unnamed_widget_parent(stream, name):
         return save(pdf)
 
 
+def with_empty_widget_kids(stream, name):
+    # the field with this name gets a kid widget, as split_widgets makes it,
+    # with an empty /Kids
+    with Pdf.open(BytesIO(stream)) as pdf:
+        (widget,) = split_widgets(pdf, get_field(pdf, name))
+        widget.Kids = Array()
+        return save(pdf)
+
+
+def with_unnamed_kid_cycle(stream, name, to_field):
+    # the field with this name gets a kid widget, as split_widgets makes it,
+    # and a field without a name after it, whose only kid is itself, or the
+    # field if to_field
+    with Pdf.open(BytesIO(stream)) as pdf:
+        field = get_field(pdf, name)
+        (widget,) = split_widgets(pdf, field)
+        unnamed = pdf.make_indirect(Dictionary({Parent: field}))
+        unnamed.Kids = Array([field if to_field else unnamed])
+        field.Kids = Array([widget, unnamed])
+        return save(pdf)
+
+
 def with_repeated_widget(stream, name, offset, size=None):
     # the field with this name gets two kid widgets, as split_widgets makes
     # them, the second "offset" points above the first, with the same size or

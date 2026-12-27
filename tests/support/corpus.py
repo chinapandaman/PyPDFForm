@@ -439,10 +439,11 @@ def _split_kids(field):
     # the kids of a catalog field that are fields, and the field's widgets:
     # its other kids, or itself when it has none and is a widget; a kid with a
     # name or with kids of its own is a field, since the kids of a field
-    # without a name can be fields with names
+    # without a name can be fields with names, and a widget can have an empty
+    # /Kids
     kids = [kid for kid in field.get("/Kids", []) if isinstance(kid, Dictionary)]
-    fields = [kid for kid in kids if "/T" in kid or "/Kids" in kid]
-    widgets = [kid for kid in kids if "/T" not in kid and "/Kids" not in kid]
+    fields = [kid for kid in kids if "/T" in kid or kid.get("/Kids")]
+    widgets = [kid for kid in kids if "/T" not in kid and not kid.get("/Kids")]
     return fields, widgets or ([field] if field.get(SUBTYPE) == Name.Widget else [])
 
 

@@ -215,12 +215,13 @@ def assert_catalog_fields(stream, names):
         pending = [(field, ()) for field in acroform.get(Fields, [])]
         found = []
         listed = []
+        seen = set()
         while pending:
             field, parts = pending.pop()
             if "/T" in field:
                 parts = (*parts, str(field.T))
             kids = list(field.get(Kids, []))
-            fields, widgets = _split_field_kids(field)
+            fields, widgets = _split_field_kids(field, seen)
             pending.extend((kid, parts) for kid in fields)
             if not kids and field.get(Subtype) == pikepdf.Name.Widget:
                 widgets = [field]
@@ -233,17 +234,27 @@ def assert_catalog_fields(stream, names):
         assert sorted(listed) == sorted(on_pages)
 
 
-def _split_field_kids(field):
+def _split_field_kids(field, seen):
     # the kids of a field that are fields with names, and its widgets: its
     # other kids, except those with kids of their own, which are fields
     # without a name; as section 12.7.3.1 of the PDF standard says, those are
-    # part of the field, so their kids are the field's too
+    # part of the field, so their kids are the field's too. A widget can have
+    # an empty /Kids. "seen" holds the objects of the fields that the walk
+    # has entered, and entering one again, through a cycle or a repeated
+    # reference, fails
     fields, widgets, members = [], [], [field]
     while members:
-        for kid in members.pop().get(Kids, []):
+        member = members.pop()
+        if member.is_indirect:
+            number, generation = member.objgen
+            assert member.objgen not in seen, (
+                f"the field tree reaches {number} {generation} R twice"
+            )
+            seen.add(member.objgen)
+        for kid in member.get(Kids, []):
             if "/T" in kid:
                 fields.append(kid)
-            elif Kids in kid:
+            elif kid.get(Kids):
                 members.append(kid)
             else:
                 widgets.append(kid)
@@ -475,10 +486,11 @@ def describe_catalog(stream):
         acroform = pdf.Root.get(AcroForm, Dictionary())
         values = {}
         pending = list(acroform.get(Fields, []))
+        seen = set()
         while pending:
             field = pending.pop()
             kids = list(field.get(Kids, []))
-            fields, widgets = _split_field_kids(field)
+            fields, widgets = _split_field_kids(field, seen)
             pending.extend(fields)
             if widgets or not kids:
                 values[get_full_name(field)] = str(field.get("/V", ""))
@@ -2111,10 +2123,10 @@ def _get_signature(stream, name):
     # its /ByteRange numbers
     with Pdf.open(BytesIO(stream)) as pdf:
         acroform = pdf.Root.get(AcroForm, Dictionary())
-        pending, fields = list(acroform.get(Fields, [])), []
+        pending, fields, seen = list(acroform.get(Fields, [])), [], set()
         while pending:
             field = pending.pop()
-            pending.extend(_split_field_kids(field)[0])
+            pending.extend(_split_field_kids(field, seen)[0])
             if "/T" in field and get_full_name(field) == name:
                 fields.append(field)
         assert len(fields) == 1, f"the form has {len(fields)} fields named {name}"
