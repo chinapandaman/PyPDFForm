@@ -3,6 +3,7 @@ import json
 import os
 import re
 import time
+import traceback
 import warnings
 from collections import Counter
 from contextlib import contextmanager
@@ -2126,7 +2127,7 @@ def assert_signed_field(stream, name, signer, end=None):
     assert slot == contents, f"the gap in {what} isn't its /Contents"
     der = slot[: _get_der_length(slot, what)]
     assert not any(slot[len(der) :]), f"{what} has other bytes than zeros after it"
-    _assert_cms(revision[start:before] + revision[resume:], der, signer, what)
+    assert_detached_cms(revision[start:before] + revision[resume:], der, signer, what)
 
 
 def _get_signature(stream, name):
@@ -2210,7 +2211,7 @@ def _get_der_length(slot, what):
     return length
 
 
-def _assert_cms(covered, der, signer, what):
+def assert_detached_cms(covered, der, signer, what="the signature"):
     # the DER is a detached CMS object with one signer, whose certificate
     # has the SHA-256 fingerprint "signer", that signs the covered bytes with
     # SHA-256; pyHanko checks the digest and the signature, without any
@@ -2240,6 +2241,59 @@ def _assert_cms(covered, der, signer, what):
     assert status.valid, f"{what} isn't valid"
     fingerprint = sha256(status.signing_cert.dump()).hexdigest()
     assert fingerprint == signer, f"{what} is by {fingerprint}, not {signer}"
+
+
+def describe_cms(der):
+    # what a DER-encoded CMS object holds, as asn1crypto reads it: the
+    # SHA-256 fingerprints of its certificates, in order, whether it leaves
+    # out the content, and its signer's digest and signature algorithms and
+    # the names of the signer's signed and unsigned attributes
+    signed_data = cms.ContentInfo.load(der, strict=True)["content"]
+    (signer,) = signed_data["signer_infos"]
+    return {
+        "certificates": [
+            sha256(each.chosen.dump()).hexdigest()
+            for each in signed_data["certificates"]
+        ],
+        "detached": signed_data["encap_content_info"]["content"].native is None,
+        "digest": signer["digest_algorithm"]["algorithm"].native,
+        "signature": signer["signature_algorithm"].signature_algo,
+        "signed_attributes": [each["type"].native for each in signer["signed_attrs"]],
+        "unsigned_attributes": [
+            each["type"].native for each in signer["unsigned_attrs"] or []
+        ],
+    }
+
+
+def assert_hides_secrets(error, *secrets):
+    # none of the secrets, text or bytes, is in the error as Python prints
+    # it, with its traceback, cause and context, or in the arguments of the
+    # error or of its cause and context: not as it is, as repr() escapes it,
+    # without its quotes and b prefix, or as a list of its byte values, as a
+    # Rust error such as NulError shows it; a text secret is also looked for
+    # as its UTF-8 bytes, and a secret of a few bytes could match other text
+    printed = "".join(traceback.format_exception(error))
+    chained, pending = [], [error]
+    while pending:
+        each = pending.pop()
+        chained.append(each)
+        pending.extend(
+            other for other in (each.__cause__, each.__context__) if other is not None
+        )
+    for secret in secrets:
+        if isinstance(secret, str):
+            text, raw = secret, secret.encode("utf-8", "surrogatepass")
+        else:
+            text, raw = secret.decode("latin-1"), secret
+        forms = {text, repr(text)[1:-1], repr(raw)[2:-1], str(list(raw))[1:-1]}
+        for form in forms:
+            assert form not in printed, "the printed error shows a secret"
+        for each in chained:
+            assert all(
+                argument not in (text, raw)
+                and not any(form in str(argument) for form in forms)
+                for argument in each.args
+            ), f"{type(each).__name__} holds a secret"
 
 
 def assert_ready_to_sign(stream):

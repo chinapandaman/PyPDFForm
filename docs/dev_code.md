@@ -22,8 +22,8 @@ PyPDFForm/
 ├── _cli/             # the pypdfform command
 └── _lib/
     ├── core/         # constants, PDF names, errors, cache, deprecation, input reading, validation rules
-    ├── backends/     # pypdf/, pikepdf, reportlab/, images, fonttools
-    ├── model/        # fields/ (Fields), widgets/ (Widgets), annotations/, raw/
+    ├── backends/     # pypdf/, pikepdf, reportlab/, images, fonttools, signing
+    ├── model/        # fields/ (Fields), widgets/ (Widgets), annotations/, raw/, digital_signature
     ├── pdf/          # fields/, copying/, resources/, default_appearance/, versions, form fonts, catalog fields
     ├── appearance/   # text layout, Unicode and Thai text, generation/, image field icons, output streams and repairs
     ├── operations/   # one module or package per User Guide topic
@@ -35,8 +35,8 @@ The packages in `_lib/` are layers. Each one imports only from the layers above 
 | Layer | Holds |
 | --- | --- |
 | `core/` | Constants, PDF names, errors, caching, deprecation notices, reading inputs, and the rules that validate values and arguments |
-| `backends/` | The code that calls pypdf, pikepdf, ReportLab, Pillow and fontTools to open, save, encrypt, draw or decode. It knows nothing about forms. |
-| `model/` | The classes users create or get back: `Fields`, `Widgets`, `Annotations` and `RawElements` |
+| `backends/` | The code that calls pypdf, pikepdf, ReportLab, Pillow, fontTools and cryptography to open, save, encrypt, draw, decode or sign. It knows nothing about forms. |
+| `model/` | The classes users create or get back: `Fields`, `Widgets`, `Annotations`, `RawElements` and `DigitalSignature` |
 | `pdf/` | Reading and changing PDF structure that several operations share: the field graph, field keys, types, values and inheritance, form actions, copying between documents, resources, default appearances, versions, form fonts, and the fields that the catalog lists |
 | `appearance/` | Laying out text, and building and repairing appearance streams |
 | `operations/` | One operation each, such as filling, styling, creating fields or merging. An operation takes bytes, widgets and arguments, never the wrapper. |
@@ -53,6 +53,7 @@ Keep decisions about fields, page selection and rollback in the operation that o
 * `_lib/backends/reportlab/drawing.py` takes page dimensions and drawing instructions or field parameters, and returns one page as bytes. It owns the canvas, image decoding, colors and AcroForm defaults. Group instructions by page before calling it, and use `field_page` with no fields for an empty page. Font lookup, measurement and registration belong in `_lib/backends/reportlab/fonts.py`.
 * `_lib/backends/pypdf/adapter.py` opens readers, clones inputs, resolves entries, compares stored content and writes bytes. Use `field_writer` when the source can close as soon as cloning finishes. Use the public `root_object` for the catalog and `add_object` for a new object owned by the destination writer. For references between documents, follow the [copying rules](dev_internals.md#copying-between-documents). Overlay merging and grid parsing limits belong in `_lib/backends/pypdf/drawing.py`, and pypdf's encryption internals in `_lib/backends/pypdf/encryption.py`.
 * `_lib/backends/pikepdf.py` opens and saves qpdf documents, decrypts input and copies dictionaries. Keep every object inside its document's context, save before leaving it and return bytes, as `_lib/appearance/generation/` does when it [generates appearances](dev_internals.md#generated-appearances). `_lib/pdf/resources/` handles resource names that pypdf would rewrite.
+* `_lib/backends/signing.py` is the only module that imports cryptography. `load_digital_id` loads one RSA key and its certificate from PKCS#12 data and checks that they can sign. The `DigitalId` it gives makes detached CMS signatures with SHA-256 and RSA PKCS #1 v1.5, including the intermediate certificates that issued the signer's. Use it in a `with` statement, which forgets the private key when it ends, and give other code only its `name` and the signatures. Don't cache what it reads or gives, or keep it in the wrapper's state. Its caller names the ID for its errors, such as by its signature field. `DigitalSignature` in `_lib/model/digital_signature.py` holds the caller's ID and password and reads the ID for it.
 * `_lib/backends/fonttools.py` is the only module that imports fontTools. It reads TrueType files, their glyphs and their widths. When fontTools can't read an embedded font, `read_truetype` and `read_glyphs` return `None`, and appearance generation leaves the field to qpdf. The module also loads fontTools' Unicode tables on first use, as [Imports](#imports) describes.
 
 ## Imports
