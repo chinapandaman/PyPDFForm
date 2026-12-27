@@ -589,6 +589,29 @@ def with_field_entry(stream, name, key, value, inside=()):
     return edit_pdf(stream, change)
 
 
+def with_indirect_entry(stream, name, key, value=None, inside=()):
+    # an entry of a field, or of the object that the entries "inside" lead to
+    # from the field, is an indirect object, with "value" in place of the
+    # entry's value if it is given; since pikepdf numbers the objects in the
+    # order that it writes them, two PDFs that differ only after the entry
+    # store it with the same object number
+    def change(pdf):
+        obj = get_field(pdf, name)
+        for each in inside:
+            obj = obj[each]
+        obj[key] = pdf.make_indirect(obj[key] if value is None else pdf_value(value))
+
+    return edit_pdf(stream, change)
+
+
+def without_field_entry(stream, name, key):
+    # removes an entry of a field
+    def change(pdf):
+        del get_field(pdf, name)[key]
+
+    return edit_pdf(stream, change)
+
+
 def with_appearance_content(stream, name, old, new):
     # replaces the bytes "old" in the normal appearance of a field's widget
     def change(pdf):
@@ -860,6 +883,20 @@ def with_optional_widget(stream, name, membership):
     # makes, a group or a membership dictionary
     def change(pdf):
         get_field(pdf, name).OC = membership(pdf)
+
+    return edit_pdf(stream, change)
+
+
+def with_optional_appearance_form(stream, name, names, membership):
+    # the Form XObject that the normal appearance of a field's widget paints
+    # through the XObjects "names", each in the resources of the one before,
+    # belongs to the optional content that "membership" makes, a group or a
+    # membership dictionary
+    def change(pdf):
+        form = get_field(pdf, name).AP.N
+        for each in names:
+            form = form.Resources.XObject[each]
+        form.OC = membership(pdf)
 
     return edit_pdf(stream, change)
 
@@ -1278,17 +1315,38 @@ def with_resigned(stream, signer, byte_range=None):
     return _write_contents(stream, before, resume, der.ljust(size, b"\0"))
 
 
-def with_appended_revision(stream):
-    # the PDF with a revision appended after its bytes that changes its
-    # title, as an incremental update does; in incremental mode, pypdf reads
-    # the PDF to update from its first argument
+def _append_revision(stream, change):
+    # the PDF with a revision appended after its bytes, as an incremental
+    # update does, that has what "change" changes with pypdf's writer; in
+    # incremental mode, pypdf reads the PDF to update from its first argument
     writer = PdfWriter(BytesIO(stream), incremental=True)
-    writer.add_metadata({"/Title": "changed"})
+    change(writer)
     with BytesIO() as f:
         writer.write(f)
         updated = f.getvalue()
     assert updated.startswith(stream)
     return updated
+
+
+def with_appended_revision(stream):
+    # the PDF with a revision appended that changes its title
+    return _append_revision(
+        stream, lambda writer: writer.add_metadata({"/Title": "changed"})
+    )
+
+
+def with_renamed_in_revision(stream, name, new_name):
+    # the PDF with a revision appended that renames the field named "name" at
+    # the top of the form "new_name"
+    def change(writer):
+        (field,) = (
+            each.get_object()
+            for each in writer.root_object[AcroForm][NameObject("/Fields")]
+            if each.get_object().get(T) == name
+        )
+        field[NameObject(T)] = TextStringObject(new_name)
+
+    return _append_revision(stream, change)
 
 
 def with_form_entry(stream, key, value):

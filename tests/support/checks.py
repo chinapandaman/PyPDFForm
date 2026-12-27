@@ -970,7 +970,8 @@ def _plain(obj, described, seen=frozenset()):
     # its numbers are written or on how its streams are stored: a stream as
     # its other entries and a digest of its decoded data, and "seen" for a
     # reference back to an object being described; "described" keeps the
-    # indirect objects already described
+    # indirect objects of the same PDF already described, by their numbers,
+    # which only that PDF gives them
     if isinstance(obj, bool) or obj is None:
         return obj
     if isinstance(obj, (int, float, Decimal)):
@@ -1585,16 +1586,16 @@ def _get_inherited(field, key):
 def _assert_same_button(widget, original, name):
     # a widget keeps the type, flags, rectangle, actions and appearance
     # characteristics of a pushbutton, other than its icon and how it fits,
-    # and has no value
-    described = {}
+    # and has no value; each PDF has its own cache for _plain
+    described, kept = {}, {}
     for key in ("/FT", "/Ff"):
         assert _plain(_get_inherited(widget, key), described) == _plain(
-            _get_inherited(original, key), described
+            _get_inherited(original, key), kept
         ), f"{name} changed {key}"
     for key in ("/F", "/Rect"):
-        assert _plain(widget.get(key), described) == _plain(
-            original.get(key), described
-        ), f"{name} changed {key}"
+        assert _plain(widget.get(key), described) == _plain(original.get(key), kept), (
+            f"{name} changed {key}"
+        )
     assert describe_actions(widget.get("/A"), _describe_action) == describe_actions(
         original.get("/A"), _describe_action
     ), f"{name} changed its action"
@@ -1602,11 +1603,11 @@ def _assert_same_button(widget, original, name):
     assert _get_inherited(widget, "/DV") is None, f"{name} has a default value"
     characteristics = [
         {
-            key: _plain(value, described)
+            key: _plain(value, cache)
             for key, value in each.get("/MK", Dictionary()).items()
             if key not in ("/I", "/IF", "/RI", "/IX")
         }
-        for each in (widget, original)
+        for each, cache in ((widget, described), (original, kept))
     ]
     assert characteristics[0] == characteristics[1], f"{name} changed /MK"
 
@@ -1962,8 +1963,9 @@ def _assert_same_signature_field(widget, original, name):
     # a widget of a signature field keeps the template's field type and
     # flags, rectangle, border and appearance characteristics, and its
     # annotation flags with Locked added, and its field has a signature
-    # dictionary as its value, which it didn't have
-    described = {}
+    # dictionary as its value, which it didn't have; each PDF has its own
+    # cache for _plain
+    described, kept = {}, {}
     assert _get_inherited(original, "/FT") == Name.Sig, f"{name} isn't a signature"
     assert _get_inherited(original, "/V") is None, f"the template's {name} is signed"
     value = _get_inherited(widget, "/V")
@@ -1971,20 +1973,21 @@ def _assert_same_signature_field(widget, original, name):
     assert value.get("/Type", Name.Sig) == Name.Sig, f"the value of {name} isn't /Sig"
     for key in ("/FT", "/Ff"):
         assert _plain(_get_inherited(widget, key), described) == _plain(
-            _get_inherited(original, key), described
+            _get_inherited(original, key), kept
         ), f"{name} changed {key}"
     for key in ("/Rect", "/Border", "/BS", "/MK"):
-        assert _plain(widget.get(key), described) == _plain(
-            original.get(key), described
-        ), f"{name} changed {key}"
+        assert _plain(widget.get(key), described) == _plain(original.get(key), kept), (
+            f"{name} changed {key}"
+        )
     flags, expected = int(widget.get("/F", 0)), int(original.get("/F", 0)) | LOCKED
     assert flags == expected, f"{name} has the flags {flags}, not {expected}"
 
 
 def _assert_signature_appearance(is_hidden, widget, name):
     # a signed widget has only a normal appearance, a Form XObject that shows
-    # text and names only resources that it has, and it isn't in optional
-    # content that "is_hidden", which _get_visibility gave for its PDF, hides
+    # text and names only resources that it has, and neither the widget nor
+    # the text is in optional content that "is_hidden", which _get_visibility
+    # gave for its PDF, hides
     assert "/OC" not in widget or not is_hidden(widget.OC), (
         f"{name} is in optional content that is off by default"
     )
@@ -2006,23 +2009,34 @@ def _assert_signature_appearance(is_hidden, widget, name):
         if isinstance(operand, tuple) and operand[:1] == ("missing",)
     )
     assert not missing, f"{what} names resources that it doesn't have: {missing}"
-    assert any(step[0] in TEXT_OPERATORS for step in drawing.steps), (
-        f"{what} shows no text"
-    )
+    hidden = _get_hidden_steps(is_hidden, drawing)
+    assert any(
+        step[0] in TEXT_OPERATORS
+        for at, step in enumerate(drawing.steps)
+        if at not in hidden
+    ), f"{what} shows no text"
 
 
 def assert_signed_field(stream, name, signer, end=None):
-    # the signature dictionary, /V, of the field with this fully qualified
-    # name is an indirect object with a detached PKCS #7 /SubFilter, whose
-    # /ByteRange covers the PDF from its first byte to "end", where a
-    # revision ends, by default the end of the PDF, except for one gap that
-    # is exactly the dictionary's own /Contents string; the string holds a
-    # DER-encoded CMS object, followed by nothing but zeros, that signs the
-    # covered bytes with SHA-256 by the certificate whose SHA-256
+    # the revision that ends at "end", by default the end of the PDF, has a
+    # field with this fully qualified name whose signature dictionary, /V,
+    # is an indirect object with a detached PKCS #7 /SubFilter, whose
+    # /ByteRange covers the PDF from its first byte to "end", except for one
+    # gap that is exactly the dictionary's own /Contents string; the string
+    # holds a DER-encoded CMS object, followed by nothing but zeros, that
+    # signs the covered bytes with SHA-256 by the certificate whose SHA-256
     # fingerprint, of its DER, is "signer", hexadecimal text; whether the
     # certificate is trusted isn't checked
     end = len(stream) if end is None else end
-    location, contents, byte_range = _get_signature(stream, name)
+    assert 0 < end <= len(stream), f"byte {end} isn't in the PDF"
+    # the field, its signature and where they are stored as the signed
+    # revision has them, since a later revision can rename, replace or move
+    # them
+    revision = stream[:end]
+    assert re.search(rb"%%EOF(\r\n|\r|\n)?\Z", revision), (
+        f"byte {end} doesn't end a revision"
+    )
+    location, contents, byte_range = _get_signature(revision, name)
     what = f"the signature of {name}"
     assert len(byte_range) == 4, f"{what} has {len(byte_range)} /ByteRange numbers"
     assert all(each >= 0 for each in byte_range), (
@@ -2034,11 +2048,8 @@ def assert_signed_field(stream, name, signer, end=None):
     assert after > 0, f"{what} covers nothing after its gap"
     assert resume + after <= len(stream), f"{what} covers bytes past the end"
     assert resume + after == end, f"{what} covers {resume + after} bytes, not {end}"
-    assert re.search(rb"%%EOF(\r\n|\r|\n)?\Z", stream[:end]), (
-        f"byte {end} doesn't end a revision"
-    )
-    gap = stream[before:resume]
-    _assert_own_contents(stream, location, before, resume, what)
+    gap = revision[before:resume]
+    _assert_own_contents(revision, location, before, resume, what)
     assert re.fullmatch(rb"<([0-9A-Fa-f]{2})*>", gap), (
         f"the gap in {what} isn't a hexadecimal string"
     )
@@ -2046,7 +2057,7 @@ def assert_signed_field(stream, name, signer, end=None):
     assert slot == contents, f"the gap in {what} isn't its /Contents"
     der = slot[: _get_der_length(slot, what)]
     assert not any(slot[len(der) :]), f"{what} has other bytes than zeros after it"
-    _assert_cms(stream[start:before] + stream[resume:end], der, signer, what)
+    _assert_cms(revision[start:before] + revision[resume:], der, signer, what)
 
 
 def _get_signature(stream, name):
@@ -2195,7 +2206,9 @@ def _is_empty(value):
     if value is None:
         return True
     if isinstance(value, pikepdf.String):
-        return bytes(value) == b""
+        # decoded, so that a UTF-16BE string with only its byte order mark
+        # is empty too
+        return str(value) == ""
     if isinstance(value, Array):
         return all(_is_empty(each) for each in value)
     if isinstance(value, Stream):

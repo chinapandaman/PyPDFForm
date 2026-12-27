@@ -101,16 +101,19 @@ from tests.support.builders import (
     with_gray_rollover,
     with_icon_states,
     with_image_icons,
+    with_indirect_entry,
     with_marked_appearance,
     with_marked_drawing,
     with_names_of_same_text,
     with_notes,
+    with_optional_appearance_form,
     with_optional_icon,
     with_optional_images,
     with_optional_widget,
     with_page_content,
     with_raw_names,
     with_registered_groups,
+    with_renamed_in_revision,
     with_renamed_xobject,
     with_resigned,
     with_reversed_contents,
@@ -120,6 +123,7 @@ from tests.support.builders import (
     with_unused_group,
     with_value_above,
     with_wrapped_contents,
+    without_field_entry,
     without_icon_use,
     without_soft_masks,
 )
@@ -3802,6 +3806,34 @@ def test_ppf_2345_image_button_check_allows_visible_picture(
     )
 
 
+def test_ppf_2345_image_button_check_reads_each_pdf_by_its_own_objects(
+    issue_pdf_directory, image_samples
+):
+    # the template, Acrobat's save, and the button store an indirect /MK/BG
+    # as the same object, but the button's background is red; each PDF's
+    # object is compared by its own
+    image = os.path.join(image_samples, "sample_png_image.png")
+    with open(os.path.join(issue_pdf_directory, "PPF-2345.pdf"), "rb") as f:
+        reference = f.read()
+    template = with_indirect_entry(reference, "image_1", "/BG", inside=("/MK",))
+    red = with_indirect_entry(
+        reference, "image_1", "/BG", pikepdf.Array([1, 0, 0]), inside=("/MK",)
+    )
+    numbers = []
+    for stream in (template, red):
+        with pikepdf.open(BytesIO(stream)) as pdf:
+            numbers.append(get_field(pdf, "image_1").MK.BG.objgen)
+
+    assert numbers[0] == numbers[1]
+    assert_image_button(
+        template, template, "image_1", image, PPF_2345_ICON_AREA, keeps_alpha=False
+    )
+    with pytest.raises(AssertionError, match="^image_1 changed /MK"):
+        assert_image_button(
+            red, template, "image_1", image, PPF_2345_ICON_AREA, keeps_alpha=False
+        )
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -5421,21 +5453,41 @@ def test_ppf_2388_signed_field_check_rejects_edits(
         assert_signed_field(stream, "signature", PPF_2388_SIGNER, end)
 
 
-def test_ppf_2388_signed_field_check_allows_other_signers_and_revisions(
-    issue_pdf_directory,
-):
+def test_ppf_2388_signed_field_check_allows_other_signers(issue_pdf_directory):
     # a CMS object by another key that signs the same bytes is that key's
-    # signature, and Acrobat's signature, with a revision appended, still
-    # signs its own revision
+    # signature
     with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
         reference = f.read()
 
     assert_signed_field(
         with_resigned(reference, "Jane Roe"), "signature", get_fingerprint("Jane Roe")
     )
-    assert_signed_field(
-        with_appended_revision(reference), "signature", PPF_2388_SIGNER, PPF_2388_END
-    )
+
+
+@pytest.mark.parametrize(
+    ("append", "latest"),
+    [
+        (with_appended_revision, "signature"),
+        (
+            partial(with_renamed_in_revision, name="signature", new_name="renamed"),
+            "renamed",
+        ),
+    ],
+    ids=["title", "rename"],
+)
+def test_ppf_2388_signed_field_check_reads_signed_revision(
+    issue_pdf_directory, append, latest
+):
+    # with a revision appended, Acrobat's signature still signs its own
+    # revision, which names the field "signature" also when the appended
+    # revision renames it
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        stream = append(f.read())
+
+    assert list(PdfWrapper(stream).data) == [latest]
+    assert_signed_field(stream, "signature", PPF_2388_SIGNER, PPF_2388_END)
+    with pytest.raises(AssertionError, match="^the form has 0 fields named renamed"):
+        assert_signed_field(stream, "renamed", PPF_2388_SIGNER, PPF_2388_END)
 
 
 @pytest.mark.parametrize(
@@ -5510,6 +5562,15 @@ def test_ppf_2388_signed_field_check_allows_other_signers_and_revisions(
             partial(with_optional_widget, name="signature", membership=hidden_group),
             "signature is in optional content that is off by default",
         ),
+        (
+            partial(
+                with_optional_appearance_form,
+                name="signature",
+                names=["/FRM", "/n2"],
+                membership=hidden_group,
+            ),
+            "the normal appearance of signature shows no text",
+        ),
     ],
     ids=[
         "field-type",
@@ -5523,6 +5584,7 @@ def test_ppf_2388_signed_field_check_allows_other_signers_and_revisions(
         "no-text",
         "page-content",
         "hidden-widget",
+        "hidden-text",
     ],
 )
 def test_ppf_2388_signature_widget_check_rejects_edits(
@@ -5535,6 +5597,46 @@ def test_ppf_2388_signature_widget_check_rejects_edits(
 
     with pytest.raises(AssertionError, match=message):
         assert_signature_widget(stream, sample_template_with_signature, "signature")
+
+
+def test_ppf_2388_signature_widget_check_allows_shown_text(
+    issue_pdf_directory, sample_template_with_signature
+):
+    # the Form XObject that shows the text of Acrobat's appearance can be in
+    # optional content that is on by default
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        stream = with_optional_appearance_form(
+            f.read(), "signature", ["/FRM", "/n2"], shown_group
+        )
+
+    assert_signature_widget(stream, sample_template_with_signature, "signature")
+
+
+def test_ppf_2388_signature_widget_check_reads_each_pdf_by_its_own_objects(
+    issue_pdf_directory,
+):
+    # the template, Acrobat's save without its signature, and the signed
+    # widget store an indirect /MK as the same object, but the signed
+    # widget's border is red; each PDF's object is compared by its own
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        reference = f.read()
+    template = with_indirect_entry(
+        without_field_entry(reference, "signature", "/V"), "signature", "/MK"
+    )
+    red = with_indirect_entry(
+        reference, "signature", "/MK", pikepdf.Dictionary(BC=pikepdf.Array([1, 0, 0]))
+    )
+    numbers = []
+    for stream in (template, red):
+        with pikepdf.open(BytesIO(stream)) as pdf:
+            numbers.append(get_field(pdf, "signature").MK.objgen)
+
+    assert numbers[0] == numbers[1]
+    assert_signature_widget(
+        with_indirect_entry(reference, "signature", "/MK"), template, "signature"
+    )
+    with pytest.raises(AssertionError, match="^signature changed /MK"):
+        assert_signature_widget(red, template, "signature")
 
 
 @pytest.mark.parametrize(
@@ -5604,21 +5706,43 @@ def test_ppf_2388_signing_needs_generated_appearances_for_viewer_drawn_form(
             partial(with_value_above, names=["test"], above="hello"),
             "^outer.test on page 1 has a value but no normal appearance",
         ),
+        (
+            partial(
+                with_field_entry,
+                name="test",
+                key="/V",
+                value=pikepdf.String(b"\xfe\xff\x00h"),
+            ),
+            "^test on page 1 has a value but no normal appearance",
+        ),
     ],
-    ids=["need-appearances", "inherited-value"],
+    ids=["need-appearances", "inherited-value", "utf-16-value"],
 )
 def test_ppf_2388_signing_check_rejects_form_and_values(
     template_stream, change, message
 ):
-    # /NeedAppearances true stops signing, and so does a value that a field
-    # inherits without an appearance
+    # /NeedAppearances true stops signing, and so does a value without an
+    # appearance that a field inherits or that is UTF-16BE text
     with pytest.raises(AssertionError, match=message):
         assert_ready_to_sign(change(template_stream))
 
 
-def test_ppf_2388_signing_check_allows_need_appearances_false(template_stream):
-    # only /NeedAppearances true asks viewers to draw the fields
-    assert_ready_to_sign(with_form_entry(template_stream, "/NeedAppearances", False))
+@pytest.mark.parametrize(
+    "change",
+    [
+        partial(with_form_entry, key="/NeedAppearances", value=False),
+        partial(with_field_entry, name="test", key="/V", value=""),
+        partial(
+            with_field_entry, name="test", key="/V", value=pikepdf.String(b"\xfe\xff")
+        ),
+    ],
+    ids=["need-appearances-false", "empty-value", "empty-utf-16-value"],
+)
+def test_ppf_2388_signing_check_allows_empty_values(template_stream, change):
+    # only /NeedAppearances true asks viewers to draw the fields, and a text
+    # field without an appearance can have an empty value, also as UTF-16BE
+    # text with only its byte order mark
+    assert_ready_to_sign(change(template_stream))
 
 
 def test_ppf_2388_signing_check_follows_selected_state(template_stream):
