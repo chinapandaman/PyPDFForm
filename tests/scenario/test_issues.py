@@ -49,6 +49,7 @@ from tests.support.builders import (
     add_free_text,
     all_on_membership,
     any_on_membership,
+    below_unnamed_parent,
     build_named_destination_bytes,
     build_named_destination_link,
     build_named_destination_tables,
@@ -117,9 +118,11 @@ from tests.support.builders import (
     with_renamed_in_revision,
     with_renamed_xobject,
     with_resigned,
+    with_resigned_around_contents,
     with_reversed_contents,
     with_rewrite,
     with_shared_button,
+    with_split_widgets,
     with_trailing_bytes,
     with_unused_group,
     with_value_above,
@@ -144,6 +147,7 @@ from tests.support.checks import (
     get_appearance_operations,
     get_extensions,
     get_font_resources,
+    get_full_name,
     get_icon_images,
     get_link_targets,
     get_name_bytes,
@@ -5465,6 +5469,31 @@ def test_ppf_2388_signed_field_check_allows_other_signers(issue_pdf_directory):
     assert_signed_field(
         with_resigned(reference, "Jane Roe"), "signature", get_fingerprint("Jane Roe")
     )
+
+
+@pytest.mark.parametrize(
+    ("change", "name"),
+    [
+        (partial(below_unnamed_parent, names=["signature"]), "outer.inner.signature"),
+        (partial(with_split_widgets, name="signature", count=1), "signature"),
+    ],
+    ids=["unnamed-parent", "separate-widget"],
+)
+def test_ppf_2388_signed_field_check_walks_field_tree(
+    issue_pdf_directory, change, name
+):
+    # the signature field is a kid of "inner", below a field without a name
+    # below "outer", or has its widget as a kid without a name; signed again
+    # where pikepdf wrote its /Contents string, it is found once by its fully
+    # qualified name, through the field without a name, and not again as
+    # its widget
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        stream = with_resigned_around_contents(change(f.read()), "Jane Roe")
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        (widget,) = pdf.pages[0].Annots
+        assert get_full_name(widget) == name
+
+    assert_signed_field(stream, name, get_fingerprint("Jane Roe"))
 
 
 @pytest.mark.parametrize(

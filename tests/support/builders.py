@@ -1303,20 +1303,28 @@ def with_rewrite(stream):
     return edit_pdf(stream, lambda _: None)
 
 
+def _with_byte_range(stream, byte_range):
+    # the PDF with the four numbers "byte_range" in place of the numbers of
+    # its only /ByteRange, padded to the width of the old ones
+    match, _ = _read_byte_range(stream)
+    numbers = " ".join(str(each) for each in byte_range).encode()
+    numbers = numbers.rjust(len(match[1]))
+    assert len(numbers) == len(match[1])
+    return stream[: match.start(1)] + numbers + stream[match.end(1) :]
+
+
 def with_resigned(stream, signer, byte_range=None):
     # the only signature of the PDF is signed again by "signer", a common name,
     # with the key and certificate that make_signer makes for it: a detached
     # CMS object with SHA-256 that signs what the /ByteRange covers, followed
-    # by zeros, fills the /Contents string. With "byte_range", four numbers,
-    # the /ByteRange first gets those numbers, padded to the width of the old
-    # ones; the /Contents string stays where it was
-    match, (_, before, resume, _) = _read_byte_range(stream)
+    # by zeros, fills the /Contents string that the /ByteRange skips. With
+    # "byte_range", four numbers, the /ByteRange first gets those numbers, as
+    # _with_byte_range writes them; the /Contents string stays where the old
+    # numbers skipped it
+    _, (_, before, resume, _) = _read_byte_range(stream)
     if byte_range is not None:
-        numbers = " ".join(str(each) for each in byte_range).encode()
-        numbers = numbers.rjust(len(match[1]))
-        assert len(numbers) == len(match[1])
-        stream = stream[: match.start(1)] + numbers + stream[match.end(1) :]
-    start, length, offset, rest = byte_range or _read_byte_range(stream)[1]
+        stream = _with_byte_range(stream, byte_range)
+    start, length, offset, rest = _read_byte_range(stream)[1]
     key, certificate = make_signer(signer)
     der = (
         pkcs7.PKCS7SignatureBuilder()
@@ -1330,6 +1338,17 @@ def with_resigned(stream, signer, byte_range=None):
     size = (resume - before - 2) // 2
     assert len(der) <= size
     return _write_contents(stream, before, resume, der.ljust(size, b"\0"))
+
+
+def with_resigned_around_contents(stream, signer):
+    # the only signature of the PDF, whose /Contents string can be elsewhere
+    # than its /ByteRange says, such as after pikepdf writes the PDF again,
+    # gets a /ByteRange that covers the whole PDF but that string, and is
+    # signed again by "signer" as with_resigned signs it
+    (match,) = re.finditer(rb"/Contents\s*(<[0-9A-Fa-f]*>)", stream)
+    before, resume = match.span(1)
+    byte_range = [0, before, resume, len(stream) - resume]
+    return with_resigned(_with_byte_range(stream, byte_range), signer)
 
 
 def _append_revision(stream, change):

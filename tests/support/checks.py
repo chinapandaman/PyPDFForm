@@ -2094,8 +2094,12 @@ def _get_signature(stream, name):
         pending, fields = list(acroform.get(Fields, [])), []
         while pending:
             field = pending.pop()
-            # kids with a name are fields, the others are the field's widgets
-            pending.extend(kid for kid in field.get(Kids, []) if "/T" in kid)
+            # a kid with a name or with kids of its own is a field, and the
+            # others are the field's widgets; the kids of a field without a
+            # name can be fields with names
+            pending.extend(
+                kid for kid in field.get(Kids, []) if "/T" in kid or Kids in kid
+            )
             if "/T" in field and get_full_name(field) == name:
                 fields.append(field)
         assert len(fields) == 1, f"the form has {len(fields)} fields named {name}"
