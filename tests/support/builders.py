@@ -1297,12 +1297,17 @@ def make_key(kind="rsa", size=2048, label=""):
     return rsa.generate_private_key(public_exponent=65537, key_size=size)
 
 
-def make_certificate(key, name, issuer=None, valid=VALID, usage="signing", ca=False):
+def make_certificate(
+    key, name, issuer=None, valid=VALID, usage="signing", ca=False, extensions=()
+):
     # a certificate of the public key of "key" for this common name, or this
     # x509.Name as its subject, with a positive serial number and the key
     # usage that USAGES names; "issuer", a key and a common name, signs it as
     # that name, or "key" itself does, for a self-signed certificate; a
-    # certificate authority's certificate can also sign certificates
+    # certificate authority's certificate can also sign certificates; the
+    # extensions, critical, are added as they are, such as an
+    # x509.UnrecognizedExtension with bytes that don't encode what its OID
+    # names
     subject = (
         name
         if isinstance(name, x509.Name)
@@ -1328,6 +1333,8 @@ def make_certificate(key, name, issuer=None, valid=VALID, usage="signing", ca=Fa
     elif USAGES[usage] is not None:
         usages = {**_NO_USAGE, **USAGES[usage]}
         builder = builder.add_extension(x509.KeyUsage(**usages), critical=True)
+    for extension in extensions:
+        builder = builder.add_extension(extension, critical=True)
     algorithm = (
         None if isinstance(signing_key, ed25519.Ed25519PrivateKey) else hashes.SHA256()
     )
@@ -1376,14 +1383,16 @@ def get_certificate_fingerprint(certificate):
     return certificate.fingerprint(hashes.SHA256()).hex()
 
 
-def with_serial_number(certificate, key, serial):
-    # the certificate with this serial number, signed again by "key" with
-    # SHA-256 and RSA PKCS #1 v1.5; cryptography's builder accepts only
-    # positive serial numbers, and warns when it loads others, as with the
-    # certificate in PPF-2388.pdf, so that warning is ignored here
+def _with_changed_tbs(certificate, key, change):
+    # the certificate with what "change" changes in the asn1crypto structure
+    # of its "to be signed" part, signed again by "key" with SHA-256 and RSA
+    # PKCS #1 v1.5, for certificates that cryptography's builder refuses to
+    # make; cryptography warns when it loads one whose serial number isn't
+    # positive, as with the certificate in PPF-2388.pdf, so that warning is
+    # ignored here
     original = asn1_x509.Certificate.load(certificate.public_bytes(Encoding.DER))
     tbs = original["tbs_certificate"].copy()
-    tbs["serial_number"] = serial
+    change(tbs)
     signature = key.sign(tbs.dump(force=True), padding.PKCS1v15(), hashes.SHA256())
     der = asn1_x509.Certificate(
         {
@@ -1397,6 +1406,24 @@ def with_serial_number(certificate, key, serial):
             "ignore", "Parsed a serial number", CryptographyDeprecationWarning
         )
         return x509.load_der_x509_certificate(der)
+
+
+def with_serial_number(certificate, key, serial):
+    # the certificate with this serial number, which cryptography's builder
+    # accepts only when it is positive, signed again by "key"
+    def change(tbs):
+        tbs["serial_number"] = serial
+
+    return _with_changed_tbs(certificate, key, change)
+
+
+def with_repeated_extensions(certificate, key):
+    # the certificate with each of its extensions twice, which cryptography's
+    # builder refuses, signed again by "key"
+    def change(tbs):
+        tbs["extensions"] = asn1_x509.Extensions([*tbs["extensions"]] * 2)
+
+    return _with_changed_tbs(certificate, key, change)
 
 
 def _read_byte_range(stream):

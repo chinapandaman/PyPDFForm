@@ -7,7 +7,7 @@ from io import BytesIO, StringIO
 import pytest
 from cryptography import x509
 from cryptography.utils import CryptographyDeprecationWarning
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtensionOID, NameOID
 
 from PyPDFForm import InvalidInputError, InvalidOperationError
 from PyPDFForm._lib.backends import signing
@@ -19,6 +19,7 @@ from tests.support.builders import (
     make_digital_id,
     make_key,
     make_signing_chain,
+    with_repeated_extensions,
     with_serial_number,
 )
 from tests.support.checks import (
@@ -184,6 +185,39 @@ def test_signature_leaves_out_impostor_issuer():
     assert describe_cms(der)["certificates"] == [get_certificate_fingerprint(signer)]
 
 
+@pytest.mark.parametrize(
+    ("others", "expected"),
+    [
+        (["rollover", "old-root"], ["rollover"]),
+        (["old-root", "rollover"], ["rollover"]),
+        (["new-root", "rollover", "old-root"], ["rollover"]),
+        (["rollover"], ["rollover"]),
+        (["new-root", "old-root"], []),
+    ],
+    ids=["rollover-first", "rollover-last", "new-root-first", "rollover-only", "roots"],
+)
+def test_signature_keeps_rollover_certificate(others, expected):
+    # the CA's old key certified its new key under the same name, and the new
+    # key issued the signer's certificate; that rollover certificate names
+    # itself as its issuer but isn't self-signed, and a recipient that trusts
+    # only the old root needs it
+    old_key, new_key, key = make_key(label="old"), make_key(label="new"), make_key()
+    certificates = {
+        "old-root": make_certificate(old_key, "CA", ca=True),
+        "new-root": make_certificate(new_key, "CA", ca=True),
+        "rollover": make_certificate(new_key, "CA", (old_key, "CA"), ca=True),
+    }
+    signer = make_certificate(key, "Jane Roe", (new_key, "CA"))
+
+    _, der = _sign(make_digital_id(key, signer, [certificates[n] for n in others]))
+
+    assert sorted(describe_cms(der)["certificates"]) == sorted(
+        get_certificate_fingerprint(each)
+        for each in [signer, *(certificates[n] for n in expected)]
+    )
+    assert_detached_cms(MIXED, der, get_certificate_fingerprint(signer))
+
+
 @pytest.mark.parametrize("cycle", ["authorities", "signer"])
 def test_signature_chain_stops_at_cycle(cycle):
     # A issued the signer's certificate, and B issued A's while A issued B's,
@@ -265,6 +299,36 @@ def test_reject_digital_id_load(damage, password, message):
     assert type(error.value.__cause__) is ValueError
     assert "PKCS12" not in str(error.value)
     assert_hides_secrets(error.value, PASSWORD, PASSWORD.encode(), WRONG_PASSWORD)
+
+
+@pytest.mark.parametrize(
+    ("password", "problem"),
+    [
+        ("nul\x00pässwörd", "can't contain a NUL character"),
+        (b"nul\x00secret", "can't contain a NUL character"),
+        (b"bad\xffsecret", "isn't valid UTF-8"),
+    ],
+    ids=["text-nul", "bytes-nul", "bytes-not-utf-8"],
+)
+def test_reject_password_before_loading(capfd, password, problem):
+    # cryptography panics on a NUL character and prints the password's bytes
+    # before Python can handle the error, and raises a TypeError for bytes that
+    # aren't UTF-8, so neither password reaches it
+    key = make_key()
+    data = make_digital_id(
+        key, make_certificate(key, "Jane Roe"), password=PASSWORD.encode()
+    )
+
+    with pytest.raises(InvalidInputError) as error:
+        DigitalSignature(data, password=password).load("signature")
+
+    assert str(error.value) == f"The password for the {DESCRIBED} {problem}."
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    # the decoding error, which holds the password, isn't kept
+    assert error.value.__cause__ is None
+    assert error.value.__context__ is None
+    assert_hides_secrets(error.value, password)
+    assert capfd.readouterr() == ("", "")
 
 
 def test_reject_password_for_unprotected_id():
@@ -369,6 +433,47 @@ def test_reject_unusable_digital_id(contents, message):
 
     assert str(error.value) == message
     assert_error_category(error.value, InvalidInputError, ValueError)
+    assert_hides_secrets(error.value, PASSWORD, PASSWORD.encode())
+
+
+@pytest.mark.parametrize(
+    ("certificate", "cause"),
+    [
+        (
+            lambda key: make_certificate(
+                key,
+                "Jane Roe",
+                usage="none",
+                extensions=[
+                    x509.UnrecognizedExtension(ExtensionOID.KEY_USAGE, b"\x05\x00")
+                ],
+            ),
+            ValueError,
+        ),
+        (
+            lambda key: with_repeated_extensions(
+                make_certificate(key, "Jane Roe"), key
+            ),
+            x509.DuplicateExtension,
+        ),
+    ],
+    ids=["key-usage-null", "repeated"],
+)
+def test_reject_unreadable_extensions(certificate, cause):
+    # the bundle loads, and cryptography reads the extensions only when the
+    # key usage is checked: a key usage that is a DER NULL, or each
+    # extension twice
+    key = make_key()
+    data = make_digital_id(key, certificate(key), password=PASSWORD.encode())
+
+    with pytest.raises(InvalidInputError) as error:
+        DigitalSignature(data, password=PASSWORD).load("signature")
+
+    assert str(error.value) == (
+        f"The certificate of the {DESCRIBED} has extensions that can't be read."
+    )
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    assert type(error.value.__cause__) is cause
     assert_hides_secrets(error.value, PASSWORD, PASSWORD.encode())
 
 

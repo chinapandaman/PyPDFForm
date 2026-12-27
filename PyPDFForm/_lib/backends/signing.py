@@ -172,11 +172,15 @@ def load_digital_id(data: bytes, password: bytes | None, key: str) -> DigitalId:
         DigitalId: The digital ID, to use in a `with` statement.
 
     Raises:
-        InvalidInputError: If the data isn't PKCS#12, it can't be unlocked,
-            such as with a wrong or missing password, or the ID can't sign.
-            It is also a `ValueError`. When cryptography couldn't read the
-            data, its error is the cause.
+        InvalidInputError: If the password has a NUL character or isn't
+            UTF-8, the data isn't PKCS#12, it can't be unlocked, such as with
+            a wrong or missing password, or the ID can't sign, such as for a
+            certificate whose extensions can't be read. It is also a
+            `ValueError`. When cryptography couldn't read the data or the
+            extensions, its error is the cause.
     """
+    described = f"digital ID for signature field '{key}'"
+    _check_password(password, described)
     try:
         private_key, certificate, others = pkcs12.load_key_and_certificates(
             data, password
@@ -187,7 +191,6 @@ def load_digital_id(data: bytes, password: bytes | None, key: str) -> DigitalId:
             raise
         raise translate(InvalidInputError, error, message.format(key=key)) from error
 
-    described = f"digital ID for signature field '{key}'"
     if private_key is None:
         msg = f"The {described} has no private key."
         raise InvalidInputValueError(msg)
@@ -201,6 +204,40 @@ def load_digital_id(data: bytes, password: bytes | None, key: str) -> DigitalId:
     _check_certificate(certificate, f"The certificate of the {described}")
 
     return DigitalId(rsa_key, certificate, _get_intermediates(certificate, others))
+
+
+def _check_password(password: bytes | None, described: str) -> None:
+    """
+    Checks that cryptography can take a password, before it gets it.
+
+    cryptography reads a password as UTF-8 text. For a NUL character, it
+    panics and prints the password's bytes before Python can handle the
+    error, and for bytes that aren't UTF-8, it raises a `TypeError` that
+    doesn't say what is wrong. The error for bytes that aren't UTF-8 has no
+    cause or context, since the decoding error holds the password.
+
+    Args:
+        password (bytes | None): The password, or None for no password.
+        described (str): The digital ID, for errors.
+
+    Raises:
+        InvalidInputError: If the password has a NUL character or isn't
+            UTF-8. It is also a `ValueError`.
+    """
+    if password is None:
+        return
+    if b"\0" in password:
+        msg = f"The password for the {described} can't contain a NUL character."
+        raise InvalidInputValueError(msg)
+    try:
+        password.decode("utf-8")
+        decodable = True
+    except UnicodeDecodeError:
+        decodable = False
+    # raised outside the except clause, so the decoding error isn't its context
+    if not decodable:
+        msg = f"The password for the {described} isn't valid UTF-8."
+        raise InvalidInputValueError(msg)
 
 
 def _check_key(private_key: PrivateKeyTypes, subject: str) -> rsa.RSAPrivateKey:
@@ -238,12 +275,21 @@ def _check_certificate(certificate: x509.Certificate, subject: str) -> None:
         subject (str): The certificate, for errors.
 
     Raises:
-        InvalidInputError: If its key usage includes neither digital
-            signatures nor nonrepudiation, or the current time isn't within
-            its validity. It is also a `ValueError`.
+        InvalidInputError: If its extensions can't be read, which has the
+            error cryptography raised as its cause, its key usage includes
+            neither digital signatures nor nonrepudiation, or the current
+            time isn't within its validity. It is also a `ValueError`.
     """
+    # cryptography reads the extensions when they are first used; its error
+    # for an extension that is there twice needs more arguments than a
+    # message, so `translate` can't give one of its class
     try:
-        usage = certificate.extensions.get_extension_for_class(x509.KeyUsage).value
+        extensions = certificate.extensions
+    except (ValueError, x509.DuplicateExtension) as error:
+        msg = f"{subject} has extensions that can't be read."
+        raise InvalidInputValueError(msg) from error
+    try:
+        usage = extensions.get_extension_for_class(x509.KeyUsage).value
     except x509.ExtensionNotFound:
         usage = None
     if usage is not None and not (usage.digital_signature or usage.content_commitment):
@@ -268,10 +314,12 @@ def _get_intermediates(
     Gives the intermediate certificates that issued a certificate.
 
     Starting with the certificate, each next one is the first of the others
-    whose subject is its issuer and whose key signed it. The chain stops at
-    a self-issued certificate, the root, which is left out, at a certificate
-    whose issuer isn't among the others, or before a certificate it already
-    has.
+    that isn't self-signed, whose subject is its issuer and whose key signed
+    it. A certificate that names itself as its issuer but that another key
+    signed, such as a certificate authority's new key certified by its old
+    one, is an intermediate. The chain stops at a self-signed certificate,
+    which is left out as a root, when no other certificate issued the last
+    one, or before a certificate it already has.
 
     Args:
         certificate (x509.Certificate): The certificate.
@@ -283,18 +331,19 @@ def _get_intermediates(
     """
     chain: list[x509.Certificate] = []
     current = certificate
-    while current.issuer != current.subject:
+    while not _is_issuer(current, current):
         issuer = next(
             (
                 each
                 for each in others
                 if each != certificate
                 and each not in chain
+                and not _is_issuer(each, each)
                 and _is_issuer(each, current)
             ),
             None,
         )
-        if issuer is None or issuer.issuer == issuer.subject:
+        if issuer is None:
             break
         chain.append(issuer)
         current = issuer
@@ -305,6 +354,8 @@ def _get_intermediates(
 def _is_issuer(issuer: x509.Certificate, certificate: x509.Certificate) -> bool:
     """
     Checks whether a certificate issued another one.
+
+    A certificate that issued itself is self-signed.
 
     Args:
         issuer (x509.Certificate): The certificate that may have issued it.

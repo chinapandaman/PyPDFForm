@@ -2267,8 +2267,8 @@ def describe_cms(der):
 
 def assert_hides_secrets(error, *secrets):
     # none of the secrets, text or bytes, is in the error as Python prints
-    # it, with its traceback, cause and context, or in the arguments of the
-    # error or of its cause and context
+    # it, with its traceback, cause and context, also escaped or as byte
+    # values, or in the arguments of the error or of its cause and context
     printed = "".join(traceback.format_exception(error))
     chained, pending = [], [error]
     while pending:
@@ -2278,11 +2278,16 @@ def assert_hides_secrets(error, *secrets):
             other for other in (each.__cause__, each.__context__) if other is not None
         )
     for secret in secrets:
-        text = secret if isinstance(secret, str) else secret.decode("latin-1")
-        # the secret as repr() escapes it, without its quotes and b prefix
-        escaped = repr(secret)[1:-1] if isinstance(secret, str) else repr(secret)[2:-1]
-        assert text not in printed, "the printed error shows a secret"
-        assert escaped not in printed, "the printed error shows a secret"
+        if isinstance(secret, str):
+            text, raw = secret, secret.encode("utf-8", "surrogatepass")
+            escaped = repr(secret)[1:-1]
+        else:
+            text, raw, escaped = secret.decode("latin-1"), secret, repr(secret)[2:-1]
+        # the secret as it is, as repr() escapes it, without its quotes and b
+        # prefix, and as a list of its byte values, as a Rust error such as
+        # NulError shows it; a secret of a few bytes could match other text
+        for form in (text, escaped, str(list(raw))[1:-1]):
+            assert form not in printed, "the printed error shows a secret"
         for each in chained:
             assert all(
                 secret != argument and text not in str(argument)
