@@ -124,6 +124,7 @@ from tests.support.builders import (
     with_shared_button,
     with_split_widgets,
     with_trailing_bytes,
+    with_unnamed_widget_parent,
     with_unused_group,
     with_value_above,
     with_wrapped_contents,
@@ -140,6 +141,7 @@ from tests.support.checks import (
     assert_signed_field,
     count_font_files,
     describe_annotations,
+    describe_catalog,
     describe_encryption,
     describe_widget_entries,
     find_widget,
@@ -158,6 +160,7 @@ from tests.support.checks import (
     rename_uses,
     split_default_appearances,
 )
+from tests.support.corpus import read_pdf
 
 # a name that isn't UTF-8, which pypdf reads as GBK and writes in UTF-8; it is
 # as long as /Alias1, which tests write it as first
@@ -5857,3 +5860,78 @@ def test_ppf_2388_signing_check_follows_selected_state(template_stream):
         assert_ready_to_sign(
             with_field_entry(stream, "test", "/AS", pikepdf.Name("/Missing"))
         )
+
+
+# the values of the fields of sample_template_filled other than "test"
+PPF_2398_OTHERS = {
+    "check": "/Yes",
+    "check_2": "/Yes",
+    "check_3": "/Yes",
+    "test_2": "test2",
+    "test_3": "test3",
+}
+
+
+@pytest.mark.parametrize(
+    ("change", "name"),
+    [
+        (partial(below_unnamed_parent, names=["test"]), "outer.inner.test"),
+        (
+            lambda stream: below_unnamed_parent(
+                with_split_widgets(stream, "test", 2), ["test"]
+            ),
+            "outer.inner.test",
+        ),
+        (partial(with_unnamed_widget_parent, name="test"), "test"),
+    ],
+    ids=["unnamed-parent", "split-widgets", "unnamed-widget-parent"],
+)
+def test_ppf_2398_catalog_walks_follow_unnamed_fields(
+    template_filled_stream, assert_catalog_fields, change, name
+):
+    # "test" is below "inner", below a field without a name, below "outer",
+    # with its widget merged with it or split into two kids without a name,
+    # or one of its two widgets is the kid of a field without a name below
+    # it; the catalog checks find "test" once, with its value, by its fully
+    # qualified name, which leaves out the fields without a name, and find
+    # neither those fields, "outer" nor the widgets as fields; the corpus
+    # reader finds the widgets in the catalog
+    stream = change(template_filled_stream)
+    fields = {**PPF_2398_OTHERS, name: "test"}
+
+    assert describe_catalog(stream)["fields"] == fields
+    assert_catalog_fields(stream, list(fields))
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        assert read_pdf(pdf)["catalog"] == {
+            "without_widgets": [],
+            "unlisted_widgets": 0,
+        }
+
+
+@pytest.mark.parametrize(
+    ("change", "name"),
+    [
+        (partial(below_unnamed_parent, names=["signature"]), "outer.inner.signature"),
+        (
+            lambda stream: below_unnamed_parent(
+                with_split_widgets(stream, "signature", 2), ["signature"]
+            ),
+            "outer.inner.signature",
+        ),
+        (partial(with_unnamed_widget_parent, name="signature"), "signature"),
+    ],
+    ids=["unnamed-parent", "split-widgets", "unnamed-widget-parent"],
+)
+def test_ppf_2398_signature_widget_check_follows_unnamed_fields(
+    issue_pdf_directory, sample_template_with_signature, change, name
+):
+    # the signature field of Acrobat's save and of the blank template is
+    # below "inner", below a field without a name, below "outer", with its
+    # widget merged with it or split into two kids without a name, or one of
+    # its two widgets is the kid of a field without a name below it; the
+    # check of the signed widgets finds the field once by its fully qualified
+    # name, and its widgets as widgets, not as fields
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        stream = change(f.read())
+
+    assert_signature_widget(stream, change(sample_template_with_signature), name)

@@ -198,10 +198,12 @@ def assert_page_ownership(stream):
 
 
 def assert_catalog_fields(stream, names):
-    # the catalog lists exactly the fields with these fully qualified names, and
+    # the catalog lists exactly the fields with these fully qualified names,
+    # which leave out the ancestors without a name, as get_full_name does, and
     # their widgets are exactly the widgets on the pages, each of them once; a
     # field without kids is its own widget unless it isn't a widget annotation,
-    # such as a hidden field
+    # such as a hidden field, and a field without a name below a field is
+    # part of it
     with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
         on_pages = [
             annot.objgen
@@ -210,25 +212,42 @@ def assert_catalog_fields(stream, names):
             if annot.get(Subtype) == pikepdf.Name.Widget
         ]
         acroform = pdf.Root.get(AcroForm, pikepdf.Dictionary())
-        pending = [(field, "") for field in acroform.get(Fields, [])]
+        pending = [(field, ()) for field in acroform.get(Fields, [])]
         found = []
         listed = []
         while pending:
-            field, prefix = pending.pop()
-            name = prefix + str(field.get("/T", ""))
+            field, parts = pending.pop()
+            if "/T" in field:
+                parts = (*parts, str(field.T))
             kids = list(field.get(Kids, []))
-            # kids with a name are fields, the others are the field's widgets
-            pending.extend((kid, f"{name}.") for kid in kids if "/T" in kid)
-            widgets = [kid for kid in kids if "/T" not in kid]
+            fields, widgets = _split_field_kids(field)
+            pending.extend((kid, parts) for kid in fields)
             if not kids and field.get(Subtype) == pikepdf.Name.Widget:
                 widgets = [field]
             if widgets or not kids:
-                found.append(name)
+                found.append(".".join(parts))
                 listed.extend(each.objgen for each in widgets)
 
         assert sorted(found) == sorted(names)
         assert len(set(listed)) == len(listed)
         assert sorted(listed) == sorted(on_pages)
+
+
+def _split_field_kids(field):
+    # the kids of a field that are fields with names, and its widgets: its
+    # other kids, except those with kids of their own, which are fields
+    # without a name; as section 12.7.3.1 of the PDF standard says, those are
+    # part of the field, so their kids are the field's too
+    fields, widgets, members = [], [], [field]
+    while members:
+        for kid in members.pop().get(Kids, []):
+            if "/T" in kid:
+                fields.append(kid)
+            elif Kids in kid:
+                members.append(kid)
+            else:
+                widgets.append(kid)
+    return fields, widgets
 
 
 def assert_round_trip(pdf, data):
@@ -459,8 +478,9 @@ def describe_catalog(stream):
         while pending:
             field = pending.pop()
             kids = list(field.get(Kids, []))
-            pending.extend(kid for kid in kids if "/T" in kid)
-            if not kids or any("/T" not in kid for kid in kids):
+            fields, widgets = _split_field_kids(field)
+            pending.extend(fields)
+            if widgets or not kids:
                 values[get_full_name(field)] = str(field.get("/V", ""))
 
         return {
@@ -2094,12 +2114,7 @@ def _get_signature(stream, name):
         pending, fields = list(acroform.get(Fields, [])), []
         while pending:
             field = pending.pop()
-            # a kid with a name or with kids of its own is a field, and the
-            # others are the field's widgets; the kids of a field without a
-            # name can be fields with names
-            pending.extend(
-                kid for kid in field.get(Kids, []) if "/T" in kid or Kids in kid
-            )
+            pending.extend(_split_field_kids(field)[0])
             if "/T" in field and get_full_name(field) == name:
                 fields.append(field)
         assert len(fields) == 1, f"the form has {len(fields)} fields named {name}"

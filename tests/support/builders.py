@@ -2335,7 +2335,9 @@ def under_parents(stream, names, short_name, values=None):
 
 def below_unnamed_parent(stream, names):
     # the fields with these names become kids of "inner", which is below a
-    # field without a name below "outer", so their full names start at "inner"
+    # field without a name below "outer", so their full names in PyPDFForm
+    # start at "inner", and their fully qualified names, which leave out the
+    # field without a name, at "outer"
     stream = put_under_outer(stream, names, {})
     with Pdf.open(BytesIO(stream)) as pdf:
         outer = get_field(pdf, "outer")
@@ -2403,6 +2405,19 @@ def with_split_widgets(stream, name, count):
     # makes them, so one field has several widgets with its key
     with Pdf.open(BytesIO(stream)) as pdf:
         split_widgets(pdf, get_field(pdf, name), count)
+        return save(pdf)
+
+
+def with_unnamed_widget_parent(stream, name):
+    # the field with this name gets two kid widgets, as split_widgets makes
+    # them, and the second becomes the only kid of a field without a name,
+    # which takes its place among the field's kids
+    with Pdf.open(BytesIO(stream)) as pdf:
+        field = get_field(pdf, name)
+        first, second = split_widgets(pdf, field, 2)
+        unnamed = pdf.make_indirect(Dictionary({Kids: Array([second]), Parent: field}))
+        second.Parent = unnamed
+        field.Kids = Array([first, unnamed])
         return save(pdf)
 
 

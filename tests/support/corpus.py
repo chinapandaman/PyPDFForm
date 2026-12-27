@@ -423,8 +423,8 @@ def _read_catalog(acroform, widget_pages):
             continue
         seen.add(key)
         names = [*names, _text(field.T)] if "/T" in field else names
-        named, widgets = _split_kids(field)
-        pending.extend((kid, names) for kid in named)
+        fields, widgets = _split_kids(field)
+        pending.extend((kid, names) for kid in fields)
         on_pages = [each for each in widgets if each.objgen in widget_pages]
         listed.extend(each.objgen for each in on_pages)
         if not on_pages and not field.get("/Kids"):
@@ -437,11 +437,13 @@ def _read_catalog(acroform, widget_pages):
 
 def _split_kids(field):
     # the kids of a catalog field that are fields, and the field's widgets:
-    # its other kids, or itself when it has none and is a widget
+    # its other kids, or itself when it has none and is a widget; a kid with a
+    # name or with kids of its own is a field, since the kids of a field
+    # without a name can be fields with names
     kids = [kid for kid in field.get("/Kids", []) if isinstance(kid, Dictionary)]
-    named = [kid for kid in kids if "/T" in kid]
-    widgets = [kid for kid in kids if "/T" not in kid]
-    return named, widgets or ([field] if field.get(SUBTYPE) == Name.Widget else [])
+    fields = [kid for kid in kids if "/T" in kid or "/Kids" in kid]
+    widgets = [kid for kid in kids if "/T" not in kid and "/Kids" not in kid]
+    return fields, widgets or ([field] if field.get(SUBTYPE) == Name.Widget else [])
 
 
 def _cross_page_pages(pdf, pages, fields):
