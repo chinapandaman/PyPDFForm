@@ -137,7 +137,9 @@ class DigitalSignature:
             )
             raise InvalidInputTypeError(msg)
 
-        return load_digital_id(data, self._password, key)
+        return load_digital_id(
+            data, self._password, f"digital ID for signature field '{key}'"
+        )
 
 
 def _encode_password(password: Any) -> bytes | None:

@@ -34,18 +34,16 @@ from ..core.errors import (
 MIN_KEY_SIZE = 2048
 MAX_KEY_SIZE = 4096
 
-# what PyPDFForm says for the errors cryptography gives when loading a digital
-# ID, by cryptography's message, which isn't shown: data that isn't PKCS#12,
-# such as an image, and a wrong or missing password, or PKCS#12 data that is
-# damaged
+# PyPDFForm's messages for cryptography's errors when it loads a digital ID,
+# by cryptography's message, which isn't shown: for data that isn't PKCS#12,
+# such as an image, and for a wrong or missing password or damaged data
 _LOAD_ERRORS = {
     "Could not deserialize PKCS12 data": (
-        "Cannot parse the digital ID for signature field '{key}' as PKCS#12. "
+        "Cannot parse the {described} as PKCS#12. "
         "To draw an image, enable `draw_on_page`."
     ),
     "Invalid password or PKCS12 data": (
-        "Cannot unlock the digital ID for signature field '{key}'. "
-        "Check the ID and password."
+        "Cannot unlock the {described}. Check the ID and password."
     ),
 }
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S UTC"
@@ -150,7 +148,7 @@ class DigitalId:
         )
 
 
-def load_digital_id(data: bytes, password: bytes | None, key: str) -> DigitalId:
+def load_digital_id(data: bytes, password: bytes | None, described: str) -> DigitalId:
     """
     Loads a digital ID from PKCS#12 data and checks that it can sign.
 
@@ -166,7 +164,8 @@ def load_digital_id(data: bytes, password: bytes | None, key: str) -> DigitalId:
     Args:
         data (bytes): The PKCS#12 data, such as a `.p12` or `.pfx` file.
         password (bytes | None): Its password, or None for an ID without one.
-        key (str): The key of the signature field, for errors.
+        described (str): The digital ID, for errors, such as `digital ID for
+            signature field 'signature'`.
 
     Returns:
         DigitalId: The digital ID, to use in a `with` statement.
@@ -179,7 +178,6 @@ def load_digital_id(data: bytes, password: bytes | None, key: str) -> DigitalId:
             `ValueError`. When cryptography couldn't read the data or the
             extensions, its error is the cause.
     """
-    described = f"digital ID for signature field '{key}'"
     _check_password(password, described)
     try:
         private_key, certificate, others = pkcs12.load_key_and_certificates(
@@ -189,7 +187,8 @@ def load_digital_id(data: bytes, password: bytes | None, key: str) -> DigitalId:
         message = _LOAD_ERRORS.get(str(error))
         if message is None:
             raise
-        raise translate(InvalidInputError, error, message.format(key=key)) from error
+        msg = message.format(described=described)
+        raise translate(InvalidInputError, error, msg) from error
 
     if private_key is None:
         msg = f"The {described} has no private key."
@@ -284,9 +283,9 @@ def _check_certificate(certificate: x509.Certificate, subject: str) -> None:
     # a ValueError, it raises its own errors for an extension that is there
     # twice or a general name type it doesn't support, such as an x400Address
     # or EDIPartyName, a TypeError for an empty TLS Feature, and, before
-    # cryptography 51, a KeyError for an unknown TLS feature. Its error for an
-    # extension that is there twice needs more arguments than a message, so
-    # `translate` can't give one of its class
+    # cryptography 51, a KeyError for an unknown TLS feature. Since these
+    # aren't all ValueErrors, the error is an InvalidInputValueError raised
+    # from them, not one that `translate` gives of their class
     try:
         extensions = certificate.extensions
     except (
@@ -339,26 +338,26 @@ def _get_intermediates(
         list[x509.Certificate]: The intermediate certificates, starting with
             the certificate's issuer.
     """
+    if _is_issuer(certificate, certificate):
+        return []
+    candidates = [
+        each for each in others if each != certificate and not _is_issuer(each, each)
+    ]
     chain: list[x509.Certificate] = []
     current = certificate
-    while not _is_issuer(current, current):
+    while True:
         issuer = next(
             (
                 each
-                for each in others
-                if each != certificate
-                and each not in chain
-                and not _is_issuer(each, each)
-                and _is_issuer(each, current)
+                for each in candidates
+                if each not in chain and _is_issuer(each, current)
             ),
             None,
         )
         if issuer is None:
-            break
+            return chain
         chain.append(issuer)
         current = issuer
-
-    return chain
 
 
 def _is_issuer(issuer: x509.Certificate, certificate: x509.Certificate) -> bool:

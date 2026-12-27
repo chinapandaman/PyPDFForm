@@ -1214,6 +1214,23 @@ def build_action(spec, test):
 # Digital signatures
 # the numbers of a signature's /ByteRange, in the PDF's bytes
 BYTE_RANGE = re.compile(rb"/ByteRange\s*\[([^\]]*)\]")
+# the start and end of a certificate that is valid now
+VALID = (datetime(2026, 1, 1, tzinfo=UTC), datetime(2036, 1, 1, tzinfo=UTC))
+# a certificate's key usage flags, all off
+_NO_USAGE = dict.fromkeys(
+    (
+        "digital_signature",
+        "content_commitment",
+        "key_encipherment",
+        "data_encipherment",
+        "key_agreement",
+        "key_cert_sign",
+        "crl_sign",
+        "encipher_only",
+        "decipher_only",
+    ),
+    False,
+)
 
 
 @cache
@@ -1229,21 +1246,10 @@ def make_signer(name):
         .issuer_name(subject)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime(2026, 1, 1, tzinfo=UTC))
-        .not_valid_after(datetime(2036, 1, 1, tzinfo=UTC))
+        .not_valid_before(VALID[0])
+        .not_valid_after(VALID[1])
         .add_extension(
-            x509.KeyUsage(
-                digital_signature=True,
-                content_commitment=False,
-                key_encipherment=False,
-                data_encipherment=False,
-                key_agreement=False,
-                key_cert_sign=False,
-                crl_sign=False,
-                encipher_only=False,
-                decipher_only=False,
-            ),
-            critical=True,
+            x509.KeyUsage(**{**_NO_USAGE, "digital_signature": True}), critical=True
         )
         .sign(key, hashes.SHA256())
     )
@@ -1253,12 +1259,10 @@ def make_signer(name):
 def get_fingerprint(name):
     # the SHA-256 fingerprint of the certificate that make_signer makes for
     # this common name, as hexadecimal text, as assert_signed_field takes it
-    return make_signer(name)[1].fingerprint(hashes.SHA256()).hex()
+    return get_certificate_fingerprint(make_signer(name)[1])
 
 
 # Digital IDs
-# the start and end of a certificate that is valid now, as make_signer's is
-VALID = (datetime(2026, 1, 1, tzinfo=UTC), datetime(2036, 1, 1, tzinfo=UTC))
 # the key usages that make_certificate gives a certificate, by name: digital
 # signatures only, nonrepudiation only, encrypting keys only, and none, which
 # leaves the extension out
@@ -1268,20 +1272,6 @@ USAGES = {
     "encryption": {"key_encipherment": True},
     "none": None,
 }
-_NO_USAGE = dict.fromkeys(
-    (
-        "digital_signature",
-        "content_commitment",
-        "key_encipherment",
-        "data_encipherment",
-        "key_agreement",
-        "key_cert_sign",
-        "crl_sign",
-        "encipher_only",
-        "decipher_only",
-    ),
-    False,
-)
 
 
 @cache
@@ -1327,12 +1317,11 @@ def make_certificate(
         .not_valid_after(valid[1])
         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
     )
-    if ca:
-        usages = {**_NO_USAGE, "key_cert_sign": True, "crl_sign": True}
-        builder = builder.add_extension(x509.KeyUsage(**usages), critical=True)
-    elif USAGES[usage] is not None:
-        usages = {**_NO_USAGE, **USAGES[usage]}
-        builder = builder.add_extension(x509.KeyUsage(**usages), critical=True)
+    flags = {"key_cert_sign": True, "crl_sign": True} if ca else USAGES[usage]
+    if flags is not None:
+        builder = builder.add_extension(
+            x509.KeyUsage(**{**_NO_USAGE, **flags}), critical=True
+        )
     for extension in extensions:
         builder = builder.add_extension(extension, critical=True)
     algorithm = (

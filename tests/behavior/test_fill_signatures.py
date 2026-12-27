@@ -19,6 +19,7 @@ from tests.support.builders import (
     make_digital_id,
     make_key,
     make_signing_chain,
+    with_changed_byte,
     with_repeated_extensions,
     with_serial_number,
 )
@@ -49,11 +50,25 @@ EXPIRED = (datetime(2020, 1, 1, tzinfo=UTC), datetime(2021, 1, 1, tzinfo=UTC))
 FUTURE = (datetime(2090, 1, 1, tzinfo=UTC), datetime(2100, 1, 1, tzinfo=UTC))
 
 
-def _sign(data, password=None, key="signature"):
-    # the name of the signer and the signature of MIXED that the digital ID in
-    # the PKCS#12 data makes, with the password, bytes or None
-    with load_digital_id(data, password, key) as identity:
-        return identity.name, identity.sign(MIXED)
+def _own(kind="rsa", size=2048, name="Jane Roe", **options):
+    # a key of this kind and size and its own certificate for this name, made
+    # with these options of make_certificate
+    key = make_key(kind, size)
+    return key, make_certificate(key, name, **options)
+
+
+def _sign(data):
+    # the signature of MIXED that the digital ID in the PKCS#12 data, without
+    # a password, makes
+    with load_digital_id(data, None, DESCRIBED) as identity:
+        return identity.sign(MIXED)
+
+
+def _assert_certificates(der, *certificates):
+    # the CMS object holds these certificates and no others, in any order
+    assert sorted(describe_cms(der)["certificates"]) == sorted(
+        get_certificate_fingerprint(each) for each in certificates
+    )
 
 
 @pytest.mark.parametrize(
@@ -68,8 +83,7 @@ def _sign(data, password=None, key="signature"):
 )
 @pytest.mark.parametrize("source", ["bytes", "path", "pathlike", "reader"])
 def test_sign_with_digital_signature(tmp_path, password, given, source):
-    key = make_key()
-    certificate = make_certificate(key, "Jane Roe")
+    key, certificate = _own()
     data = make_digital_id(key, certificate, password=password)
     path = tmp_path / "signer.p12"
     path.write_bytes(data)
@@ -91,10 +105,9 @@ def test_sign_with_digital_signature(tmp_path, password, given, source):
 
 
 def test_signature_profile():
-    key = make_key()
-    certificate = make_certificate(key, "Jane Roe")
+    key, certificate = _own()
 
-    _, der = _sign(make_digital_id(key, certificate))
+    der = _sign(make_digital_id(key, certificate))
 
     # SHA-256 and RSA PKCS #1 v1.5, without the data; the signing time is the
     # computer's clock, and no timestamp token, which would be an unsigned
@@ -125,9 +138,8 @@ def test_signature_profile():
     ids=["lf", "crlf", "shorter", "longer"],
 )
 def test_signature_covers_bytes_as_given(changed):
-    key = make_key()
-    certificate = make_certificate(key, "Jane Roe")
-    _, der = _sign(make_digital_id(key, certificate))
+    key, certificate = _own()
+    der = _sign(make_digital_id(key, certificate))
 
     with pytest.raises(AssertionError, match="doesn't match the covered bytes"):
         assert_detached_cms(changed, der, get_certificate_fingerprint(certificate))
@@ -136,10 +148,9 @@ def test_signature_covers_bytes_as_given(changed):
 @pytest.mark.parametrize("size", [2048, 4096])
 @pytest.mark.parametrize("usage", ["signing", "nonrepudiation", "none"])
 def test_sign_with_key(size, usage):
-    key = make_key(size=size)
-    certificate = make_certificate(key, "Jane Roe", usage=usage)
+    key, certificate = _own(size=size, usage=usage)
 
-    _, der = _sign(make_digital_id(key, certificate))
+    der = _sign(make_digital_id(key, certificate))
 
     assert_detached_cms(MIXED, der, get_certificate_fingerprint(certificate))
 
@@ -161,12 +172,9 @@ def test_signature_has_issuing_chain(others):
     certificates["unrelated"] = make_certificate(unrelated_key, "Unrelated CA", ca=True)
     key, signer = chain["signer"]
 
-    _, der = _sign(make_digital_id(key, signer, [certificates[n] for n in others]))
+    der = _sign(make_digital_id(key, signer, [certificates[n] for n in others]))
 
-    assert sorted(describe_cms(der)["certificates"]) == sorted(
-        get_certificate_fingerprint(each)
-        for each in (signer, certificates["intermediate"])
-    )
+    _assert_certificates(der, signer, certificates["intermediate"])
     assert_detached_cms(MIXED, der, get_certificate_fingerprint(signer))
 
 
@@ -180,9 +188,9 @@ def test_signature_leaves_out_impostor_issuer():
         make_key(label="impostor"), "Intermediate CA", (root_key, "Root CA"), ca=True
     )
 
-    _, der = _sign(make_digital_id(key, signer, [impostor, root]))
+    der = _sign(make_digital_id(key, signer, [impostor, root]))
 
-    assert describe_cms(der)["certificates"] == [get_certificate_fingerprint(signer)]
+    _assert_certificates(der, signer)
 
 
 @pytest.mark.parametrize(
@@ -209,12 +217,9 @@ def test_signature_keeps_rollover_certificate(others, expected):
     }
     signer = make_certificate(key, "Jane Roe", (new_key, "CA"))
 
-    _, der = _sign(make_digital_id(key, signer, [certificates[n] for n in others]))
+    der = _sign(make_digital_id(key, signer, [certificates[n] for n in others]))
 
-    assert sorted(describe_cms(der)["certificates"]) == sorted(
-        get_certificate_fingerprint(each)
-        for each in [signer, *(certificates[n] for n in expected)]
-    )
+    _assert_certificates(der, signer, *(certificates[n] for n in expected))
     assert_detached_cms(MIXED, der, get_certificate_fingerprint(signer))
 
 
@@ -234,21 +239,19 @@ def test_signature_chain_stops_at_cycle(cycle):
     }
     expected = {"authorities": [authority_a, authority_b], "signer": [authority_a]}
 
-    _, der = _sign(make_digital_id(key, signer, others[cycle]))
+    der = _sign(make_digital_id(key, signer, others[cycle]))
 
-    assert sorted(describe_cms(der)["certificates"]) == sorted(
-        get_certificate_fingerprint(each) for each in [signer, *expected[cycle]]
-    )
+    _assert_certificates(der, signer, *expected[cycle])
 
 
 def test_sign_with_nonpositive_serial_number():
     # cryptography warns, when it loads the certificate, that a later version
     # won't, and the warning reaches the caller; the ID still signs
-    key = make_key()
-    certificate = with_serial_number(make_certificate(key, "Jane Roe"), key, -12345)
+    key, certificate = _own()
+    certificate = with_serial_number(certificate, key, -12345)
 
     with pytest.warns(CryptographyDeprecationWarning, match="serial number"):
-        _, der = _sign(make_digital_id(key, certificate))
+        der = _sign(make_digital_id(key, certificate))
 
     assert_detached_cms(MIXED, der, get_certificate_fingerprint(certificate))
 
@@ -275,7 +278,7 @@ def test_reject_image_as_digital_id(image_samples, image, key):
         (lambda data: data, WRONG_PASSWORD, CANNOT_UNLOCK),
         (lambda data: data, "", CANNOT_UNLOCK),
         (
-            lambda data: data[:200] + bytes([data[200] ^ 1]) + data[201:],
+            lambda data: with_changed_byte(data, 200, bytes([data[200] ^ 1])),
             PASSWORD,
             CANNOT_UNLOCK,
         ),
@@ -283,12 +286,7 @@ def test_reject_image_as_digital_id(image_samples, image, key):
     ids=["truncated", "empty", "missing", "incorrect", "empty-password", "damaged"],
 )
 def test_reject_digital_id_load(damage, password, message):
-    key = make_key()
-    data = damage(
-        make_digital_id(
-            key, make_certificate(key, "Jane Roe"), password=PASSWORD.encode()
-        )
-    )
+    data = damage(make_digital_id(*_own(), password=PASSWORD.encode()))
 
     with pytest.raises(InvalidInputError) as error:
         DigitalSignature(data, password=password).load("signature")
@@ -298,7 +296,7 @@ def test_reject_digital_id_load(damage, password, message):
     # cryptography's error is the cause, but its wording isn't in the message
     assert type(error.value.__cause__) is ValueError
     assert "PKCS12" not in str(error.value)
-    assert_hides_secrets(error.value, PASSWORD, PASSWORD.encode(), WRONG_PASSWORD)
+    assert_hides_secrets(error.value, PASSWORD, WRONG_PASSWORD)
 
 
 @pytest.mark.parametrize(
@@ -314,10 +312,7 @@ def test_reject_password_before_loading(capfd, password, problem):
     # cryptography panics on a NUL character and prints the password's bytes
     # before Python can handle the error, and raises a TypeError for bytes that
     # aren't UTF-8, so neither password reaches it
-    key = make_key()
-    data = make_digital_id(
-        key, make_certificate(key, "Jane Roe"), password=PASSWORD.encode()
-    )
+    data = make_digital_id(*_own(), password=PASSWORD.encode())
 
     with pytest.raises(InvalidInputError) as error:
         DigitalSignature(data, password=password).load("signature")
@@ -332,8 +327,7 @@ def test_reject_password_before_loading(capfd, password, problem):
 
 
 def test_reject_password_for_unprotected_id():
-    key = make_key()
-    data = make_digital_id(key, make_certificate(key, "Jane Roe"))
+    data = make_digital_id(*_own())
 
     with pytest.raises(InvalidInputError) as error:
         DigitalSignature(data, password=WRONG_PASSWORD).load("signature")
@@ -358,55 +352,31 @@ def test_reject_password_for_unprotected_id():
             f"The {DESCRIBED} has no certificate for its private key.",
         ),
         (
-            lambda: (make_key("ec"), make_certificate(make_key("ec"), "Jane Roe"), []),
+            lambda: (*_own("ec"), []),
             f"The {DESCRIBED} doesn't have an RSA key. {SIZES}",
         ),
         (
-            lambda: (
-                make_key("ed25519"),
-                make_certificate(make_key("ed25519"), "Jane Roe"),
-                [],
-            ),
+            lambda: (*_own("ed25519"), []),
             f"The {DESCRIBED} doesn't have an RSA key. {SIZES}",
         ),
         (
-            lambda: (
-                make_key(size=1024),
-                make_certificate(make_key(size=1024), "Jane Roe"),
-                [],
-            ),
+            lambda: (*_own(size=1024), []),
             f"The {DESCRIBED} has a 1024-bit RSA key. {SIZES}",
         ),
         (
-            lambda: (
-                make_key(size=4104),
-                make_certificate(make_key(size=4104), "Jane Roe"),
-                [],
-            ),
+            lambda: (*_own(size=4104), []),
             f"The {DESCRIBED} has a 4104-bit RSA key. {SIZES}",
         ),
         (
-            lambda: (
-                make_key(),
-                make_certificate(make_key(), "Jane Roe", usage="encryption"),
-                [],
-            ),
+            lambda: (*_own(usage="encryption"), []),
             f"The certificate of the {DESCRIBED} doesn't allow digital signatures.",
         ),
         (
-            lambda: (
-                make_key(),
-                make_certificate(make_key(), "Jane Roe", valid=EXPIRED),
-                [],
-            ),
+            lambda: (*_own(valid=EXPIRED), []),
             f"The certificate of the {DESCRIBED} expired on 2021-01-01 00:00:00 UTC.",
         ),
         (
-            lambda: (
-                make_key(),
-                make_certificate(make_key(), "Jane Roe", valid=FUTURE),
-                [],
-            ),
+            lambda: (*_own(valid=FUTURE), []),
             (
                 f"The certificate of the {DESCRIBED} isn't valid until "
                 "2090-01-01 00:00:00 UTC."
@@ -433,7 +403,7 @@ def test_reject_unusable_digital_id(contents, message):
 
     assert str(error.value) == message
     assert_error_category(error.value, InvalidInputError, ValueError)
-    assert_hides_secrets(error.value, PASSWORD, PASSWORD.encode())
+    assert_hides_secrets(error.value, PASSWORD)
 
 
 def _with_extension(oid, value):
@@ -498,7 +468,7 @@ def test_reject_unreadable_extensions(certificate, causes):
     )
     assert_error_category(error.value, InvalidInputError, ValueError)
     assert type(error.value.__cause__) in causes
-    assert_hides_secrets(error.value, PASSWORD, PASSWORD.encode())
+    assert_hides_secrets(error.value, PASSWORD)
 
 
 def test_reject_certificate_of_other_key(monkeypatch):
@@ -514,7 +484,7 @@ def test_reject_certificate_of_other_key(monkeypatch):
     )
 
     with pytest.raises(InvalidInputError) as error:
-        load_digital_id(b"", None, "signature")
+        load_digital_id(b"", None, DESCRIBED)
 
     assert str(error.value) == (
         f"The certificate of the {DESCRIBED} doesn't match its private key."
@@ -531,16 +501,15 @@ def test_unknown_load_error_passes_through(monkeypatch):
     monkeypatch.setattr(signing.pkcs12, "load_key_and_certificates", load)
 
     with pytest.raises(ValueError, match="^unexpected$") as error:
-        load_digital_id(b"", None, "signature")
+        load_digital_id(b"", None, DESCRIBED)
 
     assert not isinstance(error.value, InvalidInputError)
 
 
 def test_digital_id_forgets_key():
-    key = make_key()
-    data = make_digital_id(key, make_certificate(key, "Jane Roe"))
+    data = make_digital_id(*_own())
 
-    with load_digital_id(data, None, "signature") as identity:
+    with load_digital_id(data, None, DESCRIBED) as identity:
         pass
 
     assert identity.name == "Jane Roe"
@@ -553,10 +522,9 @@ def test_digital_id_forgets_key():
 
 
 def test_digital_id_forgets_key_after_error():
-    key = make_key()
-    data = make_digital_id(key, make_certificate(key, "Jane Roe"))
+    data = make_digital_id(*_own())
 
-    identity = load_digital_id(data, None, "signature")
+    identity = load_digital_id(data, None, DESCRIBED)
     with pytest.raises(KeyError), identity:
         raise KeyError
 
@@ -577,11 +545,10 @@ def test_digital_id_forgets_key_after_error():
     ids=["named", "most-specific", "without-name"],
 )
 def test_digital_id_name(subject, expected):
-    key = make_key()
     name = x509.Name([x509.NameAttribute(oid, value) for oid, value in subject])
-    data = make_digital_id(key, make_certificate(key, name))
+    data = make_digital_id(*_own(name=name))
 
-    with load_digital_id(data, None, "signature") as identity:
+    with load_digital_id(data, None, DESCRIBED) as identity:
         assert identity.name == expected
 
 
@@ -594,9 +561,6 @@ def test_digital_signature_hides_secrets(tmp_path, password):
 
     assert repr(obj) == "DigitalSignature(<redacted>)"
     assert str(obj) == "DigitalSignature(<redacted>)"
-    assert (
-        f"{obj!r} {obj}" == "DigitalSignature(<redacted>) DigitalSignature(<redacted>)"
-    )
     assert not hasattr(obj, "__dict__")
 
 
@@ -658,10 +622,8 @@ def test_digital_signature_copies_are_itself():
     ids=["source", "password", "password-bytearray", "password-surrogate"],
 )
 def test_reject_digital_signature(arguments, builtin, message):
-    source = arguments.pop("source")
-
     with pytest.raises(InvalidInputError) as error:
-        DigitalSignature(source, **arguments)
+        DigitalSignature(**arguments)
 
     assert str(error.value) == message
     assert_error_category(error.value, InvalidInputError, builtin)
