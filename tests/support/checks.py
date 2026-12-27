@@ -1954,10 +1954,9 @@ def assert_signature_widget(stream, template, name):
     # template's field type, field flags, rectangle, border and appearance
     # characteristics, and the template's annotation flags with Locked
     # added; the field, which had no value, has a signature dictionary as
-    # its value, the form's signature flags are 3, and each widget's only
-    # appearance is a normal one, a Form XObject that shows text and names
-    # only resources that it has, and that isn't in optional content that is
-    # off; the fields, the other annotations and what the pages draw are the
+    # its value, the form's signature flags are 3, and each widget has only
+    # the normal appearance that _assert_signature_appearance checks; the
+    # fields, the other annotations and what the pages draw are the
     # template's. This checks no bytes or cryptography, as
     # assert_signed_field does
     membership = _describe_membership(template)
@@ -2095,8 +2094,9 @@ def _get_signature(stream, name):
         pending, fields = list(acroform.get(Fields, [])), []
         while pending:
             field = pending.pop()
-            pending.extend(field.get(Kids, []))
-            if get_full_name(field) == name and "/T" in field:
+            # kids with a name are fields, the others are the field's widgets
+            pending.extend(kid for kid in field.get(Kids, []) if "/T" in kid)
+            if "/T" in field and get_full_name(field) == name:
                 fields.append(field)
         assert len(fields) == 1, f"the form has {len(fields)} fields named {name}"
         (field,) = fields

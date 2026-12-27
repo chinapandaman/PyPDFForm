@@ -1304,12 +1304,12 @@ def with_rewrite(stream):
 
 
 def with_resigned(stream, signer, byte_range=None):
-    # the only signature of the PDF holds a detached CMS object with SHA-256
-    # by the key and certificate that make_signer makes for "signer", a
-    # common name, followed by zeros in its /Contents string; the CMS object
-    # signs what the /ByteRange covers after "byte_range", four numbers,
-    # replaces its numbers, written in as many bytes, and the string stays
-    # where the old /ByteRange skipped it
+    # the only signature of the PDF is signed again by "signer", a common name,
+    # with the key and certificate that make_signer makes for it: a detached
+    # CMS object with SHA-256 that signs what the /ByteRange covers, followed
+    # by zeros, fills the /Contents string. With "byte_range", four numbers,
+    # the /ByteRange first gets those numbers, padded to the width of the old
+    # ones; the /Contents string stays where it was
     match, (_, before, resume, _) = _read_byte_range(stream)
     if byte_range is not None:
         numbers = " ".join(str(each) for each in byte_range).encode()
@@ -1353,8 +1353,8 @@ def with_appended_revision(stream):
 
 
 def with_renamed_in_revision(stream, name, new_name):
-    # the PDF with a revision appended that renames the field named "name" at
-    # the top of the form "new_name"
+    # the PDF with a revision appended that renames the top-level field
+    # "name" to "new_name"
     def change(writer):
         (field,) = (
             each.get_object()
