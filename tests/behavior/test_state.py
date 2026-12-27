@@ -137,7 +137,7 @@ def test_failed_hook_reverts_dropdown_selection(
 
     with (
         patch(
-            "PyPDFForm._lib.wrapper.pdf_wrapper.trigger_widget_hooks",
+            "PyPDFForm._lib.wrapper.staging.trigger_widget_hooks",
             side_effect=RuntimeError,
         ),
         pytest.raises(RuntimeError),
@@ -248,9 +248,7 @@ def test_failed_operation_restores_wrapper(
     widgets = dict(obj.widgets)
 
     with (
-        patch(
-            "PyPDFForm._lib.wrapper.pdf_wrapper.build_widgets", side_effect=RuntimeError
-        ),
+        patch("PyPDFForm._lib.wrapper.staging.build_widgets", side_effect=RuntimeError),
         pytest.raises(RuntimeError),
     ):
         operation(obj)
@@ -628,43 +626,51 @@ def test_failed_read_keeps_script_for_retry(template_stream):
     ("failure", "operation"),
     [
         pytest.param(
-            "set_title", lambda pdf: setattr(pdf, "title", "Updated"), id="title"
+            "style.set_title",
+            lambda pdf: setattr(pdf, "title", "Updated"),
+            id="title",
         ),
         pytest.param(
-            "set_on_open_javascript",
+            "acro_js.set_on_open_javascript",
             lambda pdf: setattr(pdf, "on_open_javascript", "app.alert(1);"),
             id="script",
         ),
         pytest.param(
-            "get_required_version", lambda pdf: pdf.change_version("1.2"), id="version"
+            "version.get_required_version",
+            lambda pdf: pdf.change_version("1.2"),
+            id="version",
         ),
         pytest.param(
-            "generate_coordinate_grid",
+            "coordinate.generate_coordinate_grid",
             lambda pdf: pdf.generate_coordinate_grid(),
             id="grid",
         ),
         pytest.param(
-            "create_annotations",
+            "annotation.create_annotations",
             lambda pdf: pdf.annotate([Annotations.TextAnnotation(1, 10, 10)]),
             id="annotation",
         ),
         pytest.param(
-            "merge_watermarks_with_pdf",
+            "draw.merge_watermarks_with_pdf",
             lambda pdf: pdf.draw([RawElements.RawText("text", 1, 10, 10)]),
             id="draw",
         ),
         pytest.param(
-            "build_widgets",
+            "staging.build_widgets",
             lambda pdf: pdf.bulk_create_fields([Fields.TextField("added", 1, 10, 10)]),
             id="create",
         ),
         pytest.param(
-            "build_widgets", lambda pdf: pdf.remove_fields(["test_2"]), id="remove"
+            "staging.build_widgets",
+            lambda pdf: pdf.remove_fields(["test_2"]),
+            id="remove",
         ),
         pytest.param(
-            "build_widgets", lambda pdf: pdf.commit_widget_key_updates(), id="rename"
+            "staging.build_widgets",
+            lambda pdf: pdf.commit_widget_key_updates(),
+            id="rename",
         ),
-        pytest.param("fill", lambda pdf: pdf.fill({}), id="fill"),
+        pytest.param("fill.fill", lambda pdf: pdf.fill({}), id="fill"),
     ],
 )
 def test_mutation_retry(
@@ -684,7 +690,7 @@ def test_mutation_retry(
 
     with (
         patch(
-            f"PyPDFForm._lib.wrapper.pdf_wrapper.{failure}",
+            f"PyPDFForm._lib.wrapper.{failure}",
             side_effect=RuntimeError("injected"),
         ),
         pytest.raises(RuntimeError, match="injected"),
@@ -720,7 +726,7 @@ def test_registration_retry(template_stream, sample_font_stream):
     state = widget.save_state()
     with (
         patch(
-            "PyPDFForm._lib.wrapper.pdf_wrapper.register_font_acroform",
+            "PyPDFForm._lib.wrapper.font.register_font_acroform",
             side_effect=RuntimeError,
         ),
         pytest.raises(RuntimeError),
@@ -751,7 +757,7 @@ def test_failed_font_lookup_discards_batch(template_stream):
     widget.font_size = 17
     with (
         patch(
-            "PyPDFForm._lib.wrapper.pdf_wrapper.get_all_available_fonts",
+            "PyPDFForm._lib.wrapper.staging.get_all_available_fonts",
             side_effect=RuntimeError,
         ),
         pytest.raises(RuntimeError),
@@ -773,7 +779,7 @@ def test_retry_after_consuming_nonseekable_script(template_stream):
     form.widgets["test"].on_focused_javascript = script
     with (
         patch.object(script, "seek", side_effect=OSError),
-        patch("PyPDFForm._lib.wrapper.pdf_wrapper.set_title", side_effect=RuntimeError),
+        patch("PyPDFForm._lib.wrapper.style.set_title", side_effect=RuntimeError),
         pytest.raises(RuntimeError),
     ):
         form.title = "Updated"
@@ -785,8 +791,14 @@ def test_retry_after_consuming_nonseekable_script(template_stream):
         assert str(field.AA.Fo.JS) == "app.alert(1);"
 
 
-@pytest.mark.parametrize("name", ["title", "on_open_javascript"])
-def test_failed_getter_keeps_queued_edits(template_stream, name):
+@pytest.mark.parametrize(
+    ("module", "name"),
+    [
+        pytest.param("style", "title", id="title"),
+        pytest.param("acro_js", "on_open_javascript", id="on_open_javascript"),
+    ],
+)
+def test_failed_getter_keeps_queued_edits(template_stream, module, name):
     form = PdfWrapper(template_stream)
     setattr(form, name, "example")
     widget = form.widgets["test"]
@@ -794,9 +806,7 @@ def test_failed_getter_keeps_queued_edits(template_stream, name):
     before = vars(form)["_stream"]
     state = widget.save_state()
     with (
-        patch(
-            f"PyPDFForm._lib.wrapper.pdf_wrapper.get_{name}", side_effect=RuntimeError
-        ),
+        patch(f"PyPDFForm._lib.wrapper.{module}.get_{name}", side_effect=RuntimeError),
         pytest.raises(RuntimeError),
     ):
         getattr(form, name)

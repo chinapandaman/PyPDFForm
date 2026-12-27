@@ -92,10 +92,28 @@ max-locals = 20
 max-attributes = 15
 # A helper can expose a single operation.
 min-public-methods = 1
+# PdfWrapper combines one class for each User Guide topic, as decision 6 of
+# the source restructure plan chose, so they don't count as its ancestors.
+ignored-parents = [
+    "PyPDFForm._lib.wrapper.output.OutputMethods",
+    "PyPDFForm._lib.wrapper.coordinate.CoordinateMethods",
+    "PyPDFForm._lib.wrapper.merge.MergeMethods",
+    "PyPDFForm._lib.wrapper.font.FontMethods",
+    "PyPDFForm._lib.wrapper.prepare.PrepareMethods",
+    "PyPDFForm._lib.wrapper.inspect.InspectMethods",
+    "PyPDFForm._lib.wrapper.fill.FillMethods",
+    "PyPDFForm._lib.wrapper.style.StyleMethods",
+    "PyPDFForm._lib.wrapper.rename.RenameMethods",
+    "PyPDFForm._lib.wrapper.remove.RemoveMethods",
+    "PyPDFForm._lib.wrapper.annotation.AnnotationMethods",
+    "PyPDFForm._lib.wrapper.acro_js.AcroJsMethods",
+    "PyPDFForm._lib.wrapper.draw.DrawMethods",
+    "PyPDFForm._lib.wrapper.version.VersionMethods",
+]
 
 [tool.pylint.format]
-# Allow documented backend and field operations to stay with their helpers.
-max-module-lines = 1500
+# Split a module that grows past this, as the Code Standard says.
+max-module-lines = 800
 
 [tool.ruff.lint]
 select = [

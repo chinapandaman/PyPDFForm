@@ -2,14 +2,6 @@
 
 This page describes how PyPDFForm's source code is organized and written. Follow it for every change to `PyPDFForm/`. [Testing](dev_test.md) describes how tests are organized, and [Internals](dev_internals.md) how parts of the library work.
 
-!!! info "Being adopted"
-    [#2372](https://github.com/chinapandaman/PyPDFForm/issues/2372) moves the source code to this standard one phase at a time. Until it is complete, these parts don't apply yet:
-
-    * Pylint allows [modules](#size) of up to 1,500 lines, and `_lib/wrapper/pdf_wrapper.py` is exempt.
-    * `PdfWrapper` is still [one class](#pdfwrapper) in `_lib/wrapper/pdf_wrapper.py`.
-
-    Until then, put new code next to the code it works with, and follow the rest of this page.
-
 ## Public API
 
 The public API is:
@@ -85,8 +77,10 @@ Defer an import only when loading the module on first use saves noticeable time,
 
 ## PdfWrapper
 
-`WrapperCore` holds the wrapper's state, copying, rollback, staging and output. One class for each User Guide topic, such as `FillMethods` or `PrepareMethods`, adds that topic's public methods, and `PdfWrapper` combines them. The classes subclass `WrapperCore`, so they share its state without accessing another object's private attributes.
+`WrapperCore` in `_lib/wrapper/core.py` holds the wrapper's state, copying, rollback and output. It builds on `WrapperStaging` in `staging.py`, which declares the state and applies queued changes to a working copy. One class for each User Guide topic, such as `FillMethods` in `fill.py` or `PrepareMethods` in `prepare.py`, adds that topic's public methods, and `PdfWrapper` in `pdf_wrapper.py` combines them. The classes subclass `WrapperCore`, so they share its state without accessing another object's private attributes. `MergeMethods` subclasses `FontMethods` instead, to register the fonts of the merged wrappers. `PdfArray` and the classes of the pages stay in `pdf_wrapper.py`, since they and `PdfWrapper` use each other.
 
+* Give a member of `WrapperStaging` or `WrapperCore` a leading `_` when only these classes use it, through `self`, though they're in several modules. Pyright allows a subclass to use such a member.
+* List a new topic class in `PdfWrapper`'s bases and in `ignored-parents` in `pyproject.toml`, so that pylint doesn't count the topic classes as ancestors of `PdfWrapper` and its subclasses.
 * When a method uses another public method, call it on `self`, so a subclass that overrides it still takes effect ([#2188](https://github.com/chinapandaman/PyPDFForm/pull/2188)). Don't move such a call to a private helper. If you change state around the call, find the state by object identity, since an override can change it before delegating.
 * Do the PDF work in `operations/`, and pass the operation the bytes, widgets and arguments it needs.
 * Follow [Internals](dev_internals.md#queued-properties-and-output) for operations that change the wrapper or its output.
@@ -110,7 +104,7 @@ def get_page_count(pdf: bytes) -> int:
 
 * `Args:`, `Returns:`, `Raises:` and `Attributes:` give each item's type in parentheses, as above. Write it as in an [annotation](#annotations), such as `dict[str, str] | None`.
 * Update the docstrings a change affects in the same pull request.
-* Start a name with `_` when only its own module uses it. Give a name that another module uses no leading underscore, since Pyright reports private usage as an error.
+* Start a name with `_` when only its own module uses it. Give a name that another module uses no leading underscore, since Pyright reports private usage as an error. The members of the wrapper's base classes are the exception that [PdfWrapper](#pdfwrapper) describes.
 * Put a constant in the module that uses it. Constants that several modules use go in `core/constants.py`, and PDF names, such as `T` and `Kids`, in `core/pdf_names.py`. Rules that several modules use, such as `FONT_RULES`, go in `core/rules/` instead, with the rule classes they're made of, and a constant made from a library's data, such as `STANDARD_FONTS` from ReportLab's, stays in the backend that calls the library. Name a PDF name as PDF writes it, and suppress pylint's `invalid-name` on its line when pylint reports it.
 
 ## Typing

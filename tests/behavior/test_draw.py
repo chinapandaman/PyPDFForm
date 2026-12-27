@@ -212,9 +212,7 @@ def test_draw_failure_keeps_pending_changes(template_stream, monkeypatch):
         raise error
 
     # raised while drawing, after the arguments were checked
-    monkeypatch.setattr(
-        "PyPDFForm._lib.wrapper.pdf_wrapper.create_watermarks_and_draw", fail
-    )
+    monkeypatch.setattr("PyPDFForm._lib.wrapper.draw.create_watermarks_and_draw", fail)
     with pytest.raises(OSError, match="injected") as raised:
         obj.draw([RawElements.RawText("text", 1, 100, 100)])
 

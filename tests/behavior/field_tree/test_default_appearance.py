@@ -14,7 +14,7 @@ from PyPDFForm._lib.pdf.default_appearance.reads import (
     read_font_names,
     read_text_colors,
 )
-from PyPDFForm._lib.wrapper import pdf_wrapper as wrapper
+from PyPDFForm._lib.wrapper import staging
 from tests.support.builders import (
     CHOSEN_DA,
     OTHER_DA,
@@ -774,14 +774,14 @@ def test_failed_font_readback_commits_nothing(
     obj.widgets["test"].font = "/Helv"
 
     # reading the changed fonts back fails once, after the hooks applied
-    real_build_widgets = wrapper.build_widgets
+    real_build_widgets = staging.build_widgets
     error = OSError("injected readback failure")
 
     def fail(*_args):
-        monkeypatch.setattr(wrapper, "build_widgets", real_build_widgets)
+        monkeypatch.setattr(staging, "build_widgets", real_build_widgets)
         raise error
 
-    monkeypatch.setattr(wrapper, "build_widgets", fail)
+    monkeypatch.setattr(staging, "build_widgets", fail)
     with pytest.raises(OSError, match="injected readback failure"):
         obj.read()
 

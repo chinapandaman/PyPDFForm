@@ -503,7 +503,7 @@ def test_failed_fill_restores_dropdown(
     choices = obj.widgets["dropdown_1"].choices
 
     with (
-        patch("PyPDFForm._lib.wrapper.pdf_wrapper.fill", side_effect=RuntimeError),
+        patch("PyPDFForm._lib.wrapper.fill.fill", side_effect=RuntimeError),
         pytest.raises(RuntimeError),
     ):
         obj.fill({"test_1": "test_1", "dropdown_1": "new choice"})
@@ -858,9 +858,7 @@ def test_fill_discards_invalid_styles(template_stream, failure):
     widget.font_size = 17
 
     with (
-        patch(
-            f"PyPDFForm._lib.wrapper.pdf_wrapper.{failure}", side_effect=RuntimeError
-        ),
+        patch(f"PyPDFForm._lib.wrapper.staging.{failure}", side_effect=RuntimeError),
         pytest.raises(RuntimeError),
     ):
         form.fill({"test": "filled"})

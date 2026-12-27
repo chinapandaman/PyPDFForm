@@ -13,7 +13,7 @@ from .._lib.model.widgets.base import Widget
 from .._lib.operations.inspect import count_widget_occurrences
 from .._lib.operations.remove import get_field_keys
 from .._lib.pdf.objects import get_page_count
-from .._lib.wrapper.pdf_wrapper import RENAME_ARGUMENT_RULES
+from .._lib.wrapper.rename import RENAME_ARGUMENT_RULES
 
 __all__ = [
     "RENAME_ARGUMENT_RULES",

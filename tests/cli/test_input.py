@@ -17,7 +17,7 @@ from PyPDFForm._cli.schemas.update import (
     rename_options_schema,
 )
 from PyPDFForm._lib.core.rules.properties import Number, Page
-from PyPDFForm._lib.wrapper.pdf_wrapper import RENAME_ARGUMENT_RULES
+from PyPDFForm._lib.wrapper.rename import RENAME_ARGUMENT_RULES
 from tests.support.builders import change_widgets
 from tests.support.checks import assert_cli_error, page_contents
 

@@ -32,7 +32,7 @@ from PyPDFForm._lib.pdf.versions import (
     get_version,
     set_version,
 )
-from PyPDFForm._lib.wrapper.pdf_wrapper import FEATURE_HOOKS
+from PyPDFForm._lib.wrapper.core import FEATURE_HOOKS
 from tests.support.builders import (
     blank_pdf,
     pdf_with_catalog_version,

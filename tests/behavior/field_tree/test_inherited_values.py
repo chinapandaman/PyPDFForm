@@ -509,11 +509,11 @@ def test_cleared_selections_are_checked_in_one_read(sample_template_with_dropdow
     [
         (
             lambda obj: obj.fill({"dropdown_1": 1}),
-            "PyPDFForm._lib.wrapper.pdf_wrapper.fill",
+            "PyPDFForm._lib.wrapper.fill.fill",
         ),
         (
             lambda obj: obj.remove_fields(["dropdown_1"]),
-            "PyPDFForm._lib.wrapper.pdf_wrapper.remove_widgets_by_keys",
+            "PyPDFForm._lib.wrapper.remove.remove_widgets_by_keys",
         ),
     ],
     ids=["fill", "remove_fields"],
