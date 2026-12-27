@@ -50,6 +50,8 @@ from tests.support.builders import (
     all_on_membership,
     any_on_membership,
     below_unnamed_parent,
+    below_unnamed_parent_cycle,
+    build_cross_page_reset_chain,
     build_named_destination_bytes,
     build_named_destination_link,
     build_named_destination_tables,
@@ -94,6 +96,7 @@ from tests.support.builders import (
     with_contents_bytes,
     with_copied_icon,
     with_drawing_graphics_state,
+    with_empty_widget_kids,
     with_encryption,
     with_field_entry,
     with_flipped_contents_byte,
@@ -104,9 +107,11 @@ from tests.support.builders import (
     with_icon_states,
     with_image_icons,
     with_indirect_entry,
+    with_kids_array_cycle,
     with_marked_appearance,
     with_marked_drawing,
     with_names_of_same_text,
+    with_nested_unnamed_kids,
     with_notes,
     with_optional_appearance_form,
     with_optional_icon,
@@ -122,8 +127,11 @@ from tests.support.builders import (
     with_reversed_contents,
     with_rewrite,
     with_shared_button,
+    with_shared_empty_kids,
     with_split_widgets,
     with_trailing_bytes,
+    with_unnamed_kid_cycle,
+    with_unnamed_widget_parent,
     with_unused_group,
     with_value_above,
     with_wrapped_contents,
@@ -140,6 +148,7 @@ from tests.support.checks import (
     assert_signed_field,
     count_font_files,
     describe_annotations,
+    describe_catalog,
     describe_encryption,
     describe_widget_entries,
     find_widget,
@@ -158,6 +167,7 @@ from tests.support.checks import (
     rename_uses,
     split_default_appearances,
 )
+from tests.support.corpus import read_pdf
 
 # a name that isn't UTF-8, which pypdf reads as GBK and writes in UTF-8; it is
 # as long as /Alias1, which tests write it as first
@@ -5857,3 +5867,150 @@ def test_ppf_2388_signing_check_follows_selected_state(template_stream):
         assert_ready_to_sign(
             with_field_entry(stream, "test", "/AS", pikepdf.Name("/Missing"))
         )
+
+
+# the values of the fields of sample_template_filled other than "test"
+PPF_2398_OTHERS = {
+    "check": "/Yes",
+    "check_2": "/Yes",
+    "check_3": "/Yes",
+    "test_2": "test2",
+    "test_3": "test3",
+}
+
+
+@pytest.mark.parametrize(
+    ("change", "name"),
+    [
+        (partial(below_unnamed_parent, names=["test"]), "outer.inner.test"),
+        (
+            lambda stream: below_unnamed_parent(
+                with_split_widgets(stream, "test", 2), ["test"]
+            ),
+            "outer.inner.test",
+        ),
+        (partial(with_unnamed_widget_parent, name="test"), "test"),
+        (partial(with_empty_widget_kids, name="test"), "test"),
+        (partial(with_nested_unnamed_kids, name="test", depth=3), "test"),
+        (partial(with_shared_empty_kids, names=["test", "test_2"]), "test"),
+    ],
+    ids=[
+        "unnamed-parent",
+        "split-widgets",
+        "unnamed-widget-parent",
+        "empty-widget-kids",
+        "nested-unnamed-kids",
+        "shared-empty-kids",
+    ],
+)
+def test_ppf_2398_catalog_walks_follow_unnamed_fields(
+    template_filled_stream, assert_catalog_fields, change, name
+):
+    # each builder puts fields without a name, or /Kids arrays that list no
+    # kid, in the tree of "test"; the catalog checks find "test" once, with its
+    # value, by its fully qualified name, which leaves out the fields without
+    # a name, and find neither those fields, "outer" nor the widgets as
+    # fields; the corpus reader finds the widgets in the catalog
+    stream = change(template_filled_stream)
+    fields = {**PPF_2398_OTHERS, name: "test"}
+
+    assert describe_catalog(stream)["fields"] == fields
+    assert_catalog_fields(stream, list(fields))
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        assert read_pdf(pdf)["catalog"] == {
+            "without_widgets": [],
+            "unlisted_widgets": 0,
+        }
+
+
+@pytest.mark.parametrize(
+    ("change", "repeated"),
+    [
+        (
+            partial(with_unnamed_kid_cycle, name="test", to_field=False),
+            lambda field: field.Kids[1],
+        ),
+        (
+            partial(with_unnamed_kid_cycle, name="test", to_field=True),
+            lambda field: field,
+        ),
+        (partial(with_kids_array_cycle, name="test"), lambda field: field.Kids),
+    ],
+    ids=["self", "field", "kids-array"],
+)
+def test_ppf_2398_catalog_walks_stop_at_unnamed_cycle(
+    template_filled_stream, assert_catalog_fields, change, repeated
+):
+    # after the widget of "test", a field without a name has itself or
+    # "test" as its only kid, or is a direct kid in the indirect /Kids of
+    # "test" and has that array as its /Kids; each catalog check fails when
+    # it reaches that object again, and names it, and the corpus reader
+    # reads each object once and finds the widget in the catalog
+    stream = change(template_filled_stream)
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        number, generation = repeated(get_field(pdf, "test")).objgen
+        assert read_pdf(pdf)["catalog"] == {
+            "without_widgets": [],
+            "unlisted_widgets": 0,
+        }
+    message = f"^the field tree reaches {number} {generation} R twice"
+
+    with pytest.raises(AssertionError, match=message):
+        describe_catalog(stream)
+    with pytest.raises(AssertionError, match=message):
+        assert_catalog_fields(stream, [*PPF_2398_OTHERS, "test"])
+
+
+def test_ppf_2398_full_names_stop_at_parent_cycle(template_filled_stream):
+    # "test" is below "inner", below a field without a name, below "outer",
+    # and the field without a name is its own parent; describe_catalog fails
+    # when the full name of "test" reaches that field again, and names it
+    stream = below_unnamed_parent_cycle(template_filled_stream, ["test"])
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        number, generation = get_field(pdf, "outer").Kids[0].objgen
+
+    with pytest.raises(
+        AssertionError, match=f"^the /Parent chain reaches {number} {generation} R"
+    ):
+        describe_catalog(stream)
+
+
+@pytest.mark.parametrize("cycle", [False, True], ids=["chain", "cycle"])
+def test_ppf_2398_corpus_reader_follows_direct_actions(cycle):
+    # a button on page 1 starts a chain of six direct actions, by /Next, of
+    # which only the last resets a field on page 2, or a chain of three
+    # whose last /Next is an indirect array that holds the last action; the
+    # corpus reader reads each action once and finds that page 1 can't be
+    # extracted
+    stream = build_cross_page_reset_chain(3 if cycle else 6, cycle)
+    with pikepdf.open(BytesIO(stream)) as pdf:
+        assert read_pdf(pdf)["cross_page_pages"] == [0]
+
+
+@pytest.mark.parametrize(
+    ("change", "name"),
+    [
+        (partial(below_unnamed_parent, names=["signature"]), "outer.inner.signature"),
+        (
+            lambda stream: below_unnamed_parent(
+                with_split_widgets(stream, "signature", 2), ["signature"]
+            ),
+            "outer.inner.signature",
+        ),
+        (partial(with_unnamed_widget_parent, name="signature"), "signature"),
+    ],
+    ids=["unnamed-parent", "split-widgets", "unnamed-widget-parent"],
+)
+def test_ppf_2398_signature_widget_check_follows_unnamed_fields(
+    issue_pdf_directory, sample_template_with_signature, change, name
+):
+    # the signature field of Acrobat's save and of the blank template is
+    # below "inner", below a field without a name, below "outer", with its
+    # widget merged with it or split into two kids without a name, or one of
+    # its two widgets is the kid of a field without a name below it; the
+    # check of the signed widgets finds the field once by its fully qualified
+    # name, and its widgets as widgets, not as fields
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        stream = change(f.read())
+
+    assert_signature_widget(stream, change(sample_template_with_signature), name)

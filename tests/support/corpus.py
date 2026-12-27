@@ -280,15 +280,13 @@ def _action_fields(action):
     pending = [action]
     while pending:
         action = pending.pop()
+        if not isinstance(action, (Array, Dictionary)):
+            continue
+        if not _first_visit(action, seen):
+            continue
         if isinstance(action, Array):
             pending.extend(action)
             continue
-        if not isinstance(action, Dictionary):
-            continue
-        key = action.objgen if action.is_indirect else id(action)
-        if key in seen:
-            continue
-        seen.add(key)
         found.extend(_own_fields(action))
         if "/Next" in action:
             pending.append(action.Next)
@@ -416,15 +414,11 @@ def _read_catalog(acroform, widget_pages):
     seen = set()
     while pending:
         field, names = pending.pop()
-        if not isinstance(field, Dictionary):
+        if not isinstance(field, Dictionary) or not _first_visit(field, seen):
             continue
-        key = field.objgen if field.is_indirect else id(field)
-        if key in seen:
-            continue
-        seen.add(key)
         names = [*names, _text(field.T)] if "/T" in field else names
-        named, widgets = _split_kids(field)
-        pending.extend((kid, names) for kid in named)
+        fields, widgets = _split_kids(field, seen)
+        pending.extend((kid, names) for kid in fields)
         on_pages = [each for each in widgets if each.objgen in widget_pages]
         listed.extend(each.objgen for each in on_pages)
         if not on_pages and not field.get("/Kids"):
@@ -435,13 +429,32 @@ def _read_catalog(acroform, widget_pages):
     }
 
 
-def _split_kids(field):
+def _split_kids(field, seen):
     # the kids of a catalog field that are fields, and the field's widgets:
-    # its other kids, or itself when it has none and is a widget
-    kids = [kid for kid in field.get("/Kids", []) if isinstance(kid, Dictionary)]
-    named = [kid for kid in kids if "/T" in kid]
-    widgets = [kid for kid in kids if "/T" not in kid]
-    return named, widgets or ([field] if field.get(SUBTYPE) == Name.Widget else [])
+    # its other kids, or itself when it has none and is a widget; a kid with a
+    # name or with kids of its own is a field, since the kids of a field
+    # without a name can be fields with names, and a widget can have an empty
+    # /Kids. A /Kids array that the walk has already reached adds no kids
+    kids = field.get("/Kids")
+    if not isinstance(kids, Array) or not _first_visit(kids, seen):
+        kids = []
+    kids = [kid for kid in kids if isinstance(kid, Dictionary)]
+    fields = [kid for kid in kids if "/T" in kid or kid.get("/Kids")]
+    widgets = [kid for kid in kids if "/T" not in kid and not kid.get("/Kids")]
+    return fields, widgets or ([field] if field.get(SUBTYPE) == Name.Widget else [])
+
+
+def _first_visit(obj, seen):
+    # whether a walk reaches an object for the first time; only an indirect
+    # object can be reached again, since a direct one belongs to a single
+    # object, and Python can give the wrapper of a direct object the id of
+    # one that is gone, so objects are known by their references
+    if not obj.is_indirect:
+        return True
+    if obj.objgen in seen:
+        return False
+    seen.add(obj.objgen)
+    return True
 
 
 def _cross_page_pages(pdf, pages, fields):

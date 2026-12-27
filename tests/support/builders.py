@@ -1467,6 +1467,27 @@ def build_cross_page_reset_form():
     return edit_pdf(build_cross_page_form(), change)
 
 
+def build_cross_page_reset_chain(length, cycle=False):
+    # `build_cross_page_form`, with a button on page 1 whose action starts a
+    # chain of this many direct actions, by /Next, of which only the last
+    # resets a field on page 2, so page 1 can't be extracted; with cycle, the
+    # last /Next is an indirect array that holds that action, so the chain
+    # comes back to it
+    def change(pdf):
+        last = Dictionary(S=Name.ResetForm, Fields=[pdf.Root.AcroForm.Fields[2]])
+        if cycle:
+            following = pdf.make_indirect(Array([last]))
+            following[0].Next = following
+            action = following[0]
+        else:
+            action = last
+        for _ in range(length - 1):
+            action = Dictionary(S=Name.JavaScript, JS=String(""), Next=action)
+        pdf.pages[0].Annots[7].A = action
+
+    return edit_pdf(build_cross_page_form(), change)
+
+
 def build_cross_page_form(page_action=True):
     pdf = Pdf.new()
     for _ in range(3):
@@ -2335,7 +2356,9 @@ def under_parents(stream, names, short_name, values=None):
 
 def below_unnamed_parent(stream, names):
     # the fields with these names become kids of "inner", which is below a
-    # field without a name below "outer", so their full names start at "inner"
+    # field without a name below "outer", so their full names in PyPDFForm
+    # start at "inner", and their fully qualified names, which leave out the
+    # field without a name, at "outer"
     stream = put_under_outer(stream, names, {})
     with Pdf.open(BytesIO(stream)) as pdf:
         outer = get_field(pdf, "outer")
@@ -2349,6 +2372,16 @@ def below_unnamed_parent(stream, names):
             kid.Parent = inner
         outer.Kids = Array([unnamed])
 
+        return save(pdf)
+
+
+def below_unnamed_parent_cycle(stream, names):
+    # as below_unnamed_parent, with the field without a name as its own
+    # parent, while the kids of each field are those that have it as parent
+    stream = below_unnamed_parent(stream, names)
+    with Pdf.open(BytesIO(stream)) as pdf:
+        unnamed = get_field(pdf, "outer").Kids[0]
+        unnamed.Parent = unnamed
         return save(pdf)
 
 
@@ -2403,6 +2436,82 @@ def with_split_widgets(stream, name, count):
     # makes them, so one field has several widgets with its key
     with Pdf.open(BytesIO(stream)) as pdf:
         split_widgets(pdf, get_field(pdf, name), count)
+        return save(pdf)
+
+
+def with_unnamed_widget_parent(stream, name):
+    # the field with this name gets two kid widgets, as split_widgets makes
+    # them, and the second becomes the only kid of a field without a name,
+    # which takes its place among the field's kids
+    with Pdf.open(BytesIO(stream)) as pdf:
+        field = get_field(pdf, name)
+        first, second = split_widgets(pdf, field, 2)
+        unnamed = pdf.make_indirect(Dictionary({Kids: Array([second]), Parent: field}))
+        second.Parent = unnamed
+        field.Kids = Array([first, unnamed])
+        return save(pdf)
+
+
+def with_empty_widget_kids(stream, name):
+    # the field with this name gets a kid widget, as split_widgets makes it,
+    # with an empty /Kids
+    with Pdf.open(BytesIO(stream)) as pdf:
+        (widget,) = split_widgets(pdf, get_field(pdf, name))
+        widget.Kids = Array()
+        return save(pdf)
+
+
+def with_shared_empty_kids(stream, names):
+    # the fields with these names, each its own widget, share one indirect
+    # empty /Kids
+    with Pdf.open(BytesIO(stream)) as pdf:
+        empty = pdf.make_indirect(Array())
+        for name in names:
+            get_field(pdf, name).Kids = empty
+        return save(pdf)
+
+
+def with_unnamed_kid_cycle(stream, name, to_field):
+    # the field with this name gets a kid widget, as split_widgets makes it,
+    # and a field without a name after it, whose only kid is itself, or the
+    # field if to_field
+    with Pdf.open(BytesIO(stream)) as pdf:
+        field = get_field(pdf, name)
+        (widget,) = split_widgets(pdf, field)
+        unnamed = pdf.make_indirect(Dictionary({Parent: field}))
+        unnamed.Kids = Array([field if to_field else unnamed])
+        field.Kids = Array([widget, unnamed])
+        return save(pdf)
+
+
+def with_kids_array_cycle(stream, name):
+    # the field with this name gets a kid widget, as split_widgets makes it,
+    # in an indirect /Kids that ends with a direct field without a name, whose
+    # /Kids is that same array; pypdf writes it, since qpdf doesn't finish
+    # writing a field with this /Kids
+    writer = PdfWriter(BytesIO(with_split_widgets(stream, name, 1)))
+    for field in writer.root_object[AcroForm]["/Fields"]:
+        field = field.get_object()
+        if field.get("/T") == name:
+            kids = ArrayObject(field[Kids])
+            reference = pypdf_adapter.add_object(writer, kids)
+            kids.append(DictionaryObject({NameObject(Kids): reference}))
+            field[NameObject(Kids)] = reference
+
+    with BytesIO() as f:
+        writer.write(f)
+        return f.getvalue()
+
+
+def with_nested_unnamed_kids(stream, name, depth):
+    # the field with this name gets a kid widget, as split_widgets makes it,
+    # inside this many nested direct fields without a name
+    with Pdf.open(BytesIO(stream)) as pdf:
+        field = get_field(pdf, name)
+        (kid,) = split_widgets(pdf, field)
+        for _ in range(depth):
+            kid = Dictionary({Kids: Array([kid])})
+        field.Kids = Array([kid])
         return save(pdf)
 
 

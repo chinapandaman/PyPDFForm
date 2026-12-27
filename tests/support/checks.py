@@ -198,10 +198,12 @@ def assert_page_ownership(stream):
 
 
 def assert_catalog_fields(stream, names):
-    # the catalog lists exactly the fields with these fully qualified names, and
+    # the catalog lists exactly the fields with these fully qualified names,
+    # which leave out the ancestors without a name, as get_full_name does, and
     # their widgets are exactly the widgets on the pages, each of them once; a
     # field without kids is its own widget unless it isn't a widget annotation,
-    # such as a hidden field
+    # such as a hidden field, and a field without a name below a field is
+    # part of it
     with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
         on_pages = [
             annot.objgen
@@ -210,25 +212,62 @@ def assert_catalog_fields(stream, names):
             if annot.get(Subtype) == pikepdf.Name.Widget
         ]
         acroform = pdf.Root.get(AcroForm, pikepdf.Dictionary())
-        pending = [(field, "") for field in acroform.get(Fields, [])]
+        pending = [(field, ()) for field in acroform.get(Fields, [])]
         found = []
         listed = []
+        seen = set()
         while pending:
-            field, prefix = pending.pop()
-            name = prefix + str(field.get("/T", ""))
+            field, parts = pending.pop()
+            if "/T" in field:
+                parts = (*parts, str(field.T))
             kids = list(field.get(Kids, []))
-            # kids with a name are fields, the others are the field's widgets
-            pending.extend((kid, f"{name}.") for kid in kids if "/T" in kid)
-            widgets = [kid for kid in kids if "/T" not in kid]
+            fields, widgets = _split_field_kids(field, seen)
+            pending.extend((kid, parts) for kid in fields)
             if not kids and field.get(Subtype) == pikepdf.Name.Widget:
                 widgets = [field]
             if widgets or not kids:
-                found.append(name)
+                found.append(".".join(parts))
                 listed.extend(each.objgen for each in widgets)
 
         assert sorted(found) == sorted(names)
         assert len(set(listed)) == len(listed)
         assert sorted(listed) == sorted(on_pages)
+
+
+def _split_field_kids(field, seen):
+    # the kids of a field that are fields with names, and its widgets; a kid
+    # without a name that has kids is part of the field, as section 12.7.3.1
+    # of the PDF standard says, so its kids are the field's too, and any
+    # other kid is a widget, even with an empty /Kids. Entering a field or a
+    # nonempty /Kids that "seen" holds fails; an empty /Kids repeats nothing,
+    # so fields can share one
+    fields, widgets, members = [], [], [field]
+    while members:
+        member = members.pop()
+        _assert_first_visit(member, seen, "the field tree")
+        kids = member.get(Kids)
+        if not kids:
+            continue
+        _assert_first_visit(kids, seen, "the field tree")
+        for kid in kids:
+            if "/T" in kid:
+                fields.append(kid)
+            elif kid.get(Kids):
+                members.append(kid)
+            else:
+                widgets.append(kid)
+    return fields, widgets
+
+
+def _assert_first_visit(obj, seen, path):
+    # a walk that reaches an object again fails, with its reference; only an
+    # indirect object can be reached again, since a direct one belongs to a
+    # single object, and Python can give the wrapper of a direct object the
+    # id of one that is gone, so objects are known by their references
+    if obj.is_indirect:
+        number, generation = obj.objgen
+        assert obj.objgen not in seen, f"{path} reaches {number} {generation} R twice"
+        seen.add(obj.objgen)
 
 
 def assert_round_trip(pdf, data):
@@ -440,8 +479,11 @@ def get_values(field):
 
 
 def get_full_name(field):
-    parts = []
+    # the names of the field and its ancestors, leaving out those without a
+    # name; a /Parent cycle fails
+    parts, seen = [], set()
     while field is not None:
+        _assert_first_visit(field, seen, "the /Parent chain")
         if "/T" in field:
             parts.append(str(field.T))
         field = field.get(Parent)
@@ -456,11 +498,13 @@ def describe_catalog(stream):
         acroform = pdf.Root.get(AcroForm, Dictionary())
         values = {}
         pending = list(acroform.get(Fields, []))
+        seen = set()
         while pending:
             field = pending.pop()
             kids = list(field.get(Kids, []))
-            pending.extend(kid for kid in kids if "/T" in kid)
-            if not kids or any("/T" not in kid for kid in kids):
+            fields, widgets = _split_field_kids(field, seen)
+            pending.extend(fields)
+            if widgets or not kids:
                 values[get_full_name(field)] = str(field.get("/V", ""))
 
         return {
@@ -2091,15 +2135,10 @@ def _get_signature(stream, name):
     # its /ByteRange numbers
     with Pdf.open(BytesIO(stream)) as pdf:
         acroform = pdf.Root.get(AcroForm, Dictionary())
-        pending, fields = list(acroform.get(Fields, [])), []
+        pending, fields, seen = list(acroform.get(Fields, [])), [], set()
         while pending:
             field = pending.pop()
-            # a kid with a name or with kids of its own is a field, and the
-            # others are the field's widgets; the kids of a field without a
-            # name can be fields with names
-            pending.extend(
-                kid for kid in field.get(Kids, []) if "/T" in kid or Kids in kid
-            )
+            pending.extend(_split_field_kids(field, seen)[0])
             if "/T" in field and get_full_name(field) == name:
                 fields.append(field)
         assert len(fields) == 1, f"the form has {len(fields)} fields named {name}"
