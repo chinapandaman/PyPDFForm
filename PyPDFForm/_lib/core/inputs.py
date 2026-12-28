@@ -130,6 +130,37 @@ def fp_or_f_obj_or_stream_to_stream(
     return result
 
 
+def read_bytes(source: Any, what: str) -> bytes:
+    """
+    Reads binary data from bytes, a file path or a readable object.
+
+    The source is read as `fp_or_f_obj_or_stream_to_stream` reads it. A
+    readable object must give bytes, such as a file opened in binary mode.
+
+    Args:
+        source (Any): The source, which the caller gives.
+        what (str): What the source is, for errors, such as
+            `PdfWrapper argument 'template'`.
+
+    Returns:
+        bytes: The data.
+
+    Raises:
+        OSError: If a file path cannot be opened, such as
+            ``FileNotFoundError`` for a missing path.
+        InvalidInputError: If the source is not bytes, a file path, or a
+            readable object, or a readable object gives something other than
+            bytes, such as text or None. It is also a `TypeError`.
+    """
+    # a readable object the caller defines can give anything
+    data = cast("object", fp_or_f_obj_or_stream_to_stream(source))
+    if not isinstance(data, bytes):
+        msg = f"{what} must give bytes when read, not {type(data).__name__}."
+        raise InvalidInputTypeError(msg)
+
+    return data
+
+
 def fp_or_f_obj_or_f_content_to_content(
     fp_or_f_obj_or_f_content: str | Readable[object],
 ) -> str:

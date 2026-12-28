@@ -595,6 +595,36 @@ def test_reject_register_font_arguments(tmp_path, sample_font_stream):
     assert obj.fonts == []
 
 
+@pytest.mark.parametrize(
+    ("read", "read_type"),
+    [
+        # a built-in error that didn't name the argument
+        (lambda font: font.decode("latin-1"), "str"),
+        # registered nothing and returned the wrapper
+        (lambda font: None, "NoneType"),
+        # registered the font
+        (memoryview, "memoryview"),
+    ],
+    ids=["text", "none", "memoryview"],
+)
+def test_reject_font_reader_without_bytes(
+    template_stream, sample_font_stream, read, read_type
+):
+    reader = type("Reader", (), {"read": lambda self: read(sample_font_stream)})()
+    obj = PdfWrapper(template_stream)
+    fonts = obj.fonts
+
+    with pytest.raises(InvalidInputError) as error:
+        obj.register_font("foo", reader)
+
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value) == (
+        f"register_font argument 'ttf_file' must give bytes when read, not {read_type}."
+    )
+    assert obj.fonts == fonts
+    assert obj.read() == PdfWrapper(template_stream).read()
+
+
 def test_drawing_failure_releases_fonts_and_allows_retry(
     template_stream, sample_font_stream, font_registry
 ):
