@@ -60,6 +60,10 @@ _ASCENT = 0.718
 # the encoding the text is written in, which is Python's name for the
 # Windows code page that PDF's WinAnsiEncoding is
 _CODEC = "cp1252"
+# how much each of red, green and blue adds to a color's relative luminance,
+# and the light that WCAG 2's contrast ratio adds to both colors it compares
+_LUMINANCE = (0.2126, 0.7152, 0.0722)
+_FLARE = 0.05
 
 
 def show_signature(
@@ -75,7 +79,8 @@ def show_signature(
     large as fits, up to 12 points, starting twice the border's inset, as
     `get_border_inset` gives it, inside the edges, or the inset where that
     leaves no room, and it is clipped to the inset. Below 4 points it stays
-    4 points and is clipped.
+    4 points and is clipped. It is black, or white on a background that
+    white contrasts with more, as `_get_text_color` chooses.
 
     The widget's other appearances, its rollover and down ones (`/AP/R` and
     `/AP/D`), are removed, and so is its appearance state (`/AS`), so a
@@ -100,6 +105,7 @@ def show_signature(
             get_signature_lines(name, when),
             box.size,
             get_border_inset(box.style, box.border),
+            _get_text_color(background),
         )
     )
     font = DictionaryObject(
@@ -184,8 +190,43 @@ def _can_show(name: str) -> bool:
     )
 
 
+def _get_text_color(background: tuple[float, ...] | None) -> float:
+    """
+    Chooses black or white text, whichever contrasts more with a background.
+
+    The contrast is WCAG 2's ratio of relative luminances. A gray or CMYK
+    background is read as the sRGB color it shows on a screen, and a
+    missing one as white, the page's usual color.
+
+    Args:
+        background (tuple[float, ...] | None): The background (`/MK/BG`),
+            with 1, 3 or 4 components, or None without one.
+
+    Returns:
+        float: The gray level of the text: 0 for black, 1 for white.
+    """
+    if background is None:
+        return 0.0
+    values = [min(max(each, 0.0), 1.0) for each in background]
+    if len(values) == 1:
+        values *= 3
+    elif len(values) == 4:
+        cyan, magenta, yellow, black = values
+        values = [(1 - each) * (1 - black) for each in (cyan, magenta, yellow)]
+    linear = [
+        each / 12.92 if each <= 0.04045 else ((each + 0.055) / 1.055) ** 2.4
+        for each in values
+    ]
+    luminance = sum(
+        weight * each for weight, each in zip(_LUMINANCE, linear, strict=True)
+    )
+    on_white = (1 + _FLARE) / (luminance + _FLARE)
+    on_black = (luminance + _FLARE) / _FLARE
+    return 1.0 if on_white > on_black else 0.0
+
+
 def _paint_text(
-    lines: list[str], size: tuple[float, float], inset: float
+    lines: list[str], size: tuple[float, float], inset: float, color: float
 ) -> list[bytes]:
     """
     Paints lines of text inside a widget's border, centered vertically.
@@ -194,6 +235,7 @@ def _paint_text(
         lines (list[str]): The lines, which Helvetica can show.
         size (tuple[float, float]): The width and height of the appearance.
         inset (float): How far inside the edges the border ends.
+        color (float): The gray level of the text, 0 for black.
 
     Returns:
         list[bytes]: The operations.
@@ -227,7 +269,7 @@ def _paint_text(
         join(*clip, b"re W n"),
         b"BT",
         _FONT_NAME.encode("ascii") + b" " + join(font_size, b"Tf"),
-        b"0 g",
+        join(color, b"g"),
         join(leading, b"TL"),
         join(x, baseline, b"Td"),
     ]

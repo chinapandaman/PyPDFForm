@@ -53,13 +53,17 @@ from ..core.pdf_names import (
     Adobe_PPKLite,
     ByteRange,
     Contents,
+    CropBox,
     F,
     Filter,
     Lock,
     M,
+    MediaBox,
     Name,
     P,
+    Parent,
     Perms,
+    Rect,
     Sig,
     SigFlags,
     SubFilter,
@@ -116,12 +120,16 @@ def sign_field(
     rights (`/Perms`), and without a field whose value is a signature, as
     `find_signed_fields` finds them, whatever middleware it has. The key
     must name one field, of type `/Sig`, its own and its widget's, without a
-    value, its own or inherited, that isn't read-only and has no lock
-    (`/Lock`) or seed values (`/SV`), and whose parent fields don't form a
-    cycle. The field must have one widget, which a page lists once and which
-    names no other page (`/P`), with a rectangle with an area, not hidden
-    (Hidden or NoView) or in optional content (`/OC`). These are checked
-    before the PDF is repaired and before the digital ID is read.
+    value, its own or inherited, that isn't read-only, by its own flags or
+    its widget's, and has no lock (`/Lock`) or seed values (`/SV`), and
+    whose parent fields don't form a cycle. Its widget and each field above
+    it must be in the `/Kids` of its `/Parent` once, and in no other
+    `/Kids`. The field must have one widget, which a page lists once and
+    which names no other page (`/P`), with a rectangle with an area that
+    overlaps what the page shows (its `/MediaBox` and `/CropBox`), not
+    hidden (Hidden or NoView) or in optional content (`/OC`). These are
+    checked before the PDF is repaired and before the digital ID is read,
+    and the `/Kids` again once the fields are listed.
 
     The fields are then listed and their widgets repaired, as
     `sync_writer_fields` does in the writer that signs, and the field is
@@ -176,6 +184,7 @@ def sign_field(
     if _locate(occurrence) != target or not _is_listed(graph, occurrence):
         msg = f"{subject}: the field changed when the form's fields were listed."
         raise UnsupportedFeatureValueError(msg)
+    _check_kids(graph, occurrence, subject)
 
     if when is None:
         # now, in the computer's time zone
@@ -338,6 +347,7 @@ def _check_field(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) 
         InvalidOperationError: If it has a value or is read-only. It is
             also a `ValueError`.
         UnsupportedFeatureError: If its parent fields form a cycle, its
+            widget or a field above it isn't the kid of its parent alone, its
             widget's type isn't its own, it has a lock or seed values, or its
             flags can't be read. It is also a `ValueError`.
     """
@@ -345,6 +355,7 @@ def _check_field(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) 
     if graph.last_in_lineage(occurrence.widget).parent is not None:
         msg = f"{subject}: the field's parent fields form a cycle."
         raise UnsupportedFeatureValueError(msg)
+    _check_kids(graph, occurrence, subject)
     if get_widget_type(widget) is not Signature:
         msg = f"{subject}: the field isn't a signature field."
         raise InvalidInputValueError(msg)
@@ -354,8 +365,11 @@ def _check_field(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) 
     if get_inherited_value(widget, V) is not None:
         msg = f"{subject}: the field already has a value."
         raise InvalidOperationValueError(msg)
+    # a widget's own /Ff would hide the field's from check_field_flag
     with naming_field(subject):
-        read_only = check_field_flag(widget, READ_ONLY)
+        read_only = check_field_flag(widget, READ_ONLY) or check_field_flag(
+            field, READ_ONLY
+        )
     if read_only:
         msg = f"{subject}: the field is read-only."
         raise InvalidOperationValueError(msg)
@@ -377,12 +391,14 @@ def _check_widget(
         subject (str): What fails, for errors.
 
     Raises:
-        UnsupportedFeatureError: If it names another page (`/P`), its flags
-            or rectangle can't be read, it is hidden or in optional content,
-            or its rectangle has no area. It is also a `ValueError`.
+        UnsupportedFeatureError: If it names another page (`/P`), its flags,
+            its rectangle or its page's boundaries can't be read, it is hidden
+            or in optional content, or its rectangle has no area or none that
+            the page shows. It is also a `ValueError`.
     """
     widget = occurrence.widget.obj
-    page = reader.pages[occurrence.page - 1].indirect_reference
+    page_object = reader.pages[occurrence.page - 1]
+    page = page_object.indirect_reference
     owner = widget.raw_get(P) if P in widget else None
     if get_entry(widget, P) is not None and not (
         isinstance(owner, IndirectObject)
@@ -402,6 +418,119 @@ def _check_widget(
     if width <= 0 or height <= 0:
         msg = f"{subject}: its widget's rectangle has no area."
         raise UnsupportedFeatureValueError(msg)
+    if not _overlaps(
+        _read_box(widget, Rect, subject), _get_shown(page_object, subject)
+    ):
+        msg = f"{subject}: its widget is outside what its page shows (/MediaBox and /CropBox)."
+        raise UnsupportedFeatureValueError(msg)
+
+
+def _check_kids(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -> None:
+    """
+    Checks that a widget and the fields above it are the kids of their parents.
+
+    Each must be in the `/Kids` of its `/Parent` once, and in no other
+    `/Kids`, and a root in none, so the form's fields lead to the widget on
+    the page and to no other.
+
+    Args:
+        graph (FieldGraph): The graph of the PDF, whose widget's parents
+            don't form a cycle.
+        occurrence (WidgetOccurrence): The widget on its page.
+        subject (str): What fails, for errors.
+
+    Raises:
+        UnsupportedFeatureError: If one isn't. It is also a `ValueError`.
+    """
+    for node in graph.lineage(occurrence.widget):
+        listed = {
+            key: parent.children.count(id(node.obj))
+            for key, parent in graph.nodes.items()
+            if id(node.obj) in parent.children
+        }
+        expected = {} if node.parent is None else {node.parent: 1}
+        if listed != expected:
+            msg = (
+                f"{subject}: its widget, or a field above it, isn't in the "
+                "/Kids of its /Parent once and in no other /Kids."
+            )
+            raise UnsupportedFeatureValueError(msg)
+
+
+def _get_shown(page: DictionaryObject, subject: str) -> tuple[float, ...]:
+    """
+    Gives the part of a page that viewers show: its media box, cropped.
+
+    Both boxes can be inherited from the page tree. Without a crop box, the
+    whole media box is shown.
+
+    Args:
+        page (DictionaryObject): The page.
+        subject (str): What fails, for errors.
+
+    Returns:
+        tuple[float, ...]: The left, bottom, right and top of the part.
+
+    Raises:
+        UnsupportedFeatureError: If the page has no media box, or a box isn't
+            four numbers. It is also a `ValueError`.
+    """
+    boxes = {}
+    for key in (MediaBox, CropBox):
+        owner = _find_inherited(page, key)
+        boxes[key] = None if owner is None else _read_box(owner, key, subject)
+    media, crop = boxes[MediaBox], boxes[CropBox]
+    if media is None:
+        msg = f"{subject}: its page has no /MediaBox."
+        raise UnsupportedFeatureValueError(msg)
+    if crop is None:
+        return media
+    left, bottom = max(media[0], crop[0]), max(media[1], crop[1])
+    return left, bottom, min(media[2], crop[2]), min(media[3], crop[3])
+
+
+def _find_inherited(page: DictionaryObject, key: str) -> DictionaryObject | None:
+    """The page, or the node of the page tree above it, that has an entry."""
+    node: DictionaryObject | None = page
+    seen = set()
+    while node is not None and id(node) not in seen:
+        if get_entry(node, key) is not None:
+            return node
+        seen.add(id(node))
+        node = get_dictionary(node, Parent)
+    return None
+
+
+def _read_box(obj: DictionaryObject, key: str, subject: str) -> tuple[float, ...]:
+    """
+    Reads a rectangle, such as `/Rect` or `/MediaBox`, with its sides in order.
+
+    Args:
+        obj (DictionaryObject): The dictionary with the rectangle.
+        key (str): Its key.
+        subject (str): What fails, for errors.
+
+    Returns:
+        tuple[float, ...]: Its left, bottom, right and top.
+
+    Raises:
+        UnsupportedFeatureError: If it doesn't start with four numbers. It
+            is also a `ValueError`.
+    """
+    # like get_field_rect, numbers after the first four are left out
+    numbers = [each.get_object() for each in get_array(obj, key)[:4]]
+    if len(numbers) < 4 or not all(isinstance(each, (int, float)) for each in numbers):
+        msg = f"{subject}: {key} isn't an array of four numbers."
+        raise UnsupportedFeatureValueError(msg)
+    x0, y0, x1, y1 = (float(each) for each in numbers)
+    return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+
+
+def _overlaps(box: tuple[float, ...], other: tuple[float, ...]) -> bool:
+    """Whether two rectangles share an area."""
+    return min(box[2], other[2]) > max(box[0], other[0]) and min(
+        box[3], other[3]
+    ) > max(box[1], other[1])
 
 
 def _get_flags(widget: DictionaryObject, subject: str) -> int:

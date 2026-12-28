@@ -7,7 +7,14 @@ import pytest
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 from pikepdf import Array, Dictionary, Name, Pdf, String
-from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObject
+from pypdf import PdfReader
+from pypdf.generic import (
+    ArrayObject,
+    DictionaryObject,
+    NameObject,
+    NumberObject,
+    TextStringObject,
+)
 
 from PyPDFForm import (
     Fields,
@@ -75,6 +82,11 @@ ENTRIES = {
     "/Contents",
 }
 LOCKED = 1 << 7
+
+
+# a digital ID that can't be read, so a test that expects another error
+# shows that it comes before the ID is read
+_UNREAD_ID = DigitalSignature(b"not an ID")
 
 
 def _digital_signature(name="Jane Roe"):
@@ -382,6 +394,46 @@ def test_widget_border_and_background(sample_template_with_signature):
     assert operations[clip] == ("re", [6.0, 6.0, 200.0, 65.0])
     (move,) = [operands for operator, operands in operations if operator == "Td"]
     assert move[0] == 12.0
+
+
+@pytest.mark.parametrize(
+    ("background", "text"),
+    [
+        (None, 0.0),
+        ([0], 1.0),
+        ([1], 0.0),
+        ([0.5], 0.0),
+        ([0.3], 1.0),
+        ([0, 0, 0.5], 1.0),
+        ([1, 1, 0], 0.0),
+        ([0.8, 0, 0], 1.0),
+        ([0, 0, 0, 1], 1.0),
+        ([0, 0, 0, 0], 0.0),
+        ([0, 0, 1, 0], 0.0),
+    ],
+)
+def test_text_contrasts_with_background(
+    sample_template_with_signature, background, text
+):
+    # the text is black, or white on a background that white contrasts with
+    # more, so it can be seen
+    characteristics = Dictionary(BC=Array([0, 0, 0]))
+    if background is not None:
+        characteristics.BG = Array(background)
+    template = with_field_entry(
+        sample_template_with_signature, "signature", "/MK", characteristics
+    )
+    signed = _sign(template)
+    operations = get_appearance_operations(signed, "signature")
+
+    _assert_signed(signed, template)
+    if background is None:
+        assert ("f", []) not in operations
+    else:
+        operator = {1: "g", 3: "rg", 4: "k"}[len(background)]
+        assert operations[1] == (operator, [float(each) for each in background])
+    start = operations.index(("BT", []))
+    assert operations[start + 2] == ("g", [text])
 
 
 def test_widget_without_border(sample_template_with_signature):
@@ -772,6 +824,204 @@ def test_field_rejected(sample_template_with_signature, change, category, reason
 
     assert_error_category(error, category, ValueError)
     assert str(error) == _message("signature", reason)
+
+
+def _edit_with_pypdf(stream, change):
+    # calls "change" with a pypdf writer of the PDF; pikepdf warns about
+    # widgets that the form's fields don't lead to, and pushes inherited page
+    # boundaries down to the pages
+    writer = adapter.field_writer(stream)
+    change(writer)
+    return adapter.write_pdf(writer)
+
+
+def _page_widget(writer):
+    return writer.pages[0]["/Annots"][0].get_object()
+
+
+def _form_fields(writer):
+    # the form's /Fields array, to change in place
+    form = adapter.get_dictionary(writer.root_object, "/AcroForm")
+    assert form is not None
+    fields = form["/Fields"].get_object()
+    assert isinstance(fields, ArrayObject)
+    return fields
+
+
+def _with_copied_kid(writer):
+    # the field's /Kids lists a copy of its widget instead of the widget on
+    # the page, which still names the field as its /Parent
+    widget = _page_widget(writer)
+    field = widget["/Parent"].get_object()
+    field[NameObject("/Kids")] = ArrayObject(
+        [adapter.add_object(writer, DictionaryObject(widget))]
+    )
+
+
+def _with_other_owner(writer):
+    # another field lists the widget in its /Kids too, or lists the field
+    # merged with it, which has no /Parent
+    widget = _page_widget(writer)
+    other = DictionaryObject(
+        {
+            NameObject("/T"): TextStringObject("other"),
+            NameObject("/Kids"): ArrayObject([widget.indirect_reference]),
+        }
+    )
+    _form_fields(writer).append(adapter.add_object(writer, other))
+
+
+def _with_unlisted_parent(writer):
+    # the field names "outer" as its /Parent, whose /Kids don't list it
+    widget = _page_widget(writer)
+    field = widget["/Parent"].get_object()
+    outer = adapter.add_object(
+        writer,
+        DictionaryObject(
+            {
+                NameObject("/T"): TextStringObject("outer"),
+                NameObject("/Kids"): ArrayObject(),
+            }
+        ),
+    )
+    field[NameObject("/Parent")] = outer
+    _form_fields(writer).append(outer)
+
+
+@pytest.mark.parametrize(
+    ("split", "change"),
+    [
+        (True, _with_copied_kid),
+        (True, _with_other_owner),
+        (True, _with_unlisted_parent),
+        (False, _with_other_owner),
+    ],
+)
+def test_widget_not_kid_of_its_parent(sample_template_with_signature, split, change):
+    # the form's fields must lead to the widget on the page, and only
+    # through its own /Parent, before and after they are listed
+    template = sample_template_with_signature
+    if split:
+        template = with_split_widgets(template, "signature", 1)
+    error = _error(_edit_with_pypdf(template, change), signature=_UNREAD_ID)
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message(
+        "signature",
+        "its widget, or a field above it, isn't in the /Kids of its /Parent "
+        "once and in no other /Kids.",
+    )
+
+
+def test_widget_not_kid_after_listing(monkeypatch, sample_template_with_signature):
+    # listing the fields mustn't leave the widget outside its field's /Kids
+    template = with_split_widgets(sample_template_with_signature, "signature", 1)
+
+    def listed(writer):
+        sync_writer_fields(writer)
+        _with_copied_kid(writer)
+        return True
+
+    monkeypatch.setattr(sign, "sync_writer_fields", listed)
+    error = _error(template)
+
+    assert str(error) == _message(
+        "signature",
+        "its widget, or a field above it, isn't in the /Kids of its /Parent "
+        "once and in no other /Kids.",
+    )
+
+
+@pytest.mark.parametrize(("field", "widget"), [(1, 0), (1, None), (0, 1)])
+def test_read_only_separate_widget(sample_template_with_signature, field, widget):
+    # a field is read-only by its own flags, whatever its widget's /Ff says,
+    # and by its widget's; this is checked before the digital ID is read
+    def change(pdf):
+        parent = get_field(pdf, "signature")
+        parent.Ff = field
+        if widget is not None:
+            parent.Kids[0].Ff = widget
+
+    template = edit_pdf(
+        with_split_widgets(sample_template_with_signature, "signature", 1), change
+    )
+    error = _error(template, signature=_UNREAD_ID)
+
+    assert_error_category(error, InvalidOperationError, ValueError)
+    assert str(error) == _message("signature", "the field is read-only.")
+
+
+def _with_page_entry(key, value):
+    # sets an entry of the first page
+    def change(pdf):
+        if value is None:
+            del pdf.pages[0].obj[key]
+        else:
+            pdf.pages[0].obj[key] = value
+
+    return change
+
+
+OUTSIDE = "its widget is outside what its page shows (/MediaBox and /CropBox)."
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (_with_page_entry("/CropBox", Array([0, 0, 595, 600])), OUTSIDE),
+        (_with_page_entry("/CropBox", Array([320, 0, 595, 842])), OUTSIDE),
+        (_with_page_entry("/MediaBox", Array([0, 0, 595, 688])), OUTSIDE),
+        (_with_rect([-300, 700, -100, 750]), OUTSIDE),
+        (
+            _with_page_entry("/CropBox", Array([0, 0, 595])),
+            "/CropBox isn't an array of four numbers.",
+        ),
+        (
+            _with_page_entry("/MediaBox", None),
+            "its page has no /MediaBox.",
+        ),
+    ],
+)
+def test_widget_outside_page(sample_template_with_signature, change, reason):
+    # a widget that the page's crop or media box leaves out can't be seen
+    error = _error(edit_pdf(sample_template_with_signature, change))
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message("signature", reason)
+
+
+def test_widget_outside_inherited_crop_box(sample_template_with_signature):
+    # a crop box that the page inherits from the page tree counts too
+    def change(writer):
+        pages = writer.root_object["/Pages"].get_object()
+        pages[NameObject("/CropBox")] = ArrayObject(
+            [NumberObject(each) for each in (0, 0, 595, 600)]
+        )
+
+    template = _edit_with_pypdf(sample_template_with_signature, change)
+    reader = PdfReader(BytesIO(template))
+    page = reader.trailer["/Root"]["/Pages"]["/Kids"][0].get_object()
+    assert "/CropBox" not in page
+    error = _error(template)
+
+    assert str(error) == _message("signature", OUTSIDE)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _with_page_entry("/CropBox", Array([0, 0, 595, 700])),
+        _with_page_entry("/CropBox", Array([595, 842, 0, 0])),
+        _with_rect([319.5, 765, 107.5, 688]),
+        _with_rect([500, 700, 700, 750]),
+    ],
+)
+def test_widget_partly_on_page(sample_template_with_signature, change):
+    # a widget that the page shows part of, with boxes in any corner order,
+    # is signed
+    template = edit_pdf(sample_template_with_signature, change)
+
+    _assert_signed(_sign(template), template)
 
 
 def test_parent_cycle(sample_template_with_signature):

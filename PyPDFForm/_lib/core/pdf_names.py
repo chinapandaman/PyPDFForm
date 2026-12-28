@@ -160,6 +160,9 @@ SV = "/SV"
 Perms = "/Perms"  # pylint: disable=invalid-name
 # optional content, which can hide an annotation
 OC = "/OC"
+# the page boundaries that a viewer shows
+MediaBox = "/MediaBox"  # pylint: disable=invalid-name
+CropBox = "/CropBox"  # pylint: disable=invalid-name
 # the standard font that a signature's appearance writes its text in
 Type1 = "/Type1"  # pylint: disable=invalid-name
 Helvetica = "/Helvetica"  # pylint: disable=invalid-name
