@@ -39,7 +39,7 @@ from ..core.pdf_names import (
 from ..core.pdf_names import Type as PdfType
 from .widget_box import (
     build_form,
-    get_border_inset,
+    get_painted_inset,
     get_color,
     get_widget_box,
     join,
@@ -76,10 +76,12 @@ def show_signature(
     (`/MK/R`). It paints the widget's background (`/MK/BG`) and border
     (`/MK/BC` and `/BS`) as an image field's appearance does, and two lines
     of text inside them, which `get_signature_lines` gives. The text is as
-    large as fits, up to 12 points, starting twice the border's inset, as
-    `get_border_inset` gives it, inside the edges, or the inset where that
-    leaves no room, and it is clipped to the inset. Below 4 points it stays
-    4 points and is clipped. It is black, or white on a background that
+    large as fits, up to 12 points, starting twice the inset of the border
+    it paints, as `get_painted_inset` gives it, inside the edges, or the
+    inset where that leaves no room, and it is clipped to the inset, which
+    is the area `get_text_area` gives. A border that isn't painted, without
+    a color, takes no room. Below 4 points the text stays 4 points and is
+    clipped. It is black, or white on a background that
     white contrasts with more, as `_get_text_color` chooses.
 
     The widget's other appearances, its rollover and down ones (`/AP/R` and
@@ -96,15 +98,14 @@ def show_signature(
     characteristics = get_dictionary(widget, MK) or DictionaryObject()
     box = get_widget_box(widget, characteristics)
     background = get_color(characteristics, BG)
+    edge = get_color(characteristics, BC)
     operations = (
         paint_background(background, *box.size)
-        + paint_border(
-            box.style, get_color(characteristics, BC), background, box.border, box.size
-        )
+        + paint_border(box.style, edge, background, box.border, box.size)
         + _paint_text(
             get_signature_lines(name, when),
             box.size,
-            get_border_inset(box.style, box.border),
+            get_painted_inset(box.style, edge, box.border),
             _get_text_color(background),
         )
     )
@@ -127,6 +128,29 @@ def show_signature(
     appearances[NameObject(N)] = add_object(writer, appearance)
     widget[NameObject(AP)] = appearances
     widget.pop(AS, None)
+
+
+def get_text_area(widget: DictionaryObject) -> tuple[float, float, float, float]:
+    """
+    Gives the area that `show_signature` clips a widget's text to.
+
+    It is inside the border that the appearance paints, in the appearance's
+    space, which a rotation of 90 or 270 degrees turns. When the border
+    leaves no area, no text can be seen.
+
+    Args:
+        widget (DictionaryObject): The widget annotation.
+
+    Returns:
+        tuple[float, float, float, float]: The x and y of its lower left
+            corner, its width and its height, which is 0 or less when there
+            is no area.
+    """
+    characteristics = get_dictionary(widget, MK) or DictionaryObject()
+    box = get_widget_box(widget, characteristics)
+    inset = get_painted_inset(box.style, get_color(characteristics, BC), box.border)
+    width, height = box.size
+    return inset, inset, width - 2 * inset, height - 2 * inset
 
 
 def get_signature_lines(name: str | None, when: datetime) -> list[str]:
@@ -241,6 +265,7 @@ def _paint_text(
         list[bytes]: The operations.
     """
     width, height = size
+    # the area that get_text_area gives
     clip = (inset, inset, width - 2 * inset, height - 2 * inset)
     x, y, room_width, room_height = (
         2 * inset,

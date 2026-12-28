@@ -26,7 +26,7 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from ..appearance.signature import format_utc_offset, show_signature
+from ..appearance.signature import format_utc_offset, get_text_area, show_signature
 from ..backends.pypdf.adapter import (
     field_writer,
     get_array,
@@ -122,14 +122,15 @@ def sign_field(
     must name one field, of type `/Sig`, its own and its widget's, without a
     value, its own or inherited, that isn't read-only, by its own flags or
     its widget's, and has no lock (`/Lock`) or seed values (`/SV`), and
-    whose parent fields don't form a cycle. Its widget and each field above
-    it must be in the `/Kids` of its `/Parent` once, and in no other
-    `/Kids`. The field must have one widget, which a page lists once and
-    which names no other page (`/P`), with a rectangle with an area that
-    overlaps what the page shows (its `/MediaBox` and `/CropBox`), not
-    hidden (Hidden or NoView) or in optional content (`/OC`). These are
-    checked before the PDF is repaired and before the digital ID is read,
-    and the `/Kids` again once the fields are listed.
+    whose parent fields don't form a cycle. The form's `/Fields` and `/Kids`
+    must lead to its widget once, through its `/Parent` entries, as
+    `_check_kids` describes. The field must have one widget, which a page
+    lists once and which names no other page (`/P`), with a rectangle with
+    an area that overlaps what the page shows (its `/MediaBox` and
+    `/CropBox`), whose border leaves room for text, as `get_text_area`
+    gives it, not hidden (Hidden or NoView) or in optional content (`/OC`).
+    These are checked before the PDF is repaired and before the digital ID
+    is read, and the `/Fields` and `/Kids` again once the fields are listed.
 
     The fields are then listed and their widgets repaired, as
     `sync_writer_fields` does in the writer that signs, and the field is
@@ -347,8 +348,8 @@ def _check_field(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) 
         InvalidOperationError: If it has a value or is read-only. It is
             also a `ValueError`.
         UnsupportedFeatureError: If its parent fields form a cycle, its
-            widget or a field above it isn't the kid of its parent alone, its
-            widget's type isn't its own, it has a lock or seed values, or its
+            form's fields don't lead to its widget by one path, its widget's
+            type isn't its own, it has a lock or seed values, or its
             flags can't be read. It is also a `ValueError`.
     """
     widget, field = occurrence.widget.obj, occurrence.field.obj
@@ -393,8 +394,9 @@ def _check_widget(
     Raises:
         UnsupportedFeatureError: If it names another page (`/P`), its flags,
             its rectangle or its page's boundaries can't be read, it is hidden
-            or in optional content, or its rectangle has no area or none that
-            the page shows. It is also a `ValueError`.
+            or in optional content, its rectangle has no area or none that
+            the page shows, or its border leaves no room for text. It is also
+            a `ValueError`.
     """
     widget = occurrence.widget.obj
     page_object = reader.pages[occurrence.page - 1]
@@ -423,15 +425,21 @@ def _check_widget(
     ):
         msg = f"{subject}: its widget is outside what its page shows (/MediaBox and /CropBox)."
         raise UnsupportedFeatureValueError(msg)
+    _, _, text_width, text_height = get_text_area(widget)
+    if text_width <= 0 or text_height <= 0:
+        msg = f"{subject}: its widget's border leaves no room for the signature's text."
+        raise UnsupportedFeatureValueError(msg)
 
 
 def _check_kids(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -> None:
     """
-    Checks that a widget and the fields above it are the kids of their parents.
+    Checks that the form's fields lead to a widget by one path.
 
-    Each must be in the `/Kids` of its `/Parent` once, and in no other
-    `/Kids`, and a root in none, so the form's fields lead to the widget on
-    the page and to no other.
+    The widget and each field above it must be in the `/Kids` of its
+    `/Parent` once, and in no other `/Kids`, and a root in none. Only the
+    root may be in the form's `/Fields`, where listing the fields keeps it
+    once. So the form's fields lead to the widget on the page, through its
+    `/Parent` entries, and to no other.
 
     Args:
         graph (FieldGraph): The graph of the PDF, whose widget's parents
@@ -440,7 +448,8 @@ def _check_kids(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -
         subject (str): What fails, for errors.
 
     Raises:
-        UnsupportedFeatureError: If one isn't. It is also a `ValueError`.
+        UnsupportedFeatureError: If they lead to it by another path too, or
+            by none. It is also a `ValueError`.
     """
     for node in graph.lineage(occurrence.widget):
         listed = {
@@ -449,10 +458,11 @@ def _check_kids(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -
             if id(node.obj) in parent.children
         }
         expected = {} if node.parent is None else {node.parent: 1}
-        if listed != expected:
+        a_root = any(each is node for each in graph.roots)
+        if listed != expected or (a_root and node.parent is not None):
             msg = (
-                f"{subject}: its widget, or a field above it, isn't in the "
-                "/Kids of its /Parent once and in no other /Kids."
+                f"{subject}: the form's /Fields and /Kids must lead to its "
+                "widget once, through its /Parent entries."
             )
             raise UnsupportedFeatureValueError(msg)
 

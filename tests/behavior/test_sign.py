@@ -71,6 +71,11 @@ WHEN_PDF = "D:20261228140509-06'00'"
 WHEN_SHOWN = "Date: 2026-12-28 14:05:09 -06:00"
 SUBJECT = "Cannot sign signature field '{key}'"
 ONE_WIDGET = "PyPDFForm signs a field with one widget, which a page lists once."
+ONE_PATH = (
+    "the form's /Fields and /Kids must lead to its widget once, through its "
+    "/Parent entries."
+)
+NO_ROOM = "its widget's border leaves no room for the signature's text."
 # the entries of a signature dictionary that PyPDFForm writes
 ENTRIES = {
     "/Type",
@@ -465,6 +470,102 @@ def test_small_widget_uses_clip_box(sample_template_with_signature):
     assert _font_size(signed) == 4.0
     (move,) = [operands for operator, operands in operations if operator == "Td"]
     assert move[0] == 1.0
+
+
+def _with_border(stream, rect, border, characteristics):
+    # the widget gets a rectangle, a border style and appearance
+    # characteristics
+    for key, value in (("/Rect", rect), ("/BS", border), ("/MK", characteristics)):
+        stream = with_field_entry(stream, "signature", key, value)
+    return stream
+
+
+def _clip(signed):
+    # the rectangle that the appearance clips its text to
+    operations = get_appearance_operations(signed, "signature")
+    return operations[operations.index(("W", [])) - 1]
+
+
+@pytest.mark.parametrize(
+    ("border", "characteristics"),
+    [
+        (Dictionary(W=5, S=Name.S), Dictionary(BG=Array([1]))),
+        (Dictionary(W=5, S=Name("/B")), Dictionary(BG=Array([1]))),
+        (Dictionary(W=5, S=Name.S), Dictionary(BC=Array(), BG=Array([1]))),
+    ],
+)
+def test_unpainted_border_takes_no_room(
+    sample_template_with_signature, border, characteristics
+):
+    # a border without a color isn't painted, so the text has the whole
+    # widget, here 10 points high, which fits both lines at 4 1/6 points
+    template = _with_border(
+        sample_template_with_signature,
+        Array([100, 700, 300, 710]),
+        border,
+        characteristics,
+    )
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    assert _clip(signed) == ("re", [0.0, 0.0, 200.0, 10.0])
+    assert _font_size(signed) == pytest.approx(10 / 2.4, abs=1e-3)
+    assert _shown_lines(signed) == ["Digitally signed by Jane Roe", WHEN_SHOWN]
+
+
+@pytest.mark.parametrize(
+    ("rect", "border"),
+    [
+        ([100, 700, 300, 710], Dictionary(W=5, S=Name.S)),
+        ([100, 700, 300, 712], Dictionary(W=3, S=Name("/B"))),
+        ([100, 700, 300, 712], Dictionary(W=3, S=Name.I)),
+        ([100, 700, 110, 800], Dictionary(W=5, S=Name.D)),
+    ],
+)
+def test_painted_border_leaves_no_room(sample_template_with_signature, rect, border):
+    # a painted border, twice as wide inside when beveled or inset, that
+    # leaves no area for the text, across or up, can't show the signature;
+    # this is checked before the digital ID is read
+    template = _with_border(
+        sample_template_with_signature,
+        Array(rect),
+        border,
+        Dictionary(BC=Array([0]), BG=Array([1])),
+    )
+    error = _error(template, signature=_UNREAD_ID)
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message("signature", NO_ROOM)
+
+
+def test_rotated_border_leaves_no_room(sample_template_with_signature):
+    # the area is in the appearance's space, which a rotation turns
+    template = _with_border(
+        sample_template_with_signature,
+        Array([100, 700, 300, 800]),
+        Dictionary(W=5, S=Name.S),
+        Dictionary(BC=Array([0]), R=90),
+    )
+    template = with_field_entry(
+        template, "signature", "/Rect", Array([100, 700, 110, 800])
+    )
+
+    assert str(_error(template, signature=_UNREAD_ID)) == _message("signature", NO_ROOM)
+
+
+def test_painted_border_leaves_some_room(sample_template_with_signature):
+    # a painted border that leaves some area clips the text to it
+    template = _with_border(
+        sample_template_with_signature,
+        Array([100, 700, 300, 712]),
+        Dictionary(W=5, S=Name.S),
+        Dictionary(BC=Array([0]), BG=Array([1])),
+    )
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    assert _clip(signed) == ("re", [5.0, 5.0, 190.0, 2.0])
+    assert _font_size(signed) == 4.0
 
 
 @pytest.mark.parametrize(
@@ -888,6 +989,30 @@ def _with_unlisted_parent(writer):
     _form_fields(writer).append(outer)
 
 
+def _with_kid_as_root(writer):
+    # the form's /Fields lists the field's widget too, which keeps its
+    # /Parent and its place in the field's /Kids
+    _form_fields(writer).append(_page_widget(writer).indirect_reference)
+
+
+def _with_parent_as_root(writer):
+    # the field, or the field merged with the widget, below "outer", which
+    # lists it in its /Kids, is in the form's /Fields too
+    widget = _page_widget(writer)
+    field = widget["/Parent"].get_object() if "/Parent" in widget else widget
+    outer = adapter.add_object(
+        writer,
+        DictionaryObject(
+            {
+                NameObject("/T"): TextStringObject("outer"),
+                NameObject("/Kids"): ArrayObject([field.indirect_reference]),
+            }
+        ),
+    )
+    field[NameObject("/Parent")] = outer
+    _form_fields(writer).append(outer)
+
+
 @pytest.mark.parametrize(
     ("split", "change"),
     [
@@ -895,6 +1020,9 @@ def _with_unlisted_parent(writer):
         (True, _with_other_owner),
         (True, _with_unlisted_parent),
         (False, _with_other_owner),
+        (True, _with_kid_as_root),
+        (True, _with_parent_as_root),
+        (False, _with_parent_as_root),
     ],
 )
 def test_widget_not_kid_of_its_parent(sample_template_with_signature, split, change):
@@ -906,30 +1034,39 @@ def test_widget_not_kid_of_its_parent(sample_template_with_signature, split, cha
     error = _error(_edit_with_pypdf(template, change), signature=_UNREAD_ID)
 
     assert_error_category(error, UnsupportedFeatureError, ValueError)
-    assert str(error) == _message(
-        "signature",
-        "its widget, or a field above it, isn't in the /Kids of its /Parent "
-        "once and in no other /Kids.",
+    assert str(error) == _message("signature", ONE_PATH)
+
+
+def test_root_listed_twice(sample_template_with_signature):
+    # a root that the form's /Fields lists twice is listed once, and signed
+    template = edit_pdf(
+        sample_template_with_signature,
+        lambda pdf: pdf.Root.AcroForm.Fields.append(pdf.Root.AcroForm.Fields[0]),
     )
+    signed = _sign(template)
+
+    _assert_signed(signed, PdfWrapper(template).read())
+    with Pdf.open(BytesIO(signed)) as pdf:
+        assert len(pdf.Root.AcroForm.Fields) == 1
 
 
-def test_widget_not_kid_after_listing(monkeypatch, sample_template_with_signature):
-    # listing the fields mustn't leave the widget outside its field's /Kids
+@pytest.mark.parametrize("change", [_with_copied_kid, _with_kid_as_root])
+def test_widget_not_kid_after_listing(
+    monkeypatch, sample_template_with_signature, change
+):
+    # listing the fields mustn't leave the widget outside its field's /Kids,
+    # or list it as a root
     template = with_split_widgets(sample_template_with_signature, "signature", 1)
 
     def listed(writer):
         sync_writer_fields(writer)
-        _with_copied_kid(writer)
+        change(writer)
         return True
 
     monkeypatch.setattr(sign, "sync_writer_fields", listed)
     error = _error(template)
 
-    assert str(error) == _message(
-        "signature",
-        "its widget, or a field above it, isn't in the /Kids of its /Parent "
-        "once and in no other /Kids.",
-    )
+    assert str(error) == _message("signature", ONE_PATH)
 
 
 @pytest.mark.parametrize(("field", "widget"), [(1, 0), (1, None), (0, 1)])

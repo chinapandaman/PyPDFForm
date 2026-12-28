@@ -120,6 +120,28 @@ def get_border_inset(style: DictionaryObject, border: float) -> float:
     return 2 * border if _get_border_style(style) in _BEVELS else border
 
 
+def get_painted_inset(
+    style: DictionaryObject, color: tuple[float, ...] | None, border: float
+) -> float:
+    """
+    How far inside a widget's edges the border that `paint_border` paints ends.
+
+    Args:
+        style (DictionaryObject): The border style (`/BS`).
+        color (tuple[float, ...] | None): The border color, or None for no
+            border.
+        border (float): The border width, as `get_border_width` gives it.
+
+    Returns:
+        float: The distance from each edge, as `get_border_inset` gives it,
+            or 0 when no border is painted, without a color or a width.
+    """
+    # the border that paint_border paints
+    if color is None or border <= 0:
+        return 0.0
+    return get_border_inset(style, border)
+
+
 def get_color(characteristics: DictionaryObject, key: str) -> tuple[float, ...] | None:
     """A color of `/MK`, or None when it is transparent or isn't a color."""
     numbers = _get_numbers(get_array(characteristics, key))
@@ -170,6 +192,7 @@ def paint_border(
     Returns:
         list[bytes]: The operations.
     """
+    # the border that get_painted_inset measures
     if color is None or border <= 0:
         return []
     width, height = size
