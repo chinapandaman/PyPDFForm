@@ -56,7 +56,7 @@ Test filled and untouched fields, and check that reading the output again keeps 
 
 1. Check the PDF as it is given, before a repair can hide encryption, XFA, `/Perms`, an earlier signature or a lock on the field. `find_signed_fields` in `_lib/pdf/fields/signatures.py` finds signatures by the values of fields, never by `/SigFlags`.
 2. List the fields with `sync_writer_fields`, in the writer that signs, then find the field again by its page, its index in `/Annots` and its full name. If it moved, or the `/Kids` of the fields above it no longer lead to its widget, raise an error.
-3. Make every change before the PDF is written: the widget's appearance from `_lib/appearance/signature.py`, its flags, the field's `/V`, the form's `/SigFlags` and the header.
+3. Make every change before the PDF is written: the widget's appearance from `_lib/appearance/signature.py`, its flags, the field's `/V`, the form's `/SigFlags` and the header. The checks and the appearance share one text area, from `get_text_area`: inside the border that is painted, in the part of the widget that the page shows.
 4. Write and sign with `write_signed` in `_lib/backends/pypdf/byte_range.py`. Its placeholders record where pypdf writes the `/ByteRange` and the `/Contents` string, so never search the output for them. The signature covers every other byte, so nothing may change the result: no repair, encryption or header change.
 
 `DigitalId.signature_size` sets how much room the `/Contents` string has. A larger signature writes the PDF again with more room. It is never cut off.

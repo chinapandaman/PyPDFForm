@@ -127,26 +127,27 @@ def sign_field(
     `_check_kids` describes. The field must have one widget, which a page
     lists once and which names no other page (`/P`), with a rectangle with
     an area that overlaps what the page shows (its `/MediaBox` and
-    `/CropBox`), whose border leaves room for text, as `get_text_area`
-    gives it, not hidden (Hidden or NoView) or in optional content (`/OC`).
-    These are checked before the PDF is repaired and before the digital ID
-    is read, and the `/Fields` and `/Kids` again once the fields are listed.
+    `/CropBox`), whose border leaves room for text in that part, as
+    `get_text_area` gives it, not hidden (Hidden or NoView) or in optional
+    content (`/OC`). These are checked before the PDF is repaired and before
+    the digital ID is read, and the `/Fields` and `/Kids` again once the
+    fields are listed.
 
     The fields are then listed and their widgets repaired, as
     `sync_writer_fields` does in the writer that signs, and the field is
-    found again. Its widget
-    gets the appearance that `show_signature` gives, for the name of the
-    ID's certificate and the signing time, and the Locked flag; its other
-    flags stay. The field's value becomes an indirect signature dictionary
-    with direct entries: `/Type /Sig`, `/Filter /Adobe.PPKLite`, `/SubFilter
-    /adbe.pkcs7.detached`, the signing time as `/M`, the name as `/Name`
-    when the certificate has one, and the `/ByteRange` and `/Contents` that
-    `write_signed` fills in. The form gets both signature flags
-    (`/SigFlags`), and the header the version of the given PDF, or 1.6,
-    which signatures with SHA-256 need, when it is older. The catalog's
-    `/Version` and `/Extensions` stay. The PDF is written and signed, as
-    `write_signed` describes, and the result is read back to check that the
-    field's signature covers it.
+    found again. Its widget gets the appearance that `show_signature` gives,
+    for the name of the ID's certificate and the signing time, with the text
+    in the part of the widget that the page shows, and the Locked flag; its
+    other flags stay. The field's value becomes an indirect signature
+    dictionary with direct entries: `/Type /Sig`, `/Filter
+    /Adobe.PPKLite`, `/SubFilter /adbe.pkcs7.detached`, the signing time as
+    `/M`, the name as `/Name` when the certificate has one, and the
+    `/ByteRange` and `/Contents` that `write_signed` fills in. The form gets
+    both signature flags (`/SigFlags`), and the header the version of the
+    given PDF, or 1.6, which signatures with SHA-256 need, when it is older.
+    The catalog's `/Version` and `/Extensions` stay. The PDF is written and
+    signed, as `write_signed` describes, and the result is read back to
+    check that the field's signature covers it.
 
     Args:
         pdf (bytes): The PDF.
@@ -186,6 +187,8 @@ def sign_field(
         msg = f"{subject}: the field changed when the form's fields were listed."
         raise UnsupportedFeatureValueError(msg)
     _check_kids(graph, occurrence, subject)
+    widget = occurrence.widget.obj
+    visible = _get_visible(widget, writer.pages[occurrence.page - 1], subject)
 
     if when is None:
         # now, in the computer's time zone
@@ -193,18 +196,16 @@ def sign_field(
     elif when.tzinfo is None:
         when = when.astimezone()
     when = when.replace(microsecond=0)
-    offset = format_utc_offset(when, "'", "'")
     entries: dict[str, PdfObject] = {
         PdfType: NameObject(Sig),
         Filter: NameObject(Adobe_PPKLite),
         SubFilter: NameObject(adbe_pkcs7_detached),
-        M: TextStringObject(f"D:{when:%Y%m%d%H%M%S}{offset}"),
+        M: TextStringObject(_format_pdf_date(when)),
     }
     with signature.load(key) as identity:
         if identity.name is not None:
             entries[Name] = TextStringObject(identity.name)
-        widget = occurrence.widget.obj
-        show_signature(writer, widget, identity.name, when)
+        show_signature(writer, widget, identity.name, when, visible)
         widget[NameObject(F)] = NumberObject(_get_flags(widget, subject) | _LOCKED)
         reference = add_signature(writer, entries)
         occurrence.field.obj[NameObject(V)] = reference
@@ -221,6 +222,12 @@ def sign_field(
         msg = f"{subject}: the signed PDF doesn't read back as signed."
         raise OutputOSError(msg)
     return signed
+
+
+def _format_pdf_date(when: datetime) -> str:
+    """Writes a time, with its time zone, as a PDF date: `D:20261228140509-06'00'`."""
+    offset = format_utc_offset(when, "'", "'")
+    return f"D:{when:%Y%m%d%H%M%S}{offset}"
 
 
 @reading_pdf()
@@ -395,8 +402,8 @@ def _check_widget(
         UnsupportedFeatureError: If it names another page (`/P`), its flags,
             its rectangle or its page's boundaries can't be read, it is hidden
             or in optional content, its rectangle has no area or none that
-            the page shows, or its border leaves no room for text. It is also
-            a `ValueError`.
+            the page shows, or its border leaves no room for text there, as
+            `_get_visible` describes. It is also a `ValueError`.
     """
     widget = occurrence.widget.obj
     page_object = reader.pages[occurrence.page - 1]
@@ -420,15 +427,59 @@ def _check_widget(
     if width <= 0 or height <= 0:
         msg = f"{subject}: its widget's rectangle has no area."
         raise UnsupportedFeatureValueError(msg)
-    if not _overlaps(
-        _read_box(widget, Rect, subject), _get_shown(page_object, subject)
-    ):
+    _get_visible(widget, page_object, subject)
+
+
+def _get_visible(
+    widget: DictionaryObject, page: DictionaryObject, subject: str
+) -> tuple[float, float, float, float]:
+    """
+    Gives the part of a widget that its page shows, which must have room for text.
+
+    The signature's text goes in this part, inside the widget's border, as
+    `get_text_area` gives it. So the text of a widget that the page shows
+    only part of is in that part.
+
+    Args:
+        widget (DictionaryObject): The widget, whose rectangle has an area.
+        page (DictionaryObject): Its page.
+        subject (str): What fails, for errors.
+
+    Returns:
+        tuple[float, float, float, float]: The left, bottom, right and top
+            of the part, from the lower left corner of the widget's
+            rectangle.
+
+    Raises:
+        UnsupportedFeatureError: If the rectangle or the page's boundaries
+            can't be read, the page shows none of the rectangle, or the
+            widget's border leaves no room for text, in the whole widget or
+            in the part shown. It is also a `ValueError`.
+    """
+    rect = _read_box(widget, Rect, subject)
+    shown = _get_shown(page, subject)
+    if not _overlaps(rect, shown):
         msg = f"{subject}: its widget is outside what its page shows (/MediaBox and /CropBox)."
         raise UnsupportedFeatureValueError(msg)
+    left, bottom = rect[0], rect[1]
+    visible = (
+        max(rect[0], shown[0]) - left,
+        max(rect[1], shown[1]) - bottom,
+        min(rect[2], shown[2]) - left,
+        min(rect[3], shown[3]) - bottom,
+    )
     _, _, text_width, text_height = get_text_area(widget)
     if text_width <= 0 or text_height <= 0:
         msg = f"{subject}: its widget's border leaves no room for the signature's text."
         raise UnsupportedFeatureValueError(msg)
+    _, _, text_width, text_height = get_text_area(widget, visible)
+    if text_width <= 0 or text_height <= 0:
+        msg = (
+            f"{subject}: its widget's border leaves no room for the signature's "
+            "text in what its page shows (/MediaBox and /CropBox)."
+        )
+        raise UnsupportedFeatureValueError(msg)
+    return visible
 
 
 def _check_kids(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -> None:

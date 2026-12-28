@@ -76,6 +76,13 @@ ONE_PATH = (
     "/Parent entries."
 )
 NO_ROOM = "its widget's border leaves no room for the signature's text."
+NO_ROOM_SHOWN = (
+    "its widget's border leaves no room for the signature's text in what its "
+    "page shows (/MediaBox and /CropBox)."
+)
+# the height of Helvetica's letters above and below the baseline, in units
+# of the font size
+ASCENT, DESCENT = 0.718, 0.207
 # the entries of a signature dictionary that PyPDFForm writes
 ENTRIES = {
     "/Type",
@@ -486,6 +493,29 @@ def _clip(signed):
     return operations[operations.index(("W", [])) - 1]
 
 
+def _assert_text_in(signed, clip, room=None):
+    # the appearance clips its text to "clip", (x, y, width, height), and
+    # each line, from its left to its right and from below its letters to
+    # above them, is inside "room", or the clip
+    operations = get_appearance_operations(signed, "signature")
+    size = _font_size(signed)
+    ((leading,),) = [operands for operator, operands in operations if operator == "TL"]
+    ((x, baseline),) = [
+        operands for operator, operands in operations if operator == "Td"
+    ]
+    left, bottom, width, height = room or clip
+    lines = _shown_lines(signed)
+
+    assert _clip(signed) == ("re", clip)
+    assert len(lines) == 2
+    for index, line in enumerate(lines):
+        y = baseline - index * leading
+        assert x >= left
+        assert x + text_width(line, "Helvetica", size) <= left + width + 1e-3
+        assert y - DESCENT * size >= bottom
+        assert y + ASCENT * size <= bottom + height
+
+
 @pytest.mark.parametrize(
     ("border", "characteristics"),
     [
@@ -520,12 +550,14 @@ def test_unpainted_border_takes_no_room(
         ([100, 700, 300, 712], Dictionary(W=3, S=Name("/B"))),
         ([100, 700, 300, 712], Dictionary(W=3, S=Name.I)),
         ([100, 700, 110, 800], Dictionary(W=5, S=Name.D)),
+        ([100, 700, 300, 710], Dictionary(W=10, S=Name.U)),
     ],
 )
 def test_painted_border_leaves_no_room(sample_template_with_signature, rect, border):
     # a painted border, twice as wide inside when beveled or inset, that
-    # leaves no area for the text, across or up, can't show the signature;
-    # this is checked before the digital ID is read
+    # leaves no area for the text, across or up, can't show the signature,
+    # nor can an underline as high as the widget; this is checked before the
+    # digital ID is read
     template = _with_border(
         sample_template_with_signature,
         Array(rect),
@@ -566,6 +598,39 @@ def test_painted_border_leaves_some_room(sample_template_with_signature):
     _assert_signed(signed, template)
     assert _clip(signed) == ("re", [5.0, 5.0, 190.0, 2.0])
     assert _font_size(signed) == 4.0
+
+
+@pytest.mark.parametrize(
+    ("rect", "rotation", "clip", "room"),
+    [
+        # an underline 10 points wide leaves the 10 points above it of a
+        # widget 20 points high, where both lines fit at 4 1/6 points
+        ([100, 700, 300, 720], None, [0.0, 10.0, 200.0, 10.0], None),
+        # in a higher widget, the text is twice as high as the underline
+        ([100, 700, 300, 760], None, [0.0, 10.0, 200.0, 50.0], [0, 20, 200, 40]),
+        # turned, the underline is at the bottom of the appearance
+        ([100, 600, 120, 800], 90, [0.0, 10.0, 200.0, 10.0], None),
+    ],
+)
+def test_underline_takes_room_at_bottom(
+    sample_template_with_signature, rect, rotation, clip, room
+):
+    # an underline (/BS/S /U) is painted along the bottom edge only, so it
+    # takes no room at the other edges
+    characteristics = Dictionary(BC=Array([0]), BG=Array([1]))
+    if rotation is not None:
+        characteristics.R = rotation
+    template = _with_border(
+        sample_template_with_signature,
+        Array(rect),
+        Dictionary(W=10, S=Name.U),
+        characteristics,
+    )
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    _assert_text_in(signed, clip, room)
+    assert ("l", [200.0, 5.0]) in get_appearance_operations(signed, "signature")
 
 
 @pytest.mark.parametrize(
@@ -1145,20 +1210,106 @@ def test_widget_outside_inherited_crop_box(sample_template_with_signature):
 
 
 @pytest.mark.parametrize(
-    "change",
+    ("change", "clip"),
     [
-        _with_page_entry("/CropBox", Array([0, 0, 595, 700])),
-        _with_page_entry("/CropBox", Array([595, 842, 0, 0])),
-        _with_rect([319.5, 765, 107.5, 688]),
-        _with_rect([500, 700, 700, 750]),
+        # the page shows the bottom 12 points of the widget, 212 by 77
+        # points with a border 1 point wide
+        (
+            _with_page_entry("/CropBox", Array([0, 0, 595, 700])),
+            [1.0, 1.0, 210.0, 11.0],
+        ),
+        (
+            _with_page_entry("/CropBox", Array([595, 842, 0, 0])),
+            [1.0, 1.0, 210.0, 75.0],
+        ),
+        (_with_rect([319.5, 765, 107.5, 688]), [1.0, 1.0, 210.0, 75.0]),
+        # the left 95 points of a widget 200 points wide
+        (_with_rect([500, 700, 700, 750]), [1.0, 1.0, 94.0, 48.0]),
     ],
 )
-def test_widget_partly_on_page(sample_template_with_signature, change):
+def test_widget_partly_on_page(sample_template_with_signature, change, clip):
     # a widget that the page shows part of, with boxes in any corner order,
-    # is signed
+    # is signed, and its text is inside its border in that part
     template = edit_pdf(sample_template_with_signature, change)
+    signed = _sign(template)
 
-    _assert_signed(_sign(template), template)
+    _assert_signed(signed, template)
+    _assert_text_in(signed, clip)
+
+
+@pytest.mark.parametrize(
+    ("rotation", "clip"),
+    [
+        (0, [1.0, 1.0, 91.5, 75.0]),
+        (90, [1.0, 119.5, 75.0, 91.5]),
+        (180, [119.5, 1.0, 91.5, 75.0]),
+        (270, [1.0, 1.0, 75.0, 91.5]),
+    ],
+)
+def test_turned_widget_partly_on_page(sample_template_with_signature, rotation, clip):
+    # the page shows the left 92.5 points of the widget, which are the top,
+    # the right or the bottom of its appearance when it is turned by 90, 180
+    # or 270 degrees
+    template = with_field_entry(
+        sample_template_with_signature,
+        "signature",
+        "/MK",
+        Dictionary(BC=Array([0, 0, 0]), R=rotation),
+    )
+    template = edit_pdf(template, _with_page_entry("/CropBox", Array([0, 0, 200, 842])))
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    _assert_text_in(signed, clip)
+
+
+@pytest.mark.parametrize(
+    ("crop", "border", "rotation"),
+    [
+        # the bottom or the left half point of the widget, under its border
+        ([0, 0, 595, 688.5], None, None),
+        ([0, 0, 108, 842], None, None),
+        # the bottom 7 points, under an underline 10 points wide
+        ([0, 0, 595, 695], Dictionary(W=10, S=Name.U), None),
+        # the right 9.5 points, which are the bottom of the appearance when
+        # it is turned by 90 degrees
+        ([310, 0, 595, 842], Dictionary(W=10, S=Name.U), 90),
+    ],
+)
+def test_page_shows_only_border(sample_template_with_signature, crop, border, rotation):
+    # a widget whose page shows only its border can't show the signature;
+    # this is checked before the digital ID is read
+    characteristics = Dictionary(BC=Array([0, 0, 0]))
+    if rotation is not None:
+        characteristics.R = rotation
+    template = with_field_entry(
+        sample_template_with_signature, "signature", "/MK", characteristics
+    )
+    if border is not None:
+        template = with_field_entry(template, "signature", "/BS", border)
+    template = edit_pdf(template, _with_page_entry("/CropBox", Array(crop)))
+    error = _error(template, signature=_UNREAD_ID)
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message("signature", NO_ROOM_SHOWN)
+
+
+def test_underline_beside_crop(sample_template_with_signature):
+    # unturned, the right 9.5 points of the widget are beside its underline,
+    # so the text is clipped to them, above the underline
+    template = with_field_entry(
+        sample_template_with_signature,
+        "signature",
+        "/BS",
+        Dictionary(W=10, S=Name.U),
+    )
+    template = edit_pdf(
+        template, _with_page_entry("/CropBox", Array([310, 0, 595, 842]))
+    )
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    assert _clip(signed) == ("re", [202.5, 10.0, 9.5, 67.0])
 
 
 def test_parent_cycle(sample_template_with_signature):

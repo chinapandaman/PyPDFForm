@@ -120,11 +120,15 @@ def get_border_inset(style: DictionaryObject, border: float) -> float:
     return 2 * border if _get_border_style(style) in _BEVELS else border
 
 
-def get_painted_inset(
+def get_painted_sides(
     style: DictionaryObject, color: tuple[float, ...] | None, border: float
-) -> float:
+) -> tuple[float, float, float, float]:
     """
-    How far inside a widget's edges the border that `paint_border` paints ends.
+    How far inside each edge of a widget the border that `paint_border` paints ends.
+
+    An underline (`/BS/S /U`) is painted along the bottom edge only. Another
+    border is painted along every edge, as far inside it as
+    `get_border_inset` says.
 
     Args:
         style (DictionaryObject): The border style (`/BS`).
@@ -133,13 +137,54 @@ def get_painted_inset(
         border (float): The border width, as `get_border_width` gives it.
 
     Returns:
-        float: The distance from each edge, as `get_border_inset` gives it,
-            or 0 when no border is painted, without a color or a width.
+        tuple[float, float, float, float]: The distances from the left,
+            bottom, right and top edges of the appearance, each 0 where no
+            border is painted, as without a color or a width.
     """
     # the border that paint_border paints
     if color is None or border <= 0:
-        return 0.0
-    return get_border_inset(style, border)
+        return 0.0, 0.0, 0.0, 0.0
+    if _get_border_style(style) == U:
+        return 0.0, border, 0.0, 0.0
+    inset = get_border_inset(style, border)
+    return inset, inset, inset, inset
+
+
+def to_appearance_space(
+    box: WidgetBox, area: tuple[float, float, float, float]
+) -> tuple[float, float, float, float]:
+    """
+    Maps an area of a widget's rectangle into the space of its appearance.
+
+    A viewer turns the appearance by its rotation (`/MK/R`) and moves it onto
+    the rectangle, so an area of the rectangle is in another part of the
+    appearance when the widget is turned.
+
+    Args:
+        box (WidgetBox): The box of the widget's appearance.
+        area (tuple[float, float, float, float]): The left, bottom, right
+            and top of the area, from the lower left corner of the widget's
+            rectangle.
+
+    Returns:
+        tuple[float, float, float, float]: The left, bottom, right and top
+            of the area in the appearance's space.
+    """
+    a, b, c, d, _, _ = _ROTATIONS[box.rotation]
+    width, height = box.size
+    # the turned appearance, whose lower left corner the viewer moves onto
+    # the rectangle's
+    turned = [(a * x + c * y, b * x + d * y) for x in (0, width) for y in (0, height)]
+    shift_x, shift_y = min(x for x, _ in turned), min(y for _, y in turned)
+    left, bottom, right, top = area
+    # a rotation is turned back by its transpose
+    corners = [
+        (a * (x + shift_x) + b * (y + shift_y), c * (x + shift_x) + d * (y + shift_y))
+        for x in (left, right)
+        for y in (bottom, top)
+    ]
+    xs, ys = [x for x, _ in corners], [y for _, y in corners]
+    return min(xs), min(ys), max(xs), max(ys)
 
 
 def get_color(characteristics: DictionaryObject, key: str) -> tuple[float, ...] | None:
@@ -192,7 +237,7 @@ def paint_border(
     Returns:
         list[bytes]: The operations.
     """
-    # the border that get_painted_inset measures
+    # the border that get_painted_sides measures
     if color is None or border <= 0:
         return []
     width, height = size
