@@ -19,7 +19,7 @@ from ..core.cache import cache
 from ..core.constants import ScriptHook
 from ..core.deprecation import reject_unsupported_kwargs
 from ..core.errors import InvalidInputError, translating
-from ..core.inputs import fp_or_f_obj_or_stream_to_stream, readable
+from ..core.inputs import read_bytes, readable
 from ..core.rules.properties import Boolean, String
 from ..operations.font import add_font_metrics
 from ..operations.output import sync_acroform_fields
@@ -138,8 +138,9 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
 
         Raises:
             InvalidInputError: If a keyword argument is not in `USER_PARAMS`, its value is of
-                the wrong type, such as `need_appearances="no"`, or the template type is
-                unsupported, which is also a `TypeError`. If the template path cannot be opened,
+                the wrong type, such as `need_appearances="no"`, the template type is
+                unsupported, or a readable template gives something other than bytes, such as
+                text or None, which is also a `TypeError`. If the template path cannot be opened,
                 it is also the `OSError` that opening it raised, such as `FileNotFoundError`,
                 which is its cause.
             UnsupportedFeatureError: If the PDF reader reports damage or requires a password to open
@@ -153,8 +154,9 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
         reject_unsupported_kwargs(
             self, "__init__", kwargs, [each[0] for each in self.USER_PARAMS]
         )
-        with translating(InvalidInputError, "PdfWrapper argument 'template'"):
-            template_stream = fp_or_f_obj_or_stream_to_stream(template)
+        subject = "PdfWrapper argument 'template'"
+        with translating(InvalidInputError, subject):
+            template_stream = read_bytes(template, subject)
         self._stream, self._encryption, original = load_form(template_stream)
         # the stream as loaded and the original encrypted bytes; while the
         # stream is still this one, read() returns the original bytes, which

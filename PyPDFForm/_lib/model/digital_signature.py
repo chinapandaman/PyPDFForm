@@ -16,7 +16,7 @@ from ..core.errors import (
     InvalidInputValueError,
     translating,
 )
-from ..core.inputs import Readable, fp_or_f_obj_or_stream_to_stream
+from ..core.inputs import Readable, read_bytes
 from ..core.rules.properties import BinarySource, type_name
 
 
@@ -129,13 +129,7 @@ class DigitalSignature:
         """
         subject = f"Signature field '{key}'"
         with translating(InvalidInputError, subject):
-            data = fp_or_f_obj_or_stream_to_stream(self._source)
-        if not isinstance(data, bytes):
-            msg = (
-                f"{subject}: the digital ID must give bytes when read, "
-                f"not {type_name(data)}."
-            )
-            raise InvalidInputTypeError(msg)
+            data = read_bytes(self._source, f"{subject}: the digital ID")
 
         return load_digital_id(
             data, self._password, f"digital ID for signature field '{key}'"

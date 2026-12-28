@@ -611,6 +611,34 @@ def test_template_path_error_is_invalid_input(tmp_path):
     assert "[Errno 2]" in str(error.value)
 
 
+@pytest.mark.parametrize(
+    ("read", "read_type"),
+    [
+        # each was a built-in error that didn't name the argument
+        (lambda pdf: pdf.decode("latin-1"), "str"),
+        # made an empty wrapper
+        (lambda pdf: "", "str"),
+        (lambda pdf: None, "NoneType"),
+        (memoryview, "memoryview"),
+    ],
+    ids=["text", "empty-text", "none", "memoryview"],
+)
+def test_reject_template_reader_without_bytes(template_stream, read, read_type):
+    reader = type("Reader", (), {"read": lambda self: read(template_stream)})()
+    # a memoryview equals the bytes, so loading it first cached a PDF that
+    # broke every later wrapper of them
+    CacheControl.clear()
+
+    with pytest.raises(InvalidInputError) as error:
+        PdfWrapper(reader)
+
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    assert str(error.value) == (
+        f"PdfWrapper argument 'template' must give bytes when read, not {read_type}."
+    )
+    assert PdfWrapper(template_stream).widgets["test"].value is None
+
+
 def test_reject_write_destination(template_stream):
     with pytest.raises(InvalidInputError) as error:
         PdfWrapper(template_stream).write(5)

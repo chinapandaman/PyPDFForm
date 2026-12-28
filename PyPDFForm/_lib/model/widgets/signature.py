@@ -9,8 +9,8 @@ allowing users to add their signature as an image.
 from os import PathLike
 from os.path import expanduser
 
-from ...core.errors import InvalidInputTypeError, field_label
-from ...core.inputs import Readable, fp_or_f_obj_or_stream_to_stream
+from ...core.errors import field_label
+from ...core.inputs import Readable, read_bytes
 from ...core.rules.properties import Boolean
 from ...core.rules.values import ImageValue, ValueRule
 from .base import Widget
@@ -79,11 +79,4 @@ class Signature(Widget[bytes | str | PathLike | Readable[bytes]]):
         if self.value is None:
             return None
 
-        data = fp_or_f_obj_or_stream_to_stream(self.value)
-        if not isinstance(data, bytes):
-            msg = (
-                f"{field_label(self.name, self)} value must give bytes when "
-                f"read, not {type(data).__name__}."
-            )
-            raise InvalidInputTypeError(msg)
-        return data
+        return read_bytes(self.value, f"{field_label(self.name, self)} value")

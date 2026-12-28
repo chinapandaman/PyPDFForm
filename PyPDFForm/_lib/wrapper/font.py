@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, BinaryIO, Self
 
 from ..backends.reportlab.fonts import validate_font
 from ..core.errors import InvalidInputError, translating
-from ..core.inputs import fp_or_f_obj_or_stream_to_stream
+from ..core.inputs import read_bytes
 from ..core.rules.properties import BinarySource, String
 from ..operations.font import register_font_acroform
 from .core import WrapperCore
@@ -87,7 +87,8 @@ class FontMethods(WrapperCore):
         already have rather than embedding it again. A font registered while
         `need_appearances` is disabled gets the font metrics that appearance generation
         uses in `read()` output once it is enabled. Invalid font streams are ignored,
-        but a missing font path raises.
+        but a missing font path raises, and so does a readable object that gives
+        something other than bytes.
 
         Args:
             font_name (str): The name of the font. This name will be used to reference the font
@@ -101,19 +102,20 @@ class FontMethods(WrapperCore):
             PdfWrapper: The `PdfWrapper` object, allowing for method chaining.
 
         Raises:
-            InvalidInputError: If the font name isn't a string, or the font input type is
-                unsupported, which is also a `TypeError`. If the font path cannot be opened, it is
-                also the `OSError` that opening it raised, such as `FileNotFoundError`, which is
-                its cause.
+            InvalidInputError: If the font name isn't a string, the font input type is
+                unsupported, or a readable font input gives something other than bytes, such
+                as text or None, which is also a `TypeError`. If the font path cannot be
+                opened, it is also the `OSError` that opening it raised, such as
+                `FileNotFoundError`, which is its cause.
         """
 
         String().check(font_name, "register_font argument 'font_name'")
         subject = "register_font argument 'ttf_file'"
         BinarySource().check(ttf_file, subject)
         with translating(InvalidInputError, subject):
-            ttf_file = fp_or_f_obj_or_stream_to_stream(ttf_file)
+            ttf_file = read_bytes(ttf_file, subject)
 
-        if validate_font(font_name, ttf_file) if ttf_file is not None else False:
+        if validate_font(font_name, ttf_file):
             registration = (font_name, ttf_file)
             replay_name = self._embedded_fonts.get(registration)
             # Page and merge copies already own the embedded resource.

@@ -7,8 +7,8 @@ from os import PathLike
 from typing import Any, BinaryIO
 
 from ...backends.images import get_image_dimensions, rotate_image
-from ...core.errors import InvalidInputError, InvalidInputTypeError, translating
-from ...core.inputs import fp_or_f_obj_or_stream_to_stream
+from ...core.errors import InvalidInputError, translating
+from ...core.inputs import fp_or_f_obj_or_stream_to_stream, read_bytes
 from ...core.rules.arguments import BOX_ARGUMENTS, Arguments
 from ...core.rules.properties import BinarySource, Number
 
@@ -90,10 +90,7 @@ class RawImage(Arguments):
         checked = super().check_arguments(index, page_count)
         subject = f"{self.describe(index)} argument 'image'"
         with translating(InvalidInputError, subject):
-            data = fp_or_f_obj_or_stream_to_stream(checked.image)
-            if not isinstance(data, bytes):
-                msg = f"{subject} must give bytes when read, not {type(data).__name__}."
-                raise InvalidInputTypeError(msg)
+            data = read_bytes(checked.image, subject)
             get_image_dimensions(data)
         checked.image = data
 

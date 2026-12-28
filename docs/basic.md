@@ -31,7 +31,7 @@ This page introduces PyPDFForm's Python API, CLI, and global options. It also ex
     ???+ tip
         PyPDFForm provides an adapter for different file interaction methods in Python, which allows you to pass your PDF form to `PdfWrapper` as a file path, an open file object, or a `bytes` file stream. File paths can be strings or path objects such as `pathlib.Path`. This file adaptation applies to all PyPDFForm APIs. You can replace file path parameters with file objects or streams throughout the documentation.
 
-        A path that does not exist raises an [`InvalidInputError`](#handle-errors), which is also a `FileNotFoundError`. To start without a template, use `PdfWrapper()`.
+        A path that does not exist raises an [`InvalidInputError`](#handle-errors), which is also a `FileNotFoundError`. Open a file object in binary mode, since one opened in text mode raises an `InvalidInputError`, which is also a `TypeError`. To start without a template, use `PdfWrapper()`.
 === "CLI"
     To see CLI help, run:
 
