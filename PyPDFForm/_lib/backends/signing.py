@@ -47,6 +47,11 @@ _LOAD_ERRORS = {
     ),
 }
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S UTC"
+# the bytes that a signature takes besides its certificates, the name of the
+# signer's issuer and the RSA signature, with room to spare: cryptography 50
+# and 51 take 293 for the structure, the algorithms, the signer's serial
+# number of up to 20 bytes and the signed attributes
+_SIGNATURE_OVERHEAD = 1024
 
 
 class DigitalId:
@@ -61,9 +66,11 @@ class DigitalId:
     Attributes:
         name (str | None): The common name of the certificate's subject, or
             None when it has none.
+        signature_size (int): The most bytes that a signature it makes can
+            take, to reserve room for it.
     """
 
-    __slots__ = ("_certificate", "_intermediates", "_key", "name")
+    __slots__ = ("_certificate", "_intermediates", "_key", "name", "signature_size")
 
     def __init__(
         self,
@@ -86,6 +93,15 @@ class DigitalId:
         self._certificate = certificate
         self._intermediates = intermediates
         self.name = _get_common_name(certificate)
+        self.signature_size = (
+            sum(
+                len(each.public_bytes(Encoding.DER))
+                for each in (certificate, *intermediates)
+            )
+            + len(certificate.issuer.public_bytes())
+            + (key.key_size + 7) // 8
+            + _SIGNATURE_OVERHEAD
+        )
 
     def __enter__(self) -> "DigitalId":
         """

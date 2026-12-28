@@ -1,0 +1,1134 @@
+import os
+from datetime import UTC, datetime, timedelta, timezone
+from io import BytesIO
+
+import pikepdf
+import pytest
+from cryptography import x509
+from cryptography.x509.oid import NameOID
+from pikepdf import Array, Dictionary, Name, Pdf, String
+from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObject
+
+from PyPDFForm import (
+    Fields,
+    InvalidInputError,
+    InvalidOperationError,
+    OutputError,
+    PdfWrapper,
+    PyPDFFormError,
+    UnsupportedFeatureError,
+)
+from PyPDFForm._lib.backends.pypdf import adapter, byte_range
+from PyPDFForm._lib.backends.pypdf.byte_range import add_signature, write_signed
+from PyPDFForm._lib.backends.reportlab.fonts import text_width
+from PyPDFForm._lib.core.pdf_names import ByteRange
+from PyPDFForm._lib.model.digital_signature import DigitalSignature
+from PyPDFForm._lib.operations import output, sign
+from PyPDFForm._lib.operations.output import sync_writer_fields
+from PyPDFForm._lib.operations.sign import sign_field
+from tests.support.builders import (
+    edit_pdf,
+    get_certificate_fingerprint,
+    get_field,
+    get_fingerprint,
+    make_certificate,
+    make_digital_id,
+    make_key,
+    make_signer,
+    make_signing_chain,
+    shown_group,
+    split_widgets,
+    with_encryption,
+    with_extensions,
+    with_field_entry,
+    with_flipped_contents_byte,
+    with_form_entry,
+    with_optional_widget,
+    with_parent_cycle,
+    with_signature,
+    with_split_widgets,
+    with_trailing_bytes,
+    with_value_above,
+)
+from tests.support.checks import (
+    assert_error_category,
+    assert_signature_widget,
+    assert_signed_field,
+    get_appearance_operations,
+)
+
+# the signing time of most tests, in a zone other than UTC, and how /M and
+# the appearance write it
+WHEN = datetime(2026, 12, 28, 14, 5, 9, tzinfo=timezone(timedelta(hours=-6)))
+WHEN_PDF = "D:20261228140509-06'00'"
+WHEN_SHOWN = "Date: 2026-12-28 14:05:09 -06:00"
+SUBJECT = "Cannot sign signature field '{key}'"
+ONE_WIDGET = "PyPDFForm signs a field with one widget, which a page lists once."
+# the entries of a signature dictionary that PyPDFForm writes
+ENTRIES = {
+    "/Type",
+    "/Filter",
+    "/SubFilter",
+    "/M",
+    "/Name",
+    "/ByteRange",
+    "/Contents",
+}
+LOCKED = 1 << 7
+
+
+def _digital_signature(name="Jane Roe"):
+    # the digital ID of make_signer's key and certificate for this name
+    return DigitalSignature(make_digital_id(*make_signer(name)))
+
+
+def _sign(stream, key="signature", signature=None, **options):
+    # signs the field with the key with Jane Roe's digital ID at WHEN
+    options.setdefault("when", WHEN)
+    return sign_field(stream, key, signature or _digital_signature(), **options)
+
+
+def _assert_signed(signed, template, name="signature", signer="Jane Roe"):
+    # #2388's checks of the signed field's widget and of its signature
+    assert_signature_widget(signed, template, name)
+    assert_signed_field(signed, name, get_fingerprint(signer))
+
+
+def _error(stream, key="signature", signature=None, **options):
+    # the error that signing the field raises
+    with pytest.raises(PyPDFFormError) as error:
+        _sign(stream, key, signature, **options)
+    return error.value
+
+
+def _message(key, reason):
+    return f"{SUBJECT.format(key=key)}: {reason}"
+
+
+def _signature_value(signed, name="signature"):
+    # the signature dictionary of the field with this fully qualified name,
+    # in a PDF that the caller closes
+    pdf = Pdf.open(BytesIO(signed))
+    for page in pdf.pages:
+        for annot in page.get("/Annots", []):
+            field = annot.get("/Parent", annot) if "/T" not in annot else annot
+            if str(field.get("/T")) == name:
+                return pdf, field, field.V
+    pytest.fail(f"No field named {name}.")
+
+
+def _shown_lines(signed, name="signature"):
+    # the lines of text that the field's appearance shows
+    return [
+        operands[-1]
+        for operator, operands in get_appearance_operations(signed, name)
+        if operator in ("Tj", "'")
+    ]
+
+
+def _shown_bytes(signed, name="signature"):
+    # the bytes of each line of text of the field's appearance
+    with Pdf.open(BytesIO(signed)) as pdf:
+        for page in pdf.pages:
+            for annot in page.get("/Annots", []):
+                if str(annot.get("/T")) == name:
+                    return [
+                        bytes(operands[-1])
+                        for operands, operator in pikepdf.parse_content_stream(
+                            annot.AP.N
+                        )
+                        if str(operator) in ("Tj", "'")
+                    ]
+    pytest.fail(f"No widget named {name}.")
+
+
+def _font_size(signed, name="signature"):
+    (size,) = [
+        operands[1]
+        for operator, operands in get_appearance_operations(signed, name)
+        if operator == "Tf"
+    ]
+    return size
+
+
+def _with_copy(stream, name="signature"):
+    # adds a signature field "copy" whose kid "signature" is a widget below
+    # the field with this name on its page, so two fields have this short
+    # name and the full names tell them apart
+    def change(pdf):
+        original = get_field(pdf, name)
+        copy = pdf.make_indirect(Dictionary(T=String("copy"), Kids=Array()))
+        widget = pdf.make_indirect(Dictionary(original))
+        del widget["/AP"]
+        widget.Parent = copy
+        x0, y0, x1, y1 = (float(each) for each in original.Rect)
+        widget.Rect = Array([x0, y0 - 100, x1, y1 - 100])
+        copy.Kids.append(widget)
+        pdf.pages[0].Annots.append(widget)
+        pdf.Root.AcroForm.Fields.append(copy)
+
+    return edit_pdf(stream, change)
+
+
+def _without_listed_fields(stream):
+    # the form lists no fields, while the page keeps their widgets; pypdf
+    # writes it, since pikepdf warns about such a PDF
+    writer = adapter.field_writer(stream)
+    form = adapter.get_dictionary(writer.root_object, "/AcroForm")
+    assert form is not None
+    form[NameObject("/Fields")] = ArrayObject()
+    return adapter.write_pdf(writer)
+
+
+def _with_header(stream, version):
+    # the PDF with another version in its header, which has as many bytes
+    assert stream.startswith(b"%PDF-1.5")
+    return f"%PDF-{version}".encode() + stream[len(b"%PDF-1.5") :]
+
+
+# Signing a field
+def test_signs_field(sample_template_with_signature):
+    # the field gets a signature that covers the whole PDF, which reads the
+    # field without a value, as the blank template and Acrobat's save do
+    template = sample_template_with_signature
+    signed = _sign(template)
+
+    assert signed.startswith(b"%PDF-1.6\n")
+    _assert_signed(signed, template)
+    assert PdfWrapper(signed).data == {"signature": None}
+
+
+def test_signature_dictionary(sample_template_with_signature):
+    # the value is an indirect dictionary with direct entries: the type,
+    # the handler, the format, the signing time, the signer's name, and the
+    # /ByteRange and /Contents that the signature fills in
+    pdf, field, value = _signature_value(_sign(sample_template_with_signature))
+    with pdf:
+        assert field.V.is_indirect
+        assert set(value.keys()) == ENTRIES
+        assert not any(value[key].is_indirect for key in ENTRIES)
+        assert value.Type == Name.Sig
+        assert value.Filter == Name("/Adobe.PPKLite")
+        assert value.SubFilter == Name("/adbe.pkcs7.detached")
+        assert str(value.M) == WHEN_PDF
+        assert str(value.Name) == "Jane Roe"
+
+
+def test_signature_appearance(sample_template_with_signature):
+    # the template's border, then the name and the signing time in 12 point
+    # Helvetica, inside the border and centered from top to bottom; no
+    # branding, and the font is the appearance's own
+    signed = _sign(sample_template_with_signature)
+
+    assert get_appearance_operations(signed, "signature") == [
+        ("q", []),
+        ("RG", [0.0, 0.0, 0.0]),
+        ("w", [1.0]),
+        ("re", [0.5, 0.5, 211.0, 76.0]),
+        ("S", []),
+        ("Q", []),
+        ("q", []),
+        ("re", [1.0, 1.0, 210.0, 75.0]),
+        ("W", []),
+        ("n", []),
+        ("BT", []),
+        ("Tf", ["/Helv", 12.0]),
+        ("g", [0.0]),
+        ("TL", [14.4]),
+        ("Td", [2.0, 41.392]),
+        ("Tj", ["Digitally signed by Jane Roe"]),
+        ("'", [WHEN_SHOWN]),
+        ("ET", []),
+        ("Q", []),
+    ]
+    with Pdf.open(BytesIO(signed)) as pdf:
+        widget = pdf.pages[0].Annots[0]
+        appearance = widget.AP.N
+        assert list(appearance.BBox) == [0, 0, 212, 77]
+        assert list(appearance.Matrix) == [1, 0, 0, 1, 0, 0]
+        font = appearance.Resources.Font.Helv
+        assert (font.Type, font.Subtype, font.BaseFont, font.Encoding) == (
+            Name.Font,
+            Name.Type1,
+            Name.Helvetica,
+            Name.WinAnsiEncoding,
+        )
+        assert b"Adobe" not in appearance.read_bytes()
+
+
+@pytest.mark.parametrize("width", [212, 60])
+def test_long_name_shrinks_then_clips(sample_template_with_signature, width):
+    # a long name makes the text smaller, so its widest line fits between
+    # the borders, down to 4 points; text too long even then is shown in
+    # full and clipped at the border
+    name = "Jane Roe " * 7
+    template = with_field_entry(
+        sample_template_with_signature,
+        "signature",
+        "/Rect",
+        Array([107.5, 688, 107.5 + width, 765]),
+    )
+    signed = _sign(template, signature=_digital_signature(name))
+    first = f"Digitally signed by {name}"
+
+    _assert_signed(signed, template, signer=name)
+    assert _shown_lines(signed) == [first, WHEN_SHOWN]
+    expected = max(4.0, (width - 4) / text_width(first, "Helvetica", 1))
+    assert _font_size(signed) == pytest.approx(expected, abs=1e-3)
+    assert (_font_size(signed) == 4.0) is (width == 60)
+
+
+@pytest.mark.parametrize(
+    ("name", "first", "entry"),
+    [
+        ("José Müller", "Digitally signed by José Müller", "José Müller"),
+        ("山田太郎", "Digitally signed", "山田太郎"),
+        ("Jane\u200bRoe", "Digitally signed", "Jane\u200bRoe"),
+        ("   ", "Digitally signed", "   "),
+    ],
+)
+def test_signer_names(sample_template_with_signature, name, first, entry):
+    # Helvetica shows a name that WinAnsiEncoding has, and a neutral line
+    # instead of one with characters it lacks, invisible ones or nothing to
+    # show; /Name is the name, whatever it has
+    template = sample_template_with_signature
+    signed = _sign(template, signature=_digital_signature(name))
+
+    _assert_signed(signed, template, signer=name)
+    assert _shown_bytes(signed) == [
+        first.encode("cp1252"),
+        WHEN_SHOWN.encode("cp1252"),
+    ]
+    pdf, _, value = _signature_value(signed)
+    with pdf:
+        assert str(value.Name) == entry
+
+
+def test_signer_without_common_name(sample_template_with_signature):
+    # a certificate without a common name gives no /Name and the neutral line
+    key = make_key()
+    certificate = make_certificate(
+        key, x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Acme")])
+    )
+    template = sample_template_with_signature
+    signed = _sign(
+        template, signature=DigitalSignature(make_digital_id(key, certificate))
+    )
+
+    assert_signature_widget(signed, template, "signature")
+    assert_signed_field(signed, "signature", get_certificate_fingerprint(certificate))
+    assert _shown_lines(signed) == ["Digitally signed", WHEN_SHOWN]
+    pdf, _, value = _signature_value(signed)
+    with pdf:
+        assert set(value.keys()) == ENTRIES - {"/Name"}
+
+
+@pytest.mark.parametrize(
+    ("rotation", "matrix", "box"),
+    [
+        (90, [0, 1, -1, 0, 0, 0], [0, 0, 77, 212]),
+        (180, [-1, 0, 0, -1, 0, 0], [0, 0, 212, 77]),
+        (270, [0, -1, 1, 0, 0, 0], [0, 0, 77, 212]),
+    ],
+)
+def test_rotated_widget(sample_template_with_signature, rotation, matrix, box):
+    # the appearance of a widget that its /MK rotates is drawn upright in a
+    # box with the rotated size, which /Matrix turns to fit the rectangle
+    template = with_field_entry(
+        sample_template_with_signature,
+        "signature",
+        "/MK",
+        Dictionary(BC=Array([0, 0, 0]), R=rotation),
+    )
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    with Pdf.open(BytesIO(signed)) as pdf:
+        appearance = pdf.pages[0].Annots[0].AP.N
+        assert list(appearance.Matrix) == matrix
+        assert list(appearance.BBox) == box
+    width, height = box[2], box[3]
+    assert ("re", [1.0, 1.0, width - 2.0, height - 2.0]) in get_appearance_operations(
+        signed, "signature"
+    )
+
+
+def test_widget_border_and_background(sample_template_with_signature):
+    # a beveled border, twice as wide inside, and a background are painted
+    # as for other fields, and the text stays inside them
+    template = with_field_entry(
+        with_field_entry(
+            sample_template_with_signature,
+            "signature",
+            "/MK",
+            Dictionary(BC=Array([1, 0, 0]), BG=Array([1, 1, 0])),
+        ),
+        "signature",
+        "/BS",
+        Dictionary(W=3, S=Name("/B")),
+    )
+    signed = _sign(template)
+    operations = get_appearance_operations(signed, "signature")
+
+    _assert_signed(signed, template)
+    assert operations[:4] == [
+        ("q", []),
+        ("rg", [1.0, 1.0, 0.0]),
+        ("re", [0.0, 0.0, 212.0, 77.0]),
+        ("f", []),
+    ]
+    assert ("RG", [1.0, 0.0, 0.0]) in operations
+    clip = operations.index(("W", [])) - 1
+    assert operations[clip] == ("re", [6.0, 6.0, 200.0, 65.0])
+    (move,) = [operands for operator, operands in operations if operator == "Td"]
+    assert move[0] == 12.0
+
+
+def test_widget_without_border(sample_template_with_signature):
+    # a widget without a border shows the text from its edges
+    template = with_field_entry(
+        sample_template_with_signature, "signature", "/BS", Dictionary(W=0)
+    )
+    signed = _sign(template)
+    operations = get_appearance_operations(signed, "signature")
+
+    _assert_signed(signed, template)
+    assert ("S", []) not in operations
+    assert ("re", [0.0, 0.0, 212.0, 77.0]) in operations
+
+
+def test_small_widget_uses_clip_box(sample_template_with_signature):
+    # a widget too small for the text inside the border shows it from the
+    # border, at the smallest size, clipped
+    template = with_field_entry(
+        sample_template_with_signature,
+        "signature",
+        "/Rect",
+        Array([100, 700, 104, 703]),
+    )
+    signed = _sign(template)
+    operations = get_appearance_operations(signed, "signature")
+
+    _assert_signed(signed, template)
+    assert _font_size(signed) == 4.0
+    (move,) = [operands for operator, operands in operations if operator == "Td"]
+    assert move[0] == 1.0
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [(None, LOCKED), (4, 4 | LOCKED), (4 | 256, 4 | 256 | LOCKED), (LOCKED, LOCKED)],
+)
+def test_widget_flags(sample_template_with_signature, flags, expected):
+    # the widget keeps its flags, such as Print and ToggleNoView, and gets
+    # Locked
+    def change(pdf):
+        widget = get_field(pdf, "signature")
+        if flags is None:
+            del widget["/F"]
+        else:
+            widget.F = flags
+
+    template = edit_pdf(sample_template_with_signature, change)
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    with Pdf.open(BytesIO(signed)) as pdf:
+        assert expected == pdf.pages[0].Annots[0].F
+
+
+def test_appearance_states_removed(sample_template_with_signature):
+    # a normal appearance with states, a down and a rollover appearance and
+    # an appearance state give way to the normal appearance of the signature
+    def change(pdf):
+        widget = get_field(pdf, "signature")
+        normal = widget.AP.N
+        widget.AP = Dictionary(N=Dictionary(On=normal, Off=normal), D=normal, R=normal)
+        widget.AS = Name.On
+
+    template = edit_pdf(sample_template_with_signature, change)
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    with Pdf.open(BytesIO(signed)) as pdf:
+        widget = pdf.pages[0].Annots[0]
+        assert "/AS" not in widget
+        assert list(widget.AP.keys()) == ["/N"]
+
+
+def test_shared_appearance_kept(sample_template_with_signature):
+    # another widget that shares the signed widget's appearance dictionary
+    # keeps it, with its down and rollover appearances
+    def change(pdf):
+        first = get_field(pdf, "signature")
+        second = get_field(pdf, "copy").Kids[0]
+        shared = pdf.make_indirect(Dictionary(N=first.AP.N, D=first.AP.N, R=first.AP.N))
+        first.AP = second.AP = shared
+
+    template = edit_pdf(_with_copy(sample_template_with_signature), change)
+    signed = _sign(template, use_full_widget_name=True)
+
+    _assert_signed(signed, template)
+    with Pdf.open(BytesIO(signed)) as pdf:
+        copy = get_field(pdf, "copy").Kids[0]
+        assert sorted(copy.AP.keys()) == ["/D", "/N", "/R"]
+        assert list(get_field(pdf, "signature").AP.keys()) == ["/N"]
+
+
+@pytest.mark.parametrize("flags", [None, 1, 3])
+def test_form_signature_flags(sample_template_with_signature, flags):
+    # the form gets both signature flags, whatever it had
+    template = sample_template_with_signature
+    if flags is not None:
+        template = with_form_entry(template, "/SigFlags", flags)
+
+    _assert_signed(_sign(template), template)
+
+
+def test_overlap_sample_is_eligible(pdf_samples):
+    # a form with /SigFlags 1 and an empty signature field isn't signed
+    with open(
+        os.path.join(
+            pdf_samples, "signature", "sample_template_with_signature_overlap.pdf"
+        ),
+        "rb",
+    ) as f:
+        template = f.read()
+
+    _assert_signed(_sign(template), template)
+
+
+# Signing times
+def test_time_without_zone(sample_template_with_signature):
+    # a time without a time zone is in the computer's
+    when = datetime(2026, 12, 28, 14, 5, 9)  # noqa: DTZ001
+    local = when.astimezone()
+    offset = local.strftime("%z")
+    signed = _sign(sample_template_with_signature, when=when)
+
+    pdf, _, value = _signature_value(signed)
+    with pdf:
+        assert str(value.M) == f"D:20261228140509{offset[:3]}'{offset[3:]}'"
+    assert _shown_lines(signed)[1] == (
+        f"Date: 2026-12-28 14:05:09 {offset[:3]}:{offset[3:]}"
+    )
+
+
+def test_time_in_utc(sample_template_with_signature):
+    # a time in UTC stays in UTC, to the second
+    when = datetime(2026, 12, 28, 20, 5, 9, 999999, tzinfo=UTC)
+    signed = _sign(sample_template_with_signature, when=when)
+
+    pdf, _, value = _signature_value(signed)
+    with pdf:
+        assert str(value.M) == "D:20261228200509+00'00'"
+    assert _shown_lines(signed)[1] == "Date: 2026-12-28 20:05:09 +00:00"
+
+
+def test_time_now(sample_template_with_signature):
+    # without a time, the signing time is now, in the computer's time zone
+    before = datetime.now(UTC).replace(microsecond=0)
+    signed = _sign(sample_template_with_signature, when=None)
+    after = datetime.now(UTC)
+
+    pdf, _, value = _signature_value(signed)
+    with pdf:
+        text = str(value.M)
+    when = datetime.strptime(
+        text[2:16] + text[16:22].replace("'", ""), "%Y%m%d%H%M%S%z"
+    )
+    assert before <= when <= after
+    assert when.utcoffset() == datetime.now(UTC).astimezone().utcoffset()
+    zone = f"{text[16:19]}:{text[20:22]}"
+    assert _shown_lines(signed)[1] == f"Date: {when:%Y-%m-%d %H:%M:%S} {zone}"
+
+
+# Versions
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [("1.4", "1.6"), ("1.5", "1.6"), ("1.7", "1.7"), ("2.0", "2.0")],
+)
+def test_header_version(sample_template_with_signature, version, expected):
+    # the header has at least 1.6, which signatures with SHA-256 need
+    template = _with_header(sample_template_with_signature, version)
+    signed = _sign(template)
+
+    assert signed.startswith(f"%PDF-{expected}\n".encode())
+    _assert_signed(signed, template)
+
+
+def test_catalog_version_and_extensions_kept(sample_template_with_signature):
+    # the catalog's /Version and /Extensions stay
+    template = edit_pdf(
+        sample_template_with_signature,
+        lambda pdf: pdf.Root.__setitem__("/Version", Name("/1.7")),
+    )
+    template = with_extensions(
+        template, {"/ADBE": {"/BaseVersion": "/1.7", "/ExtensionLevel": 8}}
+    )
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    with Pdf.open(BytesIO(signed)) as pdf:
+        assert pdf.Root.Version == Name("/1.7")
+        assert pdf.Root.Extensions.ADBE.BaseVersion == Name("/1.7")
+        assert pdf.Root.Extensions.ADBE.ExtensionLevel == 8
+
+
+# Finding the field
+def test_separate_widget(sample_template_with_signature):
+    # a field whose widget is its kid, which inherits /FT, gets the value
+    template = with_split_widgets(sample_template_with_signature, "signature", 1)
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    with Pdf.open(BytesIO(signed)) as pdf:
+        assert "/V" not in pdf.pages[0].Annots[0]
+        assert "/FT" not in pdf.pages[0].Annots[0]
+
+
+def test_short_and_full_names(sample_template_with_signature):
+    # two fields with the same short name are told apart by full names
+    template = _with_copy(sample_template_with_signature)
+    error = _error(template)
+
+    assert_error_category(error, InvalidOperationError, ValueError)
+    assert str(error) == _message(
+        "signature", "2 fields have this key. Use full names to tell them apart."
+    )
+    _assert_signed(_sign(template, use_full_widget_name=True), template)
+    _assert_signed(
+        _sign(template, "copy.signature", use_full_widget_name=True),
+        template,
+        "copy.signature",
+    )
+
+
+def test_created_field(sample_template_with_signature):
+    # a field that PyPDFForm creates can be signed
+    template = (
+        PdfWrapper(sample_template_with_signature)
+        .bulk_create_fields(
+            [Fields.SignatureField("created", 1, 100, 400, width=200, height=60)]
+        )
+        .read()
+    )
+    signed = _sign(template, "created")
+
+    _assert_signed(signed, template, "created")
+
+
+def test_unlisted_field(sample_template_with_signature):
+    # a field that a page has and the form doesn't list is listed and signed
+    template = _without_listed_fields(sample_template_with_signature)
+    signed = _sign(template)
+
+    _assert_signed(signed, PdfWrapper(template).read())
+
+
+def test_missing_field(sample_template_with_signature):
+    error = _error(sample_template_with_signature, "missing")
+
+    assert_error_category(error, InvalidInputError, ValueError)
+    assert str(error) == _message("missing", "the PDF has no field with this key.")
+
+
+def test_other_field_type(template_stream):
+    error = _error(template_stream, "test")
+
+    assert_error_category(error, InvalidInputError, ValueError)
+    assert str(error) == _message("test", "the field isn't a signature field.")
+
+
+def test_unchecked_digital_id(sample_template_with_signature):
+    # the PDF is checked before the digital ID is read
+    error = _error(
+        sample_template_with_signature, "missing", DigitalSignature(b"not an ID")
+    )
+
+    assert str(error) == _message("missing", "the PDF has no field with this key.")
+
+
+def _without_page_widget(pdf):
+    pdf.pages[0].Annots = Array()
+
+
+def _with_two_widgets(pdf):
+    split_widgets(pdf, get_field(pdf, "signature"), 2)
+
+
+def _with_listed_twice(pdf):
+    widget = pdf.pages[0].Annots[0]
+    pdf.pages[0].Annots.append(widget)
+
+
+def _with_widget_kid(pdf):
+    widget = get_field(pdf, "signature")
+    kid = pdf.make_indirect(Dictionary(T=String("kid"), Parent=widget))
+    widget.Kids = Array([kid])
+
+
+def _with_type_mismatch(pdf):
+    (widget,) = split_widgets(pdf, get_field(pdf, "signature"))
+    widget.FT = Name.Sig
+    get_field(pdf, "signature").FT = Name.Tx
+
+
+def _with_read_only(pdf):
+    get_field(pdf, "signature").Ff = 1
+
+
+def _with_lock(pdf):
+    get_field(pdf, "signature").Lock = Dictionary(
+        Type=Name("/SigFieldLock"), Action=Name.All
+    )
+
+
+def _with_seed_values_above(pdf):
+    (widget,) = split_widgets(pdf, get_field(pdf, "signature"))
+    widget.SV = Dictionary(Type=Name("/SV"), Ff=1)
+
+
+def _with_other_page(pdf):
+    get_field(pdf, "signature").P = pdf.Root
+
+
+def _with_direct_page(pdf):
+    get_field(pdf, "signature").P = Dictionary(Type=Name.Page)
+
+
+def _with_flags(flags):
+    def change(pdf):
+        get_field(pdf, "signature").F = flags
+
+    return change
+
+
+def _with_rect(rect):
+    def change(pdf):
+        get_field(pdf, "signature").Rect = Array(rect)
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("change", "category", "reason"),
+    [
+        (
+            _without_page_widget,
+            UnsupportedFeatureError,
+            "the field has no widget on a page.",
+        ),
+        (_with_two_widgets, UnsupportedFeatureError, ONE_WIDGET),
+        (_with_listed_twice, UnsupportedFeatureError, ONE_WIDGET),
+        (_with_widget_kid, UnsupportedFeatureError, ONE_WIDGET),
+        (
+            _with_type_mismatch,
+            UnsupportedFeatureError,
+            "the field's type isn't its widget's.",
+        ),
+        (_with_read_only, InvalidOperationError, "the field is read-only."),
+        (
+            _with_lock,
+            UnsupportedFeatureError,
+            "the field has a lock (/Lock), which PyPDFForm doesn't support.",
+        ),
+        (
+            _with_seed_values_above,
+            UnsupportedFeatureError,
+            "the field has seed values (/SV), which PyPDFForm doesn't support.",
+        ),
+        (
+            _with_other_page,
+            UnsupportedFeatureError,
+            "its widget names another page (/P) than the one it is on.",
+        ),
+        (
+            _with_direct_page,
+            UnsupportedFeatureError,
+            "its widget names another page (/P) than the one it is on.",
+        ),
+        (_with_flags(4 | 2), UnsupportedFeatureError, "its widget is hidden."),
+        (_with_flags(4 | 32), UnsupportedFeatureError, "its widget is hidden."),
+        (
+            _with_flags(String("4")),
+            UnsupportedFeatureError,
+            "its widget's flags (/F) aren't an integer.",
+        ),
+        (
+            _with_rect([100, 700, 100, 750]),
+            UnsupportedFeatureError,
+            "its widget's rectangle has no area.",
+        ),
+        (
+            _with_rect([100, 700, 300, 700]),
+            UnsupportedFeatureError,
+            "its widget's rectangle has no area.",
+        ),
+    ],
+)
+def test_field_rejected(sample_template_with_signature, change, category, reason):
+    error = _error(edit_pdf(sample_template_with_signature, change))
+
+    assert_error_category(error, category, ValueError)
+    assert str(error) == _message("signature", reason)
+
+
+def test_parent_cycle(sample_template_with_signature):
+    template = with_parent_cycle(sample_template_with_signature, "signature", True)
+    error = _error(template)
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message(
+        "signature", "the field's parent fields form a cycle."
+    )
+
+
+def test_inherited_value(sample_template_with_signature):
+    # a value that the field inherits from a parent without a type
+    template = with_value_above(sample_template_with_signature, ["signature"], "x")
+    error = _error(template, "outer.signature", use_full_widget_name=True)
+
+    assert_error_category(error, InvalidOperationError, ValueError)
+    assert str(error) == _message("outer.signature", "the field already has a value.")
+
+
+def test_optional_content(sample_template_with_signature):
+    # optional content can hide the widget, even when it is on
+    template = with_optional_widget(
+        sample_template_with_signature, "signature", shown_group
+    )
+    error = _error(template)
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message(
+        "signature",
+        "its widget is in optional content (/OC), which can hide it.",
+    )
+
+
+def test_widget_without_page(sample_template_with_signature):
+    # a widget that names no page is signed
+    def change(pdf):
+        del get_field(pdf, "signature")["/P"]
+
+    template = edit_pdf(sample_template_with_signature, change)
+
+    _assert_signed(_sign(template), template)
+
+
+# Checking the document
+def test_encrypted(sample_template_with_signature):
+    error = _error(with_encryption(sample_template_with_signature))
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message("signature", "the PDF is encrypted.")
+
+
+def test_xfa(sample_template_with_signature):
+    template = edit_pdf(
+        sample_template_with_signature,
+        lambda pdf: pdf.Root.AcroForm.__setitem__(
+            "/XFA", pdf.make_stream(b"<xdp:xdp/>")
+        ),
+    )
+    error = _error(template)
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message("signature", "the PDF has an XFA form.")
+
+
+def test_usage_rights(sample_template_with_signature):
+    error = _error(with_signature(sample_template_with_signature))
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message(
+        "signature", "the PDF has certification or usage rights (/Perms)."
+    )
+
+
+@pytest.mark.parametrize("key", ["Signature17", "Signature19"])
+def test_earlier_signature(sample_template_with_full_key, key):
+    # a PDF that PyPDFForm signed has a signature, whichever field is next
+    signed = _sign(sample_template_with_full_key, "Signature17")
+    error = _error(signed, key)
+
+    assert_error_category(error, InvalidOperationError, ValueError)
+    assert str(error) == _message(key, "field 'Signature17' already has a signature.")
+
+
+def _with_signed_root(value, field_type):
+    # adds a root field "old" without a widget, with this value and type
+    def change(pdf):
+        entries = {"/T": String("old"), "/V": value(pdf)}
+        if field_type is not None:
+            entries["/FT"] = field_type
+        pdf.Root.AcroForm.Fields.append(pdf.make_indirect(Dictionary(entries)))
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("value", "field_type"),
+    [
+        (lambda pdf: String("x"), Name.Sig),
+        (lambda pdf: Dictionary(Type=Name.Sig), None),
+        (lambda pdf: Dictionary(Type=Name("/DocTimeStamp")), None),
+        (lambda pdf: Dictionary(ByteRange=Array([0, 1, 2, 3])), Name.Tx),
+        (lambda pdf: pdf.make_indirect(Dictionary(Contents=String("x"))), None),
+    ],
+)
+def test_earlier_signature_without_widget(
+    sample_template_with_signature, value, field_type
+):
+    # a field without a widget whose value is, or looks like, a signature
+    template = edit_pdf(
+        sample_template_with_signature, _with_signed_root(value, field_type)
+    )
+    error = _error(template)
+
+    assert_error_category(error, InvalidOperationError, ValueError)
+    assert str(error) == _message("signature", "field 'old' already has a signature.")
+
+
+@pytest.mark.parametrize("flags", [1, 3])
+def test_flags_alone_are_no_signature(sample_template_with_signature, flags):
+    # signature flags alone don't make a PDF signed
+    template = with_form_entry(sample_template_with_signature, "/SigFlags", flags)
+
+    _assert_signed(_sign(template), template)
+
+
+# Finding the field again
+def test_field_moved_when_listed(monkeypatch, sample_template_with_signature):
+    # the field must be where it was after the fields are listed
+    def listed(writer):
+        sync_writer_fields(writer)
+        page = writer.pages[0]
+        note = adapter.add_object(
+            writer,
+            DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/Annot"),
+                    NameObject("/Subtype"): NameObject("/Text"),
+                    NameObject("/Rect"): ArrayObject([NumberObject(0)] * 4),
+                }
+            ),
+        )
+        page[NameObject("/Annots")] = ArrayObject([note, *page["/Annots"]])
+        return True
+
+    monkeypatch.setattr(sign, "sync_writer_fields", listed)
+    error = _error(sample_template_with_signature)
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message(
+        "signature", "the field changed when the form's fields were listed."
+    )
+
+
+def test_field_unlisted_when_listed(monkeypatch, sample_template_with_signature):
+    # and listed in the form
+    def listed(writer):
+        form = adapter.get_dictionary(writer.root_object, "/AcroForm")
+        assert form is not None
+        form[NameObject("/Fields")] = ArrayObject()
+        return True
+
+    monkeypatch.setattr(sign, "sync_writer_fields", listed)
+    error = _error(sample_template_with_signature)
+
+    assert str(error) == _message(
+        "signature", "the field changed when the form's fields were listed."
+    )
+
+
+# Writing and signing
+def test_decoy_text(sample_template_with_signature):
+    # a dictionary with a /ByteRange and a /Contents string, and a stream
+    # with the text of both, before the signature dictionary, aren't taken
+    # for it
+    decoy = b"/ByteRange [0 0 0 0                              ] /Contents <0000>"
+    with Pdf.open(BytesIO(sample_template_with_signature)) as pdf, BytesIO() as f:
+        pdf.Root.Decoy = Dictionary(
+            ByteRange=Array([0, 0, 0, 0]), Contents=String(b"\0" * 8)
+        )
+        pdf.Root.DecoyText = pdf.make_stream(decoy)
+        pdf.save(f, compress_streams=False)
+        template = f.getvalue()
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    assert signed.count(b"/ByteRange") == 3
+    assert signed.index(decoy) < signed.rindex(b"/ByteRange")
+    with Pdf.open(BytesIO(signed)) as pdf:
+        assert list(pdf.Root.Decoy.ByteRange) == [0, 0, 0, 0]
+        assert pdf.Root.DecoyText.read_bytes() == decoy
+
+
+def _counting_writes(monkeypatch):
+    # counts the PDFs that pypdf writes, in the modules that signing uses
+    writes = []
+    write_pdf = adapter.write_pdf
+
+    def counted(writer):
+        writes.append(writer)
+        return write_pdf(writer)
+
+    for module in (byte_range, output):
+        monkeypatch.setattr(module, "write_pdf", counted)
+    return writes
+
+
+def _signer(kind):
+    # a digital ID and the fingerprint of its certificate: Jane Roe's, an
+    # RSA key of another size with its own certificate, or a signer that an
+    # intermediate certificate authority issued, with the whole chain
+    if kind == "chain":
+        chain = make_signing_chain()
+        key, certificate = chain["signer"]
+        others = [chain["intermediate"][1], chain["root"][1]]
+    else:
+        key = make_key(size=kind)
+        certificate = make_certificate(key, "Jane Roe")
+        others = []
+    return (
+        DigitalSignature(make_digital_id(key, certificate, others)),
+        get_certificate_fingerprint(certificate),
+    )
+
+
+@pytest.mark.parametrize("kind", [2048, 3072, 4096, "chain"])
+def test_signs_with_room_reserved(monkeypatch, sample_template_with_signature, kind):
+    # the room reserved fits the signature, so the PDF is written once,
+    # for larger keys and chains too
+    writes = _counting_writes(monkeypatch)
+    signature, fingerprint = _signer(kind)
+    template = sample_template_with_signature
+    signed = _sign(template, signature=signature)
+
+    assert len(writes) == 1
+    assert_signature_widget(signed, template, "signature")
+    assert_signed_field(signed, "signature", fingerprint)
+
+
+@pytest.mark.parametrize("kind", [2048, 3072, 4096, "chain"])
+def test_signature_size(kind):
+    # the room is at least the signature, with at most 1 KiB to spare
+    signature, _ = _signer(kind)
+    with signature.load("signature") as identity:
+        signed = identity.sign(b"data" * 1000)
+
+        assert len(signed) <= identity.signature_size <= len(signed) + 1024
+
+
+def test_signature_larger_than_room(monkeypatch, sample_template_with_signature):
+    # a signature larger than the room is signed again with room for it,
+    # never cut off
+    writes = _counting_writes(monkeypatch)
+
+    def small(writer, signature, signing, size):
+        del size
+        return write_signed(writer, signature, signing, 16)
+
+    monkeypatch.setattr(sign, "write_signed", small)
+    template = sample_template_with_signature
+    signed = _sign(template)
+
+    assert len(writes) == 2
+    _assert_signed(signed, template)
+
+
+def test_signature_never_fits(sample_template_with_signature):
+    # a signature that grows each time it is signed doesn't fit
+    writer = adapter.field_writer(sample_template_with_signature)
+    reference = add_signature(writer, {})
+    sizes = iter([20, 40])
+
+    with pytest.raises(OutputError) as error:
+        write_signed(writer, reference, lambda data: b"\1" * next(sizes), 10)
+
+    assert_error_category(error.value, OutputError, OSError)
+    assert str(error.value) == (
+        "Cannot sign the PDF: the signature doesn't fit the room reserved for it."
+    )
+
+
+def test_byte_range_too_large(monkeypatch, sample_template_with_signature):
+    # a PDF whose numbers have more digits than the /ByteRange has room for
+    monkeypatch.setattr(byte_range, "_DIGITS", 3)
+    error = _error(sample_template_with_signature)
+
+    assert_error_category(error, OutputError, OSError)
+    assert str(error) == (
+        "Cannot sign the PDF: it is too large for the numbers of its /ByteRange."
+    )
+
+
+def test_signature_dictionary_written_twice(sample_template_with_signature):
+    # a placeholder that the writer writes twice can't be filled in
+    writer = adapter.field_writer(sample_template_with_signature)
+    reference = add_signature(writer, {})
+    signature = reference.get_object()
+    assert isinstance(signature, DictionaryObject)
+    writer.root_object[NameObject("/Decoy")] = signature[ByteRange]
+
+    with pytest.raises(OutputError) as error:
+        write_signed(writer, reference, lambda data: b"\1", 10)
+
+    assert str(error.value) == (
+        "Cannot sign the PDF: the signature dictionary wasn't written once."
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda signed, template: template,
+        lambda signed, template: with_trailing_bytes(signed, b"\n"),
+        lambda signed, template: signed.replace(
+            b"/ByteRange [0 ", b"/ByteRange [  ", 1
+        ),
+        lambda signed, template: signed.replace(b"/Contents <", b"/Contents (", 1),
+    ],
+)
+def test_not_signed_when_read_back(monkeypatch, sample_template_with_signature, change):
+    # a result that doesn't read back as signed in the field is an error
+    def wrong(*args):
+        return change(write_signed(*args), sample_template_with_signature)
+
+    monkeypatch.setattr(sign, "write_signed", wrong)
+    error = _error(sample_template_with_signature)
+
+    assert_error_category(error, OutputError, OSError)
+    assert str(error) == _message(
+        "signature", "the signed PDF doesn't read back as signed."
+    )
+
+
+def _signature_length(signed):
+    # how many bytes the CMS object at the start of the /Contents string takes
+    pdf, _, value = _signature_value(signed)
+    with pdf:
+        contents = bytes(value.Contents)
+    return 4 + int.from_bytes(contents[2:4], "big")
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda signed: signed.replace(b"%PDF-1.6", b"%PDF-1.7", 1),
+        lambda signed: signed.replace(b"(Jane Roe)", b"(Jane Rox)", 1),
+        lambda signed: with_flipped_contents_byte(
+            signed, _signature_length(signed) - 9
+        ),
+        lambda signed: with_trailing_bytes(signed, b"%"),
+    ],
+)
+def test_tampering_detected(sample_template_with_signature, tamper):
+    # #2388's check finds a change before or in the signature, or bytes after
+    # the end that it covers
+    signed = _sign(sample_template_with_signature)
+
+    with pytest.raises(AssertionError):
+        assert_signed_field(tamper(signed), "signature", get_fingerprint("Jane Roe"))

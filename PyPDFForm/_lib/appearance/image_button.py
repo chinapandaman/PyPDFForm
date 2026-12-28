@@ -35,7 +35,6 @@ from ..core.pdf_names import (
     AP,
     BC,
     BG,
-    BS,
     FB,
     IF,
     IX,
@@ -55,10 +54,8 @@ from ..core.pdf_names import (
 from .widget_box import (
     build_form,
     get_border_inset,
-    get_border_width,
     get_color,
-    get_rotation,
-    get_size,
+    get_widget_box,
     join,
     paint_background,
     paint_border,
@@ -210,29 +207,25 @@ def _build_appearance(
     Returns:
         StreamObject: The appearance, compressed.
     """
-    rotation = get_rotation(characteristics)
-    width, height = get_size(widget)
-    if rotation in (90, 270):
-        width, height = height, width
-    style = get_dictionary(widget, BS) or DictionaryObject()
-    border = get_border_width(style)
-    area, clip = _get_icon_area(style, border, (width, height), full_bounds)
+    box = get_widget_box(widget, characteristics)
+    width, height = box.size
+    area, clip = _get_icon_area(box.style, box.border, box.size, full_bounds)
 
     # build_icon gives the icon a bounding box from the origin
     icon_box = cast("ArrayObject", cast("DictionaryObject", icon.get_object())[BBox])
     _, _, icon_width, icon_height = (float(each) for each in icon_box)
     background = get_color(characteristics, BG)
     edge = paint_border(
-        style, get_color(characteristics, BC), background, border, (width, height)
+        box.style, get_color(characteristics, BC), background, box.border, box.size
     )
     picture = _paint_icon((icon_width, icon_height), area, clip, preserve_aspect_ratio)
     # an icon that fits the full bounds would cover the border
     layers = picture + edge if full_bounds else edge + picture
     return build_form(
-        (width, height),
+        box.size,
         paint_background(background, width, height) + layers,
         _xobjects(_ICON_NAME, icon),
-        rotation,
+        box.rotation,
     )
 
 

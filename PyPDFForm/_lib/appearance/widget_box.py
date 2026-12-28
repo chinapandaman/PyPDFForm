@@ -9,7 +9,7 @@ Acrobat does, and turns with the widget (`/MK/R`). These functions read those
 entries, write the operations that paint them and build the Form XObject.
 """
 
-from typing import cast
+from typing import NamedTuple, cast
 
 from pypdf.generic import (
     ArrayObject,
@@ -19,9 +19,10 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from ..backends.pypdf.adapter import get_array, get_entry, get_name
+from ..backends.pypdf.adapter import get_array, get_dictionary, get_entry, get_name
 from ..core.errors import UnsupportedFeatureValueError
 from ..core.pdf_names import (
+    BS,
     KEY_I,
     B,
     BBox,
@@ -63,26 +64,44 @@ _BEVELS = {B: (1.0, 0.5), KEY_I: (0.5, 0.75)}
 _DARKER = 0.25
 
 
-def get_size(widget: DictionaryObject) -> tuple[float, float]:
-    """The width and height of a widget's rectangle, or 0 without a valid one."""
-    try:
-        _, _, width, height = get_field_rect(widget)
-    except UnsupportedFeatureValueError:
-        return 0.0, 0.0
-    return width, height
+class WidgetBox(NamedTuple):
+    """
+    The box that a widget's appearance draws in.
+
+    Attributes:
+        rotation (int): The widget's rotation (`/MK/R`), a multiple of 90.
+        size (tuple[float, float]): The appearance's width and height: the
+            widget's, swapped when it is turned by 90 or 270 degrees.
+        style (DictionaryObject): The border style (`/BS`), empty without one.
+        border (float): The border width (`/BS/W`).
+    """
+
+    rotation: int
+    size: tuple[float, float]
+    style: DictionaryObject
+    border: float
 
 
-def get_rotation(characteristics: DictionaryObject) -> int:
-    """A widget's rotation (`/MK/R`), or 0 when it isn't a multiple of 90."""
-    value = _get_number(get_entry(characteristics, R))
-    rotation = 0.0 if value is None else value % 360
-    return int(rotation) if rotation in _ROTATIONS else 0
+def get_widget_box(
+    widget: DictionaryObject, characteristics: DictionaryObject
+) -> WidgetBox:
+    """
+    Reads the box that a widget's appearance draws in.
 
+    Args:
+        widget (DictionaryObject): The widget annotation.
+        characteristics (DictionaryObject): Its appearance characteristics
+            (`/MK`), empty without them.
 
-def get_border_width(style: DictionaryObject) -> float:
-    """A widget's border width (`/BS/W`), 1 by default, or 0 if negative."""
-    value = _get_number(get_entry(style, W))
-    return 1.0 if value is None else max(value, 0.0)
+    Returns:
+        WidgetBox: The box.
+    """
+    rotation = _get_rotation(characteristics)
+    width, height = _get_size(widget)
+    if rotation in (90, 270):
+        width, height = height, width
+    style = get_dictionary(widget, BS) or DictionaryObject()
+    return WidgetBox(rotation, (width, height), style, _get_border_width(style))
 
 
 def get_border_inset(style: DictionaryObject, border: float) -> float:
@@ -235,6 +254,28 @@ def join(*operands: float | bytes) -> bytes:
         each if isinstance(each, bytes) else _format(each).encode("ascii")
         for each in operands
     )
+
+
+def _get_size(widget: DictionaryObject) -> tuple[float, float]:
+    """The width and height of a widget's rectangle, or 0 without a valid one."""
+    try:
+        _, _, width, height = get_field_rect(widget)
+    except UnsupportedFeatureValueError:
+        return 0.0, 0.0
+    return width, height
+
+
+def _get_rotation(characteristics: DictionaryObject) -> int:
+    """A widget's rotation (`/MK/R`), or 0 when it isn't a multiple of 90."""
+    value = _get_number(get_entry(characteristics, R))
+    rotation = 0.0 if value is None else value % 360
+    return int(rotation) if rotation in _ROTATIONS else 0
+
+
+def _get_border_width(style: DictionaryObject) -> float:
+    """A widget's border width (`/BS/W`), 1 by default, or 0 if negative."""
+    value = _get_number(get_entry(style, W))
+    return 1.0 if value is None else max(value, 0.0)
 
 
 def _get_border_style(style: DictionaryObject) -> str:
