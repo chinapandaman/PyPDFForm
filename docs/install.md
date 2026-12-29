@@ -22,6 +22,14 @@ PyPDFForm officially supports Python 3.11 through 3.15, covering the five versio
     pipx install "PyPDFForm[cli]"
     ```
 
+    On macOS and Linux, you can also install the CLI with [Homebrew](https://brew.sh/):
+
+    ```shell
+    brew install chinapandaman/pypdfform/pypdfform
+    ```
+
+    Homebrew can take about a day to offer a new release.
+
     After installation, run the following command to verify the CLI version:
 
     ```shell

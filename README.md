@@ -39,6 +39,12 @@ To use the CLI, install PyPDFForm with the `cli` extra using [pipx](https://pipx
 pipx install "PyPDFForm[cli]"
 ```
 
+On macOS and Linux, you can also install the CLI with [Homebrew](https://brew.sh/). It can take about a day to offer a new release:
+
+```shell
+brew install chinapandaman/pypdfform/pypdfform
+```
+
 ## Quick Example
 ![Check out the GitHub repository for a live demo if you can't see it here.](https://github.com/chinapandaman/PyPDFForm/raw/master/docs/img/demo.gif)
 
