@@ -7,6 +7,7 @@ from pikepdf import Pdf
 
 from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfWrapper
 from PyPDFForm._lib.model.widgets import Widgets
+from PyPDFForm._lib.model.widgets.radio import Radio
 from tests.support.builders import (
     change_widgets,
     get_field,
@@ -103,6 +104,42 @@ def test_radio_geometry_is_read_as_copy(template_with_radiobutton_stream):
         assert getattr(radio, name) == values == getattr(reopened, name)
     assert not radio.hooks_to_trigger
     assert form.read() == expected
+
+
+def test_radio_options_are_collected_without_copies(monkeypatch):
+    # building the widgets appends each option's geometry to the lists that
+    # the group stores, without reading them, which gives copies, so the
+    # work grows with the number of options rather than its square
+    count = 64
+    stream = (
+        PdfWrapper(BlankPage())
+        .bulk_create_fields(
+            [
+                Fields.RadioGroup(
+                    name="radio",
+                    page_number=1,
+                    x=[10 + 8 * i for i in range(count)],
+                    y=[10 + 10 * i for i in range(count)],
+                )
+            ]
+        )
+        .read()
+    )
+    reads = []
+    original = Radio.__getattribute__
+
+    def counting(self, name):
+        if name in ("x", "y", "width", "height"):
+            reads.append(name)
+        return original(self, name)
+
+    monkeypatch.setattr(Radio, "__getattribute__", counting)
+    radio = PdfWrapper(stream).widgets["radio"]
+
+    assert not reads
+    monkeypatch.undo()
+    assert radio.x == [10 + 8 * i for i in range(count)]
+    assert len(radio.y) == len(radio.width) == len(radio.height) == count
 
 
 @pytest.mark.parametrize(
