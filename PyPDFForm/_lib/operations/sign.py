@@ -64,6 +64,7 @@ from ..core.pdf_names import (
     Parent,
     Perms,
     Rect,
+    Rotate,
     Sig,
     SigFlags,
     SubFilter,
@@ -87,6 +88,7 @@ _SIGNATURE_VERSION = "1.6"
 # the form's signature flags: SignaturesExist and AppendOnly
 _SIGNATURE_FLAGS = 3
 # annotation flag bits
+_NO_ROTATE = 1 << 4
 _NO_VIEW = 1 << 5
 _LOCKED = 1 << 7
 
@@ -128,10 +130,11 @@ def sign_field(
     lists once and which names no other page (`/P`), with a rectangle with
     an area that overlaps what the page shows (its `/MediaBox` and
     `/CropBox`), whose border leaves room for text in that part, as
-    `get_text_area` gives it, not hidden (Hidden or NoView) or in optional
-    content (`/OC`). These are checked before the PDF is repaired and before
-    the digital ID is read, and the `/Fields` and `/Kids` again once the
-    fields are listed.
+    `get_text_area` gives it, not hidden (Hidden or NoView), in optional
+    content (`/OC`) or kept upright (NoRotate) on a page that its `/Rotate`
+    turns, as `_is_upright` describes. These are checked before the PDF is
+    repaired and before the digital ID is read, and the `/Fields` and
+    `/Kids` again once the fields are listed.
 
     The fields are then listed and their widgets repaired, as
     `sync_writer_fields` does in the writer that signs, and the field is
@@ -400,9 +403,10 @@ def _check_widget(
 
     Raises:
         UnsupportedFeatureError: If it names another page (`/P`), its flags,
-            its rectangle or its page's boundaries can't be read, it is hidden
-            or in optional content, its rectangle has no area or none that
-            the page shows, or its border leaves no room for text there, as
+            its rectangle or its page's boundaries can't be read, it is hidden,
+            in optional content or kept upright (NoRotate) on a page that
+            isn't upright, its rectangle has no area or none that the page
+            shows, or its border leaves no room for text there, as
             `_get_visible` describes. It is also a `ValueError`.
     """
     widget = occurrence.widget.obj
@@ -418,6 +422,14 @@ def _check_widget(
         raise UnsupportedFeatureValueError(msg)
     if _get_flags(widget, subject) & (HIDDEN | _NO_VIEW):
         msg = f"{subject}: its widget is hidden."
+        raise UnsupportedFeatureValueError(msg)
+    # a viewer keeps such a widget upright, turned about the upper left
+    # corner of its rectangle, which can leave it off the page
+    if _get_flags(widget, subject) & _NO_ROTATE and not _is_upright(page_object):
+        msg = (
+            f"{subject}: its widget has the NoRotate flag on a page turned by "
+            "/Rotate, so viewers draw it away from its /Rect."
+        )
         raise UnsupportedFeatureValueError(msg)
     if get_entry(widget, OC) is not None:
         msg = f"{subject}: its widget is in optional content (/OC), which can hide it."
@@ -548,6 +560,27 @@ def _get_shown(page: DictionaryObject, subject: str) -> tuple[float, ...]:
         return media
     left, bottom = max(media[0], crop[0]), max(media[1], crop[1])
     return left, bottom, min(media[2], crop[2]), min(media[3], crop[3])
+
+
+def _is_upright(page: DictionaryObject) -> bool:
+    """
+    Checks that a page isn't turned.
+
+    Its `/Rotate`, which can be inherited from the page tree, must be a
+    multiple of 360, or missing. A value that isn't a number counts as
+    turning it, since where viewers then draw a widget isn't known.
+
+    Args:
+        page (DictionaryObject): The page.
+
+    Returns:
+        bool: True if the page isn't turned.
+    """
+    owner = _find_inherited(page, Rotate)
+    if owner is None:
+        return True
+    value = get_entry(owner, Rotate)
+    return isinstance(value, (int, float)) and value % 360 == 0
 
 
 def _find_inherited(page: DictionaryObject, key: str) -> DictionaryObject | None:

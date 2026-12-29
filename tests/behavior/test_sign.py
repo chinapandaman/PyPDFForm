@@ -80,6 +80,10 @@ NO_ROOM_SHOWN = (
     "its widget's border leaves no room for the signature's text in what its "
     "page shows (/MediaBox and /CropBox)."
 )
+NO_ROTATE = (
+    "its widget has the NoRotate flag on a page turned by /Rotate, so viewers "
+    "draw it away from its /Rect."
+)
 # the height of Helvetica's letters above and below the baseline, in units
 # of the font size
 ASCENT, DESCENT = 0.718, 0.207
@@ -1310,6 +1314,68 @@ def test_underline_beside_crop(sample_template_with_signature):
 
     _assert_signed(signed, template)
     assert _clip(signed) == ("re", [202.5, 10.0, 9.5, 67.0])
+
+
+def _with_top_widget(rotate, flags):
+    # the widget is at the top of the page, without a border color, with
+    # these flags, on a page with this /Rotate, or none for None; with
+    # NoRotate on a page turned by 90 degrees, viewers draw it above the page
+    def change(pdf):
+        if rotate is not None:
+            pdf.pages[0].obj.Rotate = rotate
+        widget = get_field(pdf, "signature")
+        widget.Rect = Array([100, 765, 312, 842])
+        widget.F = flags
+        widget.MK = Dictionary()
+
+    return change
+
+
+@pytest.mark.parametrize("rotate", [90, 180, 270, -90, 450, 45, String("90")])
+def test_no_rotate_on_turned_page(sample_template_with_signature, rotate):
+    # a widget that a viewer keeps upright (NoRotate) on a turned page isn't
+    # drawn over its rectangle; a /Rotate that isn't a multiple of 360,
+    # even one that isn't a multiple of 90 or a number, counts as turned;
+    # this is checked before the digital ID is read
+    template = edit_pdf(
+        sample_template_with_signature, _with_top_widget(rotate, 4 | 16)
+    )
+    error = _error(template, signature=_UNREAD_ID)
+
+    assert_error_category(error, UnsupportedFeatureError, ValueError)
+    assert str(error) == _message("signature", NO_ROTATE)
+
+
+def test_no_rotate_on_inherited_turn(sample_template_with_signature):
+    # a /Rotate that the page inherits from the page tree turns it too
+    def change(writer):
+        pages = writer.root_object["/Pages"].get_object()
+        pages[NameObject("/Rotate")] = NumberObject(90)
+        widget = writer.pages[0]["/Annots"][0].get_object()
+        widget[NameObject("/F")] = NumberObject(4 | 16)
+
+    template = _edit_with_pypdf(sample_template_with_signature, change)
+    reader = PdfReader(BytesIO(template))
+    page = reader.trailer["/Root"]["/Pages"]["/Kids"][0].get_object()
+    assert "/Rotate" not in page
+    error = _error(template, signature=_UNREAD_ID)
+
+    assert str(error) == _message("signature", NO_ROTATE)
+
+
+@pytest.mark.parametrize(
+    ("rotate", "flags"),
+    [(None, 4 | 16), (0, 4 | 16), (360, 4 | 16), (-720, 4 | 16), (90, 4)],
+)
+def test_upright_or_turning_widget(sample_template_with_signature, rotate, flags):
+    # NoRotate on a page that isn't turned changes nothing, and a widget
+    # without it turns with its page, so both are drawn over their rectangle
+    template = edit_pdf(sample_template_with_signature, _with_top_widget(rotate, flags))
+    signed = _sign(template)
+
+    _assert_signed(signed, template)
+    with Pdf.open(BytesIO(signed)) as pdf:
+        assert flags | LOCKED == get_field(pdf, "signature").F
 
 
 def test_parent_cycle(sample_template_with_signature):
