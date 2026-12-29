@@ -147,6 +147,16 @@ def _states(pdf):
             id="value-of-parent",
         ),
         pytest.param(
+            lambda template: with_field_entry(template, "signature", "/V", "x"),
+            False,
+            id="string-value",
+        ),
+        pytest.param(
+            lambda template: with_value_above(template, ["signature"], "x"),
+            False,
+            id="string-value-of-parent",
+        ),
+        pytest.param(
             lambda template: with_field_entry(
                 template, "signature", "/V", signature_value(Name.DocTimeStamp)
             ),
@@ -175,7 +185,8 @@ def _states(pdf):
 def test_signed_pdf_keeps_bytes(sample_template_with_signature, build, loading_changes):
     # a field holds a signature, its own or its parent's, whoever made it and
     # whatever loading changes, such as decrypting, renaming a font whose name
-    # isn't UTF-8 or sharing an inline field; nothing checks the signature
+    # isn't UTF-8 or sharing an inline field; nothing checks the signature,
+    # so any value of a signature field, its own or inherited, is one
     signed = build(sample_template_with_signature)
     loaded = load_form(signed)
 

@@ -23,10 +23,12 @@ def find_signed_fields(graph: FieldGraph) -> list[FieldNode]:
     Each field and widget that the graph found from the catalog and the
     pages is looked at, including those without middleware and fields
     above others, which their fields inherit the value of. One holds a
-    signature when its own value isn't null and its type, its own or
-    inherited, is `/Sig`, or when the value is a signature dictionary of
-    any field: one with `/Type /Sig` or `/DocTimeStamp`, a `/ByteRange` or
-    a `/Contents`.
+    signature when its type, its own or inherited, is `/Sig` and its value,
+    its own or inherited, isn't null, whatever the value is, or when its
+    own value is a signature dictionary of any field: one with `/Type /Sig`
+    or `/DocTimeStamp`, a `/ByteRange` or a `/Contents`. A field above
+    holding a signature dictionary is found, and so are the signature
+    fields that inherit it.
 
     Args:
         graph (FieldGraph): The graph of the PDF.
@@ -37,8 +39,11 @@ def find_signed_fields(graph: FieldGraph) -> list[FieldNode]:
     return [
         node
         for node in graph.nodes.values()
-        if (value := get_entry(node.obj, V)) is not None
-        and (get_inherited_value(node.obj, FT) == Sig or _is_signature(value))
+        if _is_signature(value := get_entry(node.obj, V))
+        or (
+            get_inherited_value(node.obj, FT) == Sig
+            and (value is not None or get_inherited_value(node.obj, V) is not None)
+        )
     ]
 
 

@@ -121,9 +121,10 @@ def sign_field(
 
     The PDF must be unencrypted, without an XFA form, certification or usage
     rights (`/Perms`), and without a field whose value is a signature, as
-    `find_signed_fields` finds them, whatever middleware it has. The key
-    must name one field, of type `/Sig`, its own and its widget's, without a
-    value, its own or inherited, that isn't read-only, by its own flags or
+    `find_signed_fields` finds them, whatever middleware it has, so the
+    field to sign has no value, its own or inherited. The key
+    must name one field, of type `/Sig`, its own and its widget's, that
+    isn't read-only, by its own flags or
     its widget's, and has no lock (`/Lock`) or seed values (`/SV`), and
     whose parent fields don't form a cycle. The form's `/Fields` and `/Kids`
     must lead to its widget once, through its `/Parent` entries, as
@@ -172,8 +173,8 @@ def sign_field(
             `DigitalSignature.load` describes. It is also a `ValueError`, or
             the error that `DigitalSignature.load` describes.
         InvalidOperationError: If several fields have the key, the PDF
-            already has a signature, or the field has a value or is
-            read-only. It is also a `ValueError`.
+            already has a signature, which any value of the field is, or the
+            field is read-only. It is also a `ValueError`.
         UnsupportedFeatureError: If the PDF or the field is one that can't
             be signed, as described above, or its entries can't be read. It
             is also a `ValueError`.
@@ -254,8 +255,8 @@ def _check_document(
         InvalidInputError: If no field has the key, or it isn't a signature
             field. It is also a `ValueError`.
         InvalidOperationError: If several fields have the key, the PDF
-            already has a signature, or the field has a value or is
-            read-only. It is also a `ValueError`.
+            already has a signature, which any value of the field is, or the
+            field is read-only. It is also a `ValueError`.
         UnsupportedFeatureError: If the PDF or the field can't be signed.
             It is also a `ValueError`.
     """
@@ -356,8 +357,9 @@ def _check_field(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) 
     Raises:
         InvalidInputError: If it isn't a signature field. It is also a
             `ValueError`.
-        InvalidOperationError: If it has a value or is read-only. It is
-            also a `ValueError`.
+        InvalidOperationError: If it is read-only. It is also a
+            `ValueError`. A value, its own or inherited, is a signature, which
+            the PDF is checked for first.
         UnsupportedFeatureError: If its parent fields form a cycle, its
             form's fields don't lead to its widget by one path, its widget's
             type isn't its own, it has a lock or seed values, or its
@@ -374,9 +376,6 @@ def _check_field(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) 
     if get_inherited_value(field, FT) != Sig:
         msg = f"{subject}: the field's type isn't its widget's."
         raise UnsupportedFeatureValueError(msg)
-    if get_inherited_value(widget, V) is not None:
-        msg = f"{subject}: the field already has a value."
-        raise InvalidOperationValueError(msg)
     # a widget's own /Ff would hide the field's from check_field_flag
     with naming_field(subject):
         read_only = check_field_flag(widget, READ_ONLY) or check_field_flag(
