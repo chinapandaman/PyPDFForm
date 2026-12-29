@@ -188,8 +188,8 @@ def library_errors(
     status 1. Line breaks in a message, such as in a field name, are written
     as escapes like `\\n`, so each message is one line. A change to a signed
     PDF is rejected because of the PDF, so it names no parameter. Each keeps
-    the library error as its cause. Other errors, such as programming errors, are not
-    caught, so their traceback is shown.
+    the library error as its cause. Other errors, such as programming errors,
+    are not caught, so their traceback is shown.
 
     Args:
         input_hint (str, optional): CLI parameter that supplied the input,

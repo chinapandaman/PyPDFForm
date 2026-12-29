@@ -249,11 +249,12 @@ def test_detection_reads_each_parent_once(
     graph = FieldGraph.discover(read_pdf(stream))
     reads = []
     original = inheritance.get_dictionary
-    monkeypatch.setattr(
-        inheritance,
-        "get_dictionary",
-        lambda obj, key: (reads.append(key), original(obj, key))[1],
-    )
+
+    def counting(obj, key):
+        reads.append(key)
+        return original(obj, key)
+
+    monkeypatch.setattr(inheritance, "get_dictionary", counting)
 
     found = find_signed_fields(graph)
 

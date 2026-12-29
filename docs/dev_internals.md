@@ -36,7 +36,7 @@ A PDF is signed when a field holds a signature, as `find_signed_fields` finds th
 
 Nothing may change a signed PDF, whatever the arguments. These checks run before any change:
 
-* Operations that change the wrapper call `_check_unsigned()`.
+* Operations that change the wrapper call `_check_unsigned(action)`.
 * `_init_helper` marks the widgets of a signed PDF with `IN_SIGNED_PDF`. They reject every property with a hook, and any value but `None`, in `Widget.check_unsigned`.
 * Extracting pages and merging reject a signed input. `pages` still lists one item for each page.
 * A CLI command that can run without calling one of these, such as `update field` without properties, calls `check_unsigned` once it opens the PDF.
