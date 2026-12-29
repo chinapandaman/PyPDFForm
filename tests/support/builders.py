@@ -2544,6 +2544,25 @@ def put_under_outer(stream, names, entries):
         return save(pdf)
 
 
+def under_named_chain(stream, name, depth):
+    # the field with this name goes below a chain of this many new named
+    # fields, "level_1" at the top, which the AcroForm lists instead
+    with Pdf.open(BytesIO(stream)) as pdf:
+        field = get_field(pdf, name)
+        child = field
+        for level in range(depth, 0, -1):
+            parent = pdf.make_indirect(
+                Dictionary({"/T": String(f"level_{level}"), Kids: Array([child])})
+            )
+            child.Parent = parent
+            child = parent
+        pdf.Root.AcroForm.Fields = Array(
+            [each for each in pdf.Root.AcroForm.Fields if each != field] + [child]
+        )
+
+        return save(pdf)
+
+
 def with_value_above(stream, names, above, own=None):
     # makes "outer", with the value "above", the parent of the fields with
     # these names, which keep the value "own" of their own or inherit "above"

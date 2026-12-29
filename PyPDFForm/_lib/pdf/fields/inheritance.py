@@ -107,3 +107,69 @@ def get_inherited_value(widget: DictionaryObject, key: str) -> Any:
         return resolve_inherited_entry(widget, key, None).value
     except ValueError:
         return None
+
+
+class InheritedValues:
+    """
+    Reads one inheritable entry of many fields, each field above them once.
+
+    Each read gives what `get_inherited_value` gives, following the same
+    `/Parent` chain: it ends at a dictionary with the entry, at one without
+    a `/Parent`, before a `/Parent` already reached, which is a cycle, and
+    before the `/Parent` of a dictionary with a name when that parent is a
+    widget annotation. Every dictionary on the way gets the value found,
+    or None, so a scan of a form, whose fields share the fields above
+    them, reads each of those once. A dictionary is known by identity, and
+    kept, so the PDF must not change while it is used.
+    """
+
+    def __init__(self, key: str) -> None:
+        """
+        Starts with no dictionary read.
+
+        Args:
+            key (str): The entry to read, such as `/FT`.
+        """
+        super().__init__()
+        self.key = key
+        self._found: dict[int, tuple[DictionaryObject, Any]] = {}
+
+    def get(self, widget: DictionaryObject) -> Any:
+        """
+        Reads the entry of a field or widget, its own or inherited.
+
+        A chain that reaches a dictionary already read stops there, since
+        what that dictionary gives is what the rest of the chain gives. A
+        cycle gives None to every dictionary on the way, since none of them
+        has the entry, as `get_inherited_value` reads a cycle.
+
+        Args:
+            widget (DictionaryObject): The field or widget.
+
+        Returns:
+            Any: The resolved value, or None when nothing sets the entry.
+        """
+        path: list[DictionaryObject] = []
+        on_path: set[int] = set()
+        node = widget
+        value = None
+        while (known := self._found.get(id(node))) is None:
+            path.append(node)
+            on_path.add(id(node))
+            value = get_entry(node, self.key)
+            if value is not None:
+                break
+            parent = get_dictionary(node, Parent)
+            if (
+                parent is None
+                or id(parent) in on_path
+                or (has_name(node) and get_entry(parent, Subtype) == Widget)
+            ):
+                break
+            node = parent
+        else:
+            value = known[1]
+
+        for each in path:
+            self._found[id(each)] = (each, value)
+        return value

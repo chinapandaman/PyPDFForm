@@ -13,7 +13,7 @@ from ...backends.pypdf.adapter import get_entry, get_name
 from ...core.pdf_names import FT, ByteRange, Contents, DocTimeStamp, Sig, V
 from ...core.pdf_names import Type as PdfType
 from .graph import FieldGraph, FieldNode
-from .inheritance import get_inherited_value
+from .inheritance import InheritedValues
 
 
 def find_signed_fields(graph: FieldGraph) -> list[FieldNode]:
@@ -28,7 +28,8 @@ def find_signed_fields(graph: FieldGraph) -> list[FieldNode]:
     own value is a signature dictionary of any field: one with `/Type /Sig`
     or `/DocTimeStamp`, a `/ByteRange` or a `/Contents`. A field above
     holding a signature dictionary is found, and so are the signature
-    fields that inherit it.
+    fields that inherit it. Inherited entries are read with
+    `InheritedValues`, so each field above others is read once.
 
     Args:
         graph (FieldGraph): The graph of the PDF.
@@ -36,14 +37,12 @@ def find_signed_fields(graph: FieldGraph) -> list[FieldNode]:
     Returns:
         list[FieldNode]: The fields and widgets whose value is a signature.
     """
+    types, values = InheritedValues(FT), InheritedValues(V)
     return [
         node
         for node in graph.nodes.values()
-        if _is_signature(value := get_entry(node.obj, V))
-        or (
-            get_inherited_value(node.obj, FT) == Sig
-            and (value is not None or get_inherited_value(node.obj, V) is not None)
-        )
+        if _is_signature(get_entry(node.obj, V))
+        or (types.get(node.obj) == Sig and values.get(node.obj) is not None)
     ]
 
 

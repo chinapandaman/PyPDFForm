@@ -18,6 +18,11 @@ from PyPDFForm import (
     RawElements,
     UnsupportedFeatureError,
 )
+from PyPDFForm._lib.backends.pypdf.adapter import read_pdf
+from PyPDFForm._lib.core.pdf_names import Parent
+from PyPDFForm._lib.pdf.fields import inheritance
+from PyPDFForm._lib.pdf.fields.graph import FieldGraph
+from PyPDFForm._lib.pdf.fields.signatures import find_signed_fields
 from PyPDFForm._lib.pdf.form_fonts import load_form
 from PyPDFForm._lib.wrapper.core import WrapperCore
 from tests.support.builders import (
@@ -25,6 +30,7 @@ from tests.support.builders import (
     make_signed,
     rename_font,
     signature_value,
+    under_named_chain,
     with_encryption,
     with_field_entry,
     with_form_entry,
@@ -228,6 +234,35 @@ def test_unsigned_pdf_can_change(sample_template_with_signature, build):
     assert PdfWrapper(pdf.read()).widgets["signature"].readonly is True
     assert isinstance(pdf.pages[0], PdfWrapper)
     assert PdfArray([pdf]).merge().pdf.read()
+
+
+@pytest.mark.parametrize("value", [None, "x"], ids=["unsigned", "value-at-top"])
+def test_detection_reads_each_parent_once(
+    sample_template_with_signature, monkeypatch, value
+):
+    # the signature field is below a chain of 256 named fields, the top one
+    # with or without a value; finding signatures reads the /Parent of each
+    # field once for /FT and once for /V, not the chain above each field again
+    stream = under_named_chain(sample_template_with_signature, "signature", 256)
+    if value is not None:
+        stream = with_field_entry(stream, "level_1", "/V", value)
+    graph = FieldGraph.discover(read_pdf(stream))
+    reads = []
+    original = inheritance.get_dictionary
+    monkeypatch.setattr(
+        inheritance,
+        "get_dictionary",
+        lambda obj, key: (reads.append(key), original(obj, key))[1],
+    )
+
+    found = find_signed_fields(graph)
+
+    chain = ".".join(f"level_{level}" for level in range(1, 257))
+    assert [node.full_key for node in found] == (
+        [] if value is None else [f"{chain}.signature"]
+    )
+    assert len(graph.nodes) > 256
+    assert reads.count(Parent) <= 2 * len(graph.nodes)
 
 
 def test_overlap_sample_can_change(pdf_samples):

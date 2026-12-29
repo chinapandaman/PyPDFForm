@@ -9,20 +9,95 @@ from PyPDFForm._lib.backends.pypdf.adapter import read_pdf
 from PyPDFForm._lib.core.constants import READ_ONLY
 from PyPDFForm._lib.model.widgets.checkbox import Checkbox
 from PyPDFForm._lib.model.widgets.radio import Radio
+from PyPDFForm._lib.pdf.fields.graph import FieldGraph
+from PyPDFForm._lib.pdf.fields.inheritance import InheritedValues, get_inherited_value
 from PyPDFForm._lib.pdf.fields.types import RADIO
 from tests.support.builders import (
+    below_unnamed_parent_cycle,
     get_field,
     nest_fields,
     put_under_outer,
     save,
     set_null_entries,
     split_widgets,
+    under_named_chain,
     under_parents,
+    with_field_cycle,
     with_fields_above,
+    with_named_parent_cycle,
     with_parent_cycle,
+    with_unnamed_widget_parent,
     with_value_above,
 )
 from tests.support.checks import find_widget, get_nested_entries, get_widget_states
+
+
+def _below_widget(stream):
+    # "test_2" gets the /Parent "test", a text field merged with its widget,
+    # with entries that "test_2" doesn't have
+    with Pdf.open(BytesIO(stream)) as pdf:
+        test, test_2 = get_field(pdf, "test"), get_field(pdf, "test_2")
+        test_2.Parent = test
+        test.Q = 2
+        del test_2["/DA"]
+        return save(pdf)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda stream: stream, id="plain"),
+        pytest.param(
+            lambda stream: with_value_above(stream, ["test", "test_2"], "x"),
+            id="value-above",
+        ),
+        pytest.param(lambda stream: under_named_chain(stream, "test", 5), id="chain"),
+        pytest.param(_below_widget, id="below-widget"),
+        pytest.param(
+            lambda stream: set_null_entries(stream, {"test": ("/DA", "/FT")}),
+            id="null-entries",
+        ),
+        pytest.param(lambda stream: with_parent_cycle(stream, "test"), id="cycle"),
+        pytest.param(
+            lambda stream: below_unnamed_parent_cycle(stream, ["test"]),
+            id="unnamed-cycle",
+        ),
+        pytest.param(
+            lambda stream: with_unnamed_widget_parent(stream, "test"),
+            id="unnamed-widget-parent",
+        ),
+        *(
+            pytest.param(
+                lambda stream, shape=shape: with_named_parent_cycle(stream, shape),
+                id=f"named-cycle-{shape}",
+            )
+            for shape in ("named", "unnamed", "listed", "root", "field")
+        ),
+        *(
+            pytest.param(
+                lambda stream, shape=shape: with_field_cycle(stream, shape),
+                id=f"field-cycle-{shape}",
+            )
+            for shape in ("group", "mutual", "listing", "three")
+        ),
+    ],
+)
+def test_inherited_values_read_as_get_inherited_value(template_stream, build):
+    # reading many fields with one InheritedValues, in either order, gives
+    # what get_inherited_value gives for each, through cycles, null entries
+    # and the end of the chain at a widget
+    nodes = list(FieldGraph.discover(read_pdf(build(template_stream))).nodes.values())
+
+    for key in ("/FT", "/V", "/DA", "/Q", "/Ff"):
+        expected = [get_inherited_value(node.obj, key) for node in nodes]
+        for order in (nodes, nodes[::-1]):
+            values = InheritedValues(key)
+            found = {id(node): values.get(node.obj) for node in order}
+            assert [found[id(node)] for node in nodes] == expected
+    if build is _below_widget:
+        # only "test" has its /Q, which "test_2" below it doesn't inherit
+        values = InheritedValues("/Q")
+        assert [values.get(node.obj) for node in nodes].count(2) == 1
 
 
 def test_field_below_widget_inherits_nothing_from_it(
