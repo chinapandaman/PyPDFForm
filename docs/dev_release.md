@@ -41,6 +41,8 @@ Deploy doesn't run the test matrix or Linting, since Create Release ran them on 
 
 Deploy uploads those same files only if the check passes and their SHA-256 checksums match the checked ones. The run summary records the commit and checksums. Deploy Docs runs only after the upload succeeds.
 
+Deploy doesn't update the [Homebrew tap](https://github.com/chinapandaman/homebrew-pypdfform). Its nightly workflow points the formula at the latest release on PyPI once the formula installs and passes its tests, so Homebrew can lag a release by about a day. If Homebrew falls behind, check that workflow's runs.
+
 If the check or upload fails, nothing is uploaded and the docs aren't updated, but the GitHub release and its tag already exist. Rerun the failed jobs if the failure was temporary. Otherwise, fix the problem on `master` and release the next version. If only Deploy Docs fails, the release is already on PyPI. Rerun the failed job, or run Deploy Docs manually once the problem is fixed.
 
 To rehearse a deployment, run the Deploy workflow manually on any branch. It builds and checks the distribution, downloads the checked files and compares their checksums, and skips the upload and Deploy Docs.
