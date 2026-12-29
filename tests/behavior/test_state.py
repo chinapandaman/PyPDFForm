@@ -7,6 +7,7 @@ from pikepdf import Pdf, String
 
 from PyPDFForm import (
     Annotations,
+    BlankPage,
     Fields,
     InvalidInputError,
     OutputError,
@@ -121,6 +122,52 @@ def test_failed_hook_reverts_queued_updates(
 
     obj.widgets["test_2"].x = 300
     assert PdfWrapper(obj.read()).widgets["test_2"].x == 300
+
+
+@pytest.mark.parametrize(
+    ("call", "step", "key"),
+    [
+        ("fill", "apply_widget_hooks", "name"),
+        ("fill", "trigger_widget_hooks", "city"),
+        ("read", "trigger_widget_hooks", "name"),
+    ],
+    ids=["fill-appearance", "fill-choices", "read"],
+)
+def test_interrupted_hook_keeps_queued_updates(call, step, key):
+    # the hooks are applied to copies, so a caller that handles an
+    # interruption, such as Ctrl+C, keeps the queued updates and the PDF as
+    # they were, and a retry applies them; a hook that fails discards them
+    # instead, since they would fail again
+    form = PdfWrapper(BlankPage()).bulk_create_fields(
+        [
+            Fields.TextField("name", 1, 100, 600),
+            Fields.DropdownField("city", 1, 100, 400, options=["Paris", "Rome"]),
+        ]
+    )
+    widget = form.widgets[key]
+    if key == "name":
+        widget.font_size = 20
+    else:
+        widget.choices = ["Paris", "Rome", "Oslo"]
+    queued = list(widget.hooks_to_trigger)
+    before = (vars(form)["_stream"], form.data)
+    run = form.read if call == "read" else lambda: form.fill({"name": "Jane Roe"})
+
+    with (
+        patch(f"PyPDFForm._lib.wrapper.staging.{step}", side_effect=KeyboardInterrupt),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        run()
+
+    assert (vars(form)["_stream"], form.data) == before
+    assert form.widgets[key] is widget
+    assert widget.hooks_to_trigger == queued
+    stored = PdfWrapper(form.fill({"name": "Jane Roe"}).read()).widgets
+    assert stored["name"].value == "Jane Roe"
+    if key == "name":
+        assert stored["name"].font_size == 20
+    else:
+        assert stored["city"].choices == ("Paris", "Rome", "Oslo")
 
 
 @pytest.mark.parametrize(

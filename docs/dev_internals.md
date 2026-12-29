@@ -10,7 +10,7 @@ The wrapper owns the committed PDF bytes. Widgets show assigned properties at on
 
 1. Call `self._check_unsigned(action)` first, before checking the arguments, so a [signed PDF](#signed-pdfs) rejects every call.
 2. Validate the arguments next.
-3. Enter `_restore_on_failure()` before changing state. It saves the wrapper's attributes, shallow copies of its dictionaries and lists, and each widget's state. Copy any other nested state before changing it. It restores them for any exception, including `KeyboardInterrupt`, so cleanup of your own around it should catch `BaseException` and re-raise.
+3. Enter `_restore_on_failure()` before changing state. It saves the wrapper's attributes, shallow copies of its dictionaries and lists, and each widget's state. Copy any other nested state before changing it. It restores them for any exception, including `KeyboardInterrupt`, so cleanup of your own that puts state back, such as moving file objects back, should catch `BaseException` and re-raise. The staging handlers in `_lib/wrapper/staging.py` catch only `Exception` on purpose. They discard the queued updates of a hook that fails, since a retry would fail again. Staging applies hooks to copies, so an interruption leaves the updates queued and the PDF unchanged for a retry.
 4. Read the starting PDF from `self._stream`, which already has the staged edits. Call `self._read()` to apply hooks the operation itself queues, as `bulk_create_fields` does for the fonts of new fields.
 5. Keep serialization, widget rebuilding and final checks inside the block.
 6. Use `defer=True` only if the operation can remove a dropdown or replace a cleared selection that still inherits a value.
