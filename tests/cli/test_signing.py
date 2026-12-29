@@ -437,8 +437,8 @@ def test_rejected_data_hides_values(tmp_path, template):
     ("name", "message"),
     [
         ("missing.p12", "[Errno 2] No such file or directory"),
-        # a path that can't name a file
-        ("signer\0.p12", "embedded null byte"),
+        # a path that can't name a file; the words after "null" vary by platform
+        ("signer\0.p12", "embedded null"),
     ],
     ids=["missing", "null"],
 )
