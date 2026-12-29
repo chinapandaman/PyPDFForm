@@ -79,7 +79,7 @@ Test filled and untouched fields, and check that reading the output again keeps 
 
 A signature field signs unless its widget has `draw_on_page`, as `Signature.signs_digitally` says. An image field never signs. `fill()` keeps these steps in order:
 
-1. Before any change, `_prepare_fill` finds the digital IDs in the data and checks the one field to sign with `check_signable`, which runs every check of `sign_field` except the appearance check. That check needs the output with the other values. The CLI runs the same checks with `check_fill` before it asks for a password, and checks that each ID opens and isn't the output path, using the path that the fill reads.
+1. Before any change, `_prepare_fill` finds the digital IDs in the data and checks the one field to sign with `check_signable`, which runs every check of `sign_field` except the appearance check. That check needs the output with the other values. The CLI runs the same checks with `check_fill` before it asks for a password. Then it reads each ID once and checks that its path isn't the output path. It gives the fill the bytes it read, so a named pipe works.
 2. Inside `_restore_on_failure`, fill and draw the other fields. The fill operation's `signing` argument keeps `readonly` off the field to sign, so `sign_field` can still check that it is writable, and then sets the flag itself. Then run `check_cleared_selections` before signing, since signing ends the batch.
 3. `_sign` signs the bytes `_output()` gives, so generated appearance streams and the version are in what the signature covers. It adopts the result as `_signed_pdf`, as [opening a signed PDF](#signed-pdfs) does, and rebuilds the widgets with `_init_helper`.
 

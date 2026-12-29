@@ -310,11 +310,11 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and a
         pypdfform fill sample_template_with_signature.pdf -f data.yaml -o output.pdf --signature-passwords-from-stdin < passwords.json
         ```
 
-The CLI asks for the password of each digital ID on the terminal, naming the field, without showing what you type. If the terminal can't hide it, the CLI fails without reading anything. Press Enter for an ID without a password. Press Ctrl+C to stop, which exits with status 130. The end of input exits with status 1. Nothing is written in either case.
+The CLI asks for the password of each digital ID on the terminal, naming the field, without showing what you type. If the terminal can't hide it, the CLI fails before you type anything. Press Enter for an ID without a password. Press Ctrl+C to stop, which exits with status 130. The end of input exits with status 1. Nothing is written in either case.
 
-For scripts, add `--signature-passwords-from-stdin` and give a JSON object on standard input with each signature field to sign and the password of its ID, or `null` for an ID without one. It must have exactly those fields. The CLI never takes passwords in fill files or arguments, and an error about a signature field's entry doesn't show what the entry holds. Without a terminal or this option, it fails without asking. Filling only images never asks for a password.
+For scripts, add `--signature-passwords-from-stdin` and give a JSON object on standard input with each signature field to sign and the password of its ID, or `null` for an ID without one. It must have exactly those fields. The CLI never takes passwords in fill files or arguments, and an error about a signature field's entry doesn't show what the entry holds. Without a terminal or this option, it fails without asking or reading any ID. Filling only images never asks for a password.
 
-Before it asks for a password or reads standard input, the CLI checks the fill, checks that each ID opens, and checks that the output path isn't one of them. ID paths are used as written, relative to the current directory, as image paths are, so `~` isn't your home directory.
+Before it asks for a password or reads standard input, the CLI checks the fill, reads each ID, and checks that the output path isn't one of them. It reads each ID only once, so an ID can come from a named pipe, such as `<(...)` in Bash. ID paths are used as written, relative to the current directory, as image paths are, so `~` isn't your home directory.
 
 A field with a nested entry, such as `signature: {path: signer.p12}`, is signed too, unless the entry has `draw_on_page: true`.
 

@@ -6,7 +6,8 @@ A signature field without `draw_on_page: true` in its entry is signed with
 the digital ID that the entry's path names. Its password is asked for on the
 terminal, without showing it, or read from standard input with
 `--signature-passwords-from-stdin`, and never from the fill data or the
-command line. Everything is checked before a password is asked for.
+command line. Everything is checked, and each ID read once, before a
+password is asked for.
 """
 
 import json
@@ -92,12 +93,15 @@ def prepare_signing(
     Checks a fill, then gives each signature field to sign its digital ID.
 
     The fill is checked as `PdfWrapper.fill` checks it before it changes
-    anything, with the paths of the IDs. Each ID must open, and the output
-    path must not be one of them. A path is used as given, relative to the
-    current directory, for these checks and for reading the ID, so `~` names
-    a directory called `~`, as it does for images. Only then are the
-    passwords read, as `get_passwords` describes, and each path replaced by
-    a `DigitalSignature`.
+    anything, with the paths of the IDs. Without
+    `--signature-passwords-from-stdin`, there must also be a terminal to ask
+    for the passwords on. That is checked before any ID is read, since reading
+    a named pipe waits until something writes to it. Each ID is read once, so
+    a named pipe can give it, and the output path must not be one of them. A
+    path is used as given, relative to the current directory, so `~` names a
+    directory called `~`, as it does for images. Only then are the passwords
+    read, as `get_passwords` describes, and each path replaced by a
+    `DigitalSignature` of the bytes read.
 
     Args:
         pdf (PdfWrapper): The wrapper.
@@ -108,7 +112,7 @@ def prepare_signing(
         from_stdin (bool): Whether `--signature-passwords-from-stdin` is
             given.
         input_hint (str): The CLI parameter that gave the fill data, such as
-            `--file`, for an ID that doesn't open.
+            `--file`, for an ID that can't be read.
 
     Raises:
         InvalidInputError: If the fill isn't allowed, as `PdfWrapper.fill`
@@ -117,17 +121,27 @@ def prepare_signing(
             describes.
         UnsupportedFeatureError: If the fill isn't allowed, as
             `PdfWrapper.fill` describes.
-        typer.BadParameter: If a digital ID doesn't open, the output path is
-            one, or the passwords can't be read, as `get_passwords` describes.
+        typer.BadParameter: If a password is needed without a terminal, a
+            digital ID can't be read, such as a path with a null character,
+            the output path is one, or the passwords can't be read, as
+            `get_passwords` describes.
     """
     check_fill(pdf, data)
-    paths = {key: Path(data[key]) for key in digital}
-    for key, path in paths.items():
+    if digital and not from_stdin and not has_terminal():
+        _bad_input(
+            f"Cannot ask for the password of the digital ID of signature field "
+            f"'{digital[0]}' without a terminal. Give it with {PASSWORDS_OPTION}.",
+            None,
+        )
+
+    identities: dict[str, bytes] = {}
+    for key in digital:
+        path = Path(data[key])
         try:
-            with path.open("rb"):
-                pass
-        except OSError as error:
-            # as the fill would report it, after asking for the password
+            identities[key] = path.read_bytes()
+        except (OSError, ValueError) as error:
+            # as the fill reports a path that doesn't open; a path that can't
+            # name a file, such as one with a null character, raises ValueError
             message = f"Signature field '{key}': {error}"
             _bad_input(message.translate(LINE_BREAK_ESCAPES), input_hint)
         if path.resolve() == output or (output.exists() and path.samefile(output)):
@@ -138,8 +152,8 @@ def prepare_signing(
             )
 
     passwords = get_passwords(digital, from_stdin)
-    for key, path in paths.items():
-        data[key] = DigitalSignature(path, password=passwords[key])
+    for key, identity in identities.items():
+        data[key] = DigitalSignature(identity, password=passwords[key])
 
 
 def get_passwords(digital: list[str], from_stdin: bool) -> dict[str, str | None]:
@@ -149,8 +163,8 @@ def get_passwords(digital: list[str], from_stdin: bool) -> dict[str, str | None]
     With `--signature-passwords-from-stdin`, standard input holds a JSON
     object with exactly these keys, each with a password or null for an ID
     without one. Otherwise each password is asked for on the terminal,
-    naming the field, without showing it, and Enter gives None. Without a
-    terminal, nothing is asked, and nothing is read from a terminal that
+    which `prepare_signing` checks is there, naming the field, without
+    showing it, and Enter gives None. Nothing is read from a terminal that
     can't hide what is typed, for which `getpass` would only warn. Ctrl+C
     exits with status 130, and the end of input with status 1, as Typer
     exits for them. No error shows what was read.
@@ -164,19 +178,12 @@ def get_passwords(digital: list[str], from_stdin: bool) -> dict[str, str | None]
         dict[str, str | None]: The password of each field.
 
     Raises:
-        typer.BadParameter: If standard input isn't such an object, or a
-            password is needed without a terminal, or the terminal can't hide
-            it.
+        typer.BadParameter: If standard input isn't such an object, or the
+            terminal can't hide a password.
     """
     if from_stdin:
         return _read_passwords(digital)
 
-    if digital and not has_terminal():
-        _bad_input(
-            f"Cannot ask for the password of the digital ID of signature field "
-            f"'{digital[0]}' without a terminal. Give it with {PASSWORDS_OPTION}.",
-            None,
-        )
     return {key: _ask_password(key) for key in digital}
 
 

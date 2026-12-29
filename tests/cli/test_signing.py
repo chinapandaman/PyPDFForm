@@ -1,5 +1,7 @@
 import json
 import os
+import threading
+from contextlib import contextmanager
 from getpass import fallback_getpass
 
 import pytest
@@ -28,6 +30,10 @@ PROMPT = "Password for the digital ID of signature field '{key}' (Enter for none
 NO_TERMINAL = (
     "Cannot ask for the password of the digital ID of signature field "
     "'signature' without a terminal."
+)
+
+requires_fifo = pytest.mark.skipif(
+    not hasattr(os, "mkfifo"), reason="requires named pipes"
 )
 
 
@@ -99,6 +105,49 @@ def _fill(tmp_path, pdf, data, *options, stdin=None, output="output.pdf"):
     if output is not None:
         arguments += ["-o", str(tmp_path / output)]
     return runner.invoke(cli_app, arguments, input=stdin, env=WIDE)
+
+
+@contextmanager
+def _piped(pipe, data=None):
+    # makes a named pipe, to which the data is written once if given; if the
+    # command still waits to open the pipe after 10 seconds, its other end is
+    # opened without data, so the command reads nothing instead of hanging;
+    # yields the list of those times
+    os.mkfifo(pipe)
+    done = threading.Event()
+    waits = []
+
+    def write():
+        with open(pipe, "wb") as end:
+            end.write(data)
+
+    def unblock():
+        if done.wait(10):
+            return
+        while not done.wait(0.1):
+            try:
+                os.close(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK))
+            except OSError:
+                # nothing waits to read it
+                continue
+            waits.append(pipe)
+
+    threads = [threading.Thread(target=unblock, daemon=True)]
+    if data is not None:
+        threads.append(threading.Thread(target=write, daemon=True))
+    for thread in threads:
+        thread.start()
+    try:
+        yield waits
+    finally:
+        done.set()
+        # lets a write that nothing read finish
+        reader = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            for thread in threads:
+                thread.join()
+        finally:
+            os.close(reader)
 
 
 def _assert_signed(path, signer="Jane Roe", name="signature"):
@@ -385,26 +434,60 @@ def test_rejected_data_hides_values(tmp_path, template):
 
 
 @pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("missing.p12", "[Errno 2] No such file or directory"),
+        # a path that can't name a file
+        ("signer\0.p12", "embedded null byte"),
+    ],
+    ids=["missing", "null"],
+)
+@pytest.mark.parametrize(
     "options", [(), ("--signature-passwords-from-stdin",)], ids=["prompt", "stdin"]
 )
 @pytest.mark.usefixtures("no_prompt")
-def test_reject_missing_id_before_asking(tmp_path, template, options):
+def test_reject_unreadable_id_before_asking(tmp_path, template, options, name, message):
     # standard input isn't JSON, so reading it first would fail differently
     result = _fill(
-        tmp_path,
-        template,
-        {"signature": tmp_path / "missing.p12"},
-        *options,
-        stdin=b"\xff",
+        tmp_path, template, {"signature": tmp_path / name}, *options, stdin=b"\xff"
     )
 
     assert_cli_error(
         result,
-        "Invalid value for --file: Signature field 'signature': [Errno 2] No such "
-        "file or directory",
+        f"Invalid value for --file: Signature field 'signature': {message}",
         output_path=str(tmp_path / "output.pdf"),
     )
     assert "Standard input" not in result.output
+
+
+@requires_fifo
+@pytest.mark.usefixtures("no_prompt")
+def test_sign_with_id_from_named_pipe(tmp_path, template, identity):
+    # the ID is read once, so what writes it to the pipe writes it once
+    pipe = tmp_path / "pipe.p12"
+    with _piped(pipe, identity.read_bytes()) as waits:
+        result = _fill(
+            tmp_path,
+            template,
+            {"signature": pipe},
+            "--signature-passwords-from-stdin",
+            stdin=json.dumps({"signature": PASSWORD}),
+        )
+
+    assert result.exit_code == 0, result.output
+    assert not waits
+    _assert_signed(tmp_path / "output.pdf")
+
+
+@requires_fifo
+def test_reject_without_terminal_before_reading_id(tmp_path, template):
+    # nothing writes to the pipe, so reading it would wait
+    pipe = tmp_path / "pipe.p12"
+    with _piped(pipe) as waits:
+        result = _fill(tmp_path, template, {"signature": pipe})
+
+    assert_cli_error(result, NO_TERMINAL, output_path=str(tmp_path / "output.pdf"))
+    assert not waits
 
 
 def test_reject_terminal_that_shows_password(tmp_path, template, identity, monkeypatch):
