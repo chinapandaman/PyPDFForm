@@ -1716,6 +1716,7 @@ def test_tampering_detected(sample_template_with_signature, tamper):
     # signature covers and that Poppler and OpenSSL reject, though the
     # signature is still intact (#2407)
     signed = _sign(sample_template_with_signature)
+    tampered = tamper(signed)
 
     with pytest.raises(AssertionError):
-        assert_signed_field(tamper(signed), "signature", get_fingerprint("Jane Roe"))
+        assert_signed_field(tampered, "signature", get_fingerprint("Jane Roe"))
