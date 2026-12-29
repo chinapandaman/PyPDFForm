@@ -11,6 +11,7 @@ password is asked for.
 """
 
 import json
+import os
 import sys
 import warnings
 from getpass import GetPassWarning, getpass
@@ -97,11 +98,13 @@ def prepare_signing(
     `--signature-passwords-from-stdin`, there must also be a terminal to ask
     for the passwords on. That is checked before any ID is read, since reading
     a named pipe waits until something writes to it. Each ID is read once, so
-    a named pipe can give it, and the output path must not be one of them. A
-    path is used as given, relative to the current directory, so `~` names a
-    directory called `~`, as it does for images. Only then are the passwords
-    read, as `get_passwords` describes, and each path replaced by a
-    `DigitalSignature` of the bytes read.
+    a named pipe can give it. The output path must not name a file read as an
+    ID. It is compared with the open file, so the check holds even when the
+    ID's name is removed or replaced while it is read. A path is used as
+    given, relative to the current directory, so `~` names a directory called
+    `~`, as it does for images. Only then are the passwords read, as
+    `get_passwords` describes, and each path replaced by a `DigitalSignature`
+    of the bytes read.
 
     Args:
         pdf (PdfWrapper): The wrapper.
@@ -136,15 +139,16 @@ def prepare_signing(
 
     identities: dict[str, bytes] = {}
     for key in digital:
-        path = Path(data[key])
         try:
-            identities[key] = path.read_bytes()
+            with Path(data[key]).open("rb") as file:
+                read = os.fstat(file.fileno())
+                identities[key] = file.read()
         except (OSError, ValueError) as error:
             # as the fill reports a path that doesn't open; a path that can't
             # name a file, such as one with a null character, raises ValueError
             message = f"Signature field '{key}': {error}"
             _bad_input(message.translate(LINE_BREAK_ESCAPES), input_hint)
-        if path.resolve() == output or (output.exists() and path.samefile(output)):
+        if _names(output, read):
             _bad_input(
                 f"The output path is the digital ID of signature field '{key}', "
                 "which writing the PDF would replace.",
@@ -154,6 +158,28 @@ def prepare_signing(
     passwords = get_passwords(digital, from_stdin)
     for key, identity in identities.items():
         data[key] = DigitalSignature(identity, password=passwords[key])
+
+
+def _names(path: Path, file: os.stat_result) -> bool:
+    """
+    Tells whether a path names a file, such as through a link.
+
+    A path that doesn't exist names no file, and writing to it creates one.
+    One that can't be looked up, such as in a folder that can't be searched,
+    can't be written to either, and writing it reports why.
+
+    Args:
+        path (Path): The path.
+        file (os.stat_result): The status of the file, from an open file.
+
+    Returns:
+        bool: True if the path names the file.
+    """
+    try:
+        named = path.stat()
+    except OSError:
+        return False
+    return os.path.samestat(named, file)
 
 
 def get_passwords(digital: list[str], from_stdin: bool) -> dict[str, str | None]:

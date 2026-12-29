@@ -108,17 +108,19 @@ def _fill(tmp_path, pdf, data, *options, stdin=None, output="output.pdf"):
 
 
 @contextmanager
-def _piped(pipe, data=None):
-    # makes a named pipe, to which the data is written once if given; if the
-    # command still waits to open the pipe after 10 seconds, its other end is
-    # opened without data, so the command reads nothing instead of hanging;
-    # yields the list of those times
+def _piped(pipe, data=None, *, unlink=False):
+    # makes a named pipe, to which the data is written once if given, first
+    # removing the pipe's name if `unlink`; if the command still waits to open
+    # the pipe after 10 seconds, its other end is opened without data, so the
+    # command reads nothing instead of hanging; yields the list of those times
     os.mkfifo(pipe)
     done = threading.Event()
     waits = []
 
     def write():
         with open(pipe, "wb") as end:
+            if unlink:
+                os.unlink(pipe)
             end.write(data)
 
     def unblock():
@@ -141,13 +143,15 @@ def _piped(pipe, data=None):
         yield waits
     finally:
         done.set()
-        # lets a write that nothing read finish
-        reader = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)
+        # lets a write that nothing read finish; a writer that removed the
+        # pipe's name had a reader already
+        reader = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK) if pipe.exists() else None
         try:
             for thread in threads:
                 thread.join()
         finally:
-            os.close(reader)
+            if reader is not None:
+                os.close(reader)
 
 
 def _assert_signed(path, signer="Jane Roe", name="signature"):
@@ -477,6 +481,32 @@ def test_sign_with_id_from_named_pipe(tmp_path, template, identity):
     assert result.exit_code == 0, result.output
     assert not waits
     _assert_signed(tmp_path / "output.pdf")
+
+
+@requires_fifo
+@pytest.mark.parametrize("output", [None, "output.pdf"], ids=["in-place", "existing"])
+@pytest.mark.usefixtures("no_prompt")
+def test_sign_with_id_from_removed_named_pipe(tmp_path, template, identity, output):
+    # the writer removes the pipe's name once it is open, so the output path,
+    # which exists, is compared with the open ID, not with the ID's name
+    pipe = tmp_path / "pipe.p12"
+    written = template if output is None else tmp_path / output
+    if output is not None:
+        written.write_bytes(b"replaced by the signed PDF")
+    with _piped(pipe, identity.read_bytes(), unlink=True) as waits:
+        result = _fill(
+            tmp_path,
+            template,
+            {"signature": pipe},
+            "--signature-passwords-from-stdin",
+            stdin=json.dumps({"signature": PASSWORD}),
+            output=output,
+        )
+
+    assert result.exit_code == 0, result.output
+    assert not waits
+    assert not pipe.exists()
+    _assert_signed(written)
 
 
 @requires_fifo
