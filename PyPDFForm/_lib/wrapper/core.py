@@ -631,3 +631,23 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
         # any error a hook raises is left for read(), which reverts the queue
         except Exception:  # noqa: BLE001 # pylint: disable=W0718
             return stream
+
+
+def check_unsigned(pdf: WrapperCore, action: str) -> None:
+    """
+    Checks that a wrapper's PDF can change, for a change made outside it.
+
+    A CLI command that can apply no change at all, such as `update field`
+    with no updates, calls this first, since it would otherwise write the
+    signed PDF as a result.
+
+    Args:
+        pdf (WrapperCore): The wrapper.
+        action (str): What the command does, for the error, such as
+            `Cannot update fields`.
+
+    Raises:
+        InvalidOperationError: If the PDF is signed. It is also a
+            `ValueError`.
+    """
+    pdf._check_unsigned(action)  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 # pylint: disable=W0212

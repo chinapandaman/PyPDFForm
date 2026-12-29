@@ -822,30 +822,89 @@ def test_library_errors_signed_pdf_names_no_parameter():
             ["create", "merge", "{other}", "{pdf}", "--fail-on-duplicate-names"],
             "Cannot merge PdfArray item 1",
         ),
+        (["create", "field", "{pdf}", "-f", "{empty}"], "Cannot create fields"),
+        (["create", "raw", "{pdf}", "-f", "{empty}"], "Cannot draw on the pages"),
+        (["create", "annotation", "{pdf}", "-f", "{empty}"], "Cannot add annotations"),
+        (["create", "grid", "{pdf}"], "Cannot draw a coordinate grid"),
         (["fill", "{pdf}", "-f", "{data}"], "Cannot fill fields"),
+        (["fill", "{pdf}", "-f", "{empty}"], "Cannot fill fields"),
+        (["remove", "field", "{pdf}", "--field", "signature"], "Cannot remove fields"),
+        (["update", "title", "{pdf}", "--title", ""], "Cannot set the title"),
+        (
+            ["update", "version", "{pdf}", "--version", "1.7"],
+            "Cannot change the version",
+        ),
+        (
+            ["update", "bounds", "{pdf}", "--field", "signature"],
+            "Signature field 'signature' property 'x'",
+        ),
         (
             ["update", "field", "{pdf}", "--field", "signature", "--readonly", "true"],
-            "Signature field 'signature' property 'readonly'",
+            "Cannot update fields",
+        ),
+        (["update", "field", "{pdf}", "--field", "signature"], "Cannot update fields"),
+        (["update", "field", "{pdf}", "-f", "{empty}"], "Cannot update fields"),
+        (["update", "field", "{pdf}", "-f", "{no_properties}"], "Cannot update fields"),
+        (
+            ["update", "field", "{pdf}", "--field", "missing", "--readonly", "true"],
+            "Cannot update fields",
+        ),
+        (["update", "rename", "{pdf}", "-f", "{no_renames}"], "Cannot rename fields"),
+        (
+            ["update", "script", "{pdf}", "--script", "{script}"],
+            "Cannot set the document-open JavaScript",
         ),
     ],
-    ids=["extract", "merge", "merge-fail-on-duplicate-names", "fill", "update"],
+    ids=[
+        "create-extract",
+        "create-merge",
+        "create-merge-fail-on-duplicate-names",
+        "create-field-none",
+        "create-raw-none",
+        "create-annotation-none",
+        "create-grid",
+        "fill",
+        "fill-none",
+        "remove-field",
+        "update-title-empty",
+        "update-version",
+        "update-bounds-none",
+        "update-field",
+        "update-field-no-option",
+        "update-field-empty-file",
+        "update-field-no-properties",
+        "update-field-missing-field",
+        "update-rename-none",
+        "update-script",
+    ],
 )
 def test_signed_pdf_cli_changes(
     sample_template_with_signature, template_stream, tmp_path, command, message
 ):
-    # they exit with status 2 without naming an option, and write nothing
+    # each command that writes a PDF, with the fewest arguments it takes,
+    # exits with status 2 without naming an option, and writes nothing
     signed = make_signed(sample_template_with_signature)
     paths = {"pdf": tmp_path / "signed.pdf", "other": tmp_path / "other.pdf"}
     paths["pdf"].write_bytes(signed)
     paths["other"].write_bytes(template_stream)
-    paths["data"] = tmp_path / "data.json"
-    paths["data"].write_text(json.dumps({"signature": None}))
+    for name, content in {
+        "data": {"signature": None},
+        "empty": {},
+        "no_properties": {"signature": {}},
+        "no_renames": [],
+    }.items():
+        paths[name] = tmp_path / f"{name}.json"
+        paths[name].write_text(json.dumps(content))
+    paths["script"] = tmp_path / "script.js"
+    paths["script"].write_text("app.alert('hello');")
     output = tmp_path / "output.pdf"
     output.write_bytes(b"old")
 
+    # wide enough that the message isn't wrapped
     result = runner.invoke(
         cli_app,
         [each.format(**paths) for each in command] + ["-o", str(output)],
+        env={"COLUMNS": "250"},
     )
 
     assert_cli_error(result, f"Invalid value: {message}", "since the PDF is signed")

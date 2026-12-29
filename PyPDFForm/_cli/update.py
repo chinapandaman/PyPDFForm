@@ -27,7 +27,7 @@ from .common import (
     load_data_file,
     load_data_options,
 )
-from .internals import PdfVersion
+from .internals import PdfVersion, check_unsigned
 from .schemas.update import field_options_schema, field_schema, rename_schema
 
 update_cli = typer.Typer(
@@ -311,7 +311,8 @@ def field(
     name, checks that each field type supports its requested properties,
     registers any referenced fonts once per invocation, assigns the requested
     widget properties, and writes the modified PDF to the requested output path
-    or back to the input file. A data file can update multiple
+    or back to the input file. A signed PDF is rejected once it is opened, even
+    when no property is given. A data file can update multiple
     fields. Without `--file`, `--field` and the property options update one
     field. The data file takes precedence when both input forms are supplied.
 
@@ -327,9 +328,9 @@ def field(
             Defaults to None.
 
     Raises:
-        typer.BadParameter: Raised when the input file is invalid, a requested
-            field does not exist, or a field type does not support a requested
-            property.
+        typer.BadParameter: Raised when the input file is invalid, the PDF is
+            signed, a requested field does not exist, or a field type does not
+            support a requested property.
     """
     if data is not None:
         input_data = load_data_file(data, field_schema(), "--file")
@@ -351,6 +352,8 @@ def field(
 
     with library_errors(field_param_hint):
         obj = PdfWrapper(str(pdf), **ctx.obj)
+        # an update with no properties changes nothing, but is still an edit
+        check_unsigned(obj, "Cannot update fields")
         field_widgets = {}
         for k, each in input_data.items():
             field_widget = get_widget(obj, k, field_param_hint)
