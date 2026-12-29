@@ -82,6 +82,29 @@ def test_invalid_scalar_geometry(template_stream):
     assert form.read() == expected
 
 
+def test_radio_geometry_is_read_as_copy(template_with_radiobutton_stream):
+    # changing a radio group's geometry in place, before an assignment that
+    # is rejected or without one, keeps the group as the PDF has it
+    form = PdfWrapper(template_with_radiobutton_stream)
+    expected = form.read()
+    radio = form.widgets["radio_1"]
+    before = {name: getattr(radio, name) for name in ("x", "y", "width", "height")}
+
+    for name in before:
+        values = getattr(radio, name)
+        values += [100]  # what radio.x += [100] does before it assigns
+        with pytest.raises(TypeError, match="must be an integer or float"):
+            setattr(radio, name, values)
+        getattr(radio, name)[0] = 999
+
+    reopened = PdfWrapper(form.read()).widgets["radio_1"]
+    for name, values in before.items():
+        assert len(values) == radio.number_of_options > 1
+        assert getattr(radio, name) == values == getattr(reopened, name)
+    assert not radio.hooks_to_trigger
+    assert form.read() == expected
+
+
 @pytest.mark.parametrize(
     ("template", "key", "supported"),
     [

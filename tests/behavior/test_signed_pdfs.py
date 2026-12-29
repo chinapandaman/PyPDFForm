@@ -126,8 +126,11 @@ def _assert_signed_error(error, message):
 
 
 def _states(pdf):
-    # what every widget holds, to check that a rejected change kept it
-    return {key: widget.save_state() for key, widget in pdf.widgets.items()}
+    # what every widget holds, to check that a rejected change kept it; a
+    # deep copy, so a list changed in place, such as a radio group's x, shows
+    return copy.deepcopy(
+        {key: widget.save_state() for key, widget in pdf.widgets.items()}
+    )
 
 
 @pytest.mark.parametrize(
@@ -336,6 +339,29 @@ def test_signed_pdf_widget_rejects_changes(signed_form, key, name, value):
     label = f"{type(widget).__name__} field '{key}' property '{name}'"
     _assert_signed_error(error.value, f"{label} cannot be changed")
     assert widget.hooks_to_trigger == []
+    assert _states(pdf) == states
+    assert pdf.read() == signed_form
+
+
+@pytest.mark.parametrize("name", ["x", "y", "width", "height"])
+def test_signed_pdf_radio_geometry_stays(signed_form, name):
+    # a radio group's geometry is read as a copy, so changing it in place,
+    # before an assignment that is rejected or without one, keeps the group
+    # as the PDF has it
+    pdf = PdfWrapper(signed_form)
+    radio = pdf.widgets["radio_1"]
+    before = getattr(radio, name)
+    states = _states(pdf)
+
+    values = getattr(radio, name)
+    values += [100]  # what radio.x += [100] does before it assigns
+    with pytest.raises(InvalidOperationError):
+        setattr(radio, name, values)
+    getattr(radio, name)[0] = 999
+
+    assert len(before) == radio.number_of_options > 1
+    assert getattr(radio, name) == before
+    assert getattr(PdfWrapper(signed_form).widgets["radio_1"], name) == before
     assert _states(pdf) == states
     assert pdf.read() == signed_form
 

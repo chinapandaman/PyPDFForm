@@ -386,10 +386,11 @@ def _handle_radio_widget(
     if get_on_state(widget) is None:
         radio.unselectable_options.append(radio.number_of_options - 1)
 
+    # the stored lists, since reading the properties gives copies
     if isinstance(radio.x, list):
-        radio.x.append(field_rect[0])
+        radio.__dict__["x"].append(field_rect[0])
     if isinstance(radio.y, list):
-        radio.y.append(field_rect[1])
+        radio.__dict__["y"].append(field_rect[1])
     if isinstance(radio.width, list):
         radio.__dict__["width"].append(field_rect[2])
     if isinstance(radio.height, list):

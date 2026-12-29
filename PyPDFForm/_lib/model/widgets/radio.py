@@ -6,12 +6,15 @@ Checkbox class. It represents a radio button form field in a PDF
 document, allowing users to select one option from a group of choices.
 """
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ...core.errors import field_label
 from ...core.rules.values import Selection
 from .base import PreparedValue, PropertyUpdate
 from .checkbox import Checkbox
+
+# the properties stored with one value per option, which are read as copies
+_OPTION_VALUES = frozenset({"x", "y", "width", "height"})
 
 
 class Radio(Checkbox[int]):
@@ -45,6 +48,31 @@ class Radio(Checkbox[int]):
 
         self.number_of_options: int = 0
         self.unselectable_options: list[int] = []
+
+    # hidden from type checkers, which would otherwise accept any attribute
+    if not TYPE_CHECKING:
+
+        def __getattribute__(self, name: str) -> Any:
+            """
+            Reads an attribute, with a copy of each list of coordinates or
+            dimensions.
+
+            They are stored as a list with one value per option, so a change
+            made to the list read, such as `radio.x[0] = 5` or
+            `radio.x += [5]`, which changes it before assigning it, leaves the
+            group as the PDF has it. Assigning the property is the only
+            change, and is checked as any other.
+
+            Args:
+                name (str): The name of the attribute.
+
+            Returns:
+                Any: The attribute, or a copy of it if it is such a list.
+            """
+            value = super().__getattribute__(name)
+            if name in _OPTION_VALUES and isinstance(value, list):
+                return list(value)
+            return value
 
     def prepare_property(self, name: str, value: Any) -> tuple[object, PropertyUpdate]:
         """
