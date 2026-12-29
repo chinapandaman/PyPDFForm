@@ -1367,12 +1367,15 @@ def test_parent_cycle(sample_template_with_signature):
 
 
 def test_inherited_value(sample_template_with_signature):
-    # a value that the field inherits from a parent without a type
+    # a value that the field inherits from a parent without a type is a
+    # signature, as one of its own is
     template = with_value_above(sample_template_with_signature, ["signature"], "x")
     error = _error(template, "outer.signature", use_full_widget_name=True)
 
     assert_error_category(error, InvalidOperationError, ValueError)
-    assert str(error) == _message("outer.signature", "the field already has a value.")
+    assert str(error) == _message(
+        "outer.signature", "field 'outer.signature' already has a signature."
+    )
 
 
 def test_optional_content(sample_template_with_signature):

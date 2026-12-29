@@ -87,7 +87,7 @@ def test_extraction_raises_as_recorded(sample):
 
 @pytest.mark.parametrize("sample", SAMPLES)
 def test_field_graph(sample):
-    stream, _, _ = load_form(Path(sample_path(sample)).read_bytes())
+    stream = load_form(Path(sample_path(sample)).read_bytes()).stream
     reader = PdfReader(BytesIO(stream))
     graph = FieldGraph.discover(reader)
     for node in graph.nodes.values():

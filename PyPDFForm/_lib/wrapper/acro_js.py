@@ -49,8 +49,11 @@ class AcroJsMethods(WrapperCore):
             InvalidInputError: If the value is neither a string nor a readable object,
                 such as None, which is also a `TypeError`. If the script file can't be
                 read, it is also the `OSError` that reading it raised, which is its cause.
+            InvalidOperationError: If the PDF is signed, whatever the value.
+                Nothing is changed. It is also a `ValueError`.
         """
 
+        self._check_unsigned("Cannot set the document-open JavaScript")
         subject = "PdfWrapper property 'on_open_javascript'"
         Script().check(value, subject)
         with translating(InvalidInputError, subject):

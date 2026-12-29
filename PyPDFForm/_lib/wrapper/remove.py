@@ -44,8 +44,11 @@ class RemoveMethods(WrapperCore):
             UnsupportedFeatureError: If the `/Parent` chain of a field or widget
                 to remove has a cycle. The error names the field and is also a
                 `ValueError`.
+            InvalidOperationError: If the PDF is signed, whatever the arguments.
+                Nothing is changed. It is also a `ValueError`.
         """
 
+        self._check_unsigned("Cannot remove fields")
         keys = _check_keys(keys, "remove_fields argument 'keys'")
         with self._restore_on_failure(defer=True):
             self._stream = remove_widgets_by_keys(

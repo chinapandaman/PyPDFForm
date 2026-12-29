@@ -25,11 +25,15 @@ from ...core.errors import (
     InvalidInputAttributeError,
     InvalidInputTypeError,
     field_label,
+    signed_pdf_error,
 )
 from ...core.inputs import Readable
 from ...core.rules.properties import Boolean, Number, Script, String, nullable
 from ...core.rules.sequences import Choice
 from ...core.rules.values import ValueRule
+
+# the attribute that marks the widgets of a signed PDF, which reject changes
+IN_SIGNED_PDF = "_in_signed_pdf"
 
 
 class FontChange(NamedTuple):
@@ -330,9 +334,10 @@ class Widget(Generic[_Value]):
         next read. The property's committed value is kept until the hook is
         applied or reverted. None is accepted only for clearable properties,
         whose hook then clears the property. Type-specific properties that the
-        widget does not support are rejected before any change. A local
-        setting, such as `preserve_aspect_ratio`, is checked by its rule in
-        `SETTING_RULES`.
+        widget does not support are rejected before any change. A widget of
+        a signed PDF rejects every hooked property, whatever its value, since
+        applying it would change the PDF. A local setting, such as
+        `preserve_aspect_ratio`, is checked by its rule in `SETTING_RULES`.
 
         Args:
             name (str): The name of the attribute.
@@ -345,11 +350,15 @@ class Widget(Generic[_Value]):
                 of the wrong type, which is also a `TypeError`; or when a value
                 is out of range, not finite, or of the wrong length, which is
                 also a `ValueError`. The error names the field.
+            InvalidOperationError: Raised when the widget is of a signed PDF
+                and the property has a hook. It is also a `ValueError`. The
+                error names the field.
         """
         self.check_property_supported(name)
 
         # attributes are first assigned during construction, without hooks
         if name in self.__dict__ and name in self.SET_ATTR_TRIGGER_HOOK_MAP:
+            self.check_unsigned(name)
             value, update = self.prepare_property(name, value)
             self._committed_values.setdefault(name, self.__dict__[name])
             self.hooks_to_trigger.append(update)
@@ -361,6 +370,22 @@ class Widget(Generic[_Value]):
             value = self.SETTING_RULES[name].check(value, subject)
 
         super().__setattr__(name, value)
+
+    def check_unsigned(self, name: str) -> None:
+        """
+        Checks that a property can change, since the widget isn't of a signed PDF.
+
+        Args:
+            name (str): The name of the property.
+
+        Raises:
+            InvalidOperationError: If the widget is of a signed PDF. It is also
+                a `ValueError`. The error names the field and the property.
+        """
+        if self.__dict__.get(IN_SIGNED_PDF):
+            label = f"{field_label(self.name, self)} property '{name}'"
+            msg = f"{label} cannot be changed"
+            raise signed_pdf_error(msg)
 
     def prepare_property(self, name: str, value: Any) -> tuple[object, PropertyUpdate]:
         """
@@ -541,6 +566,8 @@ class Widget(Generic[_Value]):
         Raises:
             InvalidInputError: If the value isn't allowed. The error names
                 the field.
+            InvalidOperationError: If the PDF is signed and the value isn't
+                None, as `assign_value` describes.
         """
         self.assign_value(value)
 
@@ -551,7 +578,8 @@ class Widget(Generic[_Value]):
         A value other than None is checked by `check_value`. None puts back
         the value the PDF holds, `held_value`, which
         cancels a value assigned but not filled yet, such as an image, so the
-        widget again reads what reopening the PDF reads.
+        widget again reads what reopening the PDF reads. A widget of a signed
+        PDF accepts only None.
 
         Args:
             value (Any): The value from the caller.
@@ -559,10 +587,14 @@ class Widget(Generic[_Value]):
         Raises:
             InvalidInputError: If the value isn't allowed. The error names
                 the field.
+            InvalidOperationError: If the widget is of a signed PDF and the
+                value isn't None. It is also a `ValueError`. The error names
+                the field.
         """
         if value is None:
             self.read_value(self.held_value)
         else:
+            self.check_unsigned("value")
             self.apply_value(self.prepare_value(self.check_value(value)))
 
     @property

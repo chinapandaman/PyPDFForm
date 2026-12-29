@@ -105,8 +105,11 @@ class FillMethods(WrapperCore):
                 a cycle, or the radio option to select has no on state in its normal appearance
                 (`/N`). The error names the field and is also a `ValueError`. Nothing is
                 changed.
+            InvalidOperationError: If the PDF is signed, whatever the arguments.
+                Nothing is changed. It is also a `ValueError`.
         """
 
+        self._check_unsigned("Cannot fill fields")
         reject_unsupported_kwargs(self, "fill", kwargs, ["readonly"])
         if not isinstance(data, Mapping):
             msg = (

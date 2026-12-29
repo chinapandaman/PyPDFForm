@@ -13,7 +13,7 @@ from ...backends.pypdf.adapter import get_entry, get_name
 from ...core.pdf_names import FT, ByteRange, Contents, DocTimeStamp, Sig, V
 from ...core.pdf_names import Type as PdfType
 from .graph import FieldGraph, FieldNode
-from .inheritance import get_inherited_value
+from .inheritance import InheritedValues
 
 
 def find_signed_fields(graph: FieldGraph) -> list[FieldNode]:
@@ -23,10 +23,13 @@ def find_signed_fields(graph: FieldGraph) -> list[FieldNode]:
     Each field and widget that the graph found from the catalog and the
     pages is looked at, including those without middleware and fields
     above others, which their fields inherit the value of. One holds a
-    signature when its own value isn't null and its type, its own or
-    inherited, is `/Sig`, or when the value is a signature dictionary of
-    any field: one with `/Type /Sig` or `/DocTimeStamp`, a `/ByteRange` or
-    a `/Contents`.
+    signature when its type, its own or inherited, is `/Sig` and its value,
+    its own or inherited, isn't null, whatever the value is, or when its
+    own value is a signature dictionary of any field: one with `/Type /Sig`
+    or `/DocTimeStamp`, a `/ByteRange` or a `/Contents`. A field above
+    holding a signature dictionary is found, and so are the signature
+    fields that inherit it. Inherited entries are read with
+    `InheritedValues`, so each field above others is read once.
 
     Args:
         graph (FieldGraph): The graph of the PDF.
@@ -34,11 +37,12 @@ def find_signed_fields(graph: FieldGraph) -> list[FieldNode]:
     Returns:
         list[FieldNode]: The fields and widgets whose value is a signature.
     """
+    types, values = InheritedValues(FT), InheritedValues(V)
     return [
         node
         for node in graph.nodes.values()
-        if (value := get_entry(node.obj, V)) is not None
-        and (get_inherited_value(node.obj, FT) == Sig or _is_signature(value))
+        if _is_signature(get_entry(node.obj, V))
+        or (types.get(node.obj) == Sig and values.get(node.obj) is not None)
     ]
 
 

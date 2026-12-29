@@ -21,7 +21,7 @@ from ..core.inputs import (
     readable,
     set_position,
 )
-from ..model.widgets.base import FontChange
+from ..model.widgets.base import IN_SIGNED_PDF, FontChange
 from ..model.widgets.dropdown import Dropdown
 from ..model.widgets.text import Text
 from ..operations.font import get_all_available_fonts, get_font_resource_names
@@ -63,6 +63,7 @@ class WrapperStaging:  # pylint: disable=too-few-public-methods
     _stream: bytes
     _encryption: bytes | None
     _original: tuple[bytes, bytes] | None
+    _signed_pdf: bytes | None
     _version: str | None
     _baseline_version: str | None
     _font_register_events: list[tuple[str, bytes]]
@@ -136,6 +137,9 @@ class WrapperStaging:  # pylint: disable=too-few-public-methods
         state the PDF doesn't hold from the widget it replaces, with
         `Widget.copy_unread_state`.
 
+        The widgets of a signed PDF are marked, so that they reject changes,
+        as `Widget.__setattr__` describes.
+
         Args:
             repointed (Collection[str | None]): Keys that remain but give access to
                 another field than before, such as after renaming the field a
@@ -156,6 +160,9 @@ class WrapperStaging:  # pylint: disable=too-few-public-methods
             ):
                 v.copy_unread_state(self.widgets[self._key_update_tracker[k]])
         self._key_update_tracker = {}
+        if self._signed_pdf is not None:
+            for widget in new_widgets.values():
+                widget.__dict__[IN_SIGNED_PDF] = True
 
         self.widgets = new_widgets
         self._full_widget_keys = full_widget_keys

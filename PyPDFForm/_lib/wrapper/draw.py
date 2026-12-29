@@ -54,8 +54,11 @@ class DrawMethods(WrapperCore):
                 for a value of the wrong type and a `ValueError` otherwise.
             OSError: If an image path can't be opened, such as
                 `FileNotFoundError`.
+            InvalidOperationError: If the PDF is signed, whatever the arguments.
+                Nothing is changed. It is also a `ValueError`.
         """
 
+        self._check_unsigned("Cannot draw on the pages")
         elements = check_placements(
             elements,
             RawTypes,

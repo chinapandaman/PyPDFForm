@@ -80,6 +80,8 @@ To generate a coordinate grid view for [this PDF](pdfs/sample_template.pdf):
 
     form.write("output.pdf")
     ```
+
+    A radio button group's `x`, `y`, `width` and `height` are lists, with a value for each button. Assign a number to set it for every button. Changing a list you read, such as `form.widgets["radio"].x[0] = 100`, doesn't change the group.
 === "CLI"
     Use the `update bounds` command with options that specify the field and the coordinates or dimensions to change:
 

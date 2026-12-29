@@ -6,12 +6,40 @@ Checkbox class. It represents a radio button form field in a PDF
 document, allowing users to select one option from a group of choices.
 """
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ...core.errors import field_label
 from ...core.rules.values import Selection
 from .base import PreparedValue, PropertyUpdate
 from .checkbox import Checkbox
+
+
+def _option_values(name: str) -> property:
+    """
+    Makes a coordinate or dimension of a radio group, read as a copy.
+
+    It is stored as a list with one value per option, so a change made to
+    the list read, such as `radio.x[0] = 5` or `radio.x += [5]`, which
+    changes it before assigning it, leaves the group as the PDF has it.
+    Assigning the property, which `Widget.__setattr__` checks first, is the
+    only change.
+
+    Args:
+        name (str): The name of the property, such as `x`.
+
+    Returns:
+        property: The property, which stores its value in the widget's
+            `__dict__`.
+    """
+
+    def read(widget: Checkbox) -> Any:
+        value = widget.__dict__.get(name)
+        return list(value) if isinstance(value, list) else value
+
+    def store(widget: Checkbox, value: Any) -> None:
+        widget.__dict__[name] = value
+
+    return property(read, store)
 
 
 class Radio(Checkbox[int]):
@@ -20,8 +48,16 @@ class Radio(Checkbox[int]):
 
     The Radio class provides a concrete implementation for radio button
     form fields. It inherits from the Checkbox class and implements
-    the value_rule and sample_value properties.
+    the value_rule and sample_value properties. Its coordinates and
+    dimensions are read as copies, as `_option_values` describes.
     """
+
+    # hidden from type checkers, which see the properties that Widget declares
+    if not TYPE_CHECKING:
+        x = _option_values("x")
+        y = _option_values("y")
+        width = _option_values("width")
+        height = _option_values("height")
 
     def __init__(
         self,

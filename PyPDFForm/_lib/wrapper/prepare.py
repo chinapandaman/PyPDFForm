@@ -67,8 +67,11 @@ class PrepareMethods(WrapperCore):
                 of a font of the PDF. The error names the field and is also a
                 `TypeError` for a value of the wrong type and a `ValueError`
                 otherwise.
+            InvalidOperationError: If the PDF is signed, whatever the arguments.
+                Nothing is changed. It is also a `ValueError`.
         """
 
+        self._check_unsigned("Cannot create fields")
         fields = check_placements(
             fields,
             FieldTypes,

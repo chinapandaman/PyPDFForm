@@ -338,6 +338,8 @@ class Dropdown(Widget[int]):
                 outside the current choices, or a string matches options that
                 differ, which is also a `ValueError`. None puts back the
                 selection the PDF holds, as `assign_value` describes.
+            InvalidOperationError: If the PDF is signed and the value isn't
+                None, as `Widget.assign_value` describes.
         """
         self.assign_value(value)
 

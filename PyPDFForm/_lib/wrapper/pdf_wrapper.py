@@ -21,6 +21,7 @@ from ..core.errors import (
     InvalidInputValueError,
     InvalidOperationValueError,
     UnsupportedFeatureValueError,
+    signed_pdf_error,
 )
 from ..core.rules.properties import Boolean
 from ..operations.font import get_font_resource_names
@@ -141,6 +142,10 @@ class PdfWrapper(
                 accessed, since every page is built then. The error names such
                 a field by its full name when `widgets` is keyed by full names.
                 It is also a `ValueError`.
+            InvalidOperationError: If the PDF is signed, since each page is a
+                new PDF, when a page is taken from the list or first used, as
+                for `UnsupportedFeatureError`. The list still has an item for
+                each page, so `len()` counts them. It is also a `ValueError`.
         """
 
         with self._staged_read() as source:
@@ -148,6 +153,9 @@ class PdfWrapper(
 
     def _build_pages(self) -> Sequence[PdfWrapper]:
         """Build the page list from the current stream and settings."""
+        if self._signed_pdf is not None:
+            # the list counts the pages, but none can be extracted
+            return self._list_pages(self._page_count(), _reject_signed_page)
         stream = self._stream
         registered = frozenset(self._font_resources.values())
         # the full name is found only for an error, so the pages are the same
@@ -218,18 +226,47 @@ class PdfWrapper(
             )
             return page
 
-        if page_class is not PdfWrapper:
+        return self._list_pages(splitter.page_count, build)
+
+    def _list_pages(
+        self, count: int, build: Callable[[int], PdfWrapper]
+    ) -> Sequence[PdfWrapper]:
+        """
+        Lists the pages, each built by `build` from its index when it is first used.
+
+        Args:
+            count (int): The number of pages.
+            build (Callable[[int], PdfWrapper]): Creates the page at an index.
+
+        Returns:
+            Sequence[PdfWrapper]: A `PdfArray` with an item for each page.
+        """
+        if self.__class__ is not PdfWrapper:
             # an unbuilt page is a subclass of PdfWrapper, not of this class,
             # so these pages are built now
-            return PdfArray(build(index) for index in range(splitter.page_count))
+            return PdfArray(build(index) for index in range(count))
         lock = Lock()
         result = []
-        for index in range(splitter.page_count):
+        for index in range(count):
             page = object.__new__(_UnbuiltPage)
             pending = _PendingPage(build, index, lock)
             object.__getattribute__(page, "__dict__")[_PAGE_STATE] = pending
             result.append(page)
         return PdfArray(result)
+
+
+def _reject_signed_page(index: int) -> PdfWrapper:
+    """
+    Rejects building a page of a signed PDF, which would be a new PDF.
+
+    Args:
+        index (int): The page's index.
+
+    Raises:
+        InvalidOperationError: Always. It is also a `ValueError`.
+    """
+    msg = f"Cannot extract page {index + 1}"
+    raise signed_pdf_error(msg)
 
 
 class MergeResult(NamedTuple):
@@ -484,6 +521,9 @@ class PdfArray(list):
 
         Raises:
             InvalidInputError: If a slice's items can't be merged, as for `merge`.
+            InvalidOperationError: If a slice of more than one item has a
+                signed PDF, as for `merge`, or a page of `PdfWrapper.pages`
+                that is taken is of a signed PDF. It is also a `ValueError`.
             UnsupportedFeatureError: If a page of `PdfWrapper.pages` that is
                 taken can't be extracted, as `PdfWrapper.pages` describes.
         """
@@ -570,11 +610,12 @@ class PdfArray(list):
                 `fail_on_duplicate_names` isn't a boolean, which is also a
                 `TypeError`, or wrappers that aren't empty differ in
                 `use_full_widget_name`, which is also a `ValueError`.
-            InvalidOperationError: If `fail_on_duplicate_names` is True and
-                fields collide. The error lists the colliding keys of each wrapper,
-                then the colliding root names that aren't the start of one of
-                them and the other colliding full names, and is also a
-                `ValueError`.
+            InvalidOperationError: If a wrapper is of a signed PDF, even the
+                only one, since the result is a new PDF, or if
+                `fail_on_duplicate_names` is True and fields collide. The error
+                lists the colliding keys of each wrapper, then the colliding
+                root names that aren't the start of one of them and the other
+                colliding full names. It is also a `ValueError`.
             UnsupportedFeatureError: If fields are renamed and a colliding
                 key or name has only periods, such as `.`, or if a field list
                 or calculation order has invalid types. Also raised if page
@@ -617,6 +658,10 @@ class PdfArray(list):
         """
 
         self._check_items()
+        for i, each in enumerate(self):
+            if each._signed_pdf is not None:  # noqa: SLF001 # pylint: disable=W0212
+                msg = f"Cannot merge PdfArray item {i}"
+                raise signed_pdf_error(msg)
         if not self:
             return MergeResult(PdfWrapper(), [])
 
