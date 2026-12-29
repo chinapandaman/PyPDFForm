@@ -27,18 +27,14 @@ from ..backends.images import get_draw_image_resolutions, get_image_dimensions
 from ..backends.pypdf.adapter import (
     add_object,
     clone_drawn_xobject,
-    get_array,
     get_dictionary,
     get_entry,
-    get_name,
 )
 from ..backends.reportlab.drawing import draw_page
-from ..core.errors import UnsupportedFeatureValueError
 from ..core.pdf_names import (
     AP,
     BC,
     BG,
-    BS,
     FB,
     IF,
     IX,
@@ -47,49 +43,27 @@ from ..core.pdf_names import (
     RI,
     SW,
     A,
-    B,
     BBox,
     D,
-    Form,
-    Matrix,
     N,
     R,
     Rect,
-    Resources,
     S,
-    Subtype,
-    U,
-    W,
     XObject,
 )
-from ..core.pdf_names import Type as PdfType
-from ..pdf.fields.properties import get_field_rect
+from .widget_box import (
+    build_form,
+    get_border_inset,
+    get_color,
+    get_widget_box,
+    join,
+    paint_background,
+    paint_border,
+)
 
 # the name the icon gives its image, and the name an appearance gives its icon
 _IMAGE_NAME = "/Im0"
 _ICON_NAME = "/FRM"
-# the format of the numbers an icon or appearance writes: six decimal places,
-# enough to scale an icon thousands of pixels wide to a fraction of a point
-_NUMBER_FORMAT = ".6f"
-# the matrix of an appearance for each rotation of its widget (/MK/R), which
-# turns it counterclockwise on the page
-_ROTATIONS = {
-    0: (1, 0, 0, 1, 0, 0),
-    90: (0, 1, -1, 0, 0, 0),
-    180: (-1, 0, 0, -1, 0, 0),
-    270: (0, -1, 1, 0, 0, 0),
-}
-# the operators that set the fill and the stroke color, by number of components
-_FILL_COLOR = {1: b"g", 3: b"rg", 4: b"k"}
-_STROKE_COLOR = {1: b"G", 3: b"RG", 4: b"K"}
-# the dash pattern of a dashed border (/BS/S /D) without one (/BS/D)
-_DASH = (3.0,)
-# the gray levels of the upper left and lower right edges inside a beveled
-# (/B) and an inset (/I) border; over a gray or RGB background, Acrobat
-# paints the lower right edge of a beveled border in the background
-# darkened by _DARKER instead
-_BEVELS = {B: (1.0, 0.5), KEY_I: (0.5, 0.75)}
-_DARKER = 0.25
 
 
 def build_icon(writer: PdfWriter, image: bytes) -> IndirectObject:
@@ -130,15 +104,15 @@ def build_icon(writer: PdfWriter, image: bytes) -> IndirectObject:
         ],
         {},
     )
-    icon = _form(
+    icon = build_form(
         (width, height),
         [
             b"q",
-            _join(width, 0, 0, height, 0, 0, b"cm"),
+            join(width, 0, 0, height, 0, 0, b"cm"),
             _invoke(_IMAGE_NAME),
             b"Q",
         ],
-        (_IMAGE_NAME, clone_drawn_xobject(writer, drawing)),
+        _xobjects(_IMAGE_NAME, clone_drawn_xobject(writer, drawing)),
     )
     return add_object(writer, icon)
 
@@ -233,29 +207,25 @@ def _build_appearance(
     Returns:
         StreamObject: The appearance, compressed.
     """
-    rotation = _get_rotation(characteristics)
-    width, height = _get_size(widget)
-    if rotation in (90, 270):
-        width, height = height, width
-    style = get_dictionary(widget, BS) or DictionaryObject()
-    border = _get_border_width(style)
-    area, clip = _get_icon_area(style, border, (width, height), full_bounds)
+    box = get_widget_box(widget, characteristics)
+    width, height = box.size
+    area, clip = _get_icon_area(box.style, box.border, box.size, full_bounds)
 
     # build_icon gives the icon a bounding box from the origin
     icon_box = cast("ArrayObject", cast("DictionaryObject", icon.get_object())[BBox])
     _, _, icon_width, icon_height = (float(each) for each in icon_box)
-    background = _get_color(characteristics, BG)
-    edge = _paint_border(
-        style, _get_color(characteristics, BC), background, border, (width, height)
+    background = get_color(characteristics, BG)
+    edge = paint_border(
+        box.style, get_color(characteristics, BC), background, box.border, box.size
     )
     picture = _paint_icon((icon_width, icon_height), area, clip, preserve_aspect_ratio)
     # an icon that fits the full bounds would cover the border
     layers = picture + edge if full_bounds else edge + picture
-    return _form(
-        (width, height),
-        _paint_background(background, width, height) + layers,
-        (_ICON_NAME, icon),
-        _ROTATIONS[rotation],
+    return build_form(
+        box.size,
+        paint_background(background, width, height) + layers,
+        _xobjects(_ICON_NAME, icon),
+        box.rotation,
     )
 
 
@@ -287,8 +257,7 @@ def _get_icon_area(
     width, height = size
     if full_bounds:
         return (0.0, 0.0, width, height), None
-    # a beveled or inset border counts twice, for its edges inside it
-    inset = 2 * border if _get_border_style(style) in _BEVELS else border
+    inset = get_border_inset(style, border)
     area = (2 * inset, 2 * inset, width - 4 * inset, height - 4 * inset)
     clip = (inset, inset, width - 2 * inset, height - 2 * inset)
     # counting twice can leave no icon area where a solid border of the same
@@ -297,85 +266,6 @@ def _get_icon_area(
     if inset > border and (area[2] <= 0 or area[3] <= 0):
         return clip, clip
     return area, clip
-
-
-def _paint_background(
-    color: tuple[float, ...] | None, width: float, height: float
-) -> list[bytes]:
-    """Fill the widget with its background color, if it has one."""
-    if color is None:
-        return []
-    return [
-        b"q",
-        _join(*color, _FILL_COLOR[len(color)]),
-        _join(0, 0, width, height, b"re f"),
-        b"Q",
-    ]
-
-
-def _paint_border(
-    style: DictionaryObject,
-    color: tuple[float, ...] | None,
-    background: tuple[float, ...] | None,
-    border: float,
-    size: tuple[float, float],
-) -> list[bytes]:
-    """
-    Strokes the widget's border inside its edges, as its style (`/BS/S`) says.
-
-    A beveled or inset border also has an upper left and a lower right edge,
-    as wide as the border, inside it. They are gray, except that the lower
-    right edge of a beveled border darkens a gray or RGB background, as in
-    Acrobat.
-
-    Args:
-        style (DictionaryObject): The border style (`/BS`), empty for a
-            solid border.
-        color (tuple[float, ...] | None): The border color, or None for no
-            border.
-        background (tuple[float, ...] | None): The background color, or
-            None for no background.
-        border (float): The border width.
-        size (tuple[float, float]): The width and height of the appearance.
-
-    Returns:
-        list[bytes]: The operations.
-    """
-    if color is None or border <= 0:
-        return []
-    width, height = size
-    kind = _get_border_style(style)
-    half = border / 2
-    operations = []
-    # the edges come first, as in Acrobat, so that the border stays sharp
-    # where they meet
-    if kind in _BEVELS:
-        light, dark = _get_edge_colors(kind, background)
-        outer, inner = border, 2 * border
-        right, top = width - outer, height - outer
-        inner_right, inner_top = width - inner, height - inner
-        operations += [
-            b"q",
-            _join(*light, _FILL_COLOR[len(light)]),
-            _join(outer, outer, b"m", outer, top, b"l", right, top, b"l"),
-            _join(inner_right, inner_top, b"l", inner, inner_top, b"l"),
-            _join(inner, inner, b"l f"),
-            _join(*dark, _FILL_COLOR[len(dark)]),
-            _join(right, top, b"m", right, outer, b"l", outer, outer, b"l"),
-            _join(inner, inner, b"l", inner_right, inner, b"l"),
-            _join(inner_right, inner_top, b"l f"),
-            b"Q",
-        ]
-    operations += [b"q", _join(*color, _STROKE_COLOR[len(color)]), _join(border, b"w")]
-    if kind == D:
-        dash = _get_dash(style)
-        operations.append(b"[" + _join(*dash) + b"] 0 d")
-    if kind == U:
-        operations.append(_join(0, half, b"m", width, half, b"l S"))
-    else:
-        operations.append(_join(half, half, width - border, height - border, b"re S"))
-    operations.append(b"Q")
-    return operations
 
 
 def _paint_icon(
@@ -412,71 +302,14 @@ def _paint_icon(
     icon_width, icon_height = icon_size
     operations = [b"q"]
     if clip is not None:
-        operations.append(_join(*clip, b"re W n"))
+        operations.append(join(*clip, b"re W n"))
     operations += [
-        _join(*area, b"re W n"),
-        _join(width / icon_width, 0, 0, height / icon_height, x, y, b"cm"),
+        join(*area, b"re W n"),
+        join(width / icon_width, 0, 0, height / icon_height, x, y, b"cm"),
         _invoke(_ICON_NAME),
         b"Q",
     ]
     return operations
-
-
-def _get_size(widget: DictionaryObject) -> tuple[float, float]:
-    """The width and height of a widget's rectangle, or 0 without a valid one."""
-    try:
-        _, _, width, height = get_field_rect(widget)
-    except UnsupportedFeatureValueError:
-        return 0.0, 0.0
-    return width, height
-
-
-def _get_rotation(characteristics: DictionaryObject) -> int:
-    """A widget's rotation (`/MK/R`), or 0 when it isn't a multiple of 90."""
-    value = _get_number(get_entry(characteristics, R))
-    rotation = 0.0 if value is None else value % 360
-    return int(rotation) if rotation in _ROTATIONS else 0
-
-
-def _get_border_width(style: DictionaryObject) -> float:
-    """A widget's border width (`/BS/W`), 1 by default, or 0 if negative."""
-    value = _get_number(get_entry(style, W))
-    return 1.0 if value is None else max(value, 0.0)
-
-
-def _get_border_style(style: DictionaryObject) -> str:
-    """A widget's border style (`/BS/S`), solid by default."""
-    return get_name(style, S) or S
-
-
-def _get_edge_colors(
-    kind: str, background: tuple[float, ...] | None
-) -> tuple[tuple[float, ...], tuple[float, ...]]:
-    """The colors of the upper left and lower right edges of a border style."""
-    light, dark = _BEVELS[kind]
-    if kind == B and background is not None and len(background) in (1, 3):
-        return (light,), tuple(max(each - _DARKER, 0.0) for each in background)
-    return (light,), (dark,)
-
-
-def _get_dash(style: DictionaryObject) -> tuple[float, ...]:
-    """The dash pattern of a dashed border, or the default for an invalid one."""
-    value = get_entry(style, D)
-    numbers = _get_numbers(value) if isinstance(value, ArrayObject) else None
-    if numbers is None or any(each < 0 for each in numbers):
-        return _DASH
-    # a pattern of zeros has no dashes to draw
-    if numbers and not any(numbers):
-        return _DASH
-    return numbers
-
-
-def _get_color(characteristics: DictionaryObject, key: str) -> tuple[float, ...] | None:
-    """A color of `/MK`, or None when it is transparent or isn't a color."""
-    numbers = _get_numbers(get_array(characteristics, key))
-    if numbers is None or len(numbers) not in _FILL_COLOR:
-        return None
-    return numbers
 
 
 def _fits_bounds(fit: DictionaryObject) -> bool:
@@ -485,100 +318,13 @@ def _fits_bounds(fit: DictionaryObject) -> bool:
     return isinstance(value, BooleanObject) and bool(value.value)
 
 
-def _get_numbers(values: ArrayObject) -> tuple[float, ...] | None:
-    """The numbers of an array, or None if it holds anything else."""
-    numbers = [_get_number(each.get_object()) for each in values]
-    if any(each is None for each in numbers):
-        return None
-    return tuple(cast("float", each) for each in numbers)
-
-
-def _get_number(value: object) -> float | None:
-    """A PDF number as a float, or None for anything else, such as a boolean."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
-def _form(
-    size: tuple[float, float],
-    operations: list[bytes],
-    xobject: tuple[str, IndirectObject],
-    matrix: tuple[float, ...] | None = None,
-) -> StreamObject:
-    """
-    Builds a compressed Form XObject that paints with one named XObject.
-
-    Args:
-        size (tuple[float, float]): The width and height of its bounding box,
-            from the origin.
-        operations (list[bytes]): Its operations, one a line.
-        xobject (tuple[str, IndirectObject]): The name its resources give
-            the XObject, and the XObject.
-        matrix (tuple[float, ...] | None): Its matrix, or None for none.
-
-    Returns:
-        StreamObject: The Form XObject.
-    """
-    name, value = xobject
-    form = StreamObject()
-    form.set_data(_lines(operations))
-    form[NameObject(PdfType)] = NameObject(XObject)
-    form[NameObject(Subtype)] = NameObject(Form)
-    form[NameObject(BBox)] = _array(0, 0, *size)
-    if matrix is not None:
-        form[NameObject(Matrix)] = _array(*matrix)
-    form[NameObject(Resources)] = DictionaryObject(
-        {NameObject(XObject): DictionaryObject({NameObject(name): value})}
-    )
-    return form.flate_encode()
-
-
-def _array(*values: float) -> ArrayObject:
-    """An array of numbers."""
-    return ArrayObject(FloatObject(_format(each)) for each in values)
-
-
 def _invoke(name: str) -> bytes:
     """An operation that paints the XObject with this name in the resources."""
     return name.encode("ascii") + b" Do"
 
 
-def _join(*operands: float | bytes) -> bytes:
-    """
-    Writes an operation, its operands and then its operator, separated by spaces.
-
-    Args:
-        *operands (float | bytes): The numbers, which are rounded to six
-            decimal places, and the operator, or several, as bytes.
-
-    Returns:
-        bytes: The operation.
-    """
-    return b" ".join(
-        each if isinstance(each, bytes) else _format(each).encode("ascii")
-        for each in operands
+def _xobjects(name: str, xobject: IndirectObject) -> DictionaryObject:
+    """The resources of a Form XObject that paints one XObject by this name."""
+    return DictionaryObject(
+        {NameObject(XObject): DictionaryObject({NameObject(name): xobject})}
     )
-
-
-def _format(value: float) -> str:
-    """
-    Writes a number as a PDF number, rounded to six decimal places.
-
-    The number is formatted as a float, so a decimal context that the
-    caller set, such as a lower precision, doesn't change it.
-
-    Args:
-        value (float): The number.
-
-    Returns:
-        str: The number, without trailing zeros or a decimal point after
-            the last digit, and 0 for a negative number that rounds to it.
-    """
-    text = format(float(value), _NUMBER_FORMAT).rstrip("0").rstrip(".")
-    return "0" if text == "-0" else text
-
-
-def _lines(operations: list[bytes]) -> bytes:
-    """Content with one operation on each line."""
-    return b"".join(each + b"\n" for each in operations)

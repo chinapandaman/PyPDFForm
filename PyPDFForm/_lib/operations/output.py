@@ -127,19 +127,38 @@ def sync_acroform_fields(
             no encryption, or `keep_unchanged` is True.
     """
     writer = field_writer(pdf)
-    share_inline_objects(writer)
-    fields = ArrayObject([])
-    seen_fields: set[FieldKey] = set()
-    _repair_page_widgets(writer, fields, seen_fields)
-
-    if seen_fields:
-        list_catalog_fields(writer.root_object, fields, seen_fields)
-    elif encryption is None or keep_unchanged:
+    if not sync_writer_fields(writer) and (encryption is None or keep_unchanged):
         return pdf
 
     if encryption is not None:
         use_encryption(writer, encryption)
     return write_pdf(writer)
+
+
+def sync_writer_fields(writer: PdfWriter) -> bool:
+    """
+    Lists the fields of a writer's page widgets and repairs the widgets.
+
+    This is what `sync_acroform_fields` does before it writes the PDF:
+    inline objects are shared, the widgets' appearances repaired and the
+    top-level fields listed in the AcroForm `/Fields` array, followed by
+    the other entries it had. An operation that writes the PDF itself, such
+    as signing it, calls this to write it once.
+
+    Args:
+        writer (PdfWriter): The writer, which is changed in place.
+
+    Returns:
+        bool: Whether a page has a widget annotation. Without one, nothing
+            is changed.
+    """
+    share_inline_objects(writer)
+    fields = ArrayObject([])
+    seen_fields: set[FieldKey] = set()
+    _repair_page_widgets(writer, fields, seen_fields)
+    if seen_fields:
+        list_catalog_fields(writer.root_object, fields, seen_fields)
+    return bool(seen_fields)
 
 
 def _repair_page_widgets(

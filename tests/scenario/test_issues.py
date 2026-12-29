@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import zlib
+from datetime import datetime, timedelta, timezone
 from decimal import localcontext
 from functools import partial
 from hashlib import sha256
@@ -28,6 +29,7 @@ from PyPDFForm import (
     CacheControl,
     Fields,
     InvalidInputError,
+    InvalidOperationError,
     PdfArray,
     PdfWrapper,
     RawElements,
@@ -35,10 +37,12 @@ from PyPDFForm import (
 )
 from PyPDFForm._lib.backends.reportlab import fonts as reportlab_fonts
 from PyPDFForm._lib.core.pdf_names import TU, Parent, V
+from PyPDFForm._lib.model.digital_signature import DigitalSignature
 from PyPDFForm._lib.model.widgets.radio import Radio
 from PyPDFForm._lib.operations.inspect import get_widgets_by_page
 from PyPDFForm._lib.operations.prepare.checkbox import CheckBoxWidget
 from PyPDFForm._lib.operations.prepare.radio import RadioWidget
+from PyPDFForm._lib.operations.sign import sign_field
 from PyPDFForm._lib.pdf.fields.keys import get_widget_key
 from PyPDFForm._lib.pdf.fields.values import is_unchanged
 from PyPDFForm._lib.pdf.resources.content_names import ContentNames
@@ -69,8 +73,10 @@ from tests.support.builders import (
     hidden_group,
     hide_target_form,
     javascript,
+    make_digital_id,
     make_form,
     make_resource,
+    make_signer,
     negated_membership,
     page_annotations,
     palette_key_png,
@@ -5867,6 +5873,104 @@ def test_ppf_2388_signing_check_follows_selected_state(template_stream):
         assert_ready_to_sign(
             with_field_entry(stream, "test", "/AS", pikepdf.Name("/Missing"))
         )
+
+
+# when #2390's tests sign, and how /M and the appearance write it
+PPF_2390_WHEN = datetime(2026, 12, 28, 14, 5, 9, tzinfo=timezone(timedelta(hours=-6)))
+PPF_2390_SHOWN = [
+    "Digitally signed by Jane Roe",
+    "Date: 2026-12-28 14:05:09 -06:00",
+]
+# the entries of Acrobat's signature dictionary that only Acrobat writes:
+# its build and a description of the appearance for assistive technology
+PPF_2390_ACROBAT_ONLY = {"/Prop_Build", "/Prop_AccName"}
+
+
+def _ppf_2390_sign(stream, key="signature"):
+    # signs the field with Jane Roe's digital ID at PPF_2390_WHEN
+    digital_id = DigitalSignature(make_digital_id(*make_signer("Jane Roe")))
+    return sign_field(stream, key, digital_id, when=PPF_2390_WHEN)
+
+
+def _ppf_2390_describe(stream):
+    # what Acrobat's save and PyPDFForm's signature should share: the
+    # header, the form's signature flags, the widget's flags, rectangle and
+    # appearances, the size of its normal appearance, and the format of the
+    # signature dictionary
+    with pikepdf.Pdf.open(BytesIO(stream)) as pdf:
+        (widget,) = pdf.pages[0].Annots
+        value = widget.V
+        return {
+            "header": stream[:8],
+            "/SigFlags": int(pdf.Root.AcroForm.SigFlags),
+            "/F": int(widget.F),
+            "/Rect": [float(each) for each in widget.Rect],
+            "/AP": sorted(widget.AP.keys()),
+            "/BBox": [float(each) for each in widget.AP.N.BBox],
+            "/V": sorted(set(value.keys()) - PPF_2390_ACROBAT_ONLY),
+            "indirect": widget.V.is_indirect,
+            "format": (value.Type, value.Filter, value.SubFilter),
+        }
+
+
+def test_ppf_2390_signs_field_as_acrobat_does(
+    issue_pdf_directory, sample_template_with_signature
+):
+    # signing the blank template's field gives what Acrobat's save of it
+    # has, in the terms of #2388's checks and the entries both write; the
+    # appearance shows the signer and the time, and the field reads without
+    # a value, as in both
+    template = sample_template_with_signature
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        reference = f.read()
+    signed = _ppf_2390_sign(template)
+
+    assert_signature_widget(signed, template, "signature")
+    assert_signed_field(signed, "signature", get_fingerprint("Jane Roe"))
+    assert_ready_to_sign(signed)
+    assert _ppf_2390_describe(signed) == _ppf_2390_describe(reference)
+    assert [
+        operands[-1]
+        for operator, operands in get_appearance_operations(signed, "signature")
+        if operator in ("Tj", "'")
+    ] == PPF_2390_SHOWN
+    assert PdfWrapper(signed).data == {"signature": None}
+
+
+def test_ppf_2390_rejects_acrobat_signature(issue_pdf_directory):
+    # Acrobat's save already has a signature, which signing again would break
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        reference = f.read()
+
+    with pytest.raises(InvalidOperationError) as error:
+        _ppf_2390_sign(reference)
+
+    assert str(error.value) == (
+        "Cannot sign signature field 'signature': "
+        "field 'signature' already has a signature."
+    )
+
+
+def test_ppf_2390_signs_filled_form(template_stream):
+    # a form filled with generated appearances, with a signature field
+    # added, is ready to sign and keeps its values when signed
+    data = {"test": "hello", "check": True}
+    prepared = (
+        PdfWrapper(template_stream, generate_appearance_streams=True)
+        .fill(data)
+        .bulk_create_fields(
+            [Fields.SignatureField("sign", 1, 300, 30, width=200, height=50)]
+        )
+        .read()
+    )
+    signed = _ppf_2390_sign(prepared, "sign")
+
+    assert_ready_to_sign(prepared)
+    assert_signature_widget(signed, prepared, "sign")
+    assert_signed_field(signed, "sign", get_fingerprint("Jane Roe"))
+    values = PdfWrapper(signed).data
+    assert {key: values[key] for key in data} == data
+    assert values["sign"] is None
 
 
 # the values of the fields of sample_template_filled other than "test"

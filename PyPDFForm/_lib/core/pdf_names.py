@@ -146,3 +146,25 @@ SMask = "/SMask"  # pylint: disable=invalid-name
 URI = "/URI"
 CA = "/CA"
 ca = "/ca"  # pylint: disable=invalid-name
+
+# signature dictionaries, signature fields and the form's signature flags
+SigFlags = "/SigFlags"  # pylint: disable=invalid-name
+SubFilter = "/SubFilter"  # pylint: disable=invalid-name
+Adobe_PPKLite = "/Adobe.PPKLite"  # pylint: disable=invalid-name
+adbe_pkcs7_detached = "/adbe.pkcs7.detached"  # pylint: disable=invalid-name
+DocTimeStamp = "/DocTimeStamp"  # pylint: disable=invalid-name
+M = "/M"
+Name = "/Name"  # pylint: disable=invalid-name
+Lock = "/Lock"  # pylint: disable=invalid-name
+SV = "/SV"
+Perms = "/Perms"  # pylint: disable=invalid-name
+# optional content, which can hide an annotation
+OC = "/OC"
+# the page boundaries that a viewer shows
+MediaBox = "/MediaBox"  # pylint: disable=invalid-name
+CropBox = "/CropBox"  # pylint: disable=invalid-name
+# how far a viewer turns a page
+Rotate = "/Rotate"  # pylint: disable=invalid-name
+# the standard font that a signature's appearance writes its text in
+Type1 = "/Type1"  # pylint: disable=invalid-name
+Helvetica = "/Helvetica"  # pylint: disable=invalid-name

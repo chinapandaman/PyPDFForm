@@ -50,6 +50,17 @@ Follow these rules when changing them:
 
 Test filled and untouched fields, and check that reading the output again keeps what was drawn.
 
+### Signing a field
+
+`sign_field` in `_lib/operations/sign.py` signs one empty signature field. The public API doesn't use it yet. Keep its steps in this order:
+
+1. Check the PDF as it is given, before a repair can hide encryption, XFA, `/Perms`, an earlier signature or a lock on the field. `find_signed_fields` in `_lib/pdf/fields/signatures.py` finds signatures by the values of fields, never by `/SigFlags`.
+2. List the fields with `sync_writer_fields`, in the writer that signs, then find the field again by its page, its index in `/Annots` and its full name. If it moved, or the form's `/Fields` and `/Kids` no longer lead to its widget once, raise an error.
+3. Make every change before the PDF is written: the widget's appearance from `_lib/appearance/signature.py`, its flags, the field's `/V`, the form's `/SigFlags` and the header. The checks and the appearance share one text area, from `get_text_area`: inside the border that is painted, in the part of the widget that the page shows.
+4. Write and sign with `write_signed` in `_lib/backends/pypdf/byte_range.py`. Its placeholders record where pypdf writes the `/ByteRange` and the `/Contents` string, so never search the output for them. The signature covers every other byte, so nothing may change the result: no repair, encryption or header change.
+
+`DigitalId.signature_size` sets how much room the `/Contents` string has. A larger signature writes the PDF again with more room. It is never cut off.
+
 ## Custom fonts
 
 The wrapper keeps each pair of alias and TrueType bytes once, ordered by when it was last registered. The last registration of an alias selects the font, and drawing parses only that font. Replay registers every pair, so a page or merged PDF can switch back to an earlier font without embedding it again. Fields use the PDF's AcroForm resource names. Reopening the bytes keeps those resources but loses the wrapper's aliases.
