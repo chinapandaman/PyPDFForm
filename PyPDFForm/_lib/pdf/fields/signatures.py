@@ -10,7 +10,7 @@ signature doesn't check that it is valid.
 from pypdf.generic import DictionaryObject
 
 from ...backends.pypdf.adapter import get_entry, get_name
-from ...core.pdf_names import FT, V, ByteRange, Contents, DocTimeStamp, Sig
+from ...core.pdf_names import FT, ByteRange, Contents, DocTimeStamp, Sig, V
 from ...core.pdf_names import Type as PdfType
 from .graph import FieldGraph, FieldNode
 from .inheritance import get_inherited_value
