@@ -116,6 +116,7 @@ def test_signature_profile():
         "certificates": [get_certificate_fingerprint(certificate)],
         "detached": True,
         "digest": "sha256",
+        "digest_algorithms": ["sha256"],
         "signature": "rsassa_pkcs1v15",
         "signed_attributes": [
             "content_type",

@@ -45,6 +45,7 @@ from tests.support.builders import (
     make_signing_chain,
     shown_group,
     split_widgets,
+    with_digest_algorithms,
     with_encryption,
     with_extensions,
     with_field_entry,
@@ -1704,11 +1705,16 @@ def _signature_length(signed):
             signed, _signature_length(signed) - 9
         ),
         lambda signed: with_trailing_bytes(signed, b"%"),
+        lambda signed: with_digest_algorithms(signed, ["md5"]),
+        lambda signed: with_digest_algorithms(signed, ["sha1"]),
+        lambda signed: with_digest_algorithms(signed, []),
     ],
 )
 def test_tampering_detected(sample_template_with_signature, tamper):
     # #2388's check finds a change before or in the signature, or bytes after
-    # the end that it covers
+    # the end that it covers; it also finds digest algorithms that no
+    # signature covers and that Poppler and OpenSSL reject, though the
+    # signature is still intact (#2407)
     signed = _sign(sample_template_with_signature)
 
     with pytest.raises(AssertionError):
