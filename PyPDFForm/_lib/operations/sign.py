@@ -425,20 +425,21 @@ def _check_widget(
     if flags & (HIDDEN | _NO_VIEW):
         msg = f"{subject}: its widget is hidden."
         raise UnsupportedFeatureValueError(msg)
-    # a viewer draws such a widget from the upper left corner of its
-    # rectangle: the same size on screen at every zoom (NoZoom), or upright
-    # when the page or the view is turned (NoRotate); so the part of it that
-    # the page shows, where the text goes, depends on how the page is viewed
+    # a viewer that honors these flags draws such a widget from the upper
+    # left corner of its rectangle: the same size on screen at every zoom
+    # (NoZoom), or upright when the page or the view is turned (NoRotate);
+    # so the part of it that the page shows, where the text goes, can depend
+    # on how the page is viewed
     if flags & _NO_ZOOM:
         msg = (
-            f"{subject}: its widget has the NoZoom flag, so viewers draw it "
-            "away from its /Rect at other zoom levels than 100%."
+            f"{subject}: its widget has the NoZoom flag, so the signature "
+            "text may be clipped at other zoom levels."
         )
         raise UnsupportedFeatureValueError(msg)
     if flags & _NO_ROTATE:
         msg = (
-            f"{subject}: its widget has the NoRotate flag, so viewers draw it "
-            "away from its /Rect when the page or the view is turned."
+            f"{subject}: its widget has the NoRotate flag, so the signature "
+            "text may be clipped when the page or view is rotated."
         )
         raise UnsupportedFeatureValueError(msg)
     if get_entry(widget, OC) is not None:

@@ -81,12 +81,12 @@ NO_ROOM_SHOWN = (
     "page shows (/MediaBox and /CropBox)."
 )
 NO_ZOOM = (
-    "its widget has the NoZoom flag, so viewers draw it away from its /Rect at "
-    "other zoom levels than 100%."
+    "its widget has the NoZoom flag, so the signature text may be clipped at "
+    "other zoom levels."
 )
 NO_ROTATE = (
-    "its widget has the NoRotate flag, so viewers draw it away from its /Rect "
-    "when the page or the view is turned."
+    "its widget has the NoRotate flag, so the signature text may be clipped "
+    "when the page or view is rotated."
 )
 # the height of Helvetica's letters above and below the baseline, in units
 # of the font size
@@ -1331,12 +1331,12 @@ def _with_top_widget(rotate, flags):
     ids=["no_zoom", "no_rotate", "no_rotate_turned", "both"],
 )
 def test_view_dependent_widget(sample_template_with_signature, flags, rotate, reason):
-    # from the upper left corner of its rectangle, viewers draw a widget
-    # with NoZoom the same size on screen at every zoom, and one with
-    # NoRotate upright when the page or the view is turned, so its text can
-    # leave what the page shows; this holds even when the page shows all of
-    # the widget and isn't turned, and is checked before the digital ID is
-    # read
+    # from the upper left corner of its rectangle, a viewer that honors
+    # NoZoom draws the widget the same size on screen at every zoom, and
+    # one that honors NoRotate keeps it upright when the page or the view
+    # is turned, so its text may leave what the page shows; this holds
+    # even when the page shows all of the widget and isn't turned, and is
+    # checked before the digital ID is read
     template = edit_pdf(sample_template_with_signature, _with_top_widget(rotate, flags))
     error = _error(template, signature=_UNREAD_ID)
 
