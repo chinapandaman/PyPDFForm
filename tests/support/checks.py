@@ -2214,8 +2214,11 @@ def _get_der_length(slot, what):
 def assert_detached_cms(covered, der, signer, what="the signature"):
     # the DER is a detached CMS object with one signer, whose certificate
     # has the SHA-256 fingerprint "signer", that signs the covered bytes with
-    # SHA-256; pyHanko checks the digest and the signature, without any
-    # certificate to trust or going online
+    # SHA-256 and lists SHA-256 alone as its signers' digest algorithms;
+    # pyHanko checks the digest and the signature, without any certificate
+    # to trust or going online. No signature covers that list, and pyHanko
+    # ignores it, but Poppler and OpenSSL reject a signature whose list
+    # leaves out its digest algorithm, or is empty
     content = cms.ContentInfo.load(der, strict=True)
     assert content["content_type"].native == "signed_data", (
         f"{what} doesn't hold signed data"
@@ -2228,6 +2231,10 @@ def assert_detached_cms(covered, der, signer, what="the signature"):
     assert len(signers) == 1, f"{what} has {len(signers)} signers"
     digest = signers[0]["digest_algorithm"]["algorithm"].native
     assert digest == "sha256", f"{what} uses {digest}, not SHA-256"
+    algorithms = [each["algorithm"].native for each in signed_data["digest_algorithms"]]
+    assert algorithms == ["sha256"], (
+        f"{what} lists the digest algorithms {algorithms}, not SHA-256 alone"
+    )
     status = asyncio.run(
         async_validate_detached_cms(
             covered,
@@ -2246,8 +2253,9 @@ def assert_detached_cms(covered, der, signer, what="the signature"):
 def describe_cms(der):
     # what a DER-encoded CMS object holds, as asn1crypto reads it: the
     # SHA-256 fingerprints of its certificates, in order, whether it leaves
-    # out the content, and its signer's digest and signature algorithms and
-    # the names of the signer's signed and unsigned attributes
+    # out the content, its signer's digest algorithm, the digest algorithms
+    # it lists for its signers, its signer's signature algorithm and the
+    # names of the signer's signed and unsigned attributes
     signed_data = cms.ContentInfo.load(der, strict=True)["content"]
     (signer,) = signed_data["signer_infos"]
     return {
@@ -2257,6 +2265,9 @@ def describe_cms(der):
         ],
         "detached": signed_data["encap_content_info"]["content"].native is None,
         "digest": signer["digest_algorithm"]["algorithm"].native,
+        "digest_algorithms": [
+            each["algorithm"].native for each in signed_data["digest_algorithms"]
+        ],
         "signature": signer["signature_algorithm"].signature_algo,
         "signed_attributes": [each["type"].native for each in signer["signed_attrs"]],
         "unsigned_attributes": [

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from functools import cache, partial
 from io import BytesIO
 
+from asn1crypto import algos, cms
 from asn1crypto import x509 as asn1_x509
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
@@ -1453,6 +1454,23 @@ def with_flipped_contents_byte(stream, index):
         stream,
         lambda slot: slot[:index] + bytes([slot[index] ^ 1]) + slot[index + 1 :],
     )
+
+
+def with_digest_algorithms(stream, algorithms):
+    # the CMS object of the only signature lists "algorithms", digest
+    # algorithms as asn1crypto names them, such as "md5", as its signers'
+    # digest algorithms, which no signature covers; zeros fill the bytes of
+    # the /Contents string that it no longer takes
+    def change(slot):
+        content = cms.ContentInfo.load(slot)
+        content["content"]["digest_algorithms"] = cms.DigestAlgorithms(
+            [algos.DigestAlgorithm({"algorithm": each}) for each in algorithms]
+        )
+        der = content.dump(force=True)
+        assert len(der) <= len(slot)
+        return der.ljust(len(slot), b"\0")
+
+    return _with_contents(stream, change)
 
 
 def with_changed_byte(stream, index, value):
