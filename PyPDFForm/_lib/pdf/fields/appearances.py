@@ -96,11 +96,13 @@ def find_drawn_by_viewers(graph: FieldGraph) -> list[WidgetOccurrence]:
     Finds the widgets on pages that PDF viewers would draw themselves.
 
     These are the widgets of text fields and dropdowns, as `get_widget_type`
-    gives their types, whose field's value, its own or inherited, isn't
-    empty, as `is_empty_value` describes, and that show no stream, as
+    gives their types, whose value isn't empty, as `is_empty_value`
+    describes, and that show no stream, as
     `get_shown_appearance` finds it: `/AP/N`, or the state of `/N` that
-    `/AS` selects. A field without a value may lack one, since a viewer
-    shows it empty either way.
+    `/AS` selects. The value is read from the widget, so it is the widget's
+    own `/V` or the one it inherits from its fields, as a viewer reads it,
+    even for a widget without a name whose field has no value. A field
+    without a value may lack one, since a viewer shows it empty either way.
 
     Args:
         graph (FieldGraph): The graph of the PDF.
@@ -112,7 +114,7 @@ def find_drawn_by_viewers(graph: FieldGraph) -> list[WidgetOccurrence]:
         occurrence
         for occurrence in graph.widgets
         if get_widget_type(occurrence.widget.obj) in (Text, Dropdown)
-        and not is_empty_value(get_inherited_value(occurrence.field.obj, V))
+        and not is_empty_value(get_inherited_value(occurrence.widget.obj, V))
         and get_shown_appearance(occurrence.widget.obj) is None
     ]
 

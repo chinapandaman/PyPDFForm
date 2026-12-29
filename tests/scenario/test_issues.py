@@ -150,6 +150,7 @@ from tests.support.builders import (
     without_soft_masks,
 )
 from tests.support.checks import (
+    assert_cli_error,
     assert_drawn_image,
     assert_drawn_raw_images,
     assert_image_button,
@@ -6327,12 +6328,17 @@ def test_ppf_2392_signs_viewer_drawn_form_with_generated_appearances(
             input='{"sign": null}',
             env={"COLUMNS": "250"},
         )
-        assert result.exit_code == exit_code, result.output
         if exit_code:
-            assert asks in result.output
-            assert "--generate-appearance-streams." in result.output
-            assert not output.exists()
+            # without ANSI escapes, which Typer adds to option names in CI
+            assert_cli_error(
+                result,
+                asks,
+                "--generate-appearance-streams.",
+                output_path=str(output),
+                exit_code=exit_code,
+            )
         else:
+            assert result.exit_code == 0, result.output
             assert_signed_field(
                 output.read_bytes(), "sign", get_fingerprint("Jane Roe")
             )

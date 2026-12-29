@@ -1,5 +1,6 @@
 import json
 import os
+from getpass import fallback_getpass
 
 import pytest
 import yaml
@@ -300,6 +301,130 @@ def test_reject_entry_before_asking(tmp_path, template, identity, entry, message
     assert PASSWORD not in result.output
 
 
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (
+            {"password": PASSWORD},
+            (
+                "Invalid YAML file at signature: 'path' is a required property; "
+                "Additional properties are not allowed ('password' was unexpected)"
+            ),
+        ),
+        (
+            {"path": "signer.p12", "password": PASSWORD},
+            (
+                "Invalid YAML file at signature: Additional properties are not "
+                "allowed ('password' was unexpected)"
+            ),
+        ),
+        (
+            {"path": "signer.p12", "draw_on_page": PASSWORD},
+            (
+                "Invalid YAML file at signature.draw_on_page: the value is not of "
+                "type 'boolean'"
+            ),
+        ),
+        (
+            [PASSWORD],
+            (
+                "Invalid YAML file at signature: the value is not of type 'string', "
+                "'null', 'object'"
+            ),
+        ),
+    ],
+    ids=["missing-path", "extra", "setting", "array"],
+)
+@pytest.mark.usefixtures("no_prompt")
+def test_rejected_entry_hides_values(tmp_path, template, entry, message):
+    # the schema's error would show the entry, with a password given in it
+    # by mistake, so it names only the property
+    result = _fill(tmp_path, template, {"signature": entry})
+
+    assert_cli_error(result, message, output_path=str(tmp_path / "output.pdf"))
+    assert PASSWORD not in result.output
+
+
+@pytest.mark.usefixtures("no_prompt")
+def test_rejected_options_hide_values(tmp_path, template):
+    output = tmp_path / "output.pdf"
+
+    result = runner.invoke(
+        cli_app,
+        ["fill", str(template), "--signature", f"{{password: {PASSWORD}}}"]
+        + ["-o", str(output)],
+        env=WIDE,
+    )
+
+    assert_cli_error(
+        result,
+        "Invalid CLI options at signature: 'path' is a required property",
+        "form field options",
+        output_path=str(output),
+    )
+    assert PASSWORD not in result.output
+
+
+@pytest.mark.usefixtures("no_prompt")
+def test_rejected_data_hides_values(tmp_path, template):
+    # the whole data, which isn't an object, holds the signature's entry
+    data = tmp_path / "data.yaml"
+    data.write_text(yaml.safe_dump([{"signature": {"password": PASSWORD}}]))
+    output = tmp_path / "output.pdf"
+
+    result = runner.invoke(
+        cli_app, ["fill", str(template), "-f", str(data), "-o", str(output)], env=WIDE
+    )
+
+    assert_cli_error(
+        result,
+        "Invalid YAML file: the value is not of type 'object'",
+        output_path=str(output),
+    )
+    assert PASSWORD not in result.output
+
+
+@pytest.mark.parametrize(
+    "options", [(), ("--signature-passwords-from-stdin",)], ids=["prompt", "stdin"]
+)
+@pytest.mark.usefixtures("no_prompt")
+def test_reject_missing_id_before_asking(tmp_path, template, options):
+    # standard input isn't JSON, so reading it first would fail differently
+    result = _fill(
+        tmp_path,
+        template,
+        {"signature": tmp_path / "missing.p12"},
+        *options,
+        stdin=b"\xff",
+    )
+
+    assert_cli_error(
+        result,
+        "Invalid value for --file: Signature field 'signature': [Errno 2] No such "
+        "file or directory",
+        output_path=str(tmp_path / "output.pdf"),
+    )
+    assert "Standard input" not in result.output
+
+
+def test_reject_terminal_that_shows_password(tmp_path, template, identity, monkeypatch):
+    # getpass warns, then reads what is typed and may show it, when it can't
+    # hide it; the warning stops the CLI before anything is read
+    monkeypatch.setattr(signing, "getpass", fallback_getpass)
+    monkeypatch.setattr(signing, "has_terminal", lambda: True)
+
+    result = _fill(tmp_path, template, {"signature": identity}, stdin=f"{PASSWORD}\n")
+
+    assert_cli_error(
+        result,
+        "Cannot ask for the password of the digital ID of signature field "
+        "'signature', since the terminal would show what is typed. Give it with "
+        "--signature-passwords-from-stdin.",
+        output_path=str(tmp_path / "output.pdf"),
+    )
+    assert "may be echoed" not in result.output
+
+
 def test_reject_without_terminal(tmp_path, template, identity):
     result = _fill(tmp_path, template, {"signature": identity})
 
@@ -363,8 +488,12 @@ def test_reject_passwords_from_stdin(tmp_path, template, identity, stdin, messag
         stdin=stdin,
     )
 
-    assert_cli_error(result, message, output_path=str(tmp_path / "output.pdf"))
-    assert "--signature-passwords-from-stdin" in result.output
+    assert_cli_error(
+        result,
+        message,
+        "--signature-passwords-from-stdin",
+        output_path=str(tmp_path / "output.pdf"),
+    )
 
 
 @pytest.mark.parametrize(
@@ -436,6 +565,43 @@ def test_reject_output_that_is_digital_id(tmp_path, template, identity, same):
         "The output path is the digital ID of signature field 'signature'",
     )
     assert identity.read_bytes() == before
+
+
+@pytest.mark.usefixtures("no_prompt")
+def test_tilde_names_a_directory(tmp_path, template, monkeypatch):
+    # "~" isn't expanded, as for images, so the check of the output path and
+    # the fill read the same ID, in a directory called "~"
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "~").mkdir()
+    identity = tmp_path / "~" / "signer.p12"
+    identity.write_bytes(make_digital_id(*make_signer("John Doe")))
+    before = identity.read_bytes()
+    options = ("--signature-passwords-from-stdin",)
+    stdin = json.dumps({"signature": None})
+
+    replace = _fill(
+        tmp_path,
+        template,
+        {"signature": "~/signer.p12"},
+        *options,
+        stdin=stdin,
+        output="~/signer.p12",
+    )
+    sign = _fill(
+        tmp_path, template, {"signature": "~/signer.p12"}, *options, stdin=stdin
+    )
+
+    assert_cli_error(
+        replace,
+        "The output path is the digital ID of signature field 'signature'",
+    )
+    assert identity.read_bytes() == before
+    assert sign.exit_code == 0, sign.output
+    _assert_signed(tmp_path / "output.pdf", signer="John Doe")
 
 
 @pytest.mark.usefixtures("no_prompt")

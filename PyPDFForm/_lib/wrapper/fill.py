@@ -118,7 +118,8 @@ class FillMethods(WrapperCore):
         hooks are applied, so an invalid choice index or ambiguous dropdown string
         leaves widget values, pending hooks, and PDF state unchanged. Only supplied
         values are assigned. If later processing raises, such as for an invalid
-        image, widget values and the PDF are restored before the error propagates.
+        image, or is interrupted, such as by Ctrl+C, widget values and the PDF are
+        restored before the exception propagates.
         Each image or signature file object that was read is then moved back to
         where it was, so the fill can be tried again. A widget whose value is one
         that can't be moved back, such as a pipe, gets the bytes that were read
@@ -229,9 +230,10 @@ class FillMethods(WrapperCore):
                         # the checks that follow the block, before signing
                         check_cleared_selections(self._stream, cleared)
                         self._sign(*signing, readonly=readonly)
-            except Exception:
+            except BaseException:
                 # the widgets are restored, so the readers of the images that
-                # were read are moved back for the next fill
+                # were read are moved back for the next fill, also when the
+                # fill is interrupted, such as by Ctrl+C
                 reads.rewind(self.widgets)
                 raise
 

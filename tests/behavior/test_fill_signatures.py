@@ -4,7 +4,7 @@ import pickle
 from io import BytesIO, StringIO
 
 import pytest
-from pikepdf import Array, Name, Stream, String
+from pikepdf import Array, Dictionary, Name, Stream, String
 
 from PyPDFForm import (
     BlankPage,
@@ -581,6 +581,47 @@ def test_late_failure_restores_wrapper(image_samples):
     assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
 
 
+class _InterruptedOnce(BytesIO):
+    # a binary file object whose first read stops partway, as when Ctrl+C
+    # interrupts it
+    interrupted = False
+
+    def read(self, *args):
+        if self.interrupted:
+            return super().read(*args)
+        self.interrupted = True
+        super().read(10)
+        raise KeyboardInterrupt
+
+
+def test_interrupted_fill_restores_wrapper(image_samples):
+    # a caller that handles the interruption keeps the wrapper as it was,
+    # and the file objects where they were, so it can fill again
+    pdf = _form(
+        Fields.TextField("name", 1, 100, 600),
+        Fields.SignatureField("drawn", 1, 100, 300, width=100, height=40),
+        generate_appearance_streams=True,
+    )
+    pdf.widgets["drawn"].draw_on_page = True
+    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
+    with open(os.path.join(image_samples, "sample_signature.png"), "rb") as f:
+        image = BytesIO(f.read())
+    reader = _InterruptedOnce(b"prefix" + _identity())
+    reader.seek(len(b"prefix"))
+    values = {"name": "Jane Roe", "drawn": image, "signature": DigitalSignature(reader)}
+
+    with pytest.raises(KeyboardInterrupt):
+        pdf.fill(values, readonly=True)
+
+    assert reader.interrupted
+    assert reader.tell() == len(b"prefix")
+    assert image.tell() == 0
+    _assert_unchanged(pdf, *before)
+    assert not any(widget.readonly for widget in pdf.widgets.values())
+    pdf.fill(values, readonly=True)
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
 def test_check_failure_leaves_reader_unread():
     # the appearance check fails before the ID is read
     pdf = _form(Fields.TextField("name", 1, 100, 600))
@@ -805,6 +846,48 @@ def test_empty_values_need_no_appearance():
     pdf.fill({"signature": DigitalSignature(_identity())})
 
     assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+def _with_unnamed_widget(stream, holder):
+    # the text field "test", which has no appearance stream, as a field whose
+    # only widget is a kid without a name, with /V "a" on the field or on the
+    # widget
+    def change(pdf):
+        widget = get_field(pdf, "test")
+        fields = pdf.Root.AcroForm.Fields
+        index = next(
+            number for number, each in enumerate(fields) if each.objgen == widget.objgen
+        )
+        field = pdf.make_indirect(
+            Dictionary(T=widget.T, FT=widget.FT, Kids=Array([widget]))
+        )
+        fields[index] = field
+        for key in ("/T", "/FT", "/V"):
+            if key in widget:
+                del widget[key]
+        widget.Parent = field
+        (field if holder == "field" else widget).V = String("a")
+
+    return edit_pdf(stream, change)
+
+
+@pytest.mark.parametrize("holder", ["field", "widget"])
+def test_value_of_unnamed_widget_needs_appearance(template_stream, holder):
+    # a viewer shows the widget's own /V, or the one it inherits, even when
+    # its field has none
+    pdf = PdfWrapper(
+        _with_unnamed_widget(with_signature_field(template_stream), holder)
+    )
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill({"signature": DigitalSignature(_identity())})
+
+    assert str(error.value) == (
+        DRAWN_BY_VIEWERS.format(
+            subject=SUBJECT.format(key="signature"), name="test", page=1
+        )
+        + f" {GENERATE}"
+    )
 
 
 def _with_raw_value(stream, value):

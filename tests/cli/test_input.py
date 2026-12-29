@@ -503,7 +503,8 @@ def test_fill_image_draw_on_page(
             os.path.join("signature", "sample_template_with_signature.pdf"),
             "signature",
             {"draw_on_page": 1},
-            "signature.draw_on_page: 1 is not of type 'boolean'",
+            # a signature field's entry shows none of its values
+            "signature.draw_on_page: the value is not of type 'boolean'",
         ),
         (
             "sample_template.pdf",
@@ -527,6 +528,31 @@ def test_fill_rejects_draw_on_page(
     result = _run("fill", os.path.join(pdf_samples, template), "-f", data, "-o", output)
 
     assert_cli_error(result, message, output_path=str(output))
+
+
+@pytest.mark.parametrize(
+    ("schema", "message"),
+    [
+        ({"enum": ["a"]}, "Invalid CLI options at value: the value is not valid"),
+        ({"type": "integer"}, "Invalid CLI options at value: the value is not of type"),
+    ],
+    ids=["no-type", "type"],
+)
+def test_hidden_entry_error_shows_no_value(schema, message):
+    # an entry whose values errors don't show, such as a signature field's,
+    # gets a message without them, even for a rule without a type
+    with pytest.raises(typer.BadParameter) as error:
+        load_data_options(
+            ["--value", "EXAMPLE-VALUE"],
+            {"type": "object", "properties": {"value": schema}},
+            "value",
+            hidden={"value"},
+        )
+
+    assert error.value.message.startswith(message)
+    assert "EXAMPLE-VALUE" not in error.value.message
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
 
 
 @pytest.mark.cli_test

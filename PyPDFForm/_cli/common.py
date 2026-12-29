@@ -10,7 +10,7 @@ import json
 import logging
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from shutil import copyfileobj
@@ -291,6 +291,54 @@ def _validation_error_path(exc: ValidationError) -> str:
     return ".".join(str(each) for each in exc.absolute_path)
 
 
+# the validators whose messages name properties, never the values given
+_NAMING_PROPERTIES = frozenset({"required", "additionalProperties"})
+
+
+def _describe_hiding_values(exc: ValidationError) -> str:
+    """
+    Describes a validation error without the values that it rejected.
+
+    jsonschema's messages show the value, such as a whole object that a value
+    of none of its schemas matches, which in a signature field's entry can
+    hold a password given there by mistake. A missing or unexpected property
+    is named, and otherwise only the types the schema expects.
+
+    Args:
+        exc (ValidationError): The JSON schema validation error.
+
+    Returns:
+        str: The description.
+    """
+    if exc.validator in _NAMING_PROPERTIES:
+        return exc.message
+    if exc.validator == "anyOf" and isinstance(exc.instance, dict):
+        # the properties that the object is missing or shouldn't have
+        problems = [
+            each.message
+            for each in exc.context or ()
+            if each.validator in _NAMING_PROPERTIES and not each.relative_path
+        ]
+        if problems:
+            return "; ".join(problems)
+    given = exc.validator_value if exc.validator == "anyOf" else [exc.schema]
+    schemas = given if isinstance(given, list) else []
+    types = [
+        name
+        for schema in schemas
+        if isinstance(schema, dict)
+        for name in (
+            schema["type"]
+            if isinstance(schema.get("type"), list)
+            else [schema.get("type")]
+        )
+        if name is not None
+    ]
+    if types:
+        return f"the value is not of type {', '.join(repr(each) for each in types)}"
+    return "the value is not valid"
+
+
 def describe_input(data: Path | None) -> str:
     """
     Describes where a command's input data came from, for errors.
@@ -399,6 +447,7 @@ def _validate_input_data(
     schema: dict,
     source: str,
     param_hint: str,
+    hidden: Collection[str] = (),
 ) -> Any:
     """
     Validates parsed CLI input against a JSON schema.
@@ -406,13 +455,18 @@ def _validate_input_data(
     The input is validated by `CliValidator`, whose numbers are finite, so
     YAML's `.inf` and `.nan` are rejected as numbers. A number that the
     schema accepts as an integer, such as `1.0`, is given as an `int`, as
-    `_integers_as_int` describes.
+    `_integers_as_int` describes. An error in an entry of `hidden`, or in
+    the whole input when `hidden` isn't empty, shows none of the values it
+    rejected, as `_describe_hiding_values` describes, and isn't chained,
+    since jsonschema's error holds them.
 
     Args:
         input_data (Any): Parsed input data to validate.
         schema (dict): JSON schema to validate against.
         source (str): User-facing description of the input source.
         param_hint (str): CLI parameter associated with the input.
+        hidden (Collection[str]): The top-level keys whose values errors
+            don't show, such as those of signature fields. Defaults to none.
 
     Returns:
         Any: The validated input data.
@@ -429,16 +483,26 @@ def _validate_input_data(
     except ValidationError as exc:
         error_path = _validation_error_path(exc)
         location = f" at {error_path}" if error_path else ""
-        cli_bad_parameter(
-            f"Invalid {source}{location}: {exc.message}",
-            param_hint=param_hint,
-            cause=exc,
+        hides = bool(hidden) and (
+            not exc.absolute_path or exc.absolute_path[0] in hidden
         )
+        if hides:
+            message = f"Invalid {source}{location}: {_describe_hiding_values(exc)}"
+        else:
+            cli_bad_parameter(
+                f"Invalid {source}{location}: {exc.message}",
+                param_hint=param_hint,
+                cause=exc,
+            )
+    else:
+        return _integers_as_int(input_data, schema, CliValidator)
 
-    return _integers_as_int(input_data, schema, CliValidator)
+    raise typer.BadParameter(message, param_hint=param_hint) from None
 
 
-def load_data_file(data: Path, schema: dict, param_hint: str) -> Any:
+def load_data_file(
+    data: Path, schema: dict, param_hint: str, hidden: Collection[str] = ()
+) -> Any:
     """
     Loads a YAML or JSON CLI input file and validates it against a schema.
 
@@ -446,6 +510,8 @@ def load_data_file(data: Path, schema: dict, param_hint: str) -> Any:
         data (Path): YAML or JSON file path.
         schema (dict): JSON schema to validate against.
         param_hint (str): CLI parameter associated with the input file.
+        hidden (Collection[str]): The top-level keys whose values errors
+            don't show, as `_validate_input_data` describes. Defaults to none.
 
     Returns:
         Any: Parsed and validated input data.
@@ -470,10 +536,13 @@ def load_data_file(data: Path, schema: dict, param_hint: str) -> Any:
         schema,
         f"{input_kind} file",
         param_hint,
+        hidden,
     )
 
 
-def load_data_options(options: list[str], schema: dict, param_hint: str) -> Any:
+def load_data_options(
+    options: list[str], schema: dict, param_hint: str, hidden: Collection[str] = ()
+) -> Any:
     """
     Parses command-line data options and validates them against a schema.
 
@@ -485,6 +554,8 @@ def load_data_options(options: list[str], schema: dict, param_hint: str) -> Any:
         schema (dict): JSON schema to validate the resulting option mapping
             against.
         param_hint (str): CLI parameter description used in error messages.
+        hidden (Collection[str]): The top-level keys whose values errors
+            don't show, as `_validate_input_data` describes. Defaults to none.
 
     Returns:
         Any: Parsed and validated option data.
@@ -511,7 +582,7 @@ def load_data_options(options: list[str], schema: dict, param_hint: str) -> Any:
             cause=exc,
         )
 
-    return _validate_input_data(input_data, schema, "CLI options", param_hint)
+    return _validate_input_data(input_data, schema, "CLI options", param_hint, hidden)
 
 
 def without_unnamed(values: dict) -> dict:

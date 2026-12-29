@@ -375,7 +375,8 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
         the live widgets after staging so their queues include replayable
         scripts, then adopt the staged updates on those same widgets.
         A later failure restores the saved wrapper and widgets, including
-        the pending hooks, before the exception propagates.
+        the pending hooks, before the exception propagates. So does an
+        interruption, such as `KeyboardInterrupt`.
 
         A successful operation keeps its changes for the next call.
 
@@ -408,7 +409,9 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
                 self._adopt_updates(staged, staged.widgets)
             yield cleared, writer
             check_cleared_selections(self._stream, cleared)
-        except Exception:
+        except BaseException:
+            # also an interruption, such as by Ctrl+C, so a caller that
+            # handles it keeps the wrapper as it was
             self.__dict__.clear()
             self.__dict__.update(state)
             for widget, widget_state in widget_states:

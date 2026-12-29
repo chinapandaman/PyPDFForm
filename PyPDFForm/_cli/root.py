@@ -233,17 +233,29 @@ def fill(
                 ]
             }
 
+    # a signature field's entry can hold a password given there by mistake,
+    # so an error in it shows none of its values
+    hidden = {
+        key
+        for key, widget in obj.widgets.items()
+        if isinstance(widget, Widgets.Signature) and widget.signs_digitally is not None
+    }
     input_hint = "--file" if data is not None else "form field options"
     input_data = (
-        load_data_file(data, schema, input_hint)
+        load_data_file(data, schema, input_hint, hidden)
         if data is not None
-        else load_data_options(ctx.args, schema, input_hint)
+        else load_data_options(ctx.args, schema, input_hint, hidden)
     )
     digital = apply_entry_settings(obj, input_data, describe_input(data))
 
     with library_errors(input_hint):
         if digital or signature_passwords_from_stdin:
             prepare_signing(
-                obj, input_data, digital, output or pdf, signature_passwords_from_stdin
+                obj,
+                input_data,
+                digital,
+                output or pdf,
+                signature_passwords_from_stdin,
+                input_hint,
             )
         obj.fill(input_data, readonly=readonly).write(output or pdf)

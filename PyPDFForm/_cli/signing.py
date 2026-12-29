@@ -11,13 +11,15 @@ command line. Everything is checked before a password is asked for.
 
 import json
 import sys
-from getpass import getpass
+import warnings
+from getpass import GetPassWarning, getpass
 from pathlib import Path
 from typing import Any, NoReturn
 
 import typer
 
 from .. import DigitalSignature, PdfWrapper, Widgets
+from .common import LINE_BREAK_ESCAPES
 from .internals import check_fill
 
 PASSWORDS_OPTION = "--signature-passwords-from-stdin"
@@ -84,14 +86,18 @@ def prepare_signing(
     digital: list[str],
     output: Path,
     from_stdin: bool,
+    input_hint: str,
 ) -> None:
     """
     Checks a fill, then gives each signature field to sign its digital ID.
 
     The fill is checked as `PdfWrapper.fill` checks it before it changes
-    anything, with the paths of the IDs, and so is the output path, which must
-    not be one of them. Only then are the passwords read, as `get_passwords`
-    describes, and each path replaced by a `DigitalSignature`.
+    anything, with the paths of the IDs. Each ID must open, and the output
+    path must not be one of them. A path is used as given, relative to the
+    current directory, for these checks and for reading the ID, so `~` names
+    a directory called `~`, as it does for images. Only then are the
+    passwords read, as `get_passwords` describes, and each path replaced by
+    a `DigitalSignature`.
 
     Args:
         pdf (PdfWrapper): The wrapper.
@@ -101,6 +107,8 @@ def prepare_signing(
         output (Path): Where the PDF is written, resolved.
         from_stdin (bool): Whether `--signature-passwords-from-stdin` is
             given.
+        input_hint (str): The CLI parameter that gave the fill data, such as
+            `--file`, for an ID that doesn't open.
 
     Raises:
         InvalidInputError: If the fill isn't allowed, as `PdfWrapper.fill`
@@ -109,15 +117,20 @@ def prepare_signing(
             describes.
         UnsupportedFeatureError: If the fill isn't allowed, as
             `PdfWrapper.fill` describes.
-        typer.BadParameter: If the output path is a digital ID, or the
-            passwords can't be read, as `get_passwords` describes.
+        typer.BadParameter: If a digital ID doesn't open, the output path is
+            one, or the passwords can't be read, as `get_passwords` describes.
     """
     check_fill(pdf, data)
-    for key in digital:
-        path = Path(data[key]).expanduser()
-        if path.resolve() == output or (
-            path.exists() and output.exists() and path.samefile(output)
-        ):
+    paths = {key: Path(data[key]) for key in digital}
+    for key, path in paths.items():
+        try:
+            with path.open("rb"):
+                pass
+        except OSError as error:
+            # as the fill would report it, after asking for the password
+            message = f"Signature field '{key}': {error}"
+            _bad_input(message.translate(LINE_BREAK_ESCAPES), input_hint)
+        if path.resolve() == output or (output.exists() and path.samefile(output)):
             _bad_input(
                 f"The output path is the digital ID of signature field '{key}', "
                 "which writing the PDF would replace.",
@@ -125,8 +138,8 @@ def prepare_signing(
             )
 
     passwords = get_passwords(digital, from_stdin)
-    for key in digital:
-        data[key] = DigitalSignature(data[key], password=passwords[key])
+    for key, path in paths.items():
+        data[key] = DigitalSignature(path, password=passwords[key])
 
 
 def get_passwords(digital: list[str], from_stdin: bool) -> dict[str, str | None]:
@@ -137,9 +150,10 @@ def get_passwords(digital: list[str], from_stdin: bool) -> dict[str, str | None]
     object with exactly these keys, each with a password or null for an ID
     without one. Otherwise each password is asked for on the terminal,
     naming the field, without showing it, and Enter gives None. Without a
-    terminal, nothing is asked. Ctrl+C exits with status 130, and the end of
-    input with status 1, as Typer exits for them. No error shows what was
-    read.
+    terminal, nothing is asked, and nothing is read from a terminal that
+    can't hide what is typed, for which `getpass` would only warn. Ctrl+C
+    exits with status 130, and the end of input with status 1, as Typer
+    exits for them. No error shows what was read.
 
     Args:
         digital (list[str]): The keys of the signature fields to sign.
@@ -151,7 +165,8 @@ def get_passwords(digital: list[str], from_stdin: bool) -> dict[str, str | None]
 
     Raises:
         typer.BadParameter: If standard input isn't such an object, or a
-            password is needed without a terminal.
+            password is needed without a terminal, or the terminal can't hide
+            it.
     """
     if from_stdin:
         return _read_passwords(digital)
@@ -162,13 +177,41 @@ def get_passwords(digital: list[str], from_stdin: bool) -> dict[str, str | None]
             f"'{digital[0]}' without a terminal. Give it with {PASSWORDS_OPTION}.",
             None,
         )
-    return {
-        key: getpass(
-            f"Password for the digital ID of signature field '{key}' (Enter for none): "
+    return {key: _ask_password(key) for key in digital}
+
+
+def _ask_password(key: str) -> str | None:
+    """
+    Asks for the password of a digital ID on the terminal, without showing it.
+
+    `getpass` warns, then reads what is typed and may show it, when it can't
+    stop the terminal from showing it. The warning is raised instead, before
+    anything is read.
+
+    Args:
+        key (str): The key of the signature field.
+
+    Returns:
+        str | None: The password, or None for Enter.
+
+    Raises:
+        typer.BadParameter: If the terminal can't hide the password.
+    """
+    prompt = (
+        f"Password for the digital ID of signature field '{key}' (Enter for none): "
+    )
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", GetPassWarning)
+            password = getpass(prompt)
+    except GetPassWarning:
+        _bad_input(
+            f"Cannot ask for the password of the digital ID of signature field "
+            f"'{key}', since the terminal would show what is typed. Give it with "
+            f"{PASSWORDS_OPTION}.",
+            None,
         )
-        or None
-        for key in digital
-    }
+    return password or None
 
 
 def has_terminal() -> bool:
