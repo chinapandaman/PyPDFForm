@@ -24,6 +24,7 @@ from tests.support.builders import (
     check_without_off_state,
     checkbox_field,
     drawing_images,
+    drawing_signatures,
     move_states_into_stream,
 )
 from tests.support.checks import (
@@ -588,6 +589,7 @@ def test_fill_preserves_unrelated_annotations(
     expected_keys = set(original_widgets) - {key}
     image = os.path.join(image_samples, "sample_signature.png")
     original = form.read()
+    form.widgets[key].draw_on_page = True
 
     assert form.fill({key: image}) is form
 
@@ -667,6 +669,7 @@ def test_failed_image_fill_preserves_annotations(
     assert_widgets_match_output,
 ):
     form = annotated_form
+    form.widgets["group.first"].draw_on_page = True
     original = form.read()
     original_widgets = form.widgets.copy()
     original_data = form.data
@@ -727,7 +730,7 @@ def test_fill_removes_empty_signature_field_tree(image_samples, assert_catalog_f
     )
     stream = BytesIO()
     writer.write(stream)
-    form = PdfWrapper(stream.getvalue(), use_full_widget_name=True)
+    form = drawing_signatures(PdfWrapper(stream.getvalue(), use_full_widget_name=True))
     form.fill({"group.signature": os.path.join(image_samples, "sample_signature.png")})
 
     assert form.widgets == {}
@@ -751,6 +754,11 @@ def test_signature_sample_value(pdf_samples):
         os.path.join(pdf_samples, "signature", "sample_template_with_signature.pdf")
     )
 
+    # a digital ID, which fills the field by default, or an image to draw
+    assert obj.widgets["signature"].sample_value == os.path.expanduser(
+        "~/Downloads/sample_digital_id.p12"
+    )
+    obj.widgets["signature"].draw_on_page = True
     assert obj.widgets["signature"].sample_value == os.path.expanduser(
         "~/Downloads/sample_image.jpg"
     )
@@ -772,7 +780,9 @@ def test_rename_keeps_preserve_aspect_ratio(
 ):
     path = os.path.join(pdf_samples, template)
     image = os.path.join(image_samples, "sample_image.jpg")
-    renamed, same, different = (drawing_images(PdfWrapper(path)) for _ in range(3))
+    renamed, same, different = (
+        drawing_signatures(drawing_images(PdfWrapper(path))) for _ in range(3)
+    )
     # preserve differs from the field's default
     for form, setting in (
         (renamed, preserve),
@@ -783,9 +793,8 @@ def test_rename_keeps_preserve_aspect_ratio(
 
     renamed.update_widget_key(key, "renamed").commit_widget_key_updates()
     assert renamed.widgets["renamed"].preserve_aspect_ratio is preserve
-    if key == "image_1":
-        # and draw_on_page, which drawing_images set
-        assert renamed.widgets["renamed"].draw_on_page is True
+    # and draw_on_page, which drawing_images and drawing_signatures set
+    assert renamed.widgets["renamed"].draw_on_page is True
     assert not renamed.widgets["renamed"].hooks_to_trigger
 
     renamed.fill({"renamed": image})

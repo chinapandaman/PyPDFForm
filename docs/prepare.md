@@ -451,6 +451,8 @@ When `--file` is supplied, it takes precedence over `--type` and the field optio
         pypdfform create field dummy.pdf -f data.yaml -o output.pdf
         ```
 
+Filling the new field [signs the PDF with a digital ID](fill.md#sign-with-a-digital-id), also in the same `PdfWrapper` that created it, or [draws a signature image](fill.md#draw-a-signature-image) with `draw_on_page`. Signing makes the PDF final, so create and fill the other fields first, or in the same `fill()` call.
+
 ## Create an image field
 
 === "Library"

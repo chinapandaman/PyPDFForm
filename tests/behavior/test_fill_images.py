@@ -38,11 +38,23 @@ MODES = {
 }
 
 
-def test_draw_on_page_default(sample_template_with_image_field):
-    widget = PdfWrapper(sample_template_with_image_field).widgets["image_1"]
+@pytest.mark.parametrize(
+    ("template", "key", "preserve_aspect_ratio"),
+    [
+        ("sample_template_with_image_field.pdf", "image_1", False),
+        (
+            os.path.join("signature", "sample_template_with_signature.pdf"),
+            "signature",
+            True,
+        ),
+    ],
+    ids=["image", "signature"],
+)
+def test_draw_on_page_default(pdf_samples, template, key, preserve_aspect_ratio):
+    widget = PdfWrapper(os.path.join(pdf_samples, template)).widgets[key]
 
     assert widget.draw_on_page is False
-    assert widget.preserve_aspect_ratio is False
+    assert widget.preserve_aspect_ratio is preserve_aspect_ratio
 
 
 @pytest.mark.parametrize(
@@ -53,16 +65,28 @@ def test_draw_on_page_default(sample_template_with_image_field):
         (None, TypeError, "cannot be None."),
     ],
 )
-def test_reject_draw_on_page(sample_template_with_image_field, value, builtin, message):
-    widget = PdfWrapper(sample_template_with_image_field).widgets["image_1"]
+@pytest.mark.parametrize(
+    ("template", "key", "label"),
+    [
+        ("sample_template_with_image_field.pdf", "image_1", "Image field 'image_1'"),
+        (
+            os.path.join("signature", "sample_template_with_signature.pdf"),
+            "signature",
+            "Signature field 'signature'",
+        ),
+    ],
+    ids=["image", "signature"],
+)
+def test_reject_draw_on_page(
+    pdf_samples, template, key, label, value, builtin, message
+):
+    widget = PdfWrapper(os.path.join(pdf_samples, template)).widgets[key]
 
     with pytest.raises(InvalidInputError) as error:
         widget.draw_on_page = value
 
     assert_error_category(error.value, InvalidInputError, builtin)
-    assert str(error.value) == (
-        f"Image field 'image_1' property 'draw_on_page' {message}"
-    )
+    assert str(error.value) == f"{label} property 'draw_on_page' {message}"
     assert widget.draw_on_page is False
 
 
@@ -76,11 +100,6 @@ def test_reject_draw_on_page(sample_template_with_image_field, value, builtin, m
             os.path.join("dropdown", "sample_template_with_dropdown.pdf"),
             "dropdown_1",
             "Dropdown field 'dropdown_1'",
-        ),
-        (
-            os.path.join("signature", "sample_template_with_signature.pdf"),
-            "signature",
-            "Signature field 'signature'",
         ),
     ],
 )
@@ -243,8 +262,10 @@ def test_fill_both_choices_with_signature(image_samples):
     widget = obj.widgets["photo"]
     widget.preserve_aspect_ratio = True
     obj.widgets["logo"].draw_on_page = True
+    obj.widgets["sign"].draw_on_page = True
     drawn = PdfWrapper(created)
     drawn.widgets["logo"].draw_on_page = True
+    drawn.widgets["sign"].draw_on_page = True
     drawn = drawn.fill({"logo": logo, "sign": signature, "note": "x"}).read()
 
     obj.fill({"photo": photo, "logo": logo, "sign": signature, "note": "x"})
@@ -411,7 +432,7 @@ class _CountingReader(BytesIO):
 
 
 # each kind of field that fills from a reader: an image field that keeps its
-# widget, one drawn on the page, and a signature
+# widget, one drawn on the page, and a signature field that draws its image
 READER_FIELDS = {
     "button": (Fields.ImageField, False),
     "page": (Fields.ImageField, True),
@@ -436,8 +457,7 @@ def _reader_form(kind, names=("a", "b")):
     obj = PdfWrapper(created)
     for each in obj.widgets.values():
         each.preserve_aspect_ratio = False
-        if field is Fields.ImageField:
-            each.draw_on_page = draw
+        each.draw_on_page = draw
     return created, obj
 
 

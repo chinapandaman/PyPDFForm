@@ -3,8 +3,10 @@ Module containing functions to fill PDF forms.
 
 This module provides the core functionality for filling PDF forms programmatically.
 It includes functions for handling various form field types, such as text fields,
-checkboxes, radio buttons, dropdowns, images, and signatures. The module also
-supports making the filled form read-only to prevent further modifications.
+checkboxes, radio buttons, dropdowns, images, and signature images, which a
+signature field with `draw_on_page` draws. A digital ID signs a signature
+field after filling, as `sign_field` describes. The module also supports making
+the filled form read-only to prevent further modifications.
 """
 
 from collections.abc import Mapping
@@ -183,7 +185,7 @@ def signature_image_handler(
 ) -> None:
     """Handles signature and image widgets by extracting image data and preparing it for drawing.
 
-    This function processes signature widgets, and image widgets with `draw_on_page`, found
+    This function processes signature and image widgets with `draw_on_page` found
     in a PDF form. It prepares the image, which the fill read once for the widget's key, for
     drawing on the form. The function calculates the position and dimensions of the image
     based on the widget's properties and the `preserve_aspect_ratio` setting. The image data
@@ -294,10 +296,11 @@ def update_widget(
     field that isn't a supported widget, collects the options of each radio
     group in order, which `fill` selects once every page is visited, shows
     the image of an image field in the widget, as `show_image` describes, and
-    prepares signatures, and images whose widget has `draw_on_page`, for later
-    drawing instead of writing image data directly into the annotation. A text
-    field or dropdown it writes loses its appearance unless appearance streams
-    are generated, as `remove_appearance` describes.
+    prepares the images of signature and image fields whose widget has
+    `draw_on_page` for later drawing instead of writing image data directly
+    into the annotation. A text field or dropdown it writes loses its
+    appearance unless appearance streams are generated, as
+    `remove_appearance` describes.
 
     Args:
         occurrence (WidgetOccurrence): The widget and the field it belongs to.
@@ -384,6 +387,7 @@ def fill(
     supplied: set[str | None],
     readonly: bool = False,
     reads: ImageReads | None = None,
+    signing: str | None = None,
 ) -> tuple[bytes, bytes | None]:
     """Fills a PDF template with the given widgets.
 
@@ -408,8 +412,10 @@ def fill(
     `is_unchanged` describes. A text field or dropdown that is written loses its
     appearance, unless appearance streams are generated. It can set fields read-only during
     filling. An image field keeps its widgets, each of which shows the image,
-    and its page content stays as it is. When signatures, or images whose widget
-    has `draw_on_page`, are present, it removes only the widgets whose images
+    and its page content stays as it is. A signature field without
+    `draw_on_page` has no value, so it stays as it is, for `sign_field` to sign.
+    When signature or image fields whose widget has `draw_on_page` have
+    images, it removes only the widgets whose images
     were prepared, including their field-tree entries, and returns a second
     stream with the image watermarks applied. All other annotations retain
     their existing references.
@@ -427,6 +433,10 @@ def fill(
         reads (ImageReads | None): Where to keep the images it reads, so a
             caller can move their readers back if it fails. Defaults to None,
             for a new one.
+        signing (str | None): The key of the signature field that a digital ID
+            signs once the PDF is filled, which `readonly` leaves alone, since
+            the signature can't be added to a read-only field, and
+            `sign_field` makes it read-only as it signs. Defaults to None.
 
     Returns:
         tuple[bytes, bytes | None]: A tuple containing the filled PDF as bytes and the image-drawn
@@ -462,7 +472,7 @@ def fill(
             radio_options,
             images,
             generate_appearance_streams,
-            readonly,
+            readonly and (signing is None or key != signing),
             write_values[key],
         ):
             consumed[id(node.obj)] = node.obj

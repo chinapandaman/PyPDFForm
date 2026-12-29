@@ -1,3 +1,4 @@
 signature:
   path: ./image_samples/sample_signature.png
+  draw_on_page: true
   preserve_aspect_ratio: false

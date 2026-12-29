@@ -8,20 +8,28 @@ one more.
 """
 
 from .._lib.core.constants import PdfVersion
-from .._lib.core.errors import SignedPdfError
+from .._lib.core.errors import (
+    GENERATE_APPEARANCES,
+    AppearancesNeededError,
+    SignedPdfError,
+)
 from .._lib.core.rules.properties import is_finite_number, nullable
 from .._lib.model.widgets.base import Widget
 from .._lib.operations.inspect import count_widget_occurrences
 from .._lib.operations.remove import get_field_keys
 from .._lib.pdf.objects import get_page_count
 from .._lib.wrapper.core import check_unsigned
+from .._lib.wrapper.fill import check_fill
 from .._lib.wrapper.rename import RENAME_ARGUMENT_RULES
 
 __all__ = [
+    "GENERATE_APPEARANCES",
     "RENAME_ARGUMENT_RULES",
+    "AppearancesNeededError",
     "PdfVersion",
     "SignedPdfError",
     "Widget",
+    "check_fill",
     "check_unsigned",
     "count_widget_occurrences",
     "get_field_keys",

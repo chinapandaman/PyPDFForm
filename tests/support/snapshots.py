@@ -190,18 +190,17 @@ def run_sample_template_library_test(
                 ),
             ]
         )
-        .fill(
-            {
-                "new_text_field_widget": "test text",
-                "new_checkbox_widget": True,
-                "new_radio_group": 1,
-                "new_dropdown_widget": "barfoo",
-                "new_image_widget": os.path.join(image_samples, "sample_image.jpg"),
-                "new_signature_wiget": os.path.join(
-                    image_samples, "sample_signature.png"
-                ),
-            },
-        )
+    )
+    obj.widgets["new_signature_wiget"].draw_on_page = True
+    obj.fill(
+        {
+            "new_text_field_widget": "test text",
+            "new_checkbox_widget": True,
+            "new_radio_group": 1,
+            "new_dropdown_widget": "barfoo",
+            "new_image_widget": os.path.join(image_samples, "sample_image.jpg"),
+            "new_signature_wiget": os.path.join(image_samples, "sample_signature.png"),
+        },
     )
 
     obj.widgets["new_text_field_widget"].font = "new_font"

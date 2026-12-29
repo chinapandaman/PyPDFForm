@@ -1,0 +1,270 @@
+"""
+Read the settings, digital IDs and passwords of the signature fields that
+`pypdfform fill` fills.
+
+A signature field without `draw_on_page: true` in its entry is signed with
+the digital ID that the entry's path names. Its password is asked for on the
+terminal, without showing it, or read from standard input with
+`--signature-passwords-from-stdin`, and never from the fill data or the
+command line. Everything is checked before a password is asked for.
+"""
+
+import json
+import sys
+from getpass import getpass
+from pathlib import Path
+from typing import Any, NoReturn
+
+import typer
+
+from .. import DigitalSignature, PdfWrapper, Widgets
+from .internals import check_fill
+
+PASSWORDS_OPTION = "--signature-passwords-from-stdin"
+"""The option that reads the passwords of digital IDs from standard input."""
+
+
+def apply_entry_settings(pdf: PdfWrapper, data: dict, source: str) -> list[str]:
+    """
+    Applies the settings in the image and signature entries of fill data.
+
+    An entry that is an object gives the widget its settings, such as
+    `preserve_aspect_ratio` and `draw_on_page`, and is replaced by its path.
+    A signature field takes `preserve_aspect_ratio` only with `draw_on_page:
+    true` in the same entry, since only drawing uses it. A plain path keeps
+    the widget's settings, so a signature field is signed with the digital ID
+    that the path names.
+
+    Args:
+        pdf (PdfWrapper): The wrapper, whose widgets get the settings.
+        data (dict): The fill data, which this changes, validated by its schema.
+        source (str): Where the data came from, for errors, such as
+            `YAML file`.
+
+    Returns:
+        list[str]: The keys of the signature fields to sign, in the order of
+            `data`.
+
+    Raises:
+        typer.BadParameter: If a signature entry has `preserve_aspect_ratio`
+            without `draw_on_page: true`.
+    """
+    for key, widget in pdf.widgets.items():
+        entry = data.get(key)
+        if not isinstance(widget, Widgets.Signature) or not isinstance(entry, dict):
+            continue
+        if (
+            widget.signs_digitally is not None
+            and "preserve_aspect_ratio" in entry
+            and entry.get("draw_on_page") is not True
+        ):
+            _bad_input(
+                f"Invalid {source} at {key}.preserve_aspect_ratio: a signature "
+                "field takes it only with draw_on_page: true, since only drawing "
+                "uses it.",
+                None,
+            )
+        for name in widget.SETTING_RULES:
+            if name in entry:
+                setattr(widget, name, entry[name])
+        data[key] = entry["path"]
+
+    return [
+        key
+        for key in data
+        if isinstance(widget := pdf.widgets.get(key), Widgets.Signature)
+        and widget.signs_digitally
+        and data[key] is not None
+    ]
+
+
+def prepare_signing(
+    pdf: PdfWrapper,
+    data: dict,
+    digital: list[str],
+    output: Path,
+    from_stdin: bool,
+) -> None:
+    """
+    Checks a fill, then gives each signature field to sign its digital ID.
+
+    The fill is checked as `PdfWrapper.fill` checks it before it changes
+    anything, with the paths of the IDs, and so is the output path, which must
+    not be one of them. Only then are the passwords read, as `get_passwords`
+    describes, and each path replaced by a `DigitalSignature`.
+
+    Args:
+        pdf (PdfWrapper): The wrapper.
+        data (dict): The fill data, with the paths of the digital IDs, which
+            this changes.
+        digital (list[str]): The keys of the signature fields to sign.
+        output (Path): Where the PDF is written, resolved.
+        from_stdin (bool): Whether `--signature-passwords-from-stdin` is
+            given.
+
+    Raises:
+        InvalidInputError: If the fill isn't allowed, as `PdfWrapper.fill`
+            describes.
+        InvalidOperationError: If the fill isn't allowed, as `PdfWrapper.fill`
+            describes.
+        UnsupportedFeatureError: If the fill isn't allowed, as
+            `PdfWrapper.fill` describes.
+        typer.BadParameter: If the output path is a digital ID, or the
+            passwords can't be read, as `get_passwords` describes.
+    """
+    check_fill(pdf, data)
+    for key in digital:
+        path = Path(data[key]).expanduser()
+        if path.resolve() == output or (
+            path.exists() and output.exists() and path.samefile(output)
+        ):
+            _bad_input(
+                f"The output path is the digital ID of signature field '{key}', "
+                "which writing the PDF would replace.",
+                "--output",
+            )
+
+    passwords = get_passwords(digital, from_stdin)
+    for key in digital:
+        data[key] = DigitalSignature(data[key], password=passwords[key])
+
+
+def get_passwords(digital: list[str], from_stdin: bool) -> dict[str, str | None]:
+    """
+    Reads the password of the digital ID of each signature field to sign.
+
+    With `--signature-passwords-from-stdin`, standard input holds a JSON
+    object with exactly these keys, each with a password or null for an ID
+    without one. Otherwise each password is asked for on the terminal,
+    naming the field, without showing it, and Enter gives None. Without a
+    terminal, nothing is asked. Ctrl+C exits with status 130, and the end of
+    input with status 1, as Typer exits for them. No error shows what was
+    read.
+
+    Args:
+        digital (list[str]): The keys of the signature fields to sign.
+        from_stdin (bool): Whether `--signature-passwords-from-stdin` is
+            given.
+
+    Returns:
+        dict[str, str | None]: The password of each field.
+
+    Raises:
+        typer.BadParameter: If standard input isn't such an object, or a
+            password is needed without a terminal.
+    """
+    if from_stdin:
+        return _read_passwords(digital)
+
+    if digital and not has_terminal():
+        _bad_input(
+            f"Cannot ask for the password of the digital ID of signature field "
+            f"'{digital[0]}' without a terminal. Give it with {PASSWORDS_OPTION}.",
+            None,
+        )
+    return {
+        key: getpass(
+            f"Password for the digital ID of signature field '{key}' (Enter for none): "
+        )
+        or None
+        for key in digital
+    }
+
+
+def has_terminal() -> bool:
+    """
+    Tells whether standard input is a terminal, which passwords are asked on.
+
+    Returns:
+        bool: True if it is.
+    """
+    return sys.stdin.isatty()
+
+
+def _read_passwords(digital: list[str]) -> dict[str, str | None]:
+    """
+    Reads the passwords of digital IDs as a JSON object on standard input.
+
+    Args:
+        digital (list[str]): The keys of the signature fields to sign.
+
+    Returns:
+        dict[str, str | None]: The password of each field.
+
+    Raises:
+        typer.BadParameter: If the input isn't UTF-8 JSON, or isn't an object
+            with exactly these keys, each once, with text or null.
+    """
+    what = "Standard input"
+    try:
+        text = sys.stdin.buffer.read().decode("utf-8")
+    except UnicodeDecodeError:
+        text = None
+    if text is None:
+        _bad_input(f"{what} isn't UTF-8.", PASSWORDS_OPTION)
+
+    duplicates = []
+    try:
+        passwords = json.loads(
+            text, object_pairs_hook=lambda pairs: _collect(pairs, duplicates)
+        )
+    except ValueError:
+        passwords = None
+    if not isinstance(passwords, dict):
+        _bad_input(
+            f"{what} must be a JSON object of each signature field to sign "
+            "and the password of its digital ID, or null.",
+            PASSWORDS_OPTION,
+        )
+    problems = [
+        *(f"'{key}' is given more than once" for key in dict.fromkeys(duplicates)),
+        *(f"'{key}' is missing" for key in digital if key not in passwords),
+        *(
+            f"'{key}' isn't a signature field to sign"
+            for key in passwords
+            if key not in digital
+        ),
+        *(
+            f"the password of '{key}' isn't text or null"
+            for key, value in passwords.items()
+            if key in digital and not isinstance(value, (str, type(None)))
+        ),
+    ]
+    if problems:
+        _bad_input(f"{what}: {'; '.join(problems)}.", PASSWORDS_OPTION)
+    return passwords
+
+
+def _collect(pairs: list[tuple[str, Any]], duplicates: list[str]) -> dict:
+    """
+    Makes a JSON object, recording the keys that it has more than once.
+
+    Args:
+        pairs (list[tuple[str, Any]]): The object's keys and values, in order.
+        duplicates (list[str]): Where to add each key that is repeated.
+
+    Returns:
+        dict: The object.
+    """
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            duplicates.append(key)
+        result[key] = value
+    return result
+
+
+def _bad_input(message: str, param_hint: str | None) -> NoReturn:
+    """
+    Reports bad input about signing without the error that found it.
+
+    The error isn't chained, since what was read can hold passwords.
+
+    Args:
+        message (str): The message.
+        param_hint (str | None): The CLI parameter to change, or None.
+
+    Raises:
+        typer.BadParameter: Always.
+    """
+    raise typer.BadParameter(message, param_hint=param_hint) from None

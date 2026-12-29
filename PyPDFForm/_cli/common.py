@@ -30,7 +30,14 @@ from .. import (
     PdfWrapper,
     UnsupportedFeatureError,
 )
-from .internals import SignedPdfError, Widget, get_page_count, is_finite_number
+from .internals import (
+    GENERATE_APPEARANCES,
+    AppearancesNeededError,
+    SignedPdfError,
+    Widget,
+    get_page_count,
+    is_finite_number,
+)
 from .schemas.create import group_schema
 
 InputPdf = Annotated[
@@ -124,6 +131,11 @@ def cli_bad_parameter(
     raise typer.BadParameter(message, param_hint=param_hint) from cause
 
 
+# how to fix an AppearancesNeededError in the CLI, for GENERATE_APPEARANCES
+GENERATE_APPEARANCES_CLI = (
+    "To sign it, run pypdfform with --generate-appearance-streams."
+)
+
 # the characters str.splitlines() breaks lines at, written as escapes such
 # as "\n", so that a field name with one keeps a CLI message on one line
 LINE_BREAK_ESCAPES = str.maketrans(
@@ -187,7 +199,9 @@ def library_errors(
     written, is reported as one line starting with `Error:`, which exits with
     status 1. Line breaks in a message, such as in a field name, are written
     as escapes like `\\n`, so each message is one line. A change to a signed
-    PDF is rejected because of the PDF, so it names no parameter. Each keeps
+    PDF is rejected because of the PDF, so it names no parameter, and so is
+    signing a PDF that needs appearance streams, whose message names the
+    global option that generates them. Each keeps
     the library error as its cause. Other errors, such as programming errors,
     are not caught, so their traceback is shown.
 
@@ -211,6 +225,11 @@ def library_errors(
         yield
     except InvalidInputError as exc:
         cli_bad_parameter(_one_line(exc), param_hint=input_hint, cause=exc)
+    except AppearancesNeededError as exc:
+        # the PDF needs appearance streams, which the CLI generates with its
+        # option rather than the library's argument
+        message = _one_line(exc).replace(GENERATE_APPEARANCES, GENERATE_APPEARANCES_CLI)
+        cli_bad_parameter(message, param_hint=None, cause=exc)
     except InvalidOperationError as exc:
         hint = None if isinstance(exc, SignedPdfError) else operation_hint or input_hint
         cli_bad_parameter(_one_line(exc), param_hint=hint, cause=exc)
@@ -270,6 +289,23 @@ def _validation_error_path(exc: ValidationError) -> str:
         str: Dotted path for the failing instance location.
     """
     return ".".join(str(each) for each in exc.absolute_path)
+
+
+def describe_input(data: Path | None) -> str:
+    """
+    Describes where a command's input data came from, for errors.
+
+    Args:
+        data (Path | None): The input file, or None for command-line options.
+
+    Returns:
+        str: `YAML file`, `JSON file` or `CLI options`, as validation errors
+            name them.
+    """
+    if data is None:
+        return "CLI options"
+
+    return f"{_input_file_kind(data)} file"
 
 
 def _input_file_kind(data: Path) -> str:

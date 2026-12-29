@@ -24,6 +24,7 @@ from .common import (
     InputPdf,
     OptionalOutputPdf,
     data_file_option,
+    describe_input,
     library_errors,
     load_data_file,
     load_data_options,
@@ -33,6 +34,7 @@ from .common import (
 from .create import create_cli
 from .inspect import inspect_cli
 from .remove import remove_cli
+from .signing import PASSWORDS_OPTION, apply_entry_settings, prepare_signing
 from .update import update_cli
 
 cli_app = typer.Typer(
@@ -160,6 +162,17 @@ def fill(
         bool,
         typer.Option("--readonly", help="Make form fields read-only when filling."),
     ] = False,
+    signature_passwords_from_stdin: Annotated[
+        bool,
+        typer.Option(
+            PASSWORDS_OPTION,
+            help=(
+                "Read the passwords of digital IDs from standard input, as a "
+                "JSON object of each signature field to sign and its password "
+                "or null."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """
     Fill an existing PDF form from a data file or command-line options.
@@ -167,12 +180,15 @@ def fill(
     The command loads the input PDF with the global options stored by the root
     callback, expands the generated schema, which `PdfWrapper.schema` makes
     from each field's value rule, so image and signature widgets can
-    accept objects with a `path` and the widget's settings, such as
-    `preserve_aspect_ratio`, and `draw_on_page` for an image, validates the
+    accept objects with a `path` and the widget's settings,
+    `preserve_aspect_ratio` and `draw_on_page`, validates the
     input data, applies those settings, normalizes image and signature values
-    to their paths, and writes the filled PDF to the requested output path or
-    back to the input file. A plain path keeps the widget's settings, so an
-    image field keeps its widget and shows the image. When both a data file
+    to their paths, as `apply_entry_settings` describes, and writes the
+    filled PDF to the requested output path or back to the input file. A
+    plain path keeps the widget's settings, so an image field keeps its
+    widget and shows the image, and a signature field is signed with the
+    digital ID the path names. The fill is checked before the password of
+    that ID is read, as `prepare_signing` describes. When both a data file
     and field options are supplied, the data file takes precedence. Fields
     without a name are left out of the schema, as `without_unnamed`
     describes, so the data can't fill them.
@@ -188,14 +204,17 @@ def fill(
             overwritten. Defaults to None.
         readonly (bool): Whether to make form fields read-only when filling.
             Defaults to False.
+        signature_passwords_from_stdin (bool): Whether to read the passwords
+            of digital IDs from standard input, as `get_passwords` describes.
+            Defaults to False.
     """
     with library_errors():
         obj = PdfWrapper(str(pdf), **ctx.obj)
         schema = obj.schema
     schema["properties"] = without_unnamed(schema["properties"])
     for key, widget in without_unnamed(obj.widgets).items():
-        if isinstance(widget, (Widgets.Image, Widgets.Signature)):
-            # an image also takes draw_on_page, which signatures reject
+        if isinstance(widget, Widgets.Signature):
+            # an image field is also a Signature, with the same settings
             settings = {
                 name: rule.json_schema() for name, rule in widget.SETTING_RULES.items()
             }
@@ -214,21 +233,17 @@ def fill(
                 ]
             }
 
+    input_hint = "--file" if data is not None else "form field options"
     input_data = (
-        load_data_file(data, schema, "--file")
+        load_data_file(data, schema, input_hint)
         if data is not None
-        else load_data_options(ctx.args, schema, "form field options")
+        else load_data_options(ctx.args, schema, input_hint)
     )
-    for k, each in obj.widgets.items():
-        if (
-            k in input_data
-            and isinstance(each, (Widgets.Image, Widgets.Signature))
-            and isinstance(input_data[k], dict)
-        ):
-            for name in each.SETTING_RULES:
-                if name in input_data[k]:
-                    setattr(each, name, input_data[k][name])
-            input_data[k] = input_data[k]["path"]
+    digital = apply_entry_settings(obj, input_data, describe_input(data))
 
-    with library_errors("--file" if data is not None else "form field options"):
+    with library_errors(input_hint):
+        if digital or signature_passwords_from_stdin:
+            prepare_signing(
+                obj, input_data, digital, output or pdf, signature_passwords_from_stdin
+            )
         obj.fill(input_data, readonly=readonly).write(output or pdf)

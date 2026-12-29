@@ -502,16 +502,23 @@ def test_fill_image_draw_on_page(
         (
             os.path.join("signature", "sample_template_with_signature.pdf"),
             "signature",
+            {"draw_on_page": 1},
+            "signature.draw_on_page: 1 is not of type 'boolean'",
+        ),
+        (
+            "sample_template.pdf",
+            "test",
             {"draw_on_page": True},
-            "Additional properties are not allowed ('draw_on_page' was unexpected)",
+            "Invalid YAML file at test:",
         ),
     ],
-    ids=["number", "string", "null", "signature"],
+    ids=["number", "string", "null", "signature", "text"],
 )
 def test_fill_rejects_draw_on_page(
     pdf_samples, image_samples, tmp_path, template, key, entry, message
 ):
-    # draw_on_page takes true or false, and only an image field takes it
+    # draw_on_page takes true or false, and only image and signature fields
+    # take it
     data = tmp_path / "data.yaml"
     image = os.path.join(image_samples, "small_icon.png")
     data.write_text(yaml.safe_dump({key: {"path": image, **entry}}))

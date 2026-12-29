@@ -101,14 +101,17 @@ def test_merge_copy_preserves_widget_settings(pdf_samples, image_samples, tmp_pa
     )
     image = os.path.join(image_samples, "small_icon.png")
     expected = PdfWrapper(template)
+    expected.widgets["signature"].draw_on_page = True
     expected.widgets["signature"].preserve_aspect_ratio = False
     expected = expected.fill({"signature": image}).read()
 
     source = PdfWrapper(template)
+    source.widgets["signature"].draw_on_page = True
     source.widgets["signature"].preserve_aspect_ratio = False
     for pdfs in ([source], [source, PdfWrapper()]):
         result = PdfArray(pdfs).merge().pdf
         assert result.widgets["signature"] is not source.widgets["signature"]
+        assert result.widgets["signature"].draw_on_page is True
         assert result.widgets["signature"].preserve_aspect_ratio is False
         assert result.fill({"signature": image}).read() == expected
     assert "signature" in source.widgets

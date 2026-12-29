@@ -134,6 +134,7 @@ AcroForm = "/AcroForm"  # pylint: disable=invalid-name
 Fields = "/Fields"  # pylint: disable=invalid-name
 CO = "/CO"
 XFA = "/XFA"
+NeedAppearances = "/NeedAppearances"  # pylint: disable=invalid-name
 
 # entries read when choosing a PDF version
 Info = "/Info"  # pylint: disable=invalid-name

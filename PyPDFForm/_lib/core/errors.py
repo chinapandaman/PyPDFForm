@@ -115,6 +115,20 @@ class SignedPdfError(InvalidOperationValueError):
     """
 
 
+class AppearancesNeededError(InvalidOperationValueError):
+    """
+    An `InvalidOperationValueError` for a PDF that can't be signed, since PDF
+    viewers would draw some of its fields themselves.
+
+    Its message ends with how to fix it in Python, such as
+    `GENERATE_APPEARANCES`, which the CLI gives as its option instead.
+    """
+
+
+# how to fix an AppearancesNeededError in Python, which the CLI replaces
+GENERATE_APPEARANCES = "To sign it, open the PDF with generate_appearance_streams=True."
+
+
 class InvalidOperationNotImplementedError(InvalidOperationError, NotImplementedError):
     """
     An `InvalidOperationError` that is a `NotImplementedError`.

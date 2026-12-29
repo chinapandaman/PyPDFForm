@@ -11,17 +11,17 @@ A signature holds the time of the computer's clock when it was made, which
 isn't a trusted timestamp. This module doesn't check whether the certificate
 is trusted or revoked, and doesn't ask a timestamp service, a remote signer or
 a hardware key.
+
+cryptography's modules for keys, certificates and PKCS are imported on first
+use, so importing PyPDFForm doesn't load them for a program that never signs.
 """
 
-from datetime import UTC, datetime
+from __future__ import annotations
 
-from cryptography import x509
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
-from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
-from cryptography.hazmat.primitives.serialization import Encoding, pkcs7, pkcs12
-from cryptography.x509.oid import NameOID
 
 from ..core.errors import (
     InvalidInputError,
@@ -29,6 +29,11 @@ from ..core.errors import (
     InvalidOperationValueError,
     translate,
 )
+
+if TYPE_CHECKING:
+    from cryptography import x509
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
 
 # the sizes of the RSA keys that sign, in bits
 MIN_KEY_SIZE = 2048
@@ -88,6 +93,8 @@ class DigitalId:
                 intermediate certificate authorities that issued it, starting
                 with its issuer, without the root.
         """
+        from cryptography.hazmat.primitives.serialization import Encoding  # pylint: disable=import-outside-toplevel
+
         super().__init__()
         self._key: rsa.RSAPrivateKey | None = key
         self._certificate = certificate
@@ -103,7 +110,7 @@ class DigitalId:
             + _SIGNATURE_OVERHEAD
         )
 
-    def __enter__(self) -> "DigitalId":
+    def __enter__(self) -> DigitalId:
         """
         Starts using the digital ID.
 
@@ -142,6 +149,10 @@ class DigitalId:
             InvalidOperationError: If the `with` statement has ended. It is
                 also a `ValueError`.
         """
+        from cryptography.hazmat.primitives import hashes  # pylint: disable=import-outside-toplevel
+        from cryptography.hazmat.primitives.asymmetric import padding  # pylint: disable=import-outside-toplevel
+        from cryptography.hazmat.primitives.serialization import Encoding, pkcs7  # pylint: disable=import-outside-toplevel
+
         if self._key is None:
             msg = "The digital ID can't sign after its `with` statement ends."
             raise InvalidOperationValueError(msg)
@@ -194,6 +205,8 @@ def load_digital_id(data: bytes, password: bytes | None, described: str) -> Digi
             `ValueError`. When cryptography couldn't read the data or the
             extensions, its error is the cause.
     """
+    from cryptography.hazmat.primitives.serialization import pkcs12  # pylint: disable=import-outside-toplevel
+
     _check_password(password, described)
     try:
         private_key, certificate, others = pkcs12.load_key_and_certificates(
@@ -270,8 +283,10 @@ def _check_key(private_key: PrivateKeyTypes, subject: str) -> rsa.RSAPrivateKey:
         InvalidInputError: If it isn't an RSA key of 2048 to 4096 bits. It is
             also a `ValueError`.
     """
+    from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey  # pylint: disable=import-outside-toplevel
+
     sizes = f"PyPDFForm signs with RSA keys of {MIN_KEY_SIZE} to {MAX_KEY_SIZE} bits."
-    if not isinstance(private_key, rsa.RSAPrivateKey):
+    if not isinstance(private_key, RSAPrivateKey):
         msg = f"{subject} doesn't have an RSA key. {sizes}"
         raise InvalidInputValueError(msg)
     if not MIN_KEY_SIZE <= private_key.key_size <= MAX_KEY_SIZE:
@@ -295,6 +310,13 @@ def _check_certificate(certificate: x509.Certificate, subject: str) -> None:
             neither digital signatures nor nonrepudiation, or the current
             time isn't within its validity. It is also a `ValueError`.
     """
+    from cryptography.x509 import (  # pylint: disable=import-outside-toplevel
+        DuplicateExtension,
+        ExtensionNotFound,
+        KeyUsage,
+        UnsupportedGeneralNameType,
+    )
+
     # cryptography reads the extensions when they are first used. Besides
     # a ValueError, it raises its own errors for an extension that is there
     # twice or a general name type it doesn't support, such as an x400Address
@@ -308,14 +330,14 @@ def _check_certificate(certificate: x509.Certificate, subject: str) -> None:
         KeyError,
         TypeError,
         ValueError,
-        x509.DuplicateExtension,
-        x509.UnsupportedGeneralNameType,
+        DuplicateExtension,
+        UnsupportedGeneralNameType,
     ) as error:
         msg = f"{subject} has extensions that can't be read."
         raise InvalidInputValueError(msg) from error
     try:
-        usage = extensions.get_extension_for_class(x509.KeyUsage).value
-    except x509.ExtensionNotFound:
+        usage = extensions.get_extension_for_class(KeyUsage).value
+    except ExtensionNotFound:
         usage = None
     if usage is not None and not (usage.digital_signature or usage.content_commitment):
         msg = f"{subject} doesn't allow digital signatures."
@@ -411,6 +433,8 @@ def _get_common_name(certificate: x509.Certificate) -> str | None:
         str | None: The last common name of the subject, which is the most
             specific, or None when it has none or it is empty.
     """
+    from cryptography.x509.oid import NameOID  # pylint: disable=import-outside-toplevel
+
     names = certificate.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
     if not names:
         return None

@@ -1,1 +1,3 @@
-signature: ./image_samples/sample_signature.png
+signature:
+  path: ./image_samples/sample_signature.png
+  draw_on_page: true

@@ -346,10 +346,22 @@ def without_appearance(stream, name):
 # Image buttons and drawn images
 def drawing_images(form):
     # sets draw_on_page on every image field of the wrapper, so that filling
-    # draws each image on its page and removes its field, as signatures do,
-    # and returns the wrapper
+    # draws each image on its page and removes its field, and returns the
+    # wrapper
     for widget in form.widgets.values():
         if isinstance(widget, Widgets.Image):
+            widget.draw_on_page = True
+    return form
+
+
+def drawing_signatures(form):
+    # sets draw_on_page on every signature field of the wrapper, so that
+    # filling draws each image on its page and removes its field, instead of
+    # signing it, and returns the wrapper
+    for widget in form.widgets.values():
+        if isinstance(widget, Widgets.Signature) and not isinstance(
+            widget, Widgets.Image
+        ):
             widget.draw_on_page = True
     return form
 
