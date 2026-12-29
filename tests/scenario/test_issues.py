@@ -5973,6 +5973,57 @@ def test_ppf_2390_signs_filled_form(template_stream):
     assert values["sign"] is None
 
 
+# why #2404's widgets can't be signed
+PPF_2404_NO_ZOOM = (
+    "its widget has the NoZoom flag, so the signature text may be clipped at "
+    "other zoom levels."
+)
+PPF_2404_NO_ROTATE = (
+    "its widget has the NoRotate flag, so the signature text may be clipped "
+    "when the page or view is rotated."
+)
+
+
+@pytest.mark.parametrize(
+    ("crop", "rect", "flags", "reason"),
+    [
+        # the page shows only the bottom 12 points of the widget, 107.5 688
+        # 319.5 765; zoomed in, a viewer that honors NoZoom draws the
+        # appearance smaller, from the widget's top left corner, which the
+        # page doesn't show
+        ([0, 0, 595, 700], None, 4 | 8, PPF_2404_NO_ZOOM),
+        # the page shows 95 of the widget's 200 points across; zoomed out, a
+        # viewer that honors NoZoom draws the appearance larger, past the
+        # page's right edge
+        (None, [500, 700, 700, 750], 4 | 8, PPF_2404_NO_ZOOM),
+        # a viewer that honors NoRotate when its view is turned keeps the
+        # widget upright, though the page isn't
+        (None, None, 4 | 16, PPF_2404_NO_ROTATE),
+    ],
+    ids=["no_zoom_cropped", "no_zoom_near_edge", "no_rotate"],
+)
+def test_ppf_2404_rejects_widget_drawn_by_view(
+    sample_template_with_signature, crop, rect, flags, reason
+):
+    # where a viewer that honors NoZoom or NoRotate draws the widget depends
+    # on how the page is viewed, so no one part of it is sure to show the
+    # signature's text
+    def change(pdf):
+        if crop is not None:
+            pdf.pages[0].obj.CropBox = pikepdf.Array(crop)
+        widget = get_field(pdf, "signature")
+        if rect is not None:
+            widget.Rect = pikepdf.Array(rect)
+        widget.F = flags
+
+    template = edit_pdf(sample_template_with_signature, change)
+
+    with pytest.raises(UnsupportedFeatureError) as error:
+        _ppf_2390_sign(template)
+
+    assert str(error.value) == f"Cannot sign signature field 'signature': {reason}"
+
+
 # the values of the fields of sample_template_filled other than "test"
 PPF_2398_OTHERS = {
     "check": "/Yes",

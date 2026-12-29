@@ -80,9 +80,13 @@ NO_ROOM_SHOWN = (
     "its widget's border leaves no room for the signature's text in what its "
     "page shows (/MediaBox and /CropBox)."
 )
+NO_ZOOM = (
+    "its widget has the NoZoom flag, so the signature text may be clipped at "
+    "other zoom levels."
+)
 NO_ROTATE = (
-    "its widget has the NoRotate flag on a page turned by /Rotate, so viewers "
-    "draw it away from its /Rect."
+    "its widget has the NoRotate flag, so the signature text may be clipped "
+    "when the page or view is rotated."
 )
 # the height of Helvetica's letters above and below the baseline, in units
 # of the font size
@@ -1302,9 +1306,9 @@ def test_underline_beside_crop(sample_template_with_signature):
 
 
 def _with_top_widget(rotate, flags):
-    # the widget is at the top of the page, without a border color, with
-    # these flags, on a page with this /Rotate, or none for None; with
-    # NoRotate on a page turned by 90 degrees, viewers draw it above the page
+    # the widget is at the top of the page, which shows all of it, without a
+    # border color, with these flags, on a page with this /Rotate, or none
+    # for None
     def change(pdf):
         if rotate is not None:
             pdf.pages[0].obj.Rotate = rotate
@@ -1316,45 +1320,39 @@ def _with_top_widget(rotate, flags):
     return change
 
 
-@pytest.mark.parametrize("rotate", [90, 180, 270, -90, 450, 45, String("90")])
-def test_no_rotate_on_turned_page(sample_template_with_signature, rotate):
-    # a widget that a viewer keeps upright (NoRotate) on a turned page isn't
-    # drawn over its rectangle; a /Rotate that isn't a multiple of 360,
-    # even one that isn't a multiple of 90 or a number, counts as turned;
-    # this is checked before the digital ID is read
-    template = edit_pdf(
-        sample_template_with_signature, _with_top_widget(rotate, 4 | 16)
-    )
+@pytest.mark.parametrize(
+    ("flags", "rotate", "reason"),
+    [
+        (4 | 8, None, NO_ZOOM),
+        (4 | 16, None, NO_ROTATE),
+        (4 | 16, 90, NO_ROTATE),
+        (4 | 8 | 16, None, NO_ZOOM),
+    ],
+    ids=["no_zoom", "no_rotate", "no_rotate_turned", "both"],
+)
+def test_view_dependent_widget(sample_template_with_signature, flags, rotate, reason):
+    # from the upper left corner of its rectangle, a viewer that honors
+    # NoZoom draws the widget the same size on screen at every zoom, and
+    # one that honors NoRotate keeps it upright when the page or the view
+    # is turned, so its text may leave what the page shows; this holds
+    # even when the page shows all of the widget and isn't turned, and is
+    # checked before the digital ID is read
+    template = edit_pdf(sample_template_with_signature, _with_top_widget(rotate, flags))
     error = _error(template, signature=_UNREAD_ID)
 
     assert_error_category(error, UnsupportedFeatureError, ValueError)
-    assert str(error) == _message("signature", NO_ROTATE)
+    assert str(error) == _message("signature", reason)
 
 
-def test_no_rotate_on_inherited_turn(sample_template_with_signature):
-    # a /Rotate that the page inherits from the page tree turns it too
-    template = with_field_entry(
-        sample_template_with_signature, "signature", "/F", 4 | 16
-    )
-    template = _with_inherited_page_entry(template, "/Rotate", NumberObject(90))
-    error = _error(template, signature=_UNREAD_ID)
-
-    assert str(error) == _message("signature", NO_ROTATE)
-
-
-@pytest.mark.parametrize(
-    ("rotate", "flags"),
-    [(None, 4 | 16), (0, 4 | 16), (360, 4 | 16), (-720, 4 | 16), (90, 4)],
-)
-def test_upright_or_turning_widget(sample_template_with_signature, rotate, flags):
-    # NoRotate on a page that isn't turned changes nothing, and a widget
-    # without it turns with its page, so both are drawn over their rectangle
-    template = edit_pdf(sample_template_with_signature, _with_top_widget(rotate, flags))
+def test_turning_widget(sample_template_with_signature):
+    # a widget without NoRotate turns with its page, so it is drawn over its
+    # rectangle on a turned page
+    template = edit_pdf(sample_template_with_signature, _with_top_widget(90, 4))
     signed = _sign(template)
 
     _assert_signed(signed, template)
     with Pdf.open(BytesIO(signed)) as pdf:
-        assert flags | LOCKED == get_field(pdf, "signature").F
+        assert 4 | LOCKED == get_field(pdf, "signature").F
 
 
 def test_parent_cycle(sample_template_with_signature):
