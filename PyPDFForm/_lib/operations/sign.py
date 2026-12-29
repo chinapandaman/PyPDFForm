@@ -27,6 +27,7 @@ from pypdf.generic import (
 )
 
 from ..appearance.signature import format_utc_offset, get_text_area, show_signature
+from ..appearance.widget_box import Box, has_area, intersect
 from ..backends.pypdf.adapter import (
     field_writer,
     get_array,
@@ -420,12 +421,13 @@ def _check_widget(
     ):
         msg = f"{subject}: its widget names another page (/P) than the one it is on."
         raise UnsupportedFeatureValueError(msg)
-    if _get_flags(widget, subject) & (HIDDEN | _NO_VIEW):
+    flags = _get_flags(widget, subject)
+    if flags & (HIDDEN | _NO_VIEW):
         msg = f"{subject}: its widget is hidden."
         raise UnsupportedFeatureValueError(msg)
     # a viewer keeps such a widget upright, turned about the upper left
     # corner of its rectangle, which can leave it off the page
-    if _get_flags(widget, subject) & _NO_ROTATE and not _is_upright(page_object):
+    if flags & _NO_ROTATE and not _is_upright(page_object):
         msg = (
             f"{subject}: its widget has the NoRotate flag on a page turned by "
             "/Rotate, so viewers draw it away from its /Rect."
@@ -442,9 +444,7 @@ def _check_widget(
     _get_visible(widget, page_object, subject)
 
 
-def _get_visible(
-    widget: DictionaryObject, page: DictionaryObject, subject: str
-) -> tuple[float, float, float, float]:
+def _get_visible(widget: DictionaryObject, page: DictionaryObject, subject: str) -> Box:
     """
     Gives the part of a widget that its page shows, which must have room for text.
 
@@ -458,9 +458,7 @@ def _get_visible(
         subject (str): What fails, for errors.
 
     Returns:
-        tuple[float, float, float, float]: The left, bottom, right and top
-            of the part, from the lower left corner of the widget's
-            rectangle.
+        Box: The part, from the lower left corner of the widget's rectangle.
 
     Raises:
         UnsupportedFeatureError: If the rectangle or the page's boundaries
@@ -469,23 +467,16 @@ def _get_visible(
             in the part shown. It is also a `ValueError`.
     """
     rect = _read_box(widget, Rect, subject)
-    shown = _get_shown(page, subject)
-    if not _overlaps(rect, shown):
+    part = intersect(rect, _get_shown(page, subject))
+    if not has_area(part):
         msg = f"{subject}: its widget is outside what its page shows (/MediaBox and /CropBox)."
         raise UnsupportedFeatureValueError(msg)
     left, bottom = rect[0], rect[1]
-    visible = (
-        max(rect[0], shown[0]) - left,
-        max(rect[1], shown[1]) - bottom,
-        min(rect[2], shown[2]) - left,
-        min(rect[3], shown[3]) - bottom,
-    )
-    _, _, text_width, text_height = get_text_area(widget)
-    if text_width <= 0 or text_height <= 0:
+    visible = (part[0] - left, part[1] - bottom, part[2] - left, part[3] - bottom)
+    if not has_area(get_text_area(widget)):
         msg = f"{subject}: its widget's border leaves no room for the signature's text."
         raise UnsupportedFeatureValueError(msg)
-    _, _, text_width, text_height = get_text_area(widget, visible)
-    if text_width <= 0 or text_height <= 0:
+    if not has_area(get_text_area(widget, visible)):
         msg = (
             f"{subject}: its widget's border leaves no room for the signature's "
             "text in what its page shows (/MediaBox and /CropBox)."
@@ -530,7 +521,7 @@ def _check_kids(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -
             raise UnsupportedFeatureValueError(msg)
 
 
-def _get_shown(page: DictionaryObject, subject: str) -> tuple[float, ...]:
+def _get_shown(page: DictionaryObject, subject: str) -> Box:
     """
     Gives the part of a page that viewers show: its media box, cropped.
 
@@ -542,7 +533,7 @@ def _get_shown(page: DictionaryObject, subject: str) -> tuple[float, ...]:
         subject (str): What fails, for errors.
 
     Returns:
-        tuple[float, ...]: The left, bottom, right and top of the part.
+        Box: The part.
 
     Raises:
         UnsupportedFeatureError: If the page has no media box, or a box isn't
@@ -556,10 +547,7 @@ def _get_shown(page: DictionaryObject, subject: str) -> tuple[float, ...]:
     if media is None:
         msg = f"{subject}: its page has no /MediaBox."
         raise UnsupportedFeatureValueError(msg)
-    if crop is None:
-        return media
-    left, bottom = max(media[0], crop[0]), max(media[1], crop[1])
-    return left, bottom, min(media[2], crop[2]), min(media[3], crop[3])
+    return media if crop is None else intersect(media, crop)
 
 
 def _is_upright(page: DictionaryObject) -> bool:
@@ -595,7 +583,7 @@ def _find_inherited(page: DictionaryObject, key: str) -> DictionaryObject | None
     return None
 
 
-def _read_box(obj: DictionaryObject, key: str, subject: str) -> tuple[float, ...]:
+def _read_box(obj: DictionaryObject, key: str, subject: str) -> Box:
     """
     Reads a rectangle, such as `/Rect` or `/MediaBox`, with its sides in order.
 
@@ -605,7 +593,7 @@ def _read_box(obj: DictionaryObject, key: str, subject: str) -> tuple[float, ...
         subject (str): What fails, for errors.
 
     Returns:
-        tuple[float, ...]: Its left, bottom, right and top.
+        Box: The rectangle.
 
     Raises:
         UnsupportedFeatureError: If it doesn't start with four numbers. It
@@ -618,13 +606,6 @@ def _read_box(obj: DictionaryObject, key: str, subject: str) -> tuple[float, ...
         raise UnsupportedFeatureValueError(msg)
     x0, y0, x1, y1 = (float(each) for each in numbers)
     return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
-
-
-def _overlaps(box: tuple[float, ...], other: tuple[float, ...]) -> bool:
-    """Whether two rectangles share an area."""
-    return min(box[2], other[2]) > max(box[0], other[0]) and min(
-        box[3], other[3]
-    ) > max(box[1], other[1])
 
 
 def _get_flags(widget: DictionaryObject, subject: str) -> int:

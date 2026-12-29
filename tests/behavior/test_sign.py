@@ -452,19 +452,6 @@ def test_text_contrasts_with_background(
     assert operations[start + 2] == ("g", [text])
 
 
-def test_widget_without_border(sample_template_with_signature):
-    # a widget without a border shows the text from its edges
-    template = with_field_entry(
-        sample_template_with_signature, "signature", "/BS", Dictionary(W=0)
-    )
-    signed = _sign(template)
-    operations = get_appearance_operations(signed, "signature")
-
-    _assert_signed(signed, template)
-    assert ("S", []) not in operations
-    assert ("re", [0.0, 0.0, 212.0, 77.0]) in operations
-
-
 def test_small_widget_uses_clip_box(sample_template_with_signature):
     # a widget too small for the text inside the border shows it from the
     # border, at the smallest size, clipped
@@ -526,13 +513,14 @@ def _assert_text_in(signed, clip, room=None):
         (Dictionary(W=5, S=Name.S), Dictionary(BG=Array([1]))),
         (Dictionary(W=5, S=Name("/B")), Dictionary(BG=Array([1]))),
         (Dictionary(W=5, S=Name.S), Dictionary(BC=Array(), BG=Array([1]))),
+        (Dictionary(W=0), Dictionary(BC=Array([0]), BG=Array([1]))),
     ],
 )
 def test_unpainted_border_takes_no_room(
     sample_template_with_signature, border, characteristics
 ):
-    # a border without a color isn't painted, so the text has the whole
-    # widget, here 10 points high, which fits both lines at 4 1/6 points
+    # a border without a color or a width isn't painted, so the text has the
+    # whole widget, here 10 points high, which fits both lines at 4 1/6 points
     template = _with_border(
         sample_template_with_signature,
         Array([100, 700, 300, 710]),
@@ -542,51 +530,42 @@ def test_unpainted_border_takes_no_room(
     signed = _sign(template)
 
     _assert_signed(signed, template)
+    assert ("S", []) not in get_appearance_operations(signed, "signature")
     assert _clip(signed) == ("re", [0.0, 0.0, 200.0, 10.0])
     assert _font_size(signed) == pytest.approx(10 / 2.4, abs=1e-3)
     assert _shown_lines(signed) == ["Digitally signed by Jane Roe", WHEN_SHOWN]
 
 
 @pytest.mark.parametrize(
-    ("rect", "border"),
+    ("rect", "border", "rotation"),
     [
-        ([100, 700, 300, 710], Dictionary(W=5, S=Name.S)),
-        ([100, 700, 300, 712], Dictionary(W=3, S=Name("/B"))),
-        ([100, 700, 300, 712], Dictionary(W=3, S=Name.I)),
-        ([100, 700, 110, 800], Dictionary(W=5, S=Name.D)),
-        ([100, 700, 300, 710], Dictionary(W=10, S=Name.U)),
+        ([100, 700, 300, 710], Dictionary(W=5, S=Name.S), None),
+        ([100, 700, 300, 712], Dictionary(W=3, S=Name("/B")), None),
+        ([100, 700, 300, 712], Dictionary(W=3, S=Name.I), None),
+        ([100, 700, 110, 800], Dictionary(W=5, S=Name.D), None),
+        ([100, 700, 300, 710], Dictionary(W=10, S=Name.U), None),
+        # unturned, this widget would have room beside its underline; turned,
+        # the underline is along the bottom of an appearance 10 points high
+        ([100, 600, 110, 800], Dictionary(W=10, S=Name.U), 90),
     ],
 )
-def test_painted_border_leaves_no_room(sample_template_with_signature, rect, border):
+def test_painted_border_leaves_no_room(
+    sample_template_with_signature, rect, border, rotation
+):
     # a painted border, twice as wide inside when beveled or inset, that
     # leaves no area for the text, across or up, can't show the signature,
-    # nor can an underline as high as the widget; this is checked before the
-    # digital ID is read
+    # nor can an underline as high as the widget's appearance; this is
+    # checked before the digital ID is read
+    characteristics = Dictionary(BC=Array([0]), BG=Array([1]))
+    if rotation is not None:
+        characteristics.R = rotation
     template = _with_border(
-        sample_template_with_signature,
-        Array(rect),
-        border,
-        Dictionary(BC=Array([0]), BG=Array([1])),
+        sample_template_with_signature, Array(rect), border, characteristics
     )
     error = _error(template, signature=_UNREAD_ID)
 
     assert_error_category(error, UnsupportedFeatureError, ValueError)
     assert str(error) == _message("signature", NO_ROOM)
-
-
-def test_rotated_border_leaves_no_room(sample_template_with_signature):
-    # the area is in the appearance's space, which a rotation turns
-    template = _with_border(
-        sample_template_with_signature,
-        Array([100, 700, 300, 800]),
-        Dictionary(W=5, S=Name.S),
-        Dictionary(BC=Array([0]), R=90),
-    )
-    template = with_field_entry(
-        template, "signature", "/Rect", Array([100, 700, 110, 800])
-    )
-
-    assert str(_error(template, signature=_UNREAD_ID)) == _message("signature", NO_ROOM)
 
 
 def test_painted_border_leaves_some_room(sample_template_with_signature):
@@ -1005,6 +984,18 @@ def _edit_with_pypdf(stream, change):
     return adapter.write_pdf(writer)
 
 
+def _with_inherited_page_entry(stream, key, value):
+    # the root /Pages node of the page tree has the entry, which the page
+    # inherits, since it has none of its own
+    def change(writer):
+        writer.root_object["/Pages"].get_object()[NameObject(key)] = value
+
+    template = _edit_with_pypdf(stream, change)
+    reader = PdfReader(BytesIO(template))
+    assert key not in reader.trailer["/Root"]["/Pages"]["/Kids"][0].get_object()
+    return template
+
+
 def _page_widget(writer):
     return writer.pages[0]["/Annots"][0].get_object()
 
@@ -1198,16 +1189,10 @@ def test_widget_outside_page(sample_template_with_signature, change, reason):
 
 def test_widget_outside_inherited_crop_box(sample_template_with_signature):
     # a crop box that the page inherits from the page tree counts too
-    def change(writer):
-        pages = writer.root_object["/Pages"].get_object()
-        pages[NameObject("/CropBox")] = ArrayObject(
-            [NumberObject(each) for each in (0, 0, 595, 600)]
-        )
-
-    template = _edit_with_pypdf(sample_template_with_signature, change)
-    reader = PdfReader(BytesIO(template))
-    page = reader.trailer["/Root"]["/Pages"]["/Kids"][0].get_object()
-    assert "/CropBox" not in page
+    crop = ArrayObject([NumberObject(each) for each in (0, 0, 595, 600)])
+    template = _with_inherited_page_entry(
+        sample_template_with_signature, "/CropBox", crop
+    )
     error = _error(template)
 
     assert str(error) == _message("signature", OUTSIDE)
@@ -1348,16 +1333,10 @@ def test_no_rotate_on_turned_page(sample_template_with_signature, rotate):
 
 def test_no_rotate_on_inherited_turn(sample_template_with_signature):
     # a /Rotate that the page inherits from the page tree turns it too
-    def change(writer):
-        pages = writer.root_object["/Pages"].get_object()
-        pages[NameObject("/Rotate")] = NumberObject(90)
-        widget = writer.pages[0]["/Annots"][0].get_object()
-        widget[NameObject("/F")] = NumberObject(4 | 16)
-
-    template = _edit_with_pypdf(sample_template_with_signature, change)
-    reader = PdfReader(BytesIO(template))
-    page = reader.trailer["/Root"]["/Pages"]["/Kids"][0].get_object()
-    assert "/Rotate" not in page
+    template = with_field_entry(
+        sample_template_with_signature, "signature", "/F", 4 | 16
+    )
+    template = _with_inherited_page_entry(template, "/Rotate", NumberObject(90))
     error = _error(template, signature=_UNREAD_ID)
 
     assert str(error) == _message("signature", NO_ROTATE)

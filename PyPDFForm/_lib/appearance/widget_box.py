@@ -63,6 +63,9 @@ _DASH = (3.0,)
 _BEVELS = {B: (1.0, 0.5), KEY_I: (0.5, 0.75)}
 _DARKER = 0.25
 
+# a rectangle's left, bottom, right and top
+Box = tuple[float, float, float, float]
+
 
 class WidgetBox(NamedTuple):
     """
@@ -150,9 +153,7 @@ def get_painted_sides(
     return inset, inset, inset, inset
 
 
-def to_appearance_space(
-    box: WidgetBox, area: tuple[float, float, float, float]
-) -> tuple[float, float, float, float]:
+def to_appearance_space(box: WidgetBox, area: Box) -> Box:
     """
     Maps an area of a widget's rectangle into the space of its appearance.
 
@@ -162,13 +163,11 @@ def to_appearance_space(
 
     Args:
         box (WidgetBox): The box of the widget's appearance.
-        area (tuple[float, float, float, float]): The left, bottom, right
-            and top of the area, from the lower left corner of the widget's
+        area (Box): The area, from the lower left corner of the widget's
             rectangle.
 
     Returns:
-        tuple[float, float, float, float]: The left, bottom, right and top
-            of the area in the appearance's space.
+        Box: The area in the appearance's space.
     """
     a, b, c, d, _, _ = _ROTATIONS[box.rotation]
     width, height = box.size
@@ -185,6 +184,21 @@ def to_appearance_space(
     ]
     xs, ys = [x for x, _ in corners], [y for _, y in corners]
     return min(xs), min(ys), max(xs), max(ys)
+
+
+def intersect(box: Box, other: Box) -> Box:
+    """The part of a rectangle inside another, which has no area if none is."""
+    return (
+        max(box[0], other[0]),
+        max(box[1], other[1]),
+        min(box[2], other[2]),
+        min(box[3], other[3]),
+    )
+
+
+def has_area(box: Box) -> bool:
+    """Whether a rectangle has an area: its right is past its left, its top above its bottom."""
+    return box[2] > box[0] and box[3] > box[1]
 
 
 def get_color(characteristics: DictionaryObject, key: str) -> tuple[float, ...] | None:

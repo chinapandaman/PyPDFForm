@@ -163,6 +163,7 @@ OC = "/OC"
 # the page boundaries that a viewer shows
 MediaBox = "/MediaBox"  # pylint: disable=invalid-name
 CropBox = "/CropBox"  # pylint: disable=invalid-name
+# how far a viewer turns a page
 Rotate = "/Rotate"  # pylint: disable=invalid-name
 # the standard font that a signature's appearance writes its text in
 Type1 = "/Type1"  # pylint: disable=invalid-name

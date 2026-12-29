@@ -40,11 +40,14 @@ from ..core.pdf_names import (
 )
 from ..core.pdf_names import Type as PdfType
 from .widget_box import (
+    Box,
     WidgetBox,
     build_form,
     get_color,
     get_painted_sides,
     get_widget_box,
+    has_area,
+    intersect,
     join,
     paint_background,
     paint_border,
@@ -69,24 +72,21 @@ _CODEC = "cp1252"
 _LUMINANCE = (0.2126, 0.7152, 0.0722)
 _FLARE = 0.05
 
-# a rectangle's left, bottom, right and top
-_Box = tuple[float, float, float, float]
-
 
 class _TextBoxes(NamedTuple):
     """
     Where a signature's appearance puts its text, in the appearance's space.
 
     Attributes:
-        clip (_Box): The area the text is clipped to: inside the border that
+        clip (Box): The area the text is clipped to: inside the border that
             is painted, in the part of the widget that its page shows.
-        room (_Box): The area the text is fitted into: twice as far inside
+        room (Box): The area the text is fitted into: twice as far inside
             each edge as the border painted along it, in that part, or the
             clip where that leaves no area.
     """
 
-    clip: _Box
-    room: _Box
+    clip: Box
+    room: Box
 
 
 def show_signature(
@@ -94,7 +94,7 @@ def show_signature(
     widget: DictionaryObject,
     name: str | None,
     when: datetime,
-    visible: _Box | None = None,
+    visible: Box | None = None,
 ) -> None:
     """
     Gives a widget of a signature field the normal appearance of a signature.
@@ -123,7 +123,7 @@ def show_signature(
         widget (DictionaryObject): The widget annotation.
         name (str | None): The name of the signer, or None without one.
         when (datetime): The signing time, with its time zone.
-        visible (_Box | None): The part of the widget's rectangle that its
+        visible (Box | None): The part of the widget's rectangle that its
             page shows, as `get_text_area` takes it, or None for all of it.
             Defaults to None.
     """
@@ -161,9 +161,7 @@ def show_signature(
     widget.pop(AS, None)
 
 
-def get_text_area(
-    widget: DictionaryObject, visible: _Box | None = None
-) -> tuple[float, float, float, float]:
+def get_text_area(widget: DictionaryObject, visible: Box | None = None) -> Box:
     """
     Gives the area that `show_signature` clips a widget's text to.
 
@@ -173,20 +171,17 @@ def get_text_area(
 
     Args:
         widget (DictionaryObject): The widget annotation.
-        visible (_Box | None): The left, bottom, right and top of the part
-            of the widget's rectangle that its page shows, from the
-            rectangle's lower left corner, or None for all of it. Defaults
-            to None.
+        visible (Box | None): The part of the widget's rectangle that its
+            page shows, from the rectangle's lower left corner, or None for
+            all of it. Defaults to None.
 
     Returns:
-        tuple[float, float, float, float]: The x and y of its lower left
-            corner, its width and its height, which is 0 or less when there
-            is no area.
+        Box: The area, which has no area, as `has_area` tells, when no text
+            can be seen.
     """
     characteristics = get_dictionary(widget, MK) or DictionaryObject()
     box = get_widget_box(widget, characteristics)
-    clip = _get_text_boxes(box, get_color(characteristics, BC), visible).clip
-    return _to_area(clip)
+    return _get_text_boxes(box, get_color(characteristics, BC), visible).clip
 
 
 def get_signature_lines(name: str | None, when: datetime) -> list[str]:
@@ -286,7 +281,7 @@ def _get_text_color(background: tuple[float, ...] | None) -> float:
 
 
 def _get_text_boxes(
-    box: WidgetBox, edge: tuple[float, ...] | None, visible: _Box | None
+    box: WidgetBox, edge: tuple[float, ...] | None, visible: Box | None
 ) -> _TextBoxes:
     """
     Gives where a signature's appearance puts its text.
@@ -295,7 +290,7 @@ def _get_text_boxes(
         box (WidgetBox): The box of the widget's appearance.
         edge (tuple[float, ...] | None): The border color (`/MK/BC`), or
             None for no border.
-        visible (_Box | None): The part of the widget's rectangle that its
+        visible (Box | None): The part of the widget's rectangle that its
             page shows, from the rectangle's lower left corner, or None for
             all of it.
 
@@ -309,27 +304,14 @@ def _get_text_boxes(
         else to_appearance_space(box, visible)
     )
     left, bottom, right, top = get_painted_sides(box.style, edge, box.border)
-    clip = _intersect((left, bottom, width - right, height - top), shown)
-    room = _intersect(
-        (2 * left, 2 * bottom, width - 2 * right, height - 2 * top), shown
-    )
-    _, _, room_width, room_height = _to_area(room)
-    if room_width <= 0 or room_height <= 0:
+    clip = intersect((left, bottom, width - right, height - top), shown)
+    room = intersect((2 * left, 2 * bottom, width - 2 * right, height - 2 * top), shown)
+    if not has_area(room):
         room = clip
     return _TextBoxes(clip, room)
 
 
-def _intersect(box: _Box, other: _Box) -> _Box:
-    """The part of a rectangle inside another, which has no area if none is."""
-    return (
-        max(box[0], other[0]),
-        max(box[1], other[1]),
-        min(box[2], other[2]),
-        min(box[3], other[3]),
-    )
-
-
-def _to_area(box: _Box) -> tuple[float, float, float, float]:
+def _to_area(box: Box) -> tuple[float, float, float, float]:
     """A rectangle's lower left corner, width and height."""
     left, bottom, right, top = box
     return left, bottom, right - left, top - bottom
