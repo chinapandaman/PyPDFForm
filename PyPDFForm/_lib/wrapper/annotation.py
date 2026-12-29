@@ -42,8 +42,11 @@ class AnnotationMethods(WrapperCore):
                 error names the annotation by its position and is also a
                 `TypeError` for a value of the wrong type and a `ValueError`
                 otherwise.
+            InvalidOperationError: If the PDF is signed, whatever the arguments.
+                Nothing is changed. It is also a `ValueError`.
         """
 
+        self._check_unsigned("Cannot add annotations")
         annotations = check_placements(
             annotations,
             AnnotationTypes,

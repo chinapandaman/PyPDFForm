@@ -42,8 +42,11 @@ class CoordinateMethods(WrapperCore):
                 labels on the PDF, or more content stream tokens on a page
                 than pypdf parses. The error is also a `TypeError` for a value
                 of the wrong type and a `ValueError` otherwise.
+            InvalidOperationError: If the PDF is signed, whatever the arguments.
+                Nothing is changed. It is also a `ValueError`.
         """
 
+        self._check_unsigned("Cannot draw a coordinate grid")
         color = Color().check(color, "generate_coordinate_grid argument 'color'")
         subject = "generate_coordinate_grid argument 'margin'"
         Number(exclusive_minimum=0).check(margin, subject)

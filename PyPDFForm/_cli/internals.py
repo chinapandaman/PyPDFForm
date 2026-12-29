@@ -8,6 +8,7 @@ one more.
 """
 
 from .._lib.core.constants import PdfVersion
+from .._lib.core.errors import SignedPdfError
 from .._lib.core.rules.properties import is_finite_number, nullable
 from .._lib.model.widgets.base import Widget
 from .._lib.operations.inspect import count_widget_occurrences
@@ -18,6 +19,7 @@ from .._lib.wrapper.rename import RENAME_ARGUMENT_RULES
 __all__ = [
     "RENAME_ARGUMENT_RULES",
     "PdfVersion",
+    "SignedPdfError",
     "Widget",
     "count_widget_occurrences",
     "get_field_keys",

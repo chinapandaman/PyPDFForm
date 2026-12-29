@@ -60,10 +60,13 @@ class RenameMethods(WrapperCore):
                 widget, whether `new_key` is the key of a field of another type, and whether
                 another widget of the same field is given another key are checked by
                 `commit_widget_key_updates`.
-            InvalidOperationError: Raised when full widget names are used for
-                lookup. It is also a `NotImplementedError`.
+            InvalidOperationError: Raised when the PDF is signed, whatever the
+                arguments, which is also a `ValueError`, or when full widget names
+                are used for lookup, which is also a `NotImplementedError`.
+                Nothing is changed.
         """
 
+        self._check_unsigned("Cannot rename fields")
         if self.use_full_widget_name:
             raise InvalidOperationNotImplementedError(_FULL_NAME_RENAME_MESSAGE)
 
@@ -106,10 +109,13 @@ class RenameMethods(WrapperCore):
                 the key of a field of another type. A radio group renames all its options,
                 whatever the index, and a field of another type with its key keeps it. It is also a
                 `ValueError`. Nothing is changed, and the queue is kept.
-            InvalidOperationError: Raised when full widget names are used for
-                lookup. It is also a `NotImplementedError`.
+            InvalidOperationError: Raised when the PDF is signed, whatever the
+                arguments, which is also a `ValueError`, or when full widget names
+                are used for lookup, which is also a `NotImplementedError`.
+                Nothing is changed.
         """
 
+        self._check_unsigned("Cannot rename fields")
         if self.use_full_widget_name:
             raise InvalidOperationNotImplementedError(_FULL_NAME_RENAME_MESSAGE)
 

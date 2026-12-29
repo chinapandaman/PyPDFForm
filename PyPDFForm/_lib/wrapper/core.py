@@ -18,7 +18,7 @@ from ..appearance.streams import appearance_streams_handler
 from ..core.cache import cache
 from ..core.constants import ScriptHook
 from ..core.deprecation import reject_unsupported_kwargs
-from ..core.errors import InvalidInputError, translating
+from ..core.errors import InvalidInputError, signed_pdf_error, translating
 from ..core.inputs import read_bytes, readable
 from ..core.rules.properties import Boolean, String
 from ..operations.font import add_font_metrics
@@ -112,6 +112,11 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
         and the fields would lose their font.
         The template's encryption is kept, so that `read()` encrypts its output the same way.
         While nothing changes an encrypted template, `read()` returns its original bytes.
+        A template with a field that holds a signature is signed. `read()` returns its
+        bytes as they are, and every change to it is rejected, since it would invalidate
+        the signature. Signature flags (`/SigFlags`), a signature field without a value
+        and usage rights (`/Perms`) alone don't make a PDF signed, and finding a signature
+        doesn't check that it is valid.
         Omitting the template, or passing empty bytes or an empty stream, creates an empty
         wrapper; a missing path raises instead.
         The PDF version is read from the template's header before the `title` keyword
@@ -148,6 +153,8 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
                 `PdfStreamError` for a truncated PDF. The original exception is the cause.
                 If a field has invalid flags (`/Ff`), the error names the field and is also
                 a `ValueError`.
+            InvalidOperationError: If the template is signed and `title` isn't None. It
+                is also a `ValueError`.
         """
 
         super().__init__()
@@ -157,12 +164,15 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
         subject = "PdfWrapper argument 'template'"
         with translating(InvalidInputError, subject):
             template_stream = read_bytes(template, subject)
-        self._stream, self._encryption, original = load_form(template_stream)
+        self._stream, self._encryption, original, signed = load_form(template_stream)
         # the stream as loaded and the original encrypted bytes; while the
         # stream is still this one, read() returns the original bytes, which
         # a signature can cover. Not when loading changed the PDF, such as by
         # renaming its fonts. A new stream lets them go, as __setattr__ says
         self._original = (self._stream, original) if original is not None else None
+        # the bytes of a signed PDF, which read() returns as they are, since
+        # its signatures cover them; nothing may change them
+        self._signed_pdf = template_stream if signed else None
         self.widgets = {}
         # use_full_widget_name as of building the widgets, since it can change
         self._full_widget_keys = False
@@ -186,9 +196,12 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
         self._key_update_tracker = {}  # new key to old key, for renamed widgets
         self._keys_to_update = []  # for bulk update keys
 
-        # sets attrs from kwargs
+        # sets attrs from kwargs; a title of None leaves the PDF's, so it
+        # isn't assigned, which a signed PDF would reject
         for attr, default in self.USER_PARAMS:
-            setattr(self, attr, kwargs.get(attr, default))
+            value = kwargs.get(attr, default)
+            if attr != "title" or value is not None:
+                setattr(self, attr, value)
 
         if self.generate_appearance_streams is True:
             self.need_appearances = True
@@ -249,6 +262,24 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
         attributes.pop("_field_graph", None)
         attributes.pop("_last_output", None)
         return (attributes, state[1]) if isinstance(state, tuple) else attributes
+
+    def _check_unsigned(self, action: str) -> None:
+        """
+        Checks that the PDF can change, since it isn't signed.
+
+        Every operation that changes the PDF calls this first, whatever its
+        arguments, since a change would invalidate a signature.
+
+        Args:
+            action (str): What the operation does, for the error, such as
+                `Cannot fill fields`.
+
+        Raises:
+            InvalidOperationError: If the PDF is signed. It is also a
+                `ValueError`.
+        """
+        if self._signed_pdf is not None:
+            raise signed_pdf_error(action)
 
     @cached_property
     def _field_graph(self) -> FieldGraph:
@@ -386,7 +417,14 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
 
     @contextmanager
     def _staged_output(self) -> Iterator[bytes]:
-        """The staged read commits on success and needs no cleanup on failure."""
+        """
+        The staged read commits on success and needs no cleanup on failure.
+
+        A signed PDF has nothing to stage, and its bytes are output as they are.
+        """
+        if self._signed_pdf is not None:
+            yield self._signed_pdf
+            return
         with self._staged_read() as source:  # pylint: disable=W0135
             yield from source._reusable_output()  # noqa: SLF001 # pylint: disable=W0212
 

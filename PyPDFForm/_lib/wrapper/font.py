@@ -107,8 +107,11 @@ class FontMethods(WrapperCore):
                 as text or None, which is also a `TypeError`. If the font path cannot be
                 opened, it is also the `OSError` that opening it raised, such as
                 `FileNotFoundError`, which is its cause.
+            InvalidOperationError: If the PDF is signed, whatever the arguments.
+                Nothing is changed. It is also a `ValueError`.
         """
 
+        self._check_unsigned("Cannot register a font")
         String().check(font_name, "register_font argument 'font_name'")
         subject = "register_font argument 'ttf_file'"
         BinarySource().check(ttf_file, subject)

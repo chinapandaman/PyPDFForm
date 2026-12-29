@@ -8,12 +8,13 @@ The wrapper owns the committed PDF bytes. Widgets show assigned properties at on
 
 ### Adding an operation that changes the wrapper
 
-1. Validate the arguments first.
-2. Enter `_restore_on_failure()` before changing state. It saves the wrapper's attributes, shallow copies of its dictionaries and lists, and each widget's state. Copy any other nested state before changing it.
-3. Read the starting PDF from `self._stream`, which already has the staged edits. Call `self._read()` to apply hooks the operation itself queues, as `bulk_create_fields` does for the fonts of new fields.
-4. Keep serialization, widget rebuilding and final checks inside the block.
-5. Use `defer=True` only if the operation can remove a dropdown or replace a cleared selection that still inherits a value.
-6. After success, keep the widget of each key that still identifies the same field. Callers look up removed, renamed or reassigned keys again.
+1. Call `self._check_unsigned(action)` first, before checking the arguments, so a [signed PDF](#signed-pdfs) rejects every call.
+2. Validate the arguments next.
+3. Enter `_restore_on_failure()` before changing state. It saves the wrapper's attributes, shallow copies of its dictionaries and lists, and each widget's state. Copy any other nested state before changing it.
+4. Read the starting PDF from `self._stream`, which already has the staged edits. Call `self._read()` to apply hooks the operation itself queues, as `bulk_create_fields` does for the fonts of new fields.
+5. Keep serialization, widget rebuilding and final checks inside the block.
+6. Use `defer=True` only if the operation can remove a dropdown or replace a cleared selection that still inherits a value.
+7. After success, keep the widget of each key that still identifies the same field. Callers look up removed, renamed or reassigned keys again.
 
 A failure after staging restores the previous PDF, version, font registrations, pending renames and widget states. Test that the original references and queues survive a failure, then retry and reopen the PDF.
 
@@ -27,7 +28,19 @@ A failure after staging restores the previous PDF, version, font registrations, 
 
 ### Adding an output destination
 
-Use `_read_for_write()`. It calls the public `read()`, so subclass overrides apply, and keeps the staged output open until the destination accepts the bytes. Keep every fallible step, including checking the write result, inside that block, and let exceptions propagate so nothing is published. If a step changes other state, change it on the working wrapper and publish it on success. Test failures before and after the hooks, check retained widget references and the stored PDF, then retry and reopen the result.
+Use `_read_for_write()`. It calls the public `read()`, so subclass overrides apply, and keeps the staged output open until the destination accepts the bytes. Keep every fallible step, including checking the write result, inside that block, and let exceptions propagate so nothing is published. If a step changes other state, change it on the working wrapper and publish it on success. For a signed PDF, raise before publishing bytes from `read()` that differ from `_signed_pdf`, as `write()` does. Test failures before and after the hooks, check retained widget references and the stored PDF, then retry and reopen the result.
+
+### Signed PDFs
+
+A PDF is signed when a field holds a signature, as `find_signed_fields` finds them. `load_form` checks the decrypted PDF before it renames fonts or shares inline fields, and the wrapper keeps the bytes it was opened with in `_signed_pdf`. Copies and pickles keep them, unlike `_last_output`. `_staged_output` then gives those bytes, without staging, output processing or the output cache.
+
+Nothing may change a signed PDF, whatever the arguments. These checks run before any change:
+
+* Operations that change the wrapper call `_check_unsigned()`.
+* `_init_helper` marks the widgets of a signed PDF with `IN_SIGNED_PDF`. They reject every property with a hook, and any value but `None`, in `Widget.check_unsigned`.
+* Extracting pages and merging reject a signed input. `pages` still lists one item for each page.
+
+They raise `SignedPdfError`, an `InvalidOperationError` that the CLI reports without naming an option.
 
 ## Backend adapters
 

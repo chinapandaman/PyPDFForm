@@ -41,8 +41,11 @@ class StyleMethods(WrapperCore):
         Raises:
             InvalidInputError: If the title isn't a string or None. It is also
                 a `TypeError`.
+            InvalidOperationError: If the PDF is signed, whatever the value.
+                Nothing is changed. It is also a `ValueError`.
         """
 
+        self._check_unsigned("Cannot set the title")
         if value is not None:
             self.USER_PARAM_RULES["title"].check(value, "PdfWrapper option 'title'")
             with self._restore_on_failure():

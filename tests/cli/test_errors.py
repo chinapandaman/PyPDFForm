@@ -15,10 +15,12 @@ from PyPDFForm._lib.core.errors import (
     InvalidOperationValueError,
     OutputOSError,
     UnsupportedFeatureValueError,
+    signed_pdf_error,
 )
 from tests.support.builders import (
     change_widgets,
     group_fields,
+    make_signed,
     nest_fields,
     with_parent_cycle,
     with_value_above,
@@ -794,3 +796,58 @@ def test_create_merge_errors(pdf_samples, tmp_path):
         "input 1 has 'test'",
         output_path=output_path,
     )
+
+
+@pytest.mark.cli_test
+def test_library_errors_signed_pdf_names_no_parameter():
+    # the PDF can't change, whatever the options and the data file say
+    error = signed_pdf_error("Cannot fill fields")
+
+    with (
+        pytest.raises(typer.BadParameter) as raised,
+        library_errors("--file", "--fail-on-duplicate-names"),
+    ):
+        raise error
+
+    assert raised.value.param_hint is None
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        (["create", "extract", "{pdf}"], "Cannot extract page 1"),
+        (["create", "merge", "{pdf}", "{other}"], "Cannot merge PdfArray item 0"),
+        (
+            ["create", "merge", "{other}", "{pdf}", "--fail-on-duplicate-names"],
+            "Cannot merge PdfArray item 1",
+        ),
+        (["fill", "{pdf}", "-f", "{data}"], "Cannot fill fields"),
+        (
+            ["update", "field", "{pdf}", "--field", "signature", "--readonly", "true"],
+            "Signature field 'signature' property 'readonly'",
+        ),
+    ],
+    ids=["extract", "merge", "merge-fail-on-duplicate-names", "fill", "update"],
+)
+def test_signed_pdf_cli_changes(
+    sample_template_with_signature, template_stream, tmp_path, command, message
+):
+    # they exit with status 2 without naming an option, and write nothing
+    signed = make_signed(sample_template_with_signature)
+    paths = {"pdf": tmp_path / "signed.pdf", "other": tmp_path / "other.pdf"}
+    paths["pdf"].write_bytes(signed)
+    paths["other"].write_bytes(template_stream)
+    paths["data"] = tmp_path / "data.json"
+    paths["data"].write_text(json.dumps({"signature": None}))
+    output = tmp_path / "output.pdf"
+    output.write_bytes(b"old")
+
+    result = runner.invoke(
+        cli_app,
+        [each.format(**paths) for each in command] + ["-o", str(output)],
+    )
+
+    assert_cli_error(result, f"Invalid value: {message}", "since the PDF is signed")
+    assert output.read_bytes() == b"old"
+    assert paths["pdf"].read_bytes() == signed

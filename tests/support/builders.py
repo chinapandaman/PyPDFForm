@@ -36,6 +36,7 @@ from PIL import Image
 from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
+    ByteStringObject,
     DictionaryObject,
     NameObject,
     NullObject,
@@ -59,6 +60,8 @@ from PyPDFForm._lib.core.pdf_names import (
     T,
     Type,
 )
+from PyPDFForm._lib.model.digital_signature import DigitalSignature
+from PyPDFForm._lib.operations.sign import sign_field
 from PyPDFForm._lib.pdf.fields.keys import get_widget_key
 from PyPDFForm._lib.pdf.fields.types import RADIO
 
@@ -1340,6 +1343,58 @@ def make_digital_id(key, certificate, others=(), password=None):
     return pkcs12.serialize_key_and_certificates(
         b"id", key, certificate, list(others) or None, encryption
     )
+
+
+# the time make_signed signs at, when make_signer's certificates are valid
+SIGNING_TIME = datetime(2026, 12, 28, 20, 5, 9, tzinfo=UTC)
+
+
+@cache
+def make_signed(stream, key="signature", name="Jane Roe"):
+    # signs the empty signature field with this key, as sign_field does, with
+    # the digital ID of make_signer's key and certificate for this name
+    signature = DigitalSignature(make_digital_id(*make_signer(name)))
+    return sign_field(stream, key, signature, when=SIGNING_TIME)
+
+
+def with_signature_field(stream, name="signature"):
+    # adds an empty signature field with this name near the bottom left of
+    # the first page
+    field = Fields.SignatureField(
+        name=name, page_number=1, x=50, y=50, width=200, height=60
+    )
+    return PdfWrapper(stream).bulk_create_fields([field]).read()
+
+
+def signature_value(kind=Name.Sig):
+    # a signature dictionary of this /Type, such as Name.DocTimeStamp, for
+    # the /V of a field; nothing signed it, since finding a signature doesn't
+    # check it
+    return Dictionary(
+        Type=kind,
+        Filter=Name("/Adobe.PPKLite"),
+        SubFilter=Name("/adbe.pkcs7.detached"),
+        ByteRange=Array([0, 10, 20, 30]),
+        Contents=String(bytes(32)),
+    )
+
+
+def with_inline_signature():
+    # a page lists a signature field's widget inline, with a signature as its
+    # value, while /Fields lists a copy of it
+    def widget():
+        value = DictionaryObject(
+            {
+                NameObject(Type): NameObject("/Sig"),
+                NameObject("/ByteRange"): ArrayObject(
+                    NumberObject(each) for each in (0, 10, 20, 30)
+                ),
+                NameObject("/Contents"): ByteStringObject(bytes(32)),
+            }
+        )
+        return text_widget("signature", FT=NameObject("/Sig"), V=value)
+
+    return with_inline_copies(widget(), [widget()])
 
 
 def make_signing_chain():

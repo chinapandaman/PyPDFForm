@@ -72,6 +72,8 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
 
     Extraction is not redaction. Content the extracted page uses itself, including resources it shares with other pages, is kept.
 
+    You can't extract pages from a [signed PDF](basic.md#verification-status), since each page is a new PDF. Taking a page or a slice of pages, or `create extract`, raises an [`InvalidOperationError`](basic.md#handle-errors). `len(pdf.pages)` still counts the pages.
+
 === "Library"
     The `PdfWrapper` object has a `.pages` attribute, which is a `PdfArray` containing one `PdfWrapper` object per page. Each page is built the first time you take it, so taking one page from a large PDF is fast. The list keeps the PDF as it was when you got it. To include later changes, such as filled fields, get `.pages` again:
 
@@ -104,6 +106,8 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
     If fields in different PDFs have the same name, PyPDFForm renames them in the merged PDF. The first field keeps its name, the second becomes `<name>-1`, the third becomes `<name>-2`, and so on. See [how fields are renamed](#how-fields-are-renamed) for the details.
 
     To avoid renaming, give the fields different names before merging. See [Change field name](style.md#change-field-name).
+
+    You can't merge a [signed PDF](basic.md#verification-status), even on its own, since the result is a new PDF. Merging, a slice of several PDFs that includes it, or `create merge` raises an [`InvalidOperationError`](basic.md#handle-errors).
 
 === "Library"
     Put the `PdfWrapper` objects in a `PdfArray` and call its `merge` method. For example, to merge [this PDF](https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf) and [this PDF](pdfs/sample_template.pdf):

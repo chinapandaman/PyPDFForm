@@ -129,6 +129,8 @@ class Text(Widget[str | int | float]):
         Raises:
             InvalidInputError: If the value isn't allowed. The error names
                 the field.
+            InvalidOperationError: If the PDF is signed and the value isn't
+                None, as `assign_value` describes.
         """
         self.assign_value(value)
 

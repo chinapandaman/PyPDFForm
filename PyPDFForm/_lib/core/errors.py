@@ -106,6 +106,15 @@ class InvalidOperationValueError(InvalidOperationError, ValueError):
     """
 
 
+class SignedPdfError(InvalidOperationValueError):
+    """
+    An `InvalidOperationValueError` for a change to a signed PDF.
+
+    The PDF is what can't change, not an argument, so the CLI reports it
+    without naming an option. `signed_pdf_error` makes one.
+    """
+
+
 class InvalidOperationNotImplementedError(InvalidOperationError, NotImplementedError):
     """
     An `InvalidOperationError` that is a `NotImplementedError`.
@@ -278,6 +287,22 @@ def field_label(key: Any, widget: Any = None) -> str:
         return f"Field '{key}'"
 
     return f"{type(widget).__name__} field '{key}'"
+
+
+def signed_pdf_error(action: str) -> SignedPdfError:
+    """
+    Makes the error for a change to a signed PDF.
+
+    Args:
+        action (str): What can't be done, such as `Cannot fill fields`.
+
+    Returns:
+        SignedPdfError: The error, which says why and what to do instead.
+    """
+    return SignedPdfError(
+        f"{action}, since the PDF is signed and its signature covers its bytes "
+        "as they are. Use an unsigned copy instead."
+    )
 
 
 @contextmanager

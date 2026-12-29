@@ -30,7 +30,7 @@ from .. import (
     PdfWrapper,
     UnsupportedFeatureError,
 )
-from .internals import Widget, get_page_count, is_finite_number
+from .internals import SignedPdfError, Widget, get_page_count, is_finite_number
 from .schemas.create import group_schema
 
 InputPdf = Annotated[
@@ -186,8 +186,9 @@ def library_errors(
     2. A PDF with content PyPDFForm can't process, or output that can't be
     written, is reported as one line starting with `Error:`, which exits with
     status 1. Line breaks in a message, such as in a field name, are written
-    as escapes like `\\n`, so each message is one line. Each keeps the library
-    error as its cause. Other errors, such as programming errors, are not
+    as escapes like `\\n`, so each message is one line. A change to a signed
+    PDF is rejected because of the PDF, so it names no parameter. Each keeps
+    the library error as its cause. Other errors, such as programming errors, are not
     caught, so their traceback is shown.
 
     Args:
@@ -211,9 +212,8 @@ def library_errors(
     except InvalidInputError as exc:
         cli_bad_parameter(_one_line(exc), param_hint=input_hint, cause=exc)
     except InvalidOperationError as exc:
-        cli_bad_parameter(
-            _one_line(exc), param_hint=operation_hint or input_hint, cause=exc
-        )
+        hint = None if isinstance(exc, SignedPdfError) else operation_hint or input_hint
+        cli_bad_parameter(_one_line(exc), param_hint=hint, cause=exc)
     except (UnsupportedFeatureError, OutputError) as exc:
         typer.echo(f"Error: {_one_line(exc)}", err=True)
         raise typer.Exit(code=1) from exc

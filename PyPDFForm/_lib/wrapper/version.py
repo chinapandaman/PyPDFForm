@@ -36,12 +36,15 @@ class VersionMethods(WrapperCore):
         change the version, such as comb, tooltips, and widget JavaScript, are
         applied to a copy of the PDF, so the result matches the next `read()`.
         When they can't be applied, the committed document's version is returned,
-        and `read()` raises the error.
+        and `read()` raises the error. For a signed PDF, it is the version in the
+        header of the bytes it was opened with, which `read()` returns.
 
         Returns:
             str | None: The PDF version as a string, or None if the version cannot be determined.
         """
 
+        if self._signed_pdf is not None:
+            return get_version(self._signed_pdf)
         version = self._recorded_version()
         if not can_need_newer_version(version):
             return version
@@ -72,8 +75,11 @@ class VersionMethods(WrapperCore):
         Raises:
             InvalidInputError: If the version isn't a string, which is also a `TypeError`, or isn't
                 one of those versions, such as "9.9", which is also a `ValueError`.
+            InvalidOperationError: If the PDF is signed, whatever the arguments.
+                Nothing is changed. It is also a `ValueError`.
         """
 
+        self._check_unsigned("Cannot change the version")
         OneOf(*PDF_VERSIONS).check(version, "change_version argument 'version'")
         with self._restore_on_failure():
             current_stream = self._stream

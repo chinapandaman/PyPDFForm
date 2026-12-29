@@ -7,7 +7,13 @@ from contextvars import ContextVar
 from os import PathLike
 from typing import TYPE_CHECKING, BinaryIO, Self
 
-from ..core.errors import InvalidInputTypeError, OutputError, OutputOSError, translating
+from ..core.errors import (
+    InvalidInputTypeError,
+    OutputError,
+    OutputOSError,
+    signed_pdf_error,
+    translating,
+)
 from ..operations.output import write_path
 from .core import WrapperCore
 
@@ -59,6 +65,10 @@ class OutputMethods(WrapperCore):
            a PDF 1.1 document.
         The wrapper's stored stream is not replaced by these final egress-only changes.
 
+        A signed PDF, as the constructor finds it, is returned with the bytes it was
+        opened with instead, without any of these steps, whatever the options, such as
+        `need_appearances`, since its signatures cover those bytes.
+
         Returns:
             bytes: The processed PDF document content as a byte string.
 
@@ -104,6 +114,8 @@ class OutputMethods(WrapperCore):
         failures can leave partial output. Streams may return None when they do not report a
         byte count.
         If output fails after applying the hooks, the edits stay queued for retry.
+        For a signed PDF, `read()` must return the bytes it was opened with, so a
+        subclass that changes them can't write them.
 
         Args:
             dest (str | bytes | PathLike | BinaryIO): A regular file path or writable binary stream.
@@ -115,6 +127,8 @@ class OutputMethods(WrapperCore):
             InvalidInputError: If `dest` is neither a path nor an object with a `write` method. It
                 is also a `TypeError`.
             PyPDFFormError: If a queued change can't be applied, as `read()` describes.
+            InvalidOperationError: If the PDF is signed and `read()` returned other bytes.
+                Nothing is written. It is also a `ValueError`.
             OutputError: If the path isn't a regular file, the temporary file or stream was written
                 incompletely, or writing raised an `OSError`, such as `PermissionError`. It is also
                 an `OSError`, the one writing raised, which is its cause.
@@ -132,6 +146,9 @@ class OutputMethods(WrapperCore):
             self._read_for_write() as content,
             translating(OutputError, "Cannot write the PDF"),
         ):
+            if self._signed_pdf is not None and content != self._signed_pdf:
+                action = "Cannot write bytes from read() that differ from the PDF's"
+                raise signed_pdf_error(action)
             if is_path:
                 write_path(dest, content)
             else:

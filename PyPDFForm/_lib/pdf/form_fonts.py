@@ -78,6 +78,7 @@ from .default_appearance.reads import read_font_names
 from .fields.graph import FieldGraph, is_widget_annotation
 from .fields.inheritance import resolve_inherited_entry
 from .fields.inline import share_inline_fields
+from .fields.signatures import find_signed_fields
 from .fields.types import check_field_flag
 from .objects import get_form_font_dictionary, get_form_fonts
 from .resources.detection import get_new_name, has_non_ascii_resource_names
@@ -578,11 +579,14 @@ class LoadedForm(NamedTuple):
             `PdfWrapper.read()` can return them; otherwise None. Renaming
             resources or sharing inline fields changes it. Wrappers can
             share these bytes while the result is cached.
+        signed (bool): Whether a field of the PDF holds a signature, as
+            `find_signed_fields` finds them before any step changes the PDF.
     """
 
     stream: bytes
     encryption: bytes | None
     original: bytes | None
+    signed: bool
 
 
 @cached
@@ -595,7 +599,8 @@ def load_form(pdf: bytes) -> LoadedForm:
     `get_encryption` describes, so that `PdfWrapper.read()` can encrypt the
     output the same way. Then the PDF is decrypted with pikepdf, as `decrypt`
     describes, since pypdf would scramble the parts that stay unencrypted,
-    such as a signature's contents.
+    such as a signature's contents. Whether a field holds a signature is
+    read from the decrypted PDF next, before any step changes it.
 
     The resources whose names aren't UTF-8, such as fonts, are renamed next,
     as `rename_undecodable_names` describes, since every later step that
@@ -609,11 +614,11 @@ def load_form(pdf: bytes) -> LoadedForm:
 
     Returns:
         LoadedForm: The PDF stream, or `pdf` when no step changes it, its
-            encryption, and its original bytes when nothing but decrypting
-            changed it.
+            encryption, its original bytes when nothing but decrypting
+            changed it, and whether it is signed.
     """
     if not pdf:
-        return LoadedForm(pdf, None, None)
+        return LoadedForm(pdf, None, None, False)
 
     reader = read_pdf(pdf)
     encryption = get_encryption(reader)
@@ -621,6 +626,7 @@ def load_form(pdf: bytes) -> LoadedForm:
     if encryption is not None:
         result = decrypt(pdf)
         reader = read_pdf(result)
+    signed = bool(find_signed_fields(FieldGraph.discover(reader)))
 
     renamed = rename_undecodable_names(result, reader)
     changed = renamed is not result
@@ -633,7 +639,7 @@ def load_form(pdf: bytes) -> LoadedForm:
     shared = share_inline_fields(result, reader)
     changed = changed or shared is not result
     original = pdf if encryption is not None and not changed else None
-    return LoadedForm(shared, encryption, original)
+    return LoadedForm(shared, encryption, original, signed)
 
 
 def rename_undecodable_names(stream: bytes, pdf: PdfReader) -> bytes:

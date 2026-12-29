@@ -6169,3 +6169,54 @@ def test_ppf_2398_signature_widget_check_follows_unnamed_fields(
         stream = change(f.read())
 
     assert_signature_widget(stream, change(sample_template_with_signature), name)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"need_appearances": True}, {"generate_appearance_streams": True}],
+    ids=["default", "need-appearances", "generate-appearance-streams"],
+)
+def test_ppf_2391_keeps_acrobat_signature(issue_pdf_directory, tmp_path, options):
+    # the example of #2391: reading or writing Acrobat's save rewrote it, with
+    # its old /ByteRange, and now gives its bytes, which its signature covers
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        signed = f.read()
+    pdf = PdfWrapper(signed, **options)
+    dest = BytesIO()
+    path = tmp_path / "output.pdf"
+
+    pdf.write(dest)
+    pdf.write(path)
+
+    assert dest.getvalue() == pdf.read() == path.read_bytes() == signed
+    assert_signed_field(pdf.read(), "signature", PPF_2388_SIGNER)
+    assert PdfWrapper(path).read() == signed
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda pdf, _, __: setattr(pdf.widgets["signature"], "readonly", True),
+        lambda pdf, _, __: pdf.pages[0],
+        lambda pdf, blank, _: PdfArray([pdf, PdfWrapper(blank)]).merge(),
+        lambda pdf, _, image: pdf.fill({"signature": image}),
+    ],
+    ids=["readonly", "extract", "merge", "fill-image"],
+)
+def test_ppf_2391_rejects_changes_to_acrobat_signature(
+    issue_pdf_directory, sample_template_with_signature, image_samples, change
+):
+    # what #2388 found to break the signature of Acrobat's save raises before
+    # anything changes
+    with open(os.path.join(issue_pdf_directory, "PPF-2388.pdf"), "rb") as f:
+        signed = f.read()
+    pdf = PdfWrapper(signed)
+    image = os.path.join(image_samples, "sample_signature.png")
+
+    with pytest.raises(InvalidOperationError) as error:
+        change(pdf, sample_template_with_signature, image)
+
+    assert "since the PDF is signed" in str(error.value)
+    assert pdf.widgets["signature"].readonly is not True
+    assert pdf.data == {"signature": None}
+    assert pdf.read() == signed
