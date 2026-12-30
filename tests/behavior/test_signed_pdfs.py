@@ -1,4 +1,5 @@
 import copy
+import logging
 import os
 import pickle
 from io import BytesIO
@@ -318,9 +319,12 @@ def test_signed_pdf_ignores_caches(signed_form):
 
 def test_signed_pdf_can_be_inspected(signed_form, unsigned_form, monkeypatch):
     # reading what the PDF holds changes nothing and processes no output,
-    # even for the version; the signed field has no value to fill again
+    # even for the version; the signed field has no value to fill again, and
+    # no sample
     pdf = PdfWrapper(signed_form)
     unsigned = PdfWrapper(unsigned_form)
+    samples = unsigned.sample_data
+    del samples["signature"]
     monkeypatch.setattr(
         WrapperCore, "_egress", lambda *_: pytest.fail("output was processed")
     )
@@ -328,7 +332,7 @@ def test_signed_pdf_can_be_inspected(signed_form, unsigned_form, monkeypatch):
     assert pdf.data == unsigned.data
     assert pdf.data["signature"] is None
     assert pdf.schema == unsigned.schema
-    assert pdf.sample_data.keys() == unsigned.sample_data.keys()
+    assert pdf.sample_data == samples
     assert pdf.fonts == unsigned.fonts
     assert pdf.title == unsigned.title
     assert pdf.on_open_javascript == unsigned.on_open_javascript
@@ -336,6 +340,101 @@ def test_signed_pdf_can_be_inspected(signed_form, unsigned_form, monkeypatch):
     assert len(pdf.pages) == len(unsigned.pages)
     pdf.use_full_widget_name = True
     assert pdf.read() == signed_form
+
+
+@pytest.mark.parametrize(
+    ("build", "signed"),
+    [
+        pytest.param(make_signed, "signature", id="signed-by-pypdfform"),
+        pytest.param(
+            lambda form: make_signed(with_split_widgets(form, "signature", 1)),
+            "signature",
+            id="field-holds-widget",
+        ),
+        pytest.param(
+            lambda form: with_value_above(form, ["signature"], signature_value()),
+            "signature",
+            id="value-of-parent",
+        ),
+        pytest.param(
+            lambda form: with_field_entry(
+                with_split_widgets(form, "signature", 1),
+                "signature",
+                "/V",
+                signature_value(),
+                inside=("/Kids", 0),
+            ),
+            "signature",
+            id="value-of-widget",
+        ),
+        pytest.param(
+            lambda form: with_field_entry(form, "test_1", "/V", signature_value()),
+            "test_1",
+            id="text-field",
+        ),
+        pytest.param(
+            lambda form: with_field_entry(
+                with_split_widgets(form, "test_1", 1),
+                "test_1",
+                "/V",
+                signature_value(),
+            ),
+            "test_1",
+            id="text-field-holds-widget",
+        ),
+    ],
+)
+@pytest.mark.parametrize("full_names", [False, True], ids=["short", "full"])
+def test_signed_field_has_no_sample(unsigned_form, build, signed, full_names):
+    # the field that holds a signature, or whose widget does, has no sample,
+    # since its signature is final; the other fields keep theirs, including
+    # a signature field without a signature
+    pdf = PdfWrapper(
+        build(with_signature_field(unsigned_form, "other")),
+        use_full_widget_name=full_names,
+    )
+    (key,) = [
+        each for each in pdf.widgets if each is not None and each.endswith(signed)
+    ]
+
+    assert pdf.sample_data == {
+        each: widget.sample_value for each, widget in pdf.widgets.items() if each != key
+    }
+    assert pdf.sample_data["other"] == os.path.expanduser(
+        "~/Downloads/sample_digital_id.p12"
+    )
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(
+            lambda _: with_inline_signature(inline_value=False),
+            id="value-of-inline-field-copy",
+        ),
+        pytest.param(
+            lambda template: with_encryption(make_signed(template)), id="encrypted"
+        ),
+    ],
+)
+@pytest.mark.parametrize("full_names", [False, True], ids=["short", "full"])
+def test_loaded_signed_field_has_no_sample(
+    sample_template_with_signature, build, full_names, caplog
+):
+    # loading changes the PDF: it shares an inline widget with its copy in
+    # /Fields, which alone holds the signature, or it decrypts the PDF. The
+    # field holds a signature in the PDF as loaded, which built the widgets,
+    # so it has no sample, and the PDF isn't decrypted again, which makes
+    # pypdf warn about the padding of this signature
+    pdf = PdfWrapper(
+        build(sample_template_with_signature), use_full_widget_name=full_names
+    )
+    assert pdf.widgets["signature"].sample_value is not None
+
+    with caplog.at_level(logging.WARNING):
+        assert pdf.sample_data == {}
+
+    assert caplog.records == []
 
 
 @pytest.mark.parametrize("edit", EDITS.values(), ids=EDITS)

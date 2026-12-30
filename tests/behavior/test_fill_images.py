@@ -1,4 +1,5 @@
 import os
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -8,13 +9,23 @@ from pikepdf import Pdf
 from PIL import UnidentifiedImageError
 from pypdf import PdfReader, PdfWriter
 
-from PyPDFForm import BlankPage, Fields, InvalidInputError, PdfArray, PdfWrapper
-from tests.support.builders import with_repeated_widget
+from PyPDFForm import (
+    BlankPage,
+    DigitalSignature,
+    Fields,
+    InvalidInputError,
+    PdfArray,
+    PdfWrapper,
+)
+from PyPDFForm._lib.operations.sign import sign_field
+from PyPDFForm._lib.wrapper import fill as wrapper_fill
+from tests.support.builders import SIGNING_TIME, make_signer_id, with_repeated_widget
 from tests.support.checks import (
     assert_drawn_image,
     assert_error_category,
     assert_image_button,
     find_widget,
+    get_normal_appearance,
     get_page_images,
     page_contents,
 )
@@ -208,6 +219,43 @@ def test_fill_preserves_aspect_ratio(
         assert_drawn_image(stream, template, "image_1", path, DRAWN_FITTED_AREA)
     else:
         assert_image_button(stream, template, "image_1", path, FITTED_AREA)
+
+
+def test_signature_keeps_aspect_ratio_setting(
+    sample_template_with_signature, image_samples, monkeypatch
+):
+    # preserve_aspect_ratio stays as it is when draw_on_page changes either
+    # way, and only drawing uses it: a signature made at the same time looks
+    # the same with either value, and without it a drawing fills the field
+    template = sample_template_with_signature
+    image = os.path.join(image_samples, "sample_signature.png")
+    monkeypatch.setattr(
+        wrapper_fill, "sign_field", partial(sign_field, when=SIGNING_TIME)
+    )
+    appearances = []
+    for preserve_aspect_ratio in (True, False):
+        obj = PdfWrapper(template)
+        widget = obj.widgets["signature"]
+        widget.preserve_aspect_ratio = preserve_aspect_ratio
+        widget.draw_on_page = True
+        widget.draw_on_page = False
+
+        obj.fill({"signature": DigitalSignature(make_signer_id())})
+
+        assert widget.preserve_aspect_ratio is preserve_aspect_ratio
+        appearances.append(get_normal_appearance(obj.read(), "signature"))
+    assert appearances[0] is not None
+    assert appearances[0] == appearances[1]
+
+    obj = PdfWrapper(template)
+    widget = obj.widgets["signature"]
+    widget.preserve_aspect_ratio = False
+    widget.draw_on_page = True
+    widget.draw_on_page = False
+    widget.draw_on_page = True
+    assert widget.preserve_aspect_ratio is False
+    stream = obj.fill({"signature": image}).read()
+    assert_drawn_image(stream, template, "signature", image)
 
 
 @pytest.mark.parametrize("mode", list(MODES))
@@ -563,24 +611,37 @@ def test_failed_fill_rewinds_supplied_reader(image_samples, kind):
     _assert_reader_filled(kind, stream, created, image)
 
 
-def test_copies_keep_or_reset_image_settings(sample_template_with_image_field):
+@pytest.mark.parametrize(
+    ("template", "key", "defaults"),
+    [
+        ("sample_template_with_image_field.pdf", "image_1", (False, False)),
+        (
+            os.path.join("signature", "sample_template_with_signature.pdf"),
+            "signature",
+            (False, True),
+        ),
+    ],
+    ids=["image", "signature"],
+)
+def test_copies_keep_or_reset_image_settings(pdf_samples, template, key, defaults):
     # a one-input merge copies the widgets, with their settings; reopening
     # the PDF, extracting a page and merging two PDFs read the PDF, which
-    # doesn't hold them
-    obj = PdfWrapper(sample_template_with_image_field)
-    widget = obj.widgets["image_1"]
-    widget.draw_on_page = True
-    widget.preserve_aspect_ratio = True
+    # doesn't hold them, so the settings are the defaults again
+    path = os.path.join(pdf_samples, template)
+    obj = PdfWrapper(path)
+    widget = obj.widgets[key]
+    changed = tuple(not each for each in defaults)
+    widget.draw_on_page, widget.preserve_aspect_ratio = changed
 
-    def settings(form, key="image_1"):
-        each = form.widgets[key]
+    def settings(form, name=key):
+        each = form.widgets[name]
         return each.draw_on_page, each.preserve_aspect_ratio
 
     merged, _ = PdfArray([obj]).merge()
-    assert settings(merged) == (True, True)
-    assert settings(PdfWrapper(obj.read())) == (False, False)
-    assert settings(obj.pages[0]) == (False, False)
-    merged, _ = PdfArray([obj, PdfWrapper(sample_template_with_image_field)]).merge()
-    assert settings(merged) == (False, False)
-    assert settings(merged, "image_1-1") == (False, False)
-    assert settings(obj) == (True, True)
+    assert settings(merged) == changed
+    assert settings(PdfWrapper(obj.read())) == defaults
+    assert settings(obj.pages[0]) == defaults
+    merged, _ = PdfArray([obj, PdfWrapper(path)]).merge()
+    assert settings(merged) == defaults
+    assert settings(merged, f"{key}-1") == defaults
+    assert settings(obj) == changed

@@ -2394,6 +2394,14 @@ def assert_error_category(error, category, builtin):
     assert [each for each in BUILTIN_ERRORS if isinstance(error, each)] == [builtin]
 
 
+def assert_wrapper_unchanged(pdf, stream, widgets, data):
+    # the wrapper has the PDF, the widget objects and the values it had
+    assert pdf.read() == stream
+    assert pdf.widgets == widgets
+    assert all(pdf.widgets[key] is widget for key, widget in widgets.items())
+    assert pdf.data == data
+
+
 # pypdf 7 limits the tokens it parses in a content stream; earlier versions,
 # such as the lowest supported, don't, so their limit can't be lowered
 requires_parsing_limit = pytest.mark.skipif(

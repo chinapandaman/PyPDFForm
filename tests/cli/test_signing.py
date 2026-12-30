@@ -2,31 +2,30 @@ import json
 import os
 import threading
 from contextlib import contextmanager
-from getpass import fallback_getpass
+from io import BytesIO
 
 import pytest
 import yaml
+from pypdf import PdfReader
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm._cli import signing
 from PyPDFForm._cli.root import cli_app
+from PyPDFForm._lib.backends.pypdf import byte_range
 from tests.support.builders import (
-    get_fingerprint,
     make_digital_id,
     make_signed,
     make_signer,
+    put_under_outer,
+    with_encryption,
     with_form_entry,
     with_signature_field,
 )
-from tests.support.checks import assert_cli_error, assert_signed_field
+from tests.support.checks import assert_cli_error
+from tests.support.cli import PASSWORD, WIDE, assert_signed_file, run_fill
 
 runner = CliRunner()
 
-PASSWORD = "pässwörd-2392"
-# a terminal wide enough that no error message wraps
-WIDE = {"COLUMNS": "250"}
-PROMPT = "Password for the digital ID of signature field '{key}' (Enter for none): "
 NO_TERMINAL = (
     "Cannot ask for the password of the digital ID of signature field "
     "'signature' without a terminal."
@@ -35,76 +34,6 @@ NO_TERMINAL = (
 requires_fifo = pytest.mark.skipif(
     not hasattr(os, "mkfifo"), reason="requires named pipes"
 )
-
-
-@pytest.fixture
-def template(tmp_path, sample_template_with_signature):
-    path = tmp_path / "input.pdf"
-    path.write_bytes(sample_template_with_signature)
-    return path
-
-
-@pytest.fixture
-def identity(tmp_path):
-    # Jane Roe's digital ID, protected by PASSWORD
-    path = tmp_path / "signer.p12"
-    path.write_bytes(
-        make_digital_id(*make_signer("Jane Roe"), password=PASSWORD.encode())
-    )
-    return path
-
-
-@pytest.fixture
-def unprotected(tmp_path):
-    # John Doe's digital ID, without a password
-    path = tmp_path / "unprotected.p12"
-    path.write_bytes(make_digital_id(*make_signer("John Doe")))
-    return path
-
-
-@pytest.fixture
-def no_prompt(monkeypatch):
-    # fails a test that asks for a password
-    def ask(prompt):
-        pytest.fail(f"asked {prompt!r}")
-
-    monkeypatch.setattr(signing, "getpass", ask)
-    monkeypatch.setattr(signing, "has_terminal", lambda: True)
-
-
-@pytest.fixture
-def terminal(monkeypatch):
-    # a terminal on which each password asked for is the next of "answers",
-    # or raises it if it is an exception; returns the prompts asked
-    prompts = []
-    answers = []
-
-    def ask(prompt):
-        prompts.append(prompt)
-        answer = answers.pop(0)
-        if isinstance(answer, BaseException):
-            raise answer
-        return answer
-
-    monkeypatch.setattr(signing, "getpass", ask)
-    monkeypatch.setattr(signing, "has_terminal", lambda: True)
-    return prompts, answers
-
-
-def _fill(tmp_path, pdf, data, *options, stdin=None, output="output.pdf"):
-    # runs `pypdfform fill` with the data as a YAML file
-    data_path = tmp_path / "data.yaml"
-    data_path.write_text(
-        yaml.safe_dump(
-            {k: str(v) if isinstance(v, os.PathLike) else v for k, v in data.items()},
-            allow_unicode=True,
-        ),
-        encoding="utf-8",
-    )
-    arguments = ["fill", str(pdf), "-f", str(data_path), *options]
-    if output is not None:
-        arguments += ["-o", str(tmp_path / output)]
-    return runner.invoke(cli_app, arguments, input=stdin, env=WIDE)
 
 
 @contextmanager
@@ -154,45 +83,9 @@ def _piped(pipe, data=None, *, unlink=False):
                 os.close(reader)
 
 
-def _assert_signed(path, signer="Jane Roe", name="signature"):
-    with open(path, "rb") as f:
-        stream = f.read()
-    assert_signed_field(stream, name, get_fingerprint(signer))
-    return stream
-
-
-@pytest.mark.usefixtures("no_prompt")
-def test_sign_with_password_from_stdin(tmp_path, template, identity):
-    result = _fill(
-        tmp_path,
-        template,
-        {"signature": identity},
-        "--signature-passwords-from-stdin",
-        stdin=json.dumps({"signature": PASSWORD}),
-    )
-
-    assert result.exit_code == 0, result.output
-    _assert_signed(tmp_path / "output.pdf")
-    assert PASSWORD not in result.output
-
-
-@pytest.mark.usefixtures("no_prompt")
-def test_sign_without_password_from_stdin(tmp_path, template, unprotected):
-    result = _fill(
-        tmp_path,
-        template,
-        {"signature": unprotected},
-        "--signature-passwords-from-stdin",
-        stdin=json.dumps({"signature": None}),
-    )
-
-    assert result.exit_code == 0, result.output
-    _assert_signed(tmp_path / "output.pdf", "John Doe")
-
-
 @pytest.mark.usefixtures("no_prompt")
 def test_sign_with_nested_entry(tmp_path, template, identity):
-    result = _fill(
+    result = run_fill(
         tmp_path,
         template,
         {"signature": {"path": str(identity)}},
@@ -201,33 +94,11 @@ def test_sign_with_nested_entry(tmp_path, template, identity):
     )
 
     assert result.exit_code == 0, result.output
-    _assert_signed(tmp_path / "output.pdf")
-
-
-def test_sign_with_password_prompt(tmp_path, template, identity, terminal):
-    prompts, answers = terminal
-    answers.append(PASSWORD)
-
-    result = _fill(tmp_path, template, {"signature": identity})
-
-    assert result.exit_code == 0, result.output
-    assert prompts == [PROMPT.format(key="signature")]
-    _assert_signed(tmp_path / "output.pdf")
-    assert PASSWORD not in result.output
-
-
-def test_enter_means_no_password(tmp_path, template, unprotected, terminal):
-    prompts, answers = terminal
-    answers.append("")
-
-    result = _fill(tmp_path, template, {"signature": unprotected})
-
-    assert result.exit_code == 0, result.output
-    _assert_signed(tmp_path / "output.pdf", "John Doe")
+    assert_signed_file(tmp_path / "output.pdf")
 
 
 def test_sign_in_place(tmp_path, template, identity):
-    result = _fill(
+    result = run_fill(
         tmp_path,
         template,
         {"signature": identity},
@@ -237,7 +108,7 @@ def test_sign_in_place(tmp_path, template, identity):
     )
 
     assert result.exit_code == 0, result.output
-    _assert_signed(template)
+    assert_signed_file(template)
 
 
 def test_fill_and_sign(tmp_path, template_stream, identity):
@@ -262,27 +133,30 @@ def test_fill_and_sign(tmp_path, template_stream, identity):
     )
 
     assert result.exit_code == 0, result.output
-    stream = _assert_signed(tmp_path / "output.pdf")
+    stream = assert_signed_file(tmp_path / "output.pdf")
     assert PdfWrapper(stream).data["test"] == "Jane Roe"
     assert PdfWrapper(stream).data["check"] is True
 
 
+@pytest.mark.parametrize("preserve_aspect_ratio", [False, True])
 @pytest.mark.usefixtures("no_prompt")
-def test_draw_signature_never_asks(tmp_path, template, image_samples):
+def test_draw_signature_never_asks(
+    tmp_path, template, image_samples, preserve_aspect_ratio
+):
     image = os.path.join(image_samples, "sample_signature.png")
     expected = PdfWrapper(template.read_bytes())
     expected.widgets["signature"].draw_on_page = True
-    expected.widgets["signature"].preserve_aspect_ratio = False
+    expected.widgets["signature"].preserve_aspect_ratio = preserve_aspect_ratio
     expected = expected.fill({"signature": image}).read()
 
-    result = _fill(
+    result = run_fill(
         tmp_path,
         template,
         {
             "signature": {
                 "path": image,
                 "draw_on_page": True,
-                "preserve_aspect_ratio": False,
+                "preserve_aspect_ratio": preserve_aspect_ratio,
             }
         },
     )
@@ -296,7 +170,7 @@ def test_image_as_digital_id(tmp_path, template, image_samples):
     # the image is read as a digital ID, after its password is read
     image = os.path.join(image_samples, "sample_signature.png")
 
-    result = _fill(
+    result = run_fill(
         tmp_path,
         template,
         {"signature": image},
@@ -310,25 +184,6 @@ def test_image_as_digital_id(tmp_path, template, image_samples):
         "enable `draw_on_page`.",
         output_path=str(tmp_path / "output.pdf"),
     )
-
-
-def test_wrong_password(tmp_path, template, identity):
-    wrong = "wrong-" + PASSWORD
-
-    result = _fill(
-        tmp_path,
-        template,
-        {"signature": identity},
-        "--signature-passwords-from-stdin",
-        stdin=json.dumps({"signature": wrong}),
-    )
-
-    assert_cli_error(
-        result,
-        "Cannot unlock the digital ID for signature field 'signature'.",
-        output_path=str(tmp_path / "output.pdf"),
-    )
-    assert wrong not in result.output
 
 
 @pytest.mark.parametrize(
@@ -348,7 +203,9 @@ def test_wrong_password(tmp_path, template, identity):
 )
 @pytest.mark.usefixtures("no_prompt")
 def test_reject_entry_before_asking(tmp_path, template, identity, entry, message):
-    result = _fill(tmp_path, template, {"signature": {"path": str(identity), **entry}})
+    result = run_fill(
+        tmp_path, template, {"signature": {"path": str(identity), **entry}}
+    )
 
     assert_cli_error(result, message, output_path=str(tmp_path / "output.pdf"))
     assert PASSWORD not in result.output
@@ -392,7 +249,7 @@ def test_reject_entry_before_asking(tmp_path, template, identity, entry, message
 def test_rejected_entry_hides_values(tmp_path, template, entry, message):
     # the schema's error would show the entry, with a password given in it
     # by mistake, so it names only the property
-    result = _fill(tmp_path, template, {"signature": entry})
+    result = run_fill(tmp_path, template, {"signature": entry})
 
     assert_cli_error(result, message, output_path=str(tmp_path / "output.pdf"))
     assert PASSWORD not in result.output
@@ -452,7 +309,7 @@ def test_rejected_data_hides_values(tmp_path, template):
 @pytest.mark.usefixtures("no_prompt")
 def test_reject_unreadable_id_before_asking(tmp_path, template, options, name, message):
     # standard input isn't JSON, so reading it first would fail differently
-    result = _fill(
+    result = run_fill(
         tmp_path, template, {"signature": tmp_path / name}, *options, stdin=b"\xff"
     )
 
@@ -480,7 +337,7 @@ def test_sign_with_id_from_named_pipe(tmp_path, template, identity, unlink, outp
     if output == "existing":
         written.write_bytes(b"replaced by the signed PDF")
     with _piped(pipe, identity.read_bytes(), unlink=unlink) as waits:
-        result = _fill(
+        result = run_fill(
             tmp_path,
             template,
             {"signature": pipe},
@@ -492,7 +349,7 @@ def test_sign_with_id_from_named_pipe(tmp_path, template, identity, unlink, outp
     assert result.exit_code == 0, result.output
     assert not waits
     assert pipe.exists() is not unlink
-    _assert_signed(written)
+    assert_signed_file(written)
 
 
 @requires_fifo
@@ -500,145 +357,10 @@ def test_reject_without_terminal_before_reading_id(tmp_path, template):
     # nothing writes to the pipe, so reading it would wait
     pipe = tmp_path / "pipe.p12"
     with _piped(pipe) as waits:
-        result = _fill(tmp_path, template, {"signature": pipe})
+        result = run_fill(tmp_path, template, {"signature": pipe})
 
     assert_cli_error(result, NO_TERMINAL, output_path=str(tmp_path / "output.pdf"))
     assert not waits
-
-
-def test_reject_terminal_that_shows_password(tmp_path, template, identity, monkeypatch):
-    # getpass warns, then reads what is typed and may show it, when it can't
-    # hide it; the warning stops the CLI before anything is read
-    monkeypatch.setattr(signing, "getpass", fallback_getpass)
-    monkeypatch.setattr(signing, "has_terminal", lambda: True)
-
-    result = _fill(tmp_path, template, {"signature": identity}, stdin=f"{PASSWORD}\n")
-
-    assert_cli_error(
-        result,
-        "Cannot ask for the password of the digital ID of signature field "
-        "'signature', since the terminal would show what is typed. Give it with "
-        "--signature-passwords-from-stdin.",
-        output_path=str(tmp_path / "output.pdf"),
-    )
-    assert "may be echoed" not in result.output
-
-
-def test_reject_without_terminal(tmp_path, template, identity):
-    result = _fill(tmp_path, template, {"signature": identity})
-
-    assert_cli_error(
-        result,
-        "Cannot ask for the password of the digital ID of signature field",
-        "--signature-passwords-from-stdin",
-        output_path=str(tmp_path / "output.pdf"),
-    )
-
-
-@pytest.mark.parametrize(
-    ("answer", "exit_code", "message"),
-    # Click 8.5 prints "Aborted.", and earlier versions "Aborted!"
-    [(KeyboardInterrupt(), 130, ""), (EOFError(), 1, "Aborted")],
-    ids=["ctrl-c", "end-of-input"],
-)
-def test_cancel_password_prompt(
-    tmp_path, template, identity, terminal, answer, exit_code, message
-):
-    _, answers = terminal
-    answers.append(answer)
-    before = template.read_bytes()
-
-    result = _fill(tmp_path, template, {"signature": identity})
-
-    assert result.exit_code == exit_code
-    assert message in result.output
-    assert not (tmp_path / "output.pdf").exists()
-    assert template.read_bytes() == before
-
-
-@pytest.mark.parametrize(
-    ("stdin", "message"),
-    [
-        (b"\xff", "Standard input isn't UTF-8."),
-        (b"not json", "Standard input must be a JSON object"),
-        (b'["a"]', "Standard input must be a JSON object"),
-        (b"{}", "Standard input: 'signature' is missing."),
-        (
-            b'{"signature": null, "other": null}',
-            "Standard input: 'other' isn't a signature field to sign.",
-        ),
-        (
-            b'{"signature": "a", "signature": "b"}',
-            "Standard input: 'signature' is given more than once.",
-        ),
-        (
-            b'{"signature": 1}',
-            "the password of 'signature' isn't text or null.",
-        ),
-    ],
-    ids=["utf-8", "json", "array", "missing", "extra", "duplicate", "number"],
-)
-def test_reject_passwords_from_stdin(tmp_path, template, identity, stdin, message):
-    result = _fill(
-        tmp_path,
-        template,
-        {"signature": identity},
-        "--signature-passwords-from-stdin",
-        stdin=stdin,
-    )
-
-    assert_cli_error(
-        result,
-        message,
-        "--signature-passwords-from-stdin",
-        output_path=str(tmp_path / "output.pdf"),
-    )
-
-
-@pytest.mark.parametrize(
-    "stdin",
-    [
-        {"signature": PASSWORD, "other": PASSWORD},
-        {"signature": [PASSWORD]},
-    ],
-    ids=["extra", "array"],
-)
-def test_passwords_from_stdin_hidden(tmp_path, template, identity, stdin):
-    # the error names fields, never the passwords it read
-    result = _fill(
-        tmp_path,
-        template,
-        {"signature": identity},
-        "--signature-passwords-from-stdin",
-        stdin=json.dumps(stdin),
-    )
-
-    assert result.exit_code == 2
-    assert PASSWORD not in result.output
-
-
-def test_stdin_without_digital_ids(tmp_path, template_stream):
-    pdf = tmp_path / "input.pdf"
-    pdf.write_bytes(template_stream)
-
-    ok = _fill(
-        tmp_path, pdf, {"test": "a"}, "--signature-passwords-from-stdin", stdin="{}"
-    )
-    extra = _fill(
-        tmp_path,
-        pdf,
-        {"test": "a"},
-        "--signature-passwords-from-stdin",
-        stdin='{"test": "x"}',
-        output="other.pdf",
-    )
-
-    assert ok.exit_code == 0, ok.output
-    assert_cli_error(
-        extra,
-        "Standard input: 'test' isn't a signature field to sign.",
-        output_path=str(tmp_path / "other.pdf"),
-    )
 
 
 @pytest.mark.parametrize("same", ["path", "link"])
@@ -650,7 +372,7 @@ def test_reject_output_that_is_digital_id(tmp_path, template, identity, same):
         output = tmp_path / "link.p12"
         output.symlink_to(identity)
 
-    result = _fill(
+    result = run_fill(
         tmp_path,
         template,
         {"signature": identity},
@@ -682,7 +404,7 @@ def test_tilde_names_a_directory(tmp_path, template, monkeypatch):
     options = ("--signature-passwords-from-stdin",)
     stdin = json.dumps({"signature": None})
 
-    replace = _fill(
+    replace = run_fill(
         tmp_path,
         template,
         {"signature": "~/signer.p12"},
@@ -690,7 +412,7 @@ def test_tilde_names_a_directory(tmp_path, template, monkeypatch):
         stdin=stdin,
         output="~/signer.p12",
     )
-    sign = _fill(
+    sign = run_fill(
         tmp_path, template, {"signature": "~/signer.p12"}, *options, stdin=stdin
     )
 
@@ -700,7 +422,7 @@ def test_tilde_names_a_directory(tmp_path, template, monkeypatch):
     )
     assert identity.read_bytes() == before
     assert sign.exit_code == 0, sign.output
-    _assert_signed(tmp_path / "output.pdf", signer="John Doe")
+    assert_signed_file(tmp_path / "output.pdf", signer="John Doe")
 
 
 @pytest.mark.usefixtures("no_prompt")
@@ -710,7 +432,9 @@ def test_reject_two_signature_fields_before_asking(
     pdf = tmp_path / "input.pdf"
     pdf.write_bytes(sample_template_with_full_key)
 
-    result = _fill(tmp_path, pdf, {"Signature17": identity, "Signature19": unprotected})
+    result = run_fill(
+        tmp_path, pdf, {"Signature17": identity, "Signature19": unprotected}
+    )
 
     assert_cli_error(
         result,
@@ -751,7 +475,7 @@ def test_appearances_needed(
 
     if generate:
         assert result.exit_code == 0, result.output
-        _assert_signed(tmp_path / "output.pdf")
+        assert_signed_file(tmp_path / "output.pdf")
     else:
         assert_cli_error(
             result,
@@ -770,8 +494,141 @@ def test_reject_signed_pdf_before_asking(
     pdf = tmp_path / "input.pdf"
     pdf.write_bytes(make_signed(sample_template_with_signature))
 
-    result = _fill(tmp_path, pdf, {"signature": identity})
+    result = run_fill(tmp_path, pdf, {"signature": identity})
 
     assert_cli_error(
         result, "the PDF is signed", output_path=str(tmp_path / "output.pdf")
     )
+
+
+@pytest.mark.usefixtures("no_prompt")
+def test_reject_encrypted_pdf_before_asking(
+    tmp_path, sample_template_with_signature, identity
+):
+    # PyPDFForm can't sign an encrypted PDF, which is the PDF's content, not
+    # the command's, so the command exits with status 1
+    pdf = tmp_path / "input.pdf"
+    pdf.write_bytes(with_encryption(sample_template_with_signature))
+
+    result = run_fill(tmp_path, pdf, {"signature": identity})
+
+    assert_cli_error(
+        result,
+        "Error: Cannot sign signature field 'signature': the PDF is encrypted.",
+        output_path=str(tmp_path / "output.pdf"),
+        exit_code=1,
+    )
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        ("destination", "Error: Cannot write the PDF: "),
+        (
+            "signing",
+            (
+                "Error: Cannot sign the PDF: it is too large for the numbers of "
+                "its /ByteRange."
+            ),
+        ),
+    ],
+)
+def test_output_error_while_signing(
+    tmp_path, template, identity, monkeypatch, failure, message
+):
+    # the signed PDF can't be written to a directory that doesn't exist, or
+    # signing it fails, as for a PDF too large for its /ByteRange; the
+    # command exits with status 1 and writes nothing
+    before = template.read_bytes()
+    output = os.path.join("missing", "output.pdf")
+    if failure == "signing":
+        output = "output.pdf"
+        monkeypatch.setattr(byte_range, "_DIGITS", 3)
+
+    result = run_fill(
+        tmp_path,
+        template,
+        {"signature": identity},
+        "--signature-passwords-from-stdin",
+        stdin=json.dumps({"signature": PASSWORD}),
+        output=output,
+    )
+
+    assert_cli_error(result, message, output_path=str(tmp_path / output), exit_code=1)
+    assert template.read_bytes() == before
+    assert PASSWORD not in result.output
+
+
+@pytest.mark.usefixtures("no_prompt")
+def test_data_file_takes_precedence(tmp_path, template, identity, unprotected):
+    # field options alone give the signature field's digital ID, and with a
+    # data file they are left out, so the data file's ID signs
+    options = ["--signature", str(unprotected), "--signature-passwords-from-stdin"]
+
+    alone = runner.invoke(
+        cli_app,
+        ["fill", str(template), *options, "-o", str(tmp_path / "alone.pdf")],
+        input=json.dumps({"signature": None}),
+        env=WIDE,
+    )
+    both = run_fill(
+        tmp_path,
+        template,
+        {"signature": identity},
+        *options,
+        stdin=json.dumps({"signature": PASSWORD}),
+    )
+
+    assert alone.exit_code == 0, alone.output
+    assert_signed_file(tmp_path / "alone.pdf", "John Doe")
+    assert both.exit_code == 0, both.output
+    assert_signed_file(tmp_path / "output.pdf")
+
+
+@pytest.mark.usefixtures("no_prompt")
+def test_sign_and_draw_with_full_names(
+    tmp_path, sample_template_with_signature, identity, image_samples
+):
+    # with full names, the data and the passwords name the signature fields
+    # by them, and a nested entry draws the image of one of them
+    pdf = tmp_path / "input.pdf"
+    pdf.write_bytes(
+        put_under_outer(
+            with_signature_field(sample_template_with_signature, "drawn"),
+            ["signature", "drawn"],
+            {},
+        )
+    )
+    image = os.path.join(image_samples, "sample_signature.png")
+    data = tmp_path / "data.yaml"
+    data.write_text(
+        yaml.safe_dump(
+            {
+                "outer.signature": str(identity),
+                "outer.drawn": {"path": image, "draw_on_page": True},
+            }
+        )
+    )
+
+    result = runner.invoke(
+        cli_app,
+        [
+            "--use-full-widget-name",
+            "fill",
+            str(pdf),
+            "-f",
+            str(data),
+            "-o",
+            str(tmp_path / "output.pdf"),
+            "--signature-passwords-from-stdin",
+        ],
+        input=json.dumps({"outer.signature": PASSWORD}),
+        env=WIDE,
+    )
+
+    assert result.exit_code == 0, result.output
+    stream = assert_signed_file(tmp_path / "output.pdf", name="outer.signature")
+    assert list(PdfWrapper(stream, use_full_widget_name=True).widgets) == [
+        "outer.signature"
+    ]
+    assert len(PdfReader(BytesIO(stream)).pages[0].images) == 1

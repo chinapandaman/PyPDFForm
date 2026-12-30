@@ -1,0 +1,40 @@
+import pytest
+
+from PyPDFForm._cli import signing
+from tests.support.builders import make_digital_id, make_signer
+from tests.support.cli import PASSWORD
+
+
+@pytest.fixture
+def template(tmp_path, sample_template_with_signature):
+    path = tmp_path / "input.pdf"
+    path.write_bytes(sample_template_with_signature)
+    return path
+
+
+@pytest.fixture
+def identity(tmp_path):
+    # Jane Roe's digital ID, protected by PASSWORD
+    path = tmp_path / "signer.p12"
+    path.write_bytes(
+        make_digital_id(*make_signer("Jane Roe"), password=PASSWORD.encode())
+    )
+    return path
+
+
+@pytest.fixture
+def unprotected(tmp_path):
+    # John Doe's digital ID, without a password
+    path = tmp_path / "unprotected.p12"
+    path.write_bytes(make_digital_id(*make_signer("John Doe")))
+    return path
+
+
+@pytest.fixture
+def no_prompt(monkeypatch):
+    # fails a test that asks for a password
+    def ask(prompt):
+        pytest.fail(f"asked {prompt!r}")
+
+    monkeypatch.setattr(signing, "getpass", ask)
+    monkeypatch.setattr(signing, "has_terminal", lambda: True)
