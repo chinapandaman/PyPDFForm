@@ -127,7 +127,7 @@ PyPDFForm doesn't read the image or signature that a signature or image field sh
 
 ## Generate sample data
 
-PyPDFForm can also generate sample fill data for a PDF form. Dropdowns use their last option, and radio groups use the last option that can be selected. Fields without a usable sample value, including dropdowns and radio groups with no options, are omitted so the generated data remains valid against the form's schema. A signature field's sample is a path to a digital ID, `sample_digital_id.p12` in your `Downloads` folder, and an image field's is `sample_image.jpg` there. These files are examples, which PyPDFForm doesn't create. Replace them with your own before filling.
+PyPDFForm can also generate sample fill data for a PDF form. Dropdowns use their last option, and radio groups use the last option that can be selected. Fields without a usable sample value, including dropdowns and radio groups with no options, are omitted so the generated data remains valid against the form's schema. Fields that are already signed are left out too. A signature field's sample is a path to a digital ID, `sample_digital_id.p12` in your `Downloads` folder, and an image field's is `sample_image.jpg` there. These files are examples, which PyPDFForm doesn't create. Replace them with your own before filling.
 
 For example:
 

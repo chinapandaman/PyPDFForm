@@ -453,6 +453,22 @@ def test_sample_value_names_digital_id(sample_template_with_signature):
     }
 
 
+def test_signed_field_has_no_sample_after_fill(sample_template_with_full_key):
+    # once fill() signs the field, it has no sample, as after reopening the
+    # PDF; the other signature field keeps its sample
+    pdf = PdfWrapper(sample_template_with_full_key)
+    expected = pdf.sample_data
+    del expected["Signature17"]
+
+    pdf.fill({"Signature17": DigitalSignature(make_signer_id())})
+
+    assert pdf.sample_data == expected
+    assert PdfWrapper(pdf.read()).sample_data == expected
+    assert expected["Signature19"] == os.path.expanduser(
+        "~/Downloads/sample_digital_id.p12"
+    )
+
+
 def test_reject_unsignable_field_before_filling(sample_template_with_signature):
     # the field is read-only, which check_signable finds before anything
     # changes

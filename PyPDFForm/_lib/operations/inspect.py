@@ -1,7 +1,8 @@
 """
 Read the widgets of a PDF form: build each field's widget with its properties,
 such as its value, font, and choices, and read where its widgets are, how many
-there are, and the types of keys that `inspect`'s schema and data use.
+there are, which hold a signature, and the types of keys that `inspect`'s
+schema and data use.
 """
 
 from collections import defaultdict
@@ -31,6 +32,7 @@ from ..pdf.fields.properties import (
     get_text_field_max_length,
     get_text_field_style,
 )
+from ..pdf.fields.signatures import find_signed_fields
 from ..pdf.fields.types import check_field_flag, get_widget_type
 from ..pdf.fields.values import (
     get_checkbox_value,
@@ -439,6 +441,36 @@ def construct_widget(widget: DictionaryObject, key: str | None) -> WidgetType | 
     """
     _type = get_widget_type(widget)
     return _type(key) if _type is not None else None
+
+
+@reading_pdf()
+def get_signed_keys(pdf_stream: bytes, use_full_widget_name: bool) -> set[str | None]:
+    """
+    Gets the keys that give access to a field holding a signature.
+
+    A key gives access to the last widget with it, as `build_widgets`
+    describes. The key holds a signature when that widget or the field it
+    belongs to does, as `find_signed_fields` finds them, such as a signature
+    field whose value is a signature.
+
+    Args:
+        pdf_stream (bytes): The PDF, which isn't empty.
+        use_full_widget_name (bool): Whether the keys are full names.
+
+    Returns:
+        set[str | None]: The keys whose field holds a signature.
+    """
+    holds: dict[str | None, bool] = {}
+    with read_pdf(pdf_stream) as reader:
+        graph = FieldGraph.discover(reader)
+        signed = set(find_signed_fields(graph))
+        for occurrence in graph.widgets:
+            node = occurrence.widget
+            if get_widget_type(node.obj) is not None:
+                key = node.full_key if use_full_widget_name else node.short_key
+                holds[key] = node in signed or occurrence.field in signed
+
+    return {key for key, signature in holds.items() if signature}
 
 
 def count_widget_occurrences(template: bytes) -> dict[str | None, int]:

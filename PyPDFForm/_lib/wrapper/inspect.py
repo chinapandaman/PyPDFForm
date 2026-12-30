@@ -5,6 +5,7 @@ field data page describes.
 
 from __future__ import annotations
 
+from ..operations.inspect import get_signed_keys
 from .core import WrapperCore
 
 
@@ -56,13 +57,22 @@ class InspectMethods(WrapperCore):
         This sample data can be used for testing or demonstration purposes.
         Fields without a usable sample value, including empty dropdowns and
         radio groups, are omitted so the sample remains valid against the schema.
+        Fields that hold a signature are omitted too, since their signature
+        is final.
 
         Returns:
             dict: A dictionary containing sample data for the PDF form.
         """
 
+        # only a signed PDF has fields that hold a signature, so other PDFs
+        # aren't read again, and nor is a signed one until its sample is read
+        signed = (
+            get_signed_keys(self._signed_pdf, self._full_widget_keys)
+            if self._signed_pdf is not None
+            else set()
+        )
         return {
             key: sample
             for key, widget in self.widgets.items()
-            if (sample := widget.sample_value) is not None
+            if key not in signed and (sample := widget.sample_value) is not None
         }

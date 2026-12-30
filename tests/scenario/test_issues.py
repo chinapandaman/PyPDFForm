@@ -6625,3 +6625,22 @@ def test_ppf_2416_keeps_errors_from_fspath(template_stream):
 
     assert raised.value is error
     assert "Cannot write the PDF" not in str(raised.value)
+
+
+def test_ppf_2415_signed_fields_have_no_sample(
+    issue_pdf_directory, sample_template_with_signature
+):
+    # the example of #2415: the signed field's sample was the path to a
+    # digital ID, in a PDF that fill() signed and in Acrobat's save, though a
+    # signed PDF can't be filled; the CLI prints the same sample
+    identity = DigitalSignature(make_digital_id(*make_signer("Jane Roe")))
+    signed = (
+        PdfWrapper(sample_template_with_signature).fill({"signature": identity}).read()
+    )
+    acrobat = os.path.join(issue_pdf_directory, "PPF-2388.pdf")
+
+    assert PdfWrapper(signed).sample_data == {}
+    assert PdfWrapper(acrobat).sample_data == {}
+    result = CliRunner().invoke(cli_app, ["inspect", "sample", acrobat])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {}
