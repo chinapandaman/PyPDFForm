@@ -161,6 +161,9 @@ class Signature(Widget[bytes | str | PathLike | Readable[bytes]]):
         Raises:
             InvalidInputError: If a readable object gives something other than
                 bytes, such as text or None. It is also a `TypeError`.
+            OSError: If the path can't be opened, such as `FileNotFoundError`.
+            UnusablePathError: If the path can't name a file, such as one with
+                a null character. It is also a `ValueError`.
         """
         if self.value is None:
             return None

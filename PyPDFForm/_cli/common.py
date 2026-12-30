@@ -11,7 +11,7 @@ import logging
 import re
 import sys
 from collections.abc import Collection, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import SpooledTemporaryFile
@@ -644,7 +644,9 @@ def handle_font_registration(
     it a generated internal font name, and mutates `params["font"]` to that
     registered name so downstream field or element constructors can use it.
     A `font` of null is left as it is, for the library, which takes it as
-    the default font.
+    the default font. A path that can't be resolved, since it can't name a
+    file, such as one with a null character, is registered as it is given, so
+    `register_font` reports it as invalid input.
 
     Args:
         obj (PdfWrapper): The wrapper for the PDF currently being modified.
@@ -655,7 +657,11 @@ def handle_font_registration(
             invocation.
     """
     if params.get("font") is not None:
-        font_path = str(Path(params["font"]).resolve())
+        font_path = params["font"]
+        # resolving a path that can't name a file raises ValueError on POSIX,
+        # and gives the path back on Windows
+        with suppress(ValueError):
+            font_path = str(Path(font_path).resolve())
         if font_path not in registered_font:
             font_name = f"new_font_{len(registered_font)}"
             obj.register_font(font_name, font_path)

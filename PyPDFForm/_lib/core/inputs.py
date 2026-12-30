@@ -13,7 +13,7 @@ from os import PathLike
 from os.path import isfile
 from typing import Any, Protocol, TypeGuard, TypeVar, cast
 
-from .errors import InvalidInputTypeError
+from .errors import InvalidInputTypeError, UnusablePathError
 
 _Contents_co = TypeVar("_Contents_co", covariant=True)
 
@@ -107,6 +107,9 @@ def fp_or_f_obj_or_stream_to_stream(
     Raises:
         OSError: If a file path cannot be opened, such as ``FileNotFoundError``
             for a missing path.
+        UnusablePathError: If a file path can't name a file, such as one with
+            a null character, as `UnusablePathError` describes. It is also a
+            `ValueError`.
         InvalidInputError: If the input is not bytes, a file path, or a
             readable object. It is also a `TypeError`.
     """
@@ -118,8 +121,11 @@ def fp_or_f_obj_or_stream_to_stream(
         result = cast("Readable[bytes]", fp_or_f_obj_or_stream).read()
 
     elif isinstance(fp_or_f_obj_or_stream, (str, PathLike)):
-        with open(fp_or_f_obj_or_stream, "rb") as _file:
-            result = _file.read()
+        try:
+            with open(fp_or_f_obj_or_stream, "rb") as _file:
+                result = _file.read()
+        except ValueError as error:
+            raise UnusablePathError(str(error)) from error
 
     else:
         msg = (
@@ -148,6 +154,8 @@ def read_bytes(source: Any, what: str) -> bytes:
     Raises:
         OSError: If a file path cannot be opened, such as
             ``FileNotFoundError`` for a missing path.
+        UnusablePathError: If a file path can't name a file, such as one with
+            a null character. It is also a `ValueError`.
         InvalidInputError: If the source is not bytes, a file path, or a
             readable object, or a readable object gives something other than
             bytes, such as text or None. It is also a `TypeError`.

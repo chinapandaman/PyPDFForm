@@ -135,11 +135,14 @@ class DigitalSignature:
         Raises:
             InvalidInputError: If the source can't be read, such as a path
                 that doesn't exist, which is also the `OSError` that reading
-                it raised and has it as its cause, a readable object gives
-                something other than bytes, which is also a `TypeError`, a
-                failed `rewinding` block read a file object that can't be
-                moved back, which is also a `ValueError`, or the ID can't be
-                loaded or can't sign, as `load_digital_id` describes.
+                it raised and has it as its cause, a path can't name a file,
+                such as one with a null character, which is also a
+                `ValueError` and has the error opening it raised as its
+                cause, a readable object gives something other than bytes,
+                which is also a `TypeError`, a failed `rewinding` block read
+                a file object that can't be moved back, which is also a
+                `ValueError`, or the ID can't be loaded or can't sign, as
+                `load_digital_id` describes.
         """
         subject = f"Signature field '{key}'"
         if self._source is _CONSUMED:

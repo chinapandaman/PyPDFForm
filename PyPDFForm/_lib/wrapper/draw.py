@@ -49,7 +49,8 @@ class DrawMethods(WrapperCore):
             InvalidInputError: If an item isn't a raw element, an argument is of
                 the wrong type or out of range, a page isn't a page of the PDF,
                 the font of text is neither a registered font nor a standard
-                PDF font, or reading an image doesn't give bytes. The error
+                PDF font, reading an image doesn't give bytes, or an image path
+                can't name a file, such as one with a null character. The error
                 names the element by its position and is also a `TypeError`
                 for a value of the wrong type and a `ValueError` otherwise.
             OSError: If an image path can't be opened, such as

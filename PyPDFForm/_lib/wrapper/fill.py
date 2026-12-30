@@ -154,9 +154,11 @@ class FillMethods(WrapperCore):
                 for a key that no field has, which is also a `ValueError`.
                 Nothing is changed. If an image or signature can't be read, such as a path that
                 doesn't exist or data that isn't an image, the error is also the `OSError` that
-                reading it raised, which is its cause, and names the field. The widget values
-                and the PDF are restored. A digital ID that can't be read, loaded or sign
-                raises as `DigitalSignature.load` describes, and restores them too.
+                reading it raised, which is its cause, and names the field. For a path that can't
+                name a file, such as one with a null character, it is also a `ValueError`
+                instead. The widget values and the PDF are restored. A digital ID that can't be
+                read, loaded or sign raises as `DigitalSignature.load` describes, and restores
+                them too.
             UnsupportedFeatureError: If `readonly` is True and the parent fields of a field form
                 a cycle, or the radio option to select has no on state in its normal appearance
                 (`/N`). The error names the field and is also a `ValueError`. Nothing is

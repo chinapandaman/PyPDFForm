@@ -23,7 +23,9 @@ An `OSError` that reading the caller's input or writing the output raises,
 such as `FileNotFoundError` for an image path or PIL's `UnidentifiedImageError`
 for data that isn't an image, is raised again as an error of a category that
 is also an instance of the original error's class, as `translating` describes,
-with the original as its cause.
+with the original as its cause. So is the `ValueError` that opening a path of
+the caller's raises when the path can't name a file, such as one with a null
+character, as `UnusablePathError` describes.
 """
 
 from collections.abc import Iterator
@@ -138,6 +140,20 @@ class InvalidOperationNotImplementedError(InvalidOperationError, NotImplementedE
 class OutputOSError(OutputError, OSError):
     """
     An `OutputError` that is an `OSError`.
+    """
+
+
+class UnusablePathError(ValueError):
+    """
+    A path of the caller's that can't name a file, so it can't be opened.
+
+    `open` raises a `ValueError` for a path with a null character, and a
+    `UnicodeEncodeError`, which is also one, for a path that the file system's
+    encoding can't encode. `fp_or_f_obj_or_stream_to_stream` raises this error
+    from it, with its message. `translating` raises it again as an error of a
+    category that is also a `ValueError`, whichever of the two `open` raised,
+    with `open`'s error as its cause. It isn't a `PyPDFFormError`, so it only
+    reaches a caller outside such a block.
     """
 
 
@@ -261,8 +277,11 @@ def translating(category: type[PyPDFFormError], subject: str) -> Iterator[None]:
     The new error is described by `translate`, its message is the subject
     followed by the original message, as in
     `Image field 'image': [Errno 2] No such file or directory: 'a.png'`, and
-    its cause is the original error. An error PyPDFForm raised on purpose, or
-    of another type, is left as it is.
+    its cause is the original error. An `UnusablePathError` is raised again
+    the same way, as an error that is also a `ValueError`, as in
+    `Image field 'image': embedded null byte`, whose cause is the error that
+    `open` raised. An error PyPDFForm raised on purpose, or of another type,
+    such as any other `ValueError`, is left as it is.
 
     Args:
         category (type): The category, such as `InvalidInputError` for
@@ -278,6 +297,11 @@ def translating(category: type[PyPDFFormError], subject: str) -> Iterator[None]:
     """
     try:
         yield
+    except UnusablePathError as error:
+        # a ValueError, since translate can't make a UnicodeEncodeError, whose
+        # constructor needs more than a message
+        message = f"{subject}: {error}"
+        raise translated_class(category, ValueError)(message) from error.__cause__
     except OSError as error:
         # such as an OutputError, which is also an OSError
         if isinstance(error, PyPDFFormError):

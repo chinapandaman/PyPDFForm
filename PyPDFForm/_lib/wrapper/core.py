@@ -147,7 +147,8 @@ class WrapperCore(WrapperStaging):  # pylint: disable=too-many-instance-attribut
                 unsupported, or a readable template gives something other than bytes, such as
                 text or None, which is also a `TypeError`. If the template path cannot be opened,
                 it is also the `OSError` that opening it raised, such as `FileNotFoundError`,
-                which is its cause.
+                which is its cause. If the path can't name a file, such as one with a null
+                character, it is also a `ValueError`, and the error opening it raised is its cause.
             UnsupportedFeatureError: If the PDF reader reports damage or requires a password to open
                 the template. You can catch the original exception type, such as pypdf's
                 `PdfStreamError` for a truncated PDF. The original exception is the cause.

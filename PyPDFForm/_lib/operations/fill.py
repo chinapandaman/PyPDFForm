@@ -204,7 +204,8 @@ def signature_image_handler(
             doesn't exist, or data that isn't an image. It names the field,
             is also the `OSError` that reading it raised, such as
             `FileNotFoundError` or PIL's `UnidentifiedImageError`, and has
-            that error as its cause.
+            that error as its cause. For a path that can't name a file, such
+            as one with a null character, it is also a `ValueError` instead.
     """
     # the image is decoded even when its size isn't used, so data that isn't
     # an image fails here, naming the field, rather than when it is drawn
