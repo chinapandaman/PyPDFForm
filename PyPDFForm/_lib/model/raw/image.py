@@ -85,7 +85,9 @@ class RawImage(Arguments):
                 image path can't be opened, such as `FileNotFoundError`, or
                 the data isn't an image, such as PIL's
                 `UnidentifiedImageError`, it is also that `OSError`, which is
-                its cause.
+                its cause. If the image path can't name a file, such as one
+                with a null character, it is also the `ValueError` that
+                opening it raised, which is its cause.
         """
         checked = super().check_arguments(index, page_count)
         subject = f"{self.describe(index)} argument 'image'"

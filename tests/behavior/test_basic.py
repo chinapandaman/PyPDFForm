@@ -688,6 +688,28 @@ def test_translated_error_can_be_pickled():
     assert (copied.errno, copied.filename) == (2, "a.png")
 
 
+def test_translated_unicode_error_keeps_its_arguments():
+    # its constructor needs the original's arguments, so the message is kept
+    # apart from them, through naming a field and pickling
+    original = UnicodeEncodeError("utf-8", "\ud800.png", 0, 1, "surrogates not allowed")
+    error = translate(InvalidInputError, original, f"x: {original}")
+    name_field(error, "Image field 'image'")
+    copied = pickle.loads(pickle.dumps(error))
+
+    for each in (error, copied):
+        assert isinstance(each, (InvalidInputError, UnicodeEncodeError))
+        assert each.args == original.args
+        assert (each.encoding, each.object, each.start, each.end, each.reason) == (
+            "utf-8",
+            "\ud800.png",
+            0,
+            1,
+            "surrogates not allowed",
+        )
+        assert str(each) == f"Image field 'image': x: {original}"
+    assert type(copied) is type(error)
+
+
 def test_read_keeps_encryption_without_identifiers():
     # AES-256 doesn't make its key from the file identifiers, so an encrypted
     # PDF can do without them

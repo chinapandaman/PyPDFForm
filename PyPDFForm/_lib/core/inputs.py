@@ -9,11 +9,12 @@ forms. The module ensures that the input is properly converted into a byte
 stream before further processing.
 """
 
-from os import PathLike
+from io import BufferedReader
+from os import PathLike, fspath
 from os.path import isfile
 from typing import Any, Protocol, TypeGuard, TypeVar, cast
 
-from .errors import InvalidInputTypeError
+from .errors import InvalidInputTypeError, UnusablePathError
 
 _Contents_co = TypeVar("_Contents_co", covariant=True)
 
@@ -82,6 +83,29 @@ def set_position(source: Any, position: Any) -> bool:
     return True
 
 
+def _open_path(path: str | bytes) -> BufferedReader:
+    """
+    Opens a file to read its bytes.
+
+    Args:
+        path (str | bytes): The path, as `os.fspath` gives it.
+
+    Returns:
+        BufferedReader: The open file.
+
+    Raises:
+        OSError: If the file cannot be opened, such as ``FileNotFoundError``
+            for a missing path.
+        UnusablePathError: If the path can't name a file, such as one with a
+            null character, as `UnusablePathError` describes. It is also a
+            `ValueError`.
+    """
+    try:
+        return open(path, "rb")
+    except ValueError as error:
+        raise UnusablePathError(str(error)) from error
+
+
 def fp_or_f_obj_or_stream_to_stream(
     fp_or_f_obj_or_stream: bytes | str | PathLike | Readable[bytes],
 ) -> bytes:
@@ -95,7 +119,9 @@ def fp_or_f_obj_or_stream_to_stream(
         - file paths (str or PathLike)
         - file-like objects with a read() method (Readable)
     Paths are opened directly, so a missing path raises ``FileNotFoundError``.
-    Empty bytes and empty readable objects are returned as ``b""``.
+    A path-like object gives its path with `os.fspath` first, so an error its
+    `__fspath__` raises is left as it is. Empty bytes and empty readable
+    objects are returned as ``b""``.
 
     Args:
         fp_or_f_obj_or_stream (bytes | str | PathLike | Readable[bytes]): The input to adapt.
@@ -107,6 +133,9 @@ def fp_or_f_obj_or_stream_to_stream(
     Raises:
         OSError: If a file path cannot be opened, such as ``FileNotFoundError``
             for a missing path.
+        UnusablePathError: If a file path can't name a file, such as one with
+            a null character, as `UnusablePathError` describes. It is also a
+            `ValueError`.
         InvalidInputError: If the input is not bytes, a file path, or a
             readable object. It is also a `TypeError`.
     """
@@ -118,7 +147,7 @@ def fp_or_f_obj_or_stream_to_stream(
         result = cast("Readable[bytes]", fp_or_f_obj_or_stream).read()
 
     elif isinstance(fp_or_f_obj_or_stream, (str, PathLike)):
-        with open(fp_or_f_obj_or_stream, "rb") as _file:
+        with _open_path(fspath(fp_or_f_obj_or_stream)) as _file:
             result = _file.read()
 
     else:
@@ -148,6 +177,8 @@ def read_bytes(source: Any, what: str) -> bytes:
     Raises:
         OSError: If a file path cannot be opened, such as
             ``FileNotFoundError`` for a missing path.
+        UnusablePathError: If a file path can't name a file, such as one with
+            a null character. It is also a `ValueError`.
         InvalidInputError: If the source is not bytes, a file path, or a
             readable object, or a readable object gives something other than
             bytes, such as text or None. It is also a `TypeError`.
