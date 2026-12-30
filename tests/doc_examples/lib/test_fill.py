@@ -1,7 +1,12 @@
 import os
 
-from PyPDFForm import PdfWrapper
-from tests.support.checks import assert_image_button
+from PyPDFForm import DigitalSignature, PdfWrapper
+from tests.support.builders import get_fingerprint, make_digital_id, make_signer
+from tests.support.checks import (
+    assert_image_button,
+    assert_ready_to_sign,
+    assert_signed_field,
+)
 
 
 def test_fill_text_check(static_pdfs, expect_pdf):
@@ -63,41 +68,100 @@ def test_fill_dropdown_via_str(static_pdfs, expected_pdfs, expect_pdf):
     expect_pdf(filled.read(), same_as=expected_path)
 
 
-def test_fill_sig(static_pdfs, image_samples, expect_pdf):
-    filled = PdfWrapper(
+def test_fill_sig_digital_id(static_pdfs, tmp_path):
+    # the password that the example asks for with getpass
+    identity_path = os.path.join(tmp_path, "signer.p12")
+    with open(identity_path, "wb") as f:
+        f.write(make_digital_id(*make_signer("Jane Roe"), password=b"secret"))
+
+    identity = DigitalSignature(identity_path, password="secret")
+    signed = PdfWrapper(
         os.path.join(static_pdfs, "sample_template_with_signature.pdf"),
     ).fill(
+        {"signature": identity},
+        readonly=False,  # optional, set to True to make the filled PDF form read-only
+    )
+
+    assert_signed_field(signed.read(), "signature", get_fingerprint("Jane Roe"))
+    assert signed.data == {"signature": None}
+
+
+def test_fill_sig_without_password(static_pdfs, tmp_path):
+    identity_path = os.path.join(tmp_path, "signer.p12")
+    with open(identity_path, "wb") as f:
+        f.write(make_digital_id(*make_signer("Jane Roe")))
+
+    signed = PdfWrapper(
+        os.path.join(static_pdfs, "sample_template_with_signature.pdf"),
+    ).fill(
+        {"signature": identity_path},
+    )
+
+    assert_signed_field(signed.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+def test_fill_and_sign(static_pdfs, tmp_path):
+    identity_path = os.path.join(tmp_path, "signer.p12")
+    with open(identity_path, "wb") as f:
+        f.write(make_digital_id(*make_signer("Jane Roe"), password=b"secret"))
+
+    identity = DigitalSignature(identity_path, password="secret")
+    signed = PdfWrapper(
+        os.path.join(static_pdfs, "sample_template_with_full_key.pdf"),
+        generate_appearance_streams=True,
+    ).fill(
+        {
+            "Nom Prénom P5": "Jane Roe",
+            "Fait à": "Paris",
+            "Signature17": identity,
+        },
+    )
+
+    stream = signed.read()
+    assert_signed_field(stream, "Signature17", get_fingerprint("Jane Roe"))
+    # the values are in the PDF that the signature covers, with appearance
+    # streams, so no viewer draws them
+    assert_ready_to_sign(stream)
+    assert PdfWrapper(stream).data["Nom Prénom P5"] == "Jane Roe"
+    assert PdfWrapper(stream).data["Fait à"] == "Paris"
+
+
+def test_fill_sig(static_pdfs, image_samples, expect_pdf):
+    pdf = PdfWrapper(os.path.join(static_pdfs, "sample_template_with_signature.pdf"))
+    pdf.widgets["signature"].draw_on_page = True
+    pdf.fill(
         {"signature": os.path.join(image_samples, "sample_signature.png")},
         readonly=False,  # optional, set to True to make the filled PDF form read-only
     )
 
-    expect_pdf(filled.read())
+    expect_pdf(pdf.read())
 
+    pdf2 = PdfWrapper(os.path.join(static_pdfs, "sample_template_with_signature.pdf"))
+    pdf2.widgets["signature"].draw_on_page = True
     with open(os.path.join(image_samples, "sample_signature.png"), "rb+") as sig:
-        filled2 = PdfWrapper(
-            os.path.join(static_pdfs, "sample_template_with_signature.pdf"),
-        ).fill(
+        pdf2.fill(
             {"signature": sig},
             readonly=False,  # optional, set to True to make the filled PDF form read-only
         )
 
-    assert filled2.read() == filled.read()
+    assert pdf2.read() == pdf.read()
 
+    pdf3 = PdfWrapper(os.path.join(static_pdfs, "sample_template_with_signature.pdf"))
+    pdf3.widgets["signature"].draw_on_page = True
     with open(os.path.join(image_samples, "sample_signature.png"), "rb+") as sig:
-        filled3 = PdfWrapper(
-            os.path.join(static_pdfs, "sample_template_with_signature.pdf"),
-        ).fill(
+        pdf3.fill(
             {"signature": sig.read()},
             readonly=False,  # optional, set to True to make the filled PDF form read-only
         )
 
-    assert filled3.read() == filled.read()
+    assert pdf3.read() == pdf.read()
 
 
 def test_fill_sig_ratio(static_pdfs, image_samples, expect_pdf):
     pdf = PdfWrapper(
         os.path.join(static_pdfs, "sample_template_with_signature.pdf"),
     )
+    pdf.widgets["signature"].draw_on_page = True
     pdf.widgets["signature"].preserve_aspect_ratio = False
     pdf.fill(
         {"signature": os.path.join(image_samples, "sample_signature.png")},

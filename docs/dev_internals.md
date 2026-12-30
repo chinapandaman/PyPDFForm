@@ -10,7 +10,7 @@ The wrapper owns the committed PDF bytes. Widgets show assigned properties at on
 
 1. Call `self._check_unsigned(action)` first, before checking the arguments, so a [signed PDF](#signed-pdfs) rejects every call.
 2. Validate the arguments next.
-3. Enter `_restore_on_failure()` before changing state. It saves the wrapper's attributes, shallow copies of its dictionaries and lists, and each widget's state. Copy any other nested state before changing it.
+3. Enter `_restore_on_failure()` before changing state. It saves the wrapper's attributes, shallow copies of its dictionaries and lists, and each widget's state. Copy any other nested state before changing it. It restores them for any exception, including `KeyboardInterrupt`, so cleanup of your own that puts state back, such as moving file objects back, should catch `BaseException` and re-raise. The staging handlers in `_lib/wrapper/staging.py` catch only `Exception` on purpose. They discard the queued updates of a hook that fails, since a retry would fail again. Staging applies hooks to copies, so an interruption leaves the updates queued and the PDF unchanged for a retry.
 4. Read the starting PDF from `self._stream`, which already has the staged edits. Call `self._read()` to apply hooks the operation itself queues, as `bulk_create_fields` does for the fonts of new fields.
 5. Keep serialization, widget rebuilding and final checks inside the block.
 6. Use `defer=True` only if the operation can remove a dropdown or replace a cleared selection that still inherits a value.
@@ -66,14 +66,24 @@ Test filled and untouched fields, and check that reading the output again keeps 
 
 ### Signing a field
 
-`sign_field` in `_lib/operations/sign.py` signs one empty signature field. The public API doesn't use it yet. Keep its steps in this order:
+`sign_field` in `_lib/operations/sign.py` signs one empty signature field. `PdfWrapper.fill` calls it, as [the next section](#signing-in-a-fill) describes. Keep its steps in this order:
 
-1. Check the PDF as it is given, before a repair can hide encryption, XFA, `/Perms`, an earlier signature or a lock on the field. `find_signed_fields` in `_lib/pdf/fields/signatures.py` finds signatures by the values of fields, never by `/SigFlags`.
+1. Check the PDF as it is given, before a repair can hide encryption, XFA, `/Perms`, an earlier signature or a lock on the field. `find_signed_fields` in `_lib/pdf/fields/signatures.py` finds signatures by the values of fields, never by `/SigFlags`. Then check that no viewer would draw a field the signature doesn't cover, with `check_shown_by_viewers` in `_lib/pdf/fields/appearances.py`: the form doesn't set `/NeedAppearances`, and every text field and dropdown with a value has a normal appearance stream.
 2. List the fields with `sync_writer_fields`, in the writer that signs, then find the field again by its page, its index in `/Annots` and its full name. If it moved, or the form's `/Fields` and `/Kids` no longer lead to its widget once, raise an error.
 3. Make every change before the PDF is written: the widget's appearance from `_lib/appearance/signature.py`, its flags, the field's `/V`, the form's `/SigFlags` and the header. The checks and the appearance share one text area, from `get_text_area`: inside the border that is painted, in the part of the widget that the page shows.
 4. Write and sign with `write_signed` in `_lib/backends/pypdf/byte_range.py`. Its placeholders record where pypdf writes the `/ByteRange` and the `/Contents` string, so never search the output for them. The signature covers every other byte, so nothing may change the result: no repair, encryption or header change.
 
 `DigitalId.signature_size` sets how much room the `/Contents` string has. A larger signature writes the PDF again with more room. It is never cut off.
+
+### Signing in a fill
+
+A signature field signs unless its widget has `draw_on_page`, as `Signature.signs_digitally` says. An image field never signs. `fill()` keeps these steps in order:
+
+1. Before any change, `_prepare_fill` finds the digital IDs in the data and checks the one field to sign with `check_signable`, which runs every check of `sign_field` except the appearance check. That check needs the output with the other values. The CLI runs the same checks with `check_fill` before it asks for a password. Then it reads each ID once and checks that the output path doesn't name the open file, a check that doesn't need the ID's name. It gives the fill the bytes it read, so a named pipe works, even one whose name is removed while it is read.
+2. Inside `_restore_on_failure`, fill and draw the other fields. The fill operation's `signing` argument keeps `readonly` off the field to sign, so `sign_field` can still check that it is writable, and then sets the flag itself. Then run `check_cleared_selections` before signing, since signing ends the batch.
+3. `_sign` signs the bytes `_output()` gives, so generated appearance streams and the version are in what the signature covers. It adopts the result as `_signed_pdf`, as [opening a signed PDF](#signed-pdfs) does, and rebuilds the widgets with `_init_helper`.
+
+`DigitalSignature.load` reads the ID once for each call. `rewinding()` moves a file object back on failure, and marks a `DigitalSignature` whose source can't be moved back as consumed, so a retry raises an error that asks for the ID again. An `AppearancesNeededError` from step 3 ends with the Python fix, `GENERATE_APPEARANCES`, which the CLI's `library_errors` replaces with its option. When the wrapper already generates appearance streams, the message says that the generator can't draw them instead.
 
 ## Custom fonts
 

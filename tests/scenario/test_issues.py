@@ -1,6 +1,7 @@
 import base64
 import gc
 import os
+import re
 import subprocess
 import sys
 import zlib
@@ -23,6 +24,7 @@ from pypdf.generic import (
     TextStringObject,
 )
 from reportlab.lib.utils import ImageReader
+from typer.testing import CliRunner
 
 from PyPDFForm import (
     BlankPage,
@@ -35,6 +37,7 @@ from PyPDFForm import (
     RawElements,
     UnsupportedFeatureError,
 )
+from PyPDFForm._cli.root import cli_app
 from PyPDFForm._lib.backends.reportlab import fonts as reportlab_fonts
 from PyPDFForm._lib.core.pdf_names import TU, Parent, V
 from PyPDFForm._lib.model.digital_signature import DigitalSignature
@@ -62,6 +65,7 @@ from tests.support.builders import (
     change_widgets,
     color_key_png,
     drawing_images,
+    drawing_signatures,
     drop_page,
     drop_page_from_copies,
     edit_pdf,
@@ -146,6 +150,7 @@ from tests.support.builders import (
     without_soft_masks,
 )
 from tests.support.checks import (
+    assert_cli_error,
     assert_drawn_image,
     assert_drawn_raw_images,
     assert_image_button,
@@ -397,11 +402,11 @@ def test_ppf_2100_fill_inline_signature(
     path = os.path.join(issue_pdf_directory, "PPF-2100-inline-signature.pdf")
     assert not isinstance(PdfReader(path).pages[1]["/Annots"][0], IndirectObject)
 
-    stream = (
-        PdfWrapper(path)
-        .fill({"signature": os.path.join(image_samples, "sample_image.jpg")})
-        .read()
-    )
+    pdf = PdfWrapper(path)
+    pdf.widgets["signature"].draw_on_page = True
+    stream = pdf.fill(
+        {"signature": os.path.join(image_samples, "sample_image.jpg")}
+    ).read()
 
     assert_catalog_fields(stream, ["text_1"])
     assert list(PdfReader(BytesIO(stream)).get_fields() or {}) == ["text_1"]
@@ -3070,7 +3075,7 @@ def test_ppf_2276_fill_keeps_unsupported_field_of_other_types(
 
     if isinstance(value, str):
         value = os.path.join(image_samples, value)
-    form = PdfWrapper(stream)
+    form = drawing_signatures(PdfWrapper(stream))
     if request.node.callspec.id == "image-on-page":
         drawing_images(form)
     output = form.fill({"item": value}).read()
@@ -4707,7 +4712,9 @@ def test_ppf_2360_signature_keeps_color_key_transparency(pdf_samples, case):
         template = f.read()
     rows, key, depth, interlace, alpha = PPF_2346_COLOR_KEYS[case]
     image = color_key_png(rows, key, depth, interlace)
-    stream = PdfWrapper(template).fill({"signature": image}).read()
+    pdf = PdfWrapper(template)
+    pdf.widgets["signature"].draw_on_page = True
+    stream = pdf.fill({"signature": image}).read()
 
     assert_drawn_image(
         stream, template, "signature", image, (29, 0, 154, 77), bytes(alpha)
@@ -4967,7 +4974,9 @@ def test_ppf_2361_signature_keeps_gray_shades(pdf_samples):
         "rb",
     ) as f:
         template = f.read()
-    stream = PdfWrapper(template).fill({"signature": PPF_2361_IMAGES["png"]}).read()
+    pdf = PdfWrapper(template)
+    pdf.widgets["signature"].draw_on_page = True
+    stream = pdf.fill({"signature": PPF_2361_IMAGES["png"]}).read()
 
     assert_drawn_image(
         stream,
@@ -6220,3 +6229,116 @@ def test_ppf_2391_rejects_changes_to_acrobat_signature(
     assert pdf.widgets["signature"].readonly is not True
     assert pdf.data == {"signature": None}
     assert pdf.read() == signed
+
+
+@pytest.mark.parametrize(
+    ("template", "data", "name"),
+    [
+        ("sample_template.pdf", {"test": "test"}, "test"),
+        (
+            os.path.join("dropdown", "sample_template_with_dropdown.pdf"),
+            {"dropdown_1": 0},
+            "dropdown_1",
+        ),
+    ],
+    ids=["text", "dropdown"],
+)
+def test_ppf_2392_fill_signs_only_with_generated_appearances(
+    pdf_samples, template, data, name
+):
+    # what #2388 predicted: filling a text field or a dropdown and signing in
+    # one fill raises by default, naming the field, and signs with generated
+    # appearance streams; a PDF filled by default signs once it is reopened
+    # with them
+    prepared = (
+        PdfWrapper(os.path.join(pdf_samples, template))
+        .bulk_create_fields(
+            [Fields.SignatureField("sign", 1, 300, 30, width=200, height=50)]
+        )
+        .read()
+    )
+    identity = make_digital_id(*make_signer("Jane Roe"))
+
+    with pytest.raises(InvalidOperationError) as error:
+        PdfWrapper(prepared).fill({**data, "sign": DigitalSignature(identity)})
+    assert f"field '{name}' on page 1 has a value" in str(error.value)
+    assert str(error.value).endswith("generate_appearance_streams=True.")
+
+    signed = (
+        PdfWrapper(prepared, generate_appearance_streams=True)
+        .fill({**data, "sign": DigitalSignature(identity)})
+        .read()
+    )
+    assert_signed_field(signed, "sign", get_fingerprint("Jane Roe"))
+    assert_ready_to_sign(signed)
+    assert PdfWrapper(signed).data[name] == next(iter(data.values()))
+
+    filled = PdfWrapper(prepared).fill(data).read()
+    with pytest.raises(InvalidOperationError):
+        PdfWrapper(filled).fill({"sign": DigitalSignature(identity)})
+    reopened = PdfWrapper(filled, generate_appearance_streams=True)
+    reopened.fill({"sign": DigitalSignature(identity)})
+    assert_signed_field(reopened.read(), "sign", get_fingerprint("Jane Roe"))
+
+
+def test_ppf_2392_signs_viewer_drawn_form_with_generated_appearances(
+    issue_pdf_directory, tmp_path
+):
+    # PPF-1162.pdf asks viewers to draw its fields, so signing it alone
+    # raises by default and with need_appearances, in Python and the CLI, and
+    # signs with generated appearance streams, which remove /NeedAppearances
+    field = Fields.SignatureField("sign", 1, 300, 30, width=200, height=50)
+    prepared = (
+        PdfWrapper(os.path.join(issue_pdf_directory, "PPF-1162.pdf"))
+        .bulk_create_fields([field])
+        .read()
+    )
+    identity = make_digital_id(*make_signer("Jane Roe"))
+    asks = "the form asks PDF viewers to draw its fields (/NeedAppearances)"
+
+    for options in ({}, {"need_appearances": True}):
+        with pytest.raises(InvalidOperationError, match=re.escape(asks)):
+            PdfWrapper(prepared, **options).fill({"sign": DigitalSignature(identity)})
+    signed = (
+        PdfWrapper(prepared, generate_appearance_streams=True)
+        .fill({"sign": DigitalSignature(identity)})
+        .read()
+    )
+    assert_signed_field(signed, "sign", get_fingerprint("Jane Roe"))
+    assert_ready_to_sign(signed)
+
+    pdf, data = tmp_path / "PPF-1162.pdf", tmp_path / "data.yaml"
+    pdf.write_bytes(prepared)
+    (tmp_path / "signer.p12").write_bytes(identity)
+    data.write_text(f"sign: {tmp_path / 'signer.p12'}\n")
+    for options, exit_code in (([], 2), (["--generate-appearance-streams"], 0)):
+        output = tmp_path / f"output-{exit_code}.pdf"
+        result = CliRunner().invoke(
+            cli_app,
+            [
+                *options,
+                "fill",
+                str(pdf),
+                "-f",
+                str(data),
+                "-o",
+                str(output),
+                "--signature-passwords-from-stdin",
+            ],
+            input='{"sign": null}',
+            env={"COLUMNS": "250"},
+        )
+        if exit_code:
+            # without ANSI escapes, which Typer adds to option names in CI
+            assert_cli_error(
+                result,
+                asks,
+                "--generate-appearance-streams.",
+                output_path=str(output),
+                exit_code=exit_code,
+            )
+        else:
+            assert result.exit_code == 0, result.output
+            assert_signed_field(
+                output.read_bytes(), "sign", get_fingerprint("Jane Roe")
+            )

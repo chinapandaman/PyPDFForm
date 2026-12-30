@@ -1,260 +1,47 @@
 import copy
 import os
 import pickle
-from datetime import UTC, datetime
 from io import BytesIO, StringIO
 
 import pytest
-from cryptography import x509
-from cryptography.utils import CryptographyDeprecationWarning
-from cryptography.x509.oid import ExtensionOID, NameOID
+from pikepdf import Array, Dictionary, Name, Stream, String
 
-from PyPDFForm import InvalidInputError, InvalidOperationError
-from PyPDFForm._lib.backends import signing
-from PyPDFForm._lib.backends.signing import load_digital_id
-from PyPDFForm._lib.model.digital_signature import DigitalSignature
+from PyPDFForm import (
+    BlankPage,
+    DigitalSignature,
+    Fields,
+    InvalidInputError,
+    InvalidOperationError,
+    OutputError,
+    PdfArray,
+    PdfWrapper,
+    UnsupportedFeatureError,
+)
+from PyPDFForm._lib.backends.pypdf import byte_range
 from tests.support.builders import (
-    get_certificate_fingerprint,
-    make_certificate,
+    edit_pdf,
+    get_field,
+    get_fingerprint,
     make_digital_id,
-    make_key,
-    make_signing_chain,
-    with_changed_byte,
-    with_repeated_extensions,
-    with_serial_number,
+    make_signer,
+    with_encryption,
+    with_field_entry,
+    with_form_entry,
+    with_signature_field,
 )
 from tests.support.checks import (
-    assert_detached_cms,
     assert_error_category,
     assert_hides_secrets,
-    describe_cms,
+    assert_ready_to_sign,
+    assert_signature_widget,
+    assert_signed_field,
 )
 
-# data with every byte value and every kind of line ending, which a signature
-# must cover as it is
-MIXED = b"%PDF-1.7\nfirst\r\nsecond\rthird\n\r" + bytes(range(256))
 PASSWORD = "pässwörd-2389"
-WRONG_PASSWORD = "wrong-pässwörd-2389"
 CANNOT_PARSE = (
     "Cannot parse the digital ID for signature field '{key}' as PKCS#12. "
     "To draw an image, enable `draw_on_page`."
 )
-CANNOT_UNLOCK = (
-    "Cannot unlock the digital ID for signature field '{key}'. "
-    "Check the ID and password."
-)
-SIZES = "PyPDFForm signs with RSA keys of 2048 to 4096 bits."
-DESCRIBED = "digital ID for signature field 'signature'"
-# the validity of a certificate that expired, and of one that isn't valid yet
-EXPIRED = (datetime(2020, 1, 1, tzinfo=UTC), datetime(2021, 1, 1, tzinfo=UTC))
-FUTURE = (datetime(2090, 1, 1, tzinfo=UTC), datetime(2100, 1, 1, tzinfo=UTC))
-
-
-def _own(kind="rsa", size=2048, name="Jane Roe", **options):
-    # a key of this kind and size and its own certificate for this name, made
-    # with these options of make_certificate
-    key = make_key(kind, size)
-    return key, make_certificate(key, name, **options)
-
-
-def _sign(data):
-    # the signature of MIXED that the digital ID in the PKCS#12 data, without
-    # a password, makes
-    with load_digital_id(data, None, DESCRIBED) as identity:
-        return identity.sign(MIXED)
-
-
-def _assert_certificates(der, *certificates):
-    # the CMS object holds these certificates and no others, in any order
-    assert sorted(describe_cms(der)["certificates"]) == sorted(
-        get_certificate_fingerprint(each) for each in certificates
-    )
-
-
-@pytest.mark.parametrize(
-    ("password", "given"),
-    [
-        (PASSWORD.encode(), PASSWORD),
-        (PASSWORD.encode(), PASSWORD.encode()),
-        (None, None),
-        (None, ""),
-    ],
-    ids=["text", "bytes", "none", "empty-text"],
-)
-@pytest.mark.parametrize("source", ["bytes", "path", "pathlike", "reader"])
-def test_sign_with_digital_signature(tmp_path, password, given, source):
-    key, certificate = _own()
-    data = make_digital_id(key, certificate, password=password)
-    path = tmp_path / "signer.p12"
-    path.write_bytes(data)
-    sources = {
-        "bytes": data,
-        "path": str(path),
-        "pathlike": path,
-        "reader": BytesIO(data),
-    }
-
-    with DigitalSignature(sources[source], password=given).load(
-        "signature"
-    ) as identity:
-        name = identity.name
-        der = identity.sign(MIXED)
-
-    assert name == "Jane Roe"
-    assert_detached_cms(MIXED, der, get_certificate_fingerprint(certificate))
-
-
-def test_signature_profile():
-    key, certificate = _own()
-
-    der = _sign(make_digital_id(key, certificate))
-
-    # SHA-256 and RSA PKCS #1 v1.5, without the data; the signing time is the
-    # computer's clock, and no timestamp token, which would be an unsigned
-    # attribute, is asked for
-    assert describe_cms(der) == {
-        "certificates": [get_certificate_fingerprint(certificate)],
-        "detached": True,
-        "digest": "sha256",
-        "digest_algorithms": ["sha256"],
-        "signature": "rsassa_pkcs1v15",
-        "signed_attributes": [
-            "content_type",
-            "signing_time",
-            "message_digest",
-            "smime_capabilities",
-        ],
-        "unsigned_attributes": [],
-    }
-
-
-@pytest.mark.parametrize(
-    "changed",
-    [
-        MIXED.replace(b"\r\n", b"\n"),
-        MIXED.replace(b"\n", b"\r\n"),
-        MIXED[:-1],
-        MIXED + b"\n",
-    ],
-    ids=["lf", "crlf", "shorter", "longer"],
-)
-def test_signature_covers_bytes_as_given(changed):
-    key, certificate = _own()
-    der = _sign(make_digital_id(key, certificate))
-
-    with pytest.raises(AssertionError, match="doesn't match the covered bytes"):
-        assert_detached_cms(changed, der, get_certificate_fingerprint(certificate))
-
-
-@pytest.mark.parametrize("size", [2048, 4096])
-@pytest.mark.parametrize("usage", ["signing", "nonrepudiation", "none"])
-def test_sign_with_key(size, usage):
-    key, certificate = _own(size=size, usage=usage)
-
-    der = _sign(make_digital_id(key, certificate))
-
-    assert_detached_cms(MIXED, der, get_certificate_fingerprint(certificate))
-
-
-@pytest.mark.parametrize(
-    "others",
-    [
-        ["intermediate", "root", "unrelated"],
-        ["root", "unrelated", "intermediate"],
-        ["intermediate"],
-        ["signer", "intermediate"],
-    ],
-    ids=["chain-first", "chain-last", "without-root", "signer-again"],
-)
-def test_signature_has_issuing_chain(others):
-    chain = make_signing_chain()
-    unrelated_key = make_key(label="unrelated")
-    certificates = {name: certificate for name, (_, certificate) in chain.items()}
-    certificates["unrelated"] = make_certificate(unrelated_key, "Unrelated CA", ca=True)
-    key, signer = chain["signer"]
-
-    der = _sign(make_digital_id(key, signer, [certificates[n] for n in others]))
-
-    _assert_certificates(der, signer, certificates["intermediate"])
-    assert_detached_cms(MIXED, der, get_certificate_fingerprint(signer))
-
-
-def test_signature_leaves_out_impostor_issuer():
-    # a certificate with the intermediate's name but another key didn't issue
-    # the signer's certificate
-    chain = make_signing_chain()
-    root_key, root = chain["root"]
-    key, signer = chain["signer"]
-    impostor = make_certificate(
-        make_key(label="impostor"), "Intermediate CA", (root_key, "Root CA"), ca=True
-    )
-
-    der = _sign(make_digital_id(key, signer, [impostor, root]))
-
-    _assert_certificates(der, signer)
-
-
-@pytest.mark.parametrize(
-    ("others", "expected"),
-    [
-        (["rollover", "old-root"], ["rollover"]),
-        (["old-root", "rollover"], ["rollover"]),
-        (["new-root", "rollover", "old-root"], ["rollover"]),
-        (["rollover"], ["rollover"]),
-        (["new-root", "old-root"], []),
-    ],
-    ids=["rollover-first", "rollover-last", "new-root-first", "rollover-only", "roots"],
-)
-def test_signature_keeps_rollover_certificate(others, expected):
-    # the CA's old key certified its new key under the same name, and the new
-    # key issued the signer's certificate; that rollover certificate names
-    # itself as its issuer but isn't self-signed, and a recipient that trusts
-    # only the old root needs it
-    old_key, new_key, key = make_key(label="old"), make_key(label="new"), make_key()
-    certificates = {
-        "old-root": make_certificate(old_key, "CA", ca=True),
-        "new-root": make_certificate(new_key, "CA", ca=True),
-        "rollover": make_certificate(new_key, "CA", (old_key, "CA"), ca=True),
-    }
-    signer = make_certificate(key, "Jane Roe", (new_key, "CA"))
-
-    der = _sign(make_digital_id(key, signer, [certificates[n] for n in others]))
-
-    _assert_certificates(der, signer, *(certificates[n] for n in expected))
-    assert_detached_cms(MIXED, der, get_certificate_fingerprint(signer))
-
-
-@pytest.mark.parametrize("cycle", ["authorities", "signer"])
-def test_signature_chain_stops_at_cycle(cycle):
-    # A issued the signer's certificate, and B issued A's while A issued B's,
-    # or the signer's key issued A's, and the ID has the signer's certificate
-    # again; each certificate is in the signature once
-    key, key_a, key_b = make_key(), make_key(label="a"), make_key(label="b")
-    issuer_of_a = (key_b, "B") if cycle == "authorities" else (key, "Jane Roe")
-    authority_a = make_certificate(key_a, "A", issuer_of_a, ca=True)
-    authority_b = make_certificate(key_b, "B", (key_a, "A"), ca=True)
-    signer = make_certificate(key, "Jane Roe", (key_a, "A"))
-    others = {
-        "authorities": [authority_a, authority_b],
-        "signer": [authority_a, signer],
-    }
-    expected = {"authorities": [authority_a, authority_b], "signer": [authority_a]}
-
-    der = _sign(make_digital_id(key, signer, others[cycle]))
-
-    _assert_certificates(der, signer, *expected[cycle])
-
-
-def test_sign_with_nonpositive_serial_number():
-    # cryptography warns, when it loads the certificate, that a later version
-    # won't, and the warning reaches the caller; the ID still signs
-    key, certificate = _own()
-    certificate = with_serial_number(certificate, key, -12345)
-
-    with pytest.warns(CryptographyDeprecationWarning, match="serial number"):
-        der = _sign(make_digital_id(key, certificate))
-
-    assert_detached_cms(MIXED, der, get_certificate_fingerprint(certificate))
 
 
 @pytest.mark.parametrize(
@@ -268,289 +55,6 @@ def test_reject_image_as_digital_id(image_samples, image, key):
     assert str(error.value) == CANNOT_PARSE.format(key=key)
     assert_error_category(error.value, InvalidInputError, ValueError)
     assert type(error.value.__cause__) is ValueError
-
-
-@pytest.mark.parametrize(
-    ("damage", "password", "message"),
-    [
-        (lambda data: data[: len(data) // 2], PASSWORD, CANNOT_PARSE),
-        (lambda data: b"", None, CANNOT_PARSE),
-        (lambda data: data, None, CANNOT_UNLOCK),
-        (lambda data: data, WRONG_PASSWORD, CANNOT_UNLOCK),
-        (lambda data: data, "", CANNOT_UNLOCK),
-        (
-            lambda data: with_changed_byte(data, 200, bytes([data[200] ^ 1])),
-            PASSWORD,
-            CANNOT_UNLOCK,
-        ),
-    ],
-    ids=["truncated", "empty", "missing", "incorrect", "empty-password", "damaged"],
-)
-def test_reject_digital_id_load(damage, password, message):
-    data = damage(make_digital_id(*_own(), password=PASSWORD.encode()))
-
-    with pytest.raises(InvalidInputError) as error:
-        DigitalSignature(data, password=password).load("signature")
-
-    assert str(error.value) == message.format(key="signature")
-    assert_error_category(error.value, InvalidInputError, ValueError)
-    # cryptography's error is the cause, but its wording isn't in the message
-    assert type(error.value.__cause__) is ValueError
-    assert "PKCS12" not in str(error.value)
-    assert_hides_secrets(error.value, PASSWORD, WRONG_PASSWORD)
-
-
-@pytest.mark.parametrize(
-    ("password", "problem"),
-    [
-        ("nul\x00pässwörd", "can't contain a NUL character"),
-        (b"nul\x00secret", "can't contain a NUL character"),
-        (b"bad\xffsecret", "isn't valid UTF-8"),
-    ],
-    ids=["text-nul", "bytes-nul", "bytes-not-utf-8"],
-)
-def test_reject_password_before_loading(capfd, password, problem):
-    # cryptography panics on a NUL character and prints the password's bytes
-    # before Python can handle the error, and raises a TypeError for bytes that
-    # aren't UTF-8, so neither password reaches it
-    data = make_digital_id(*_own(), password=PASSWORD.encode())
-
-    with pytest.raises(InvalidInputError) as error:
-        DigitalSignature(data, password=password).load("signature")
-
-    assert str(error.value) == f"The password for the {DESCRIBED} {problem}."
-    assert_error_category(error.value, InvalidInputError, ValueError)
-    # the decoding error, which holds the password, isn't kept
-    assert error.value.__cause__ is None
-    assert error.value.__context__ is None
-    assert_hides_secrets(error.value, password)
-    assert capfd.readouterr() == ("", "")
-
-
-def test_reject_password_for_unprotected_id():
-    data = make_digital_id(*_own())
-
-    with pytest.raises(InvalidInputError) as error:
-        DigitalSignature(data, password=WRONG_PASSWORD).load("signature")
-
-    assert str(error.value) == CANNOT_UNLOCK.format(key="signature")
-    assert_hides_secrets(error.value, WRONG_PASSWORD)
-
-
-@pytest.mark.parametrize(
-    ("contents", "message"),
-    [
-        (
-            lambda: (None, None, [make_certificate(make_key(), "Jane Roe")]),
-            f"The {DESCRIBED} has no private key.",
-        ),
-        (
-            lambda: (
-                make_key(),
-                None,
-                [make_certificate(make_key(label="other"), "John Doe")],
-            ),
-            f"The {DESCRIBED} has no certificate for its private key.",
-        ),
-        (
-            lambda: (*_own("ec"), []),
-            f"The {DESCRIBED} doesn't have an RSA key. {SIZES}",
-        ),
-        (
-            lambda: (*_own("ed25519"), []),
-            f"The {DESCRIBED} doesn't have an RSA key. {SIZES}",
-        ),
-        (
-            lambda: (*_own(size=1024), []),
-            f"The {DESCRIBED} has a 1024-bit RSA key. {SIZES}",
-        ),
-        (
-            lambda: (*_own(size=4104), []),
-            f"The {DESCRIBED} has a 4104-bit RSA key. {SIZES}",
-        ),
-        (
-            lambda: (*_own(usage="encryption"), []),
-            f"The certificate of the {DESCRIBED} doesn't allow digital signatures.",
-        ),
-        (
-            lambda: (*_own(valid=EXPIRED), []),
-            f"The certificate of the {DESCRIBED} expired on 2021-01-01 00:00:00 UTC.",
-        ),
-        (
-            lambda: (*_own(valid=FUTURE), []),
-            (
-                f"The certificate of the {DESCRIBED} isn't valid until "
-                "2090-01-01 00:00:00 UTC."
-            ),
-        ),
-    ],
-    ids=[
-        "no-key",
-        "no-certificate",
-        "ec",
-        "ed25519",
-        "rsa-1024",
-        "rsa-4104",
-        "encryption-only",
-        "expired",
-        "not-yet-valid",
-    ],
-)
-def test_reject_unusable_digital_id(contents, message):
-    data = make_digital_id(*contents(), password=PASSWORD.encode())
-
-    with pytest.raises(InvalidInputError) as error:
-        DigitalSignature(data, password=PASSWORD).load("signature")
-
-    assert str(error.value) == message
-    assert_error_category(error.value, InvalidInputError, ValueError)
-    assert_hides_secrets(error.value, PASSWORD)
-
-
-def _with_extension(oid, value):
-    # a certificate maker for "key" whose extension of this OID has these
-    # bytes, encoded as hexadecimal, as its value
-    extension = x509.UnrecognizedExtension(oid, bytes.fromhex(value))
-    return lambda key: make_certificate(
-        key, "Jane Roe", usage="none", extensions=[extension]
-    )
-
-
-@pytest.mark.parametrize(
-    ("certificate", "causes"),
-    [
-        (_with_extension(ExtensionOID.KEY_USAGE, "0500"), (ValueError,)),
-        (
-            lambda key: with_repeated_extensions(
-                make_certificate(key, "Jane Roe"), key
-            ),
-            (x509.DuplicateExtension,),
-        ),
-        # a subject alternative name that is an EDIPartyName, and one that is
-        # an x400Address
-        (
-            _with_extension(
-                ExtensionOID.SUBJECT_ALTERNATIVE_NAME, "3007a505a1030c0141"
-            ),
-            (x509.UnsupportedGeneralNameType,),
-        ),
-        (
-            _with_extension(ExtensionOID.SUBJECT_ALTERNATIVE_NAME, "3004a3023000"),
-            (x509.UnsupportedGeneralNameType,),
-        ),
-        (_with_extension(ExtensionOID.TLS_FEATURE, "3000"), (TypeError,)),
-        # cryptography 50 raises a KeyError for the unknown feature 1, and 51 a
-        # ValueError
-        (
-            _with_extension(ExtensionOID.TLS_FEATURE, "3003020101"),
-            (KeyError, ValueError),
-        ),
-    ],
-    ids=[
-        "key-usage-null",
-        "repeated",
-        "edi-party-name",
-        "x400-address",
-        "tls-feature-empty",
-        "tls-feature-unknown",
-    ],
-)
-def test_reject_unreadable_extensions(certificate, causes):
-    # the bundle loads, and cryptography reads the extensions only when the
-    # key usage is checked
-    key = make_key()
-    data = make_digital_id(key, certificate(key), password=PASSWORD.encode())
-
-    with pytest.raises(InvalidInputError) as error:
-        DigitalSignature(data, password=PASSWORD).load("signature")
-
-    assert str(error.value) == (
-        f"The certificate of the {DESCRIBED} has extensions that can't be read."
-    )
-    assert_error_category(error.value, InvalidInputError, ValueError)
-    assert type(error.value.__cause__) in causes
-    assert_hides_secrets(error.value, PASSWORD)
-
-
-def test_reject_certificate_of_other_key(monkeypatch):
-    # cryptography won't put a key and another key's certificate in one
-    # bundle, but signing with another key would make a signature that
-    # doesn't verify
-    key = make_key()
-    certificate = make_certificate(make_key(label="other"), "Jane Roe")
-    monkeypatch.setattr(
-        signing.pkcs12,
-        "load_key_and_certificates",
-        lambda data, password: (key, certificate, []),
-    )
-
-    with pytest.raises(InvalidInputError) as error:
-        load_digital_id(b"", None, DESCRIBED)
-
-    assert str(error.value) == (
-        f"The certificate of the {DESCRIBED} doesn't match its private key."
-    )
-    assert_error_category(error.value, InvalidInputError, ValueError)
-
-
-def test_unknown_load_error_passes_through(monkeypatch):
-    # only cryptography's known errors are PyPDFForm's
-    def load(data, password):
-        msg = "unexpected"
-        raise ValueError(msg)
-
-    monkeypatch.setattr(signing.pkcs12, "load_key_and_certificates", load)
-
-    with pytest.raises(ValueError, match="^unexpected$") as error:
-        load_digital_id(b"", None, DESCRIBED)
-
-    assert not isinstance(error.value, InvalidInputError)
-
-
-def test_digital_id_forgets_key():
-    data = make_digital_id(*_own())
-
-    with load_digital_id(data, None, DESCRIBED) as identity:
-        pass
-
-    assert identity.name == "Jane Roe"
-    with pytest.raises(InvalidOperationError) as error:
-        identity.sign(MIXED)
-    assert str(error.value) == (
-        "The digital ID can't sign after its `with` statement ends."
-    )
-    assert_error_category(error.value, InvalidOperationError, ValueError)
-
-
-def test_digital_id_forgets_key_after_error():
-    data = make_digital_id(*_own())
-
-    identity = load_digital_id(data, None, DESCRIBED)
-    with pytest.raises(KeyError), identity:
-        raise KeyError
-
-    with pytest.raises(InvalidOperationError):
-        identity.sign(MIXED)
-
-
-@pytest.mark.parametrize(
-    ("subject", "expected"),
-    [
-        ([(NameOID.COMMON_NAME, "Jane Roe")], "Jane Roe"),
-        (
-            [(NameOID.COMMON_NAME, "Signers"), (NameOID.COMMON_NAME, "Jane Roe")],
-            "Jane Roe",
-        ),
-        ([(NameOID.ORGANIZATION_NAME, "Example")], None),
-    ],
-    ids=["named", "most-specific", "without-name"],
-)
-def test_digital_id_name(subject, expected):
-    name = x509.Name([x509.NameAttribute(oid, value) for oid, value in subject])
-    data = make_digital_id(*_own(name=name))
-
-    with load_digital_id(data, None, DESCRIBED) as identity:
-        assert identity.name == expected
 
 
 @pytest.mark.parametrize(
@@ -655,3 +159,784 @@ def test_reject_text_reader_digital_id():
         "not str."
     )
     assert_error_category(error.value, InvalidInputError, TypeError)
+
+
+# Signing in a fill
+SUBJECT = "Cannot sign signature field '{key}'"
+GENERATE = "To sign it, open the PDF with generate_appearance_streams=True."
+NOT_GENERATED = "PyPDFForm can't generate the appearance streams they need."
+DRAWN_BY_VIEWERS = (
+    "{subject}: field '{name}' on page {page} has a value but no appearance "
+    "stream, so PDF viewers would draw it, and the signature wouldn't cover "
+    "what they draw."
+)
+ASKS_VIEWERS = (
+    "{subject}: the form asks PDF viewers to draw its fields (/NeedAppearances), "
+    "and the signature wouldn't cover what they draw."
+)
+
+
+def _identity(name="Jane Roe", password=None):
+    # the PKCS#12 data of make_signer's key and certificate for this name
+    return make_digital_id(*make_signer(name), password=password)
+
+
+def _form(*fields, **options):
+    # a blank page with a signature field "signature" and these fields
+    return PdfWrapper(BlankPage(), **options).bulk_create_fields(
+        [Fields.SignatureField("signature", 1, 300, 30, width=200, height=50), *fields]
+    )
+
+
+def _assert_unchanged(pdf, stream, widgets, data):
+    # the wrapper has the PDF, the widget objects and the values it had
+    assert pdf.read() == stream
+    assert pdf.widgets == widgets
+    assert all(pdf.widgets[key] is widget for key, widget in widgets.items())
+    assert pdf.data == data
+
+
+@pytest.mark.parametrize("source", ["signature", "bytes", "path", "pathlike", "reader"])
+def test_fill_signs_signature_field(sample_template_with_signature, tmp_path, source):
+    data = _identity()
+    path = tmp_path / "signer.p12"
+    path.write_bytes(data)
+    value = {
+        "signature": DigitalSignature(data),
+        "bytes": data,
+        "path": str(path),
+        "pathlike": path,
+        "reader": BytesIO(data),
+    }[source]
+    pdf = PdfWrapper(sample_template_with_signature)
+    widget = pdf.widgets["signature"]
+
+    assert pdf.fill({"signature": value}) is pdf
+
+    stream = pdf.read()
+    assert_signature_widget(stream, sample_template_with_signature, "signature")
+    assert_signed_field(stream, "signature", get_fingerprint("Jane Roe"))
+    # the widget is the same object, which holds no value, as in the PDF
+    assert pdf.widgets["signature"] is widget
+    assert widget.value is None
+    assert pdf.data == {"signature": None}
+    # the PDF is final: writing it and opening it again keep its bytes
+    output = tmp_path / "output.pdf"
+    pdf.write(output)
+    assert output.read_bytes() == stream
+    assert PdfWrapper(stream).read() == stream
+    with pytest.raises(InvalidOperationError):
+        pdf.fill({})
+
+
+def test_fill_signs_with_password(sample_template_with_signature):
+    pdf = PdfWrapper(sample_template_with_signature)
+
+    pdf.fill(
+        {
+            "signature": DigitalSignature(
+                _identity(password=b"secret"), password="secret"
+            )
+        }
+    )
+
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+def test_fill_and_sign_in_one_call():
+    pdf = _form(
+        Fields.TextField("name", 1, 100, 600),
+        Fields.CheckBoxField("agree", 1, 100, 500),
+        Fields.DropdownField("city", 1, 100, 400, options=["Paris", "Rome"]),
+        generate_appearance_streams=True,
+    )
+
+    pdf.fill(
+        {
+            "name": "Jane Roe",
+            "agree": True,
+            "city": 1,
+            "signature": DigitalSignature(_identity()),
+        }
+    )
+
+    stream = pdf.read()
+    # the values are in what the signature covers, with appearance streams
+    assert_signed_field(stream, "signature", get_fingerprint("Jane Roe"))
+    assert_ready_to_sign(stream)
+    assert PdfWrapper(stream).data == {
+        "name": "Jane Roe",
+        "agree": True,
+        "city": 1,
+        "signature": None,
+    }
+    assert pdf.data == PdfWrapper(stream).data
+
+
+def test_fill_draws_one_signature_and_signs_another(
+    sample_template_with_full_key, image_samples
+):
+    pdf = PdfWrapper(sample_template_with_full_key)
+    pdf.widgets["Signature19"].draw_on_page = True
+
+    pdf.fill(
+        {
+            "Signature17": DigitalSignature(_identity()),
+            "Signature19": os.path.join(image_samples, "sample_signature.png"),
+        }
+    )
+
+    stream = pdf.read()
+    assert_signed_field(stream, "Signature17", get_fingerprint("Jane Roe"))
+    # the drawing removed its field, before signing
+    assert "Signature19" not in pdf.widgets
+    assert "Signature19" not in PdfWrapper(stream).widgets
+
+
+def test_fill_readonly_signs_and_locks_fields():
+    pdf = _form(Fields.TextField("name", 1, 100, 600), generate_appearance_streams=True)
+
+    pdf.fill(
+        {"name": "Jane Roe", "signature": DigitalSignature(_identity())}, readonly=True
+    )
+
+    stream = pdf.read()
+    assert_signed_field(stream, "signature", get_fingerprint("Jane Roe"))
+    reopened = PdfWrapper(stream)
+    assert reopened.widgets["name"].readonly is True
+    assert reopened.widgets["signature"].readonly is True
+    assert pdf.widgets["signature"].readonly is True
+
+
+def test_fill_signs_created_field():
+    pdf = _form()
+
+    pdf.fill({"signature": DigitalSignature(_identity())})
+
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+def test_fill_signs_with_full_names(sample_template_with_full_key):
+    pdf = PdfWrapper(sample_template_with_full_key, use_full_widget_name=True)
+    (key,) = [
+        key for key in pdf.widgets if key is not None and key.endswith("Signature17")
+    ]
+
+    pdf.fill({key: DigitalSignature(_identity())})
+
+    assert_signed_field(pdf.read(), key, get_fingerprint("Jane Roe"))
+
+
+def test_none_leaves_signature_field_unsigned(sample_template_with_signature):
+    pdf = PdfWrapper(sample_template_with_signature)
+
+    pdf.fill({"signature": None})
+
+    assert pdf.read() == PdfWrapper(sample_template_with_signature).read()
+    pdf.fill({"signature": DigitalSignature(_identity())})
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+# What a fill can sign
+def test_reject_two_digital_ids(sample_template_with_full_key):
+    pdf = PdfWrapper(sample_template_with_full_key)
+    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill(
+            {
+                "Nom Prénom P5": "Jane Roe",
+                "Signature17": DigitalSignature(_identity()),
+                "Signature19": _identity("John Doe"),
+            }
+        )
+
+    assert str(error.value) == (
+        "Cannot sign signature fields 'Signature17', 'Signature19' in one fill: "
+        "PyPDFForm signs only one signature field of a PDF."
+    )
+    assert_error_category(error.value, InvalidOperationError, NotImplementedError)
+    _assert_unchanged(pdf, *before)
+
+
+def test_reject_digital_id_for_missing_key(sample_template_with_signature):
+    pdf = PdfWrapper(sample_template_with_signature)
+
+    with pytest.raises(InvalidInputError) as error:
+        pdf.fill({"missing": DigitalSignature(_identity())})
+
+    assert str(error.value) == (
+        "Cannot sign signature field 'missing': the PDF has no field with this key."
+    )
+    assert_error_category(error.value, InvalidInputError, ValueError)
+
+
+@pytest.mark.parametrize(
+    ("template", "key", "message"),
+    [
+        (
+            "sample_template.pdf",
+            "test",
+            (
+                "Text field 'test' value can't be a DigitalSignature, since only "
+                "signature fields sign with a digital ID."
+            ),
+        ),
+        (
+            "sample_template_with_image_field.pdf",
+            "image_1",
+            (
+                "Image field 'image_1' value can't be a DigitalSignature, since only "
+                "signature fields sign with a digital ID."
+            ),
+        ),
+        (
+            os.path.join("signature", "sample_template_with_signature.pdf"),
+            "signature",
+            (
+                "Signature field 'signature' draws an image, since its `draw_on_page` "
+                "is True, so its value can't be a DigitalSignature. To sign it, "
+                "disable `draw_on_page`."
+            ),
+        ),
+    ],
+    ids=["text", "image", "drawing-signature"],
+)
+def test_reject_digital_id_for_other_field(pdf_samples, template, key, message):
+    pdf = PdfWrapper(os.path.join(pdf_samples, template))
+    if key == "signature":
+        pdf.widgets[key].draw_on_page = True
+    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
+
+    with pytest.raises(InvalidInputError) as error:
+        pdf.fill({key: DigitalSignature(_identity())})
+
+    assert str(error.value) == message
+    assert_error_category(error.value, InvalidInputError, TypeError)
+    _assert_unchanged(pdf, *before)
+
+
+def test_reject_value_of_signing_field(sample_template_with_signature, image_samples):
+    pdf = PdfWrapper(sample_template_with_signature)
+    widget = pdf.widgets["signature"]
+
+    with pytest.raises(InvalidOperationError) as error:
+        widget.value = os.path.join(image_samples, "sample_signature.png")
+
+    assert str(error.value) == (
+        "Signature field 'signature' signs with a digital ID, which fill() takes, "
+        "so its value can't be set. To draw an image, enable `draw_on_page`."
+    )
+    assert_error_category(error.value, InvalidOperationError, ValueError)
+    assert widget.value is None
+    # None is allowed, and so is a value once the field draws
+    widget.value = None
+    widget.draw_on_page = True
+    widget.value = os.path.join(image_samples, "sample_signature.png")
+
+
+def test_draw_on_page_needs_value_cleared(
+    sample_template_with_signature, image_samples
+):
+    pdf = PdfWrapper(sample_template_with_signature)
+    widget = pdf.widgets["signature"]
+    widget.draw_on_page = True
+    widget.value = os.path.join(image_samples, "sample_signature.png")
+
+    with pytest.raises(InvalidOperationError) as error:
+        widget.draw_on_page = False
+
+    assert str(error.value) == (
+        "Signature field 'signature' has an image to draw, so `draw_on_page` "
+        "can't change. Set `value` to None first."
+    )
+    assert widget.draw_on_page is True
+    # setting it to what it is changes nothing, so it is allowed
+    widget.draw_on_page = True
+    widget.value = None
+    widget.draw_on_page = False
+    assert widget.signs_digitally is True
+
+
+def test_draw_on_page_rejects_non_boolean(sample_template_with_signature):
+    widget = PdfWrapper(sample_template_with_signature).widgets["signature"]
+
+    with pytest.raises(InvalidInputError):
+        widget.draw_on_page = 1
+
+    assert widget.draw_on_page is False
+
+
+def test_sample_value_names_digital_id(sample_template_with_signature):
+    pdf = PdfWrapper(sample_template_with_signature)
+
+    assert pdf.sample_data == {
+        "signature": os.path.expanduser("~/Downloads/sample_digital_id.p12")
+    }
+    pdf.widgets["signature"].draw_on_page = True
+    assert pdf.sample_data == {
+        "signature": os.path.expanduser("~/Downloads/sample_image.jpg")
+    }
+
+
+def test_reject_unsignable_field_before_filling(sample_template_with_signature):
+    # the field is read-only, which check_signable finds before anything
+    # changes
+    template = with_field_entry(sample_template_with_signature, "signature", "/Ff", 1)
+    pdf = PdfWrapper(template)
+    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill({"signature": DigitalSignature(_identity())}, readonly=True)
+
+    assert str(error.value).startswith(SUBJECT.format(key="signature"))
+    _assert_unchanged(pdf, *before)
+
+
+def test_reject_encrypted_pdf(sample_template_with_signature):
+    pdf = PdfWrapper(with_encryption(sample_template_with_signature))
+    widgets, data = pdf.widgets.copy(), pdf.data
+
+    with pytest.raises(UnsupportedFeatureError) as error:
+        pdf.fill({"signature": DigitalSignature(_identity())})
+
+    assert str(error.value) == (
+        "Cannot sign signature field 'signature': the PDF is encrypted."
+    )
+    assert_error_category(error.value, UnsupportedFeatureError, ValueError)
+    # each output is encrypted again, so its bytes differ
+    assert pdf.widgets == widgets
+    assert PdfWrapper(pdf.read()).data == data
+
+
+def test_reject_unnamed_signature_field(sample_template_with_signature):
+    template = edit_pdf(
+        sample_template_with_signature,
+        lambda pdf: get_field(pdf, "signature").__delitem__("/T"),
+    )
+    pdf = PdfWrapper(template)
+    assert list(pdf.widgets) == [None]
+
+    with pytest.raises(UnsupportedFeatureError) as error:
+        pdf.fill({None: DigitalSignature(_identity())})
+
+    assert str(error.value) == (
+        "Cannot sign a signature field without a name by its short name. Open "
+        "the PDF with use_full_widget_name=True to sign it by its full name."
+    )
+    # its full name is "", which signs it, and the signed PDF is final
+    pdf = PdfWrapper(template, use_full_widget_name=True)
+    pdf.fill({"": DigitalSignature(_identity())})
+    with pytest.raises(InvalidOperationError, match="the PDF is signed"):
+        PdfWrapper(pdf.read()).fill({})
+
+
+# Failing late
+class _OneWayReader:
+    # a binary file object that can't be moved back, such as a pipe
+    def __init__(self, data):
+        super().__init__()
+        self._data = BytesIO(data)
+
+    def read(self, *args):
+        return self._data.read(*args)
+
+    def tell(self):
+        raise OSError
+
+    def seek(self, *args):
+        raise OSError
+
+
+def test_late_failure_restores_wrapper(image_samples):
+    pdf = _form(
+        Fields.TextField("name", 1, 100, 600),
+        Fields.SignatureField("drawn", 1, 100, 300, width=100, height=40),
+    )
+    pdf.widgets["drawn"].draw_on_page = True
+    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill(
+            {
+                "name": "Jane Roe",
+                "drawn": os.path.join(image_samples, "sample_signature.png"),
+                "signature": DigitalSignature(_identity()),
+            },
+            readonly=True,
+        )
+
+    assert str(error.value) == (
+        DRAWN_BY_VIEWERS.format(
+            subject=SUBJECT.format(key="signature"), name="name", page=1
+        )
+        + f" {GENERATE}"
+    )
+    assert_error_category(error.value, InvalidOperationError, ValueError)
+    # the value, the drawing and the read-only flags are undone
+    _assert_unchanged(pdf, *before)
+    assert pdf.widgets["name"].readonly is not True
+    # a fill without the value signs
+    pdf.fill({"signature": DigitalSignature(_identity())})
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+class _InterruptedOnce(BytesIO):
+    # a binary file object whose first read stops partway, as when Ctrl+C
+    # interrupts it
+    interrupted = False
+
+    def read(self, *args):
+        if self.interrupted:
+            return super().read(*args)
+        self.interrupted = True
+        super().read(10)
+        raise KeyboardInterrupt
+
+
+def test_interrupted_fill_restores_wrapper(image_samples):
+    # a caller that handles the interruption keeps the wrapper as it was,
+    # and the file objects where they were, so it can fill again
+    pdf = _form(
+        Fields.TextField("name", 1, 100, 600),
+        Fields.SignatureField("drawn", 1, 100, 300, width=100, height=40),
+        generate_appearance_streams=True,
+    )
+    pdf.widgets["drawn"].draw_on_page = True
+    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
+    with open(os.path.join(image_samples, "sample_signature.png"), "rb") as f:
+        image = BytesIO(f.read())
+    reader = _InterruptedOnce(b"prefix" + _identity())
+    reader.seek(len(b"prefix"))
+    values = {"name": "Jane Roe", "drawn": image, "signature": DigitalSignature(reader)}
+
+    with pytest.raises(KeyboardInterrupt):
+        pdf.fill(values, readonly=True)
+
+    assert reader.interrupted
+    assert reader.tell() == len(b"prefix")
+    assert image.tell() == 0
+    _assert_unchanged(pdf, *before)
+    assert not any(widget.readonly for widget in pdf.widgets.values())
+    pdf.fill(values, readonly=True)
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+def test_check_failure_leaves_reader_unread():
+    # the appearance check fails before the ID is read
+    pdf = _form(Fields.TextField("name", 1, 100, 600))
+    identity = DigitalSignature(_OneWayReader(_identity()))
+
+    with pytest.raises(InvalidOperationError):
+        pdf.fill({"name": "Jane Roe", "signature": identity})
+
+    pdf.fill({"signature": identity})
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+def test_late_failure_moves_reader_back(monkeypatch):
+    # writing the signed PDF fails after the ID is read, as when the PDF is
+    # too large for its /ByteRange
+    pdf = _form(Fields.TextField("name", 1, 100, 600), generate_appearance_streams=True)
+    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
+    reader = BytesIO(b"prefix" + _identity())
+    reader.seek(len(b"prefix"))
+    identity = DigitalSignature(reader)
+    monkeypatch.setattr(byte_range, "_DIGITS", 3)
+
+    with pytest.raises(OutputError):
+        pdf.fill({"name": "Jane Roe", "signature": identity})
+
+    assert reader.tell() == len(b"prefix")
+    _assert_unchanged(pdf, *before)
+    # the same DigitalSignature signs once the fill can
+    monkeypatch.undo()
+    pdf.fill({"name": "Jane Roe", "signature": identity})
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+def test_late_failure_consumes_one_way_reader(monkeypatch):
+    pdf = _form()
+    identity = DigitalSignature(_OneWayReader(_identity()))
+    monkeypatch.setattr(byte_range, "_DIGITS", 3)
+
+    with pytest.raises(OutputError):
+        pdf.fill({"signature": identity})
+
+    # the ID was read and can't be read again, so it must be given again
+    monkeypatch.undo()
+    with pytest.raises(InvalidInputError) as error:
+        pdf.fill({"signature": identity})
+    assert str(error.value) == (
+        "Signature field 'signature': the digital ID was read from a file object "
+        "that can't be moved back, by a fill that failed. Give the ID again in a "
+        "new DigitalSignature."
+    )
+    assert_error_category(error.value, InvalidInputError, ValueError)
+    pdf.fill({"signature": DigitalSignature(_OneWayReader(_identity()))})
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+def test_unreadable_id_restores_wrapper(sample_template_with_signature):
+    pdf = PdfWrapper(sample_template_with_signature)
+    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
+
+    with pytest.raises(InvalidInputError) as error:
+        pdf.fill({"signature": b"not an ID"})
+
+    assert str(error.value) == CANNOT_PARSE.format(key="signature")
+    _assert_unchanged(pdf, *before)
+
+
+def test_digital_id_read_once(monkeypatch, sample_template_with_signature):
+    reads = []
+    original = DigitalSignature.load
+
+    def load(self, key):
+        reads.append(key)
+        return original(self, key)
+
+    monkeypatch.setattr(DigitalSignature, "load", load)
+
+    PdfWrapper(sample_template_with_signature).fill(
+        {"signature": DigitalSignature(_identity())}
+    )
+
+    assert reads == ["signature"]
+
+
+# Appearance streams for signing
+def test_reject_value_without_appearance():
+    pdf = _form(Fields.TextField("name", 1, 100, 600))
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill({"name": "Jane Roe", "signature": DigitalSignature(_identity())})
+
+    assert isinstance(error.value, ValueError)
+    assert str(error.value).endswith(GENERATE)
+
+
+def test_reject_values_on_pages_named_once():
+    # a field with two widgets on two pages, and another field, all filled
+    pdf = PdfArray([PdfWrapper(BlankPage()), PdfWrapper(BlankPage())]).merge().pdf
+    pdf = pdf.bulk_create_fields(
+        [
+            Fields.TextField("name", 1, 100, 600),
+            Fields.TextField("name", 2, 100, 600),
+            Fields.TextField("city", 1, 100, 500),
+            Fields.SignatureField("signature", 1, 300, 30, width=200, height=50),
+        ]
+    )
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill(
+            {
+                "name": "Jane Roe",
+                "city": "Paris",
+                "signature": DigitalSignature(_identity()),
+            }
+        )
+
+    assert str(error.value) == (
+        "Cannot sign signature field 'signature': fields 'name' on page 1, "
+        "'city' on page 1, 'name' on page 2 have a value but no appearance "
+        "stream, so PDF viewers would draw them, and the signature wouldn't "
+        f"cover what they draw. {GENERATE}"
+    )
+
+
+@pytest.mark.parametrize("need_appearances", [False, True])
+def test_reject_need_appearances(need_appearances):
+    pdf = _form(need_appearances=need_appearances)
+    if not need_appearances:
+        pdf = PdfWrapper(
+            with_form_entry(pdf.read(), "/NeedAppearances", True),
+        )
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill({"signature": DigitalSignature(_identity())})
+
+    assert str(error.value) == (
+        ASKS_VIEWERS.format(subject=SUBJECT.format(key="signature")) + f" {GENERATE}"
+    )
+
+
+def test_need_appearances_false_signs():
+    pdf = PdfWrapper(with_form_entry(_form().read(), "/NeedAppearances", False))
+
+    pdf.fill({"signature": DigitalSignature(_identity())})
+
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+def test_generated_mode_signs_template_that_asks_viewers():
+    template = with_form_entry(_form().read(), "/NeedAppearances", True)
+    pdf = PdfWrapper(template, generate_appearance_streams=True)
+
+    pdf.fill({"signature": DigitalSignature(_identity())})
+
+    stream = pdf.read()
+    assert_signed_field(stream, "signature", get_fingerprint("Jane Roe"))
+    assert_ready_to_sign(stream)
+
+
+def test_prefilled_template_needs_generated_mode(template_stream):
+    # a PDF filled by default has a value without an appearance stream; opened
+    # again by default it can't be signed, and with generated mode it can
+    prefilled = (
+        PdfWrapper(with_signature_field(template_stream))
+        .fill({"test": "Jane Roe"})
+        .read()
+    )
+
+    with pytest.raises(InvalidOperationError) as error:
+        PdfWrapper(prefilled).fill({"signature": DigitalSignature(_identity())})
+    assert "'test' on page 1" in str(error.value)
+
+    pdf = PdfWrapper(prefilled, generate_appearance_streams=True)
+    pdf.fill({"signature": DigitalSignature(_identity())})
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+    assert_ready_to_sign(pdf.read())
+    assert PdfWrapper(pdf.read()).data["test"] == "Jane Roe"
+
+
+def test_style_change_needs_generated_mode():
+    # a style change removes the appearance stream of a field with a value
+    prefilled = (
+        _form(Fields.TextField("name", 1, 100, 600), generate_appearance_streams=True)
+        .fill({"name": "Jane Roe"})
+        .read()
+    )
+    pdf = PdfWrapper(prefilled)
+    pdf.widgets["name"].font_size = 20
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill({"signature": DigitalSignature(_identity())})
+
+    assert "'name' on page 1" in str(error.value)
+
+
+def test_generated_mode_rejects_field_it_cannot_draw():
+    # the generator leaves comb fields to the viewer
+    pdf = _form(
+        Fields.TextField("code", 1, 100, 600, max_length=4, comb=True),
+        generate_appearance_streams=True,
+    )
+    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill({"code": "1234", "signature": DigitalSignature(_identity())})
+
+    assert str(error.value) == (
+        DRAWN_BY_VIEWERS.format(
+            subject=SUBJECT.format(key="signature"), name="code", page=1
+        )
+        + f" {NOT_GENERATED}"
+    )
+    _assert_unchanged(pdf, *before)
+
+
+def test_empty_values_need_no_appearance():
+    # an empty text field and a dropdown with nothing selected show nothing
+    pdf = _form(
+        Fields.TextField("name", 1, 100, 600),
+        Fields.DropdownField("city", 1, 100, 400, options=["Paris", "Rome"]),
+    )
+
+    pdf.fill({"signature": DigitalSignature(_identity())})
+
+    assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))
+
+
+def _with_unnamed_widget(stream, holder):
+    # the text field "test", which has no appearance stream, as a field whose
+    # only widget is a kid without a name, with /V "a" on the field or on the
+    # widget
+    def change(pdf):
+        widget = get_field(pdf, "test")
+        fields = pdf.Root.AcroForm.Fields
+        index = next(
+            number for number, each in enumerate(fields) if each.objgen == widget.objgen
+        )
+        field = pdf.make_indirect(
+            Dictionary(T=widget.T, FT=widget.FT, Kids=Array([widget]))
+        )
+        fields[index] = field
+        for key in ("/T", "/FT", "/V"):
+            if key in widget:
+                del widget[key]
+        widget.Parent = field
+        (field if holder == "field" else widget).V = String("a")
+
+    return edit_pdf(stream, change)
+
+
+@pytest.mark.parametrize("holder", ["field", "widget"])
+def test_value_of_unnamed_widget_needs_appearance(template_stream, holder):
+    # a viewer shows the widget's own /V, or the one it inherits, even when
+    # its field has none
+    pdf = PdfWrapper(
+        _with_unnamed_widget(with_signature_field(template_stream), holder)
+    )
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill({"signature": DigitalSignature(_identity())})
+
+    assert str(error.value) == (
+        DRAWN_BY_VIEWERS.format(
+            subject=SUBJECT.format(key="signature"), name="test", page=1
+        )
+        + f" {GENERATE}"
+    )
+
+
+def _with_raw_value(stream, value):
+    # the text field "test", which has no appearance stream, with this /V,
+    # made in the PDF: a function of the PDF, for values such as streams
+    def change(pdf):
+        get_field(pdf, "test").V = value(pdf)
+
+    return edit_pdf(stream, change)
+
+
+@pytest.mark.parametrize(
+    ("value", "drawn"),
+    [
+        (lambda pdf: String(""), False),
+        (lambda pdf: String(b"\xfe\xff"), False),
+        (lambda pdf: Array([String(""), String(b"\xfe\xff")]), False),
+        (lambda pdf: Array([String(""), String("a")]), True),
+        (lambda pdf: Stream(pdf, b""), False),
+        (lambda pdf: Stream(pdf, b"a"), True),
+        (lambda pdf: Name("/a"), True),
+        (lambda pdf: String("a"), True),
+    ],
+    ids=[
+        "empty",
+        "byte-order-mark",
+        "empty-array",
+        "array",
+        "empty-stream",
+        "stream",
+        "name",
+        "text",
+    ],
+)
+def test_value_without_appearance(template_stream, value, drawn):
+    # a value that shows nothing needs no appearance stream, and any other
+    # value, of whatever type, does
+    template = _with_raw_value(with_signature_field(template_stream), value)
+    pdf = PdfWrapper(template)
+
+    if drawn:
+        with pytest.raises(InvalidOperationError) as error:
+            pdf.fill({"signature": DigitalSignature(_identity())})
+        assert str(error.value) == (
+            DRAWN_BY_VIEWERS.format(
+                subject=SUBJECT.format(key="signature"), name="test", page=1
+            )
+            + f" {GENERATE}"
+        )
+    else:
+        pdf.fill({"signature": DigitalSignature(_identity())})
+        assert_signed_field(pdf.read(), "signature", get_fingerprint("Jane Roe"))

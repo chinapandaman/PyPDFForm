@@ -61,8 +61,8 @@ def test_filling_soda_pdf_form(tool_pdf_directory, expect_pdf):
 
 
 def test_filling_pdfgear_sig(tool_pdf_directory, image_samples, expect_pdf):
-    result = PdfWrapper(os.path.join(tool_pdf_directory, "pdfgear.pdf")).fill(
-        {"signature": os.path.join(image_samples, "sample_signature.png")}
-    )
+    result = PdfWrapper(os.path.join(tool_pdf_directory, "pdfgear.pdf"))
+    result.widgets["signature"].draw_on_page = True
+    result.fill({"signature": os.path.join(image_samples, "sample_signature.png")})
 
     expect_pdf(result.read())

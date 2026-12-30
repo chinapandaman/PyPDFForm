@@ -6,6 +6,8 @@ keeps them out of its representation and can't be pickled, so they don't end
 up in logs or files.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from os import PathLike
 from typing import Any, NoReturn
 
@@ -16,8 +18,14 @@ from ..core.errors import (
     InvalidInputValueError,
     translating,
 )
-from ..core.inputs import Readable, read_bytes
+from ..core.inputs import Readable, get_position, read_bytes, readable, set_position
 from ..core.rules.properties import BinarySource, type_name
+
+# what a DigitalSignature records before `load` reads its source in a
+# `rewinding` block, and what its source becomes when a failed block read a
+# file object that can't be moved back
+_UNREAD = object()
+_CONSUMED = object()
 
 
 class DigitalSignature:
@@ -25,14 +33,17 @@ class DigitalSignature:
     A digital ID in a PKCS#12 file, such as a `.p12` or `.pfx` file, and its
     password, to sign a signature field with.
 
-    The ID is read when the field is signed. A text password is encoded as
-    UTF-8, and bytes are used as they are. The object keeps the source and the
-    password only as long as the caller keeps the object. Its representation
-    doesn't show them, it can't be pickled, and copying it gives the same
-    object, so they aren't copied.
+    The ID is read when the field is signed, from the current position of a
+    file object. If the fill then fails, a file object is moved back, and one
+    that can't be, such as a pipe, can't be read again, so filling with the
+    object raises until it is given the ID again. A text password is encoded
+    as UTF-8, and bytes are used as they are. The object keeps the source and
+    the password only as long as the caller keeps the object. Its
+    representation doesn't show them, it can't be pickled, and copying it
+    gives the same object, so they aren't copied.
     """
 
-    __slots__ = ("_password", "_source")
+    __slots__ = ("_password", "_position", "_source")
 
     def __init__(
         self,
@@ -61,6 +72,7 @@ class DigitalSignature:
             source, "DigitalSignature argument 'source'"
         )
         self._password = _encode_password(password)
+        self._position = _UNREAD
 
     def __repr__(self) -> str:
         """
@@ -111,7 +123,8 @@ class DigitalSignature:
         Reads the digital ID and loads it to sign a signature field.
 
         Use the result in a `with` statement, which forgets the private key
-        when it ends. A readable source is read from its current position.
+        when it ends. A readable source is read from its current position,
+        which a `rewinding` block records.
 
         Args:
             key (str): The key of the signature field, for errors.
@@ -123,17 +136,50 @@ class DigitalSignature:
             InvalidInputError: If the source can't be read, such as a path
                 that doesn't exist, which is also the `OSError` that reading
                 it raised and has it as its cause, a readable object gives
-                something other than bytes, which is also a `TypeError`, or
-                the ID can't be loaded or can't sign, as `load_digital_id`
-                describes.
+                something other than bytes, which is also a `TypeError`, a
+                failed `rewinding` block read a file object that can't be
+                moved back, which is also a `ValueError`, or the ID can't be
+                loaded or can't sign, as `load_digital_id` describes.
         """
         subject = f"Signature field '{key}'"
+        if self._source is _CONSUMED:
+            msg = (
+                f"{subject}: the digital ID was read from a file object that "
+                "can't be moved back, by a fill that failed. Give the ID again "
+                "in a new DigitalSignature."
+            )
+            raise InvalidInputValueError(msg)
+        if readable(self._source):
+            self._position = get_position(self._source)
         with translating(InvalidInputError, subject):
             data = read_bytes(self._source, f"{subject}: the digital ID")
 
         return load_digital_id(
             data, self._password, f"digital ID for signature field '{key}'"
         )
+
+    @contextmanager
+    def rewinding(self) -> Iterator[None]:
+        """
+        Moves a file object that `load` reads in the block back if the block raises.
+
+        A file object that can't be moved back, such as a pipe, can't be read
+        again, so `load` raises from then on. The bytes it gave aren't kept,
+        since they hold the private key.
+
+        Yields:
+            None: Control returns to the block.
+        """
+        self._position = _UNREAD
+        try:
+            yield
+        except BaseException:
+            position = self._position
+            if position is not _UNREAD and not set_position(self._source, position):
+                self._source = _CONSUMED
+            raise
+        finally:
+            self._position = _UNREAD
 
 
 def _encode_password(password: Any) -> bytes | None:

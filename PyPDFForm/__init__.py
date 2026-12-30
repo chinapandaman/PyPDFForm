@@ -26,6 +26,7 @@ from ._lib.core.errors import (
     UnsupportedFeatureError,
 )
 from ._lib.model.annotations import Annotations
+from ._lib.model.digital_signature import DigitalSignature
 from ._lib.model.fields import Fields
 from ._lib.model.raw import RawElements
 from ._lib.model.widgets import Widgets
@@ -39,6 +40,7 @@ __all__ = [
     "Annotations",
     "Fields",
     "BlankPage",
+    "DigitalSignature",
     "RawElements",
     "Widgets",
     "PyPDFFormError",

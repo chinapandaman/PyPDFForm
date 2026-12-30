@@ -2,7 +2,7 @@
 
 PyPDFForm fills PDF forms from a mapping of field names to values. The library accepts this mapping as a Python dictionary. The CLI `fill` command accepts a YAML or JSON file or a set of field options.
 
-Most fields use flat, non-nested values. Image and signature fields can also use nested CLI objects when you need per-field options such as `preserve_aspect_ratio` or an image field's `draw_on_page`.
+Most fields use flat, non-nested values. Image and signature fields can also use nested CLI objects when you need per-field options such as `preserve_aspect_ratio` or `draw_on_page`.
 
 Filled forms stay editable by default. Pass `readonly=True` to the library's `fill` method, or add `--readonly` to the CLI `fill` command, to prevent further edits to the filled fields.
 
@@ -19,7 +19,8 @@ This table shows Python values:
 | Checkbox | `True` or `False` | `1`, `0`, `"yes"` |
 | Radio button group | The [index of an option](#option-indices) | `1.0`, `"1"`, `True` |
 | Dropdown | The [index of an option](#option-indices), or a string | `1.0`, `True` |
-| Signature or image field | A file path, an open binary file object, or bytes | `5`, a file opened in text mode |
+| Signature field | A [`DigitalSignature`](#sign-with-a-digital-id), or a digital ID without a password as a file path, an open binary file object, or bytes | `5`, a file opened in text mode, an image |
+| Signature field with [`draw_on_page`](#draw-a-signature-image), or image field | A file path, an open binary file object, or bytes | `5`, a file opened in text mode, a `DigitalSignature` |
 
 An integer that is too large for a float, such as `10**400`, is rejected in every text field. Give it as a string instead, if it fits the field's maximum length.
 
@@ -216,9 +217,136 @@ A `string` value that matches several different options is rejected. For example
 
 ## Fill signature field
 
-A signature field can be filled with a handwritten signature image.
+By default, filling a signature field signs the PDF with a digital ID. To draw a handwritten signature image on the page instead, set the field's `draw_on_page` property to `True`.
 
-Filling draws the signature image on top of the page content and removes the field.
+???+ warning "Changed since PyPDFForm 7"
+    PyPDFForm 7 and earlier drew a signature image whenever you filled a signature field. Filling one with an image now tries to read the image as a digital ID and raises an [`InvalidInputError`](basic.md#handle-errors) that says to enable `draw_on_page`. PyPDFForm never guesses from the file which one you meant. To keep drawing images, [set `draw_on_page`](#draw-a-signature-image).
+
+### Sign with a digital ID
+
+A digital ID is a PKCS#12 file, such as a `.p12` or `.pfx` file, that holds your private key and the certificate that names you. PyPDFForm signs with RSA keys from 2048 to 4096 bits and SHA-256. It signs on your computer, with the time of your computer's clock. It doesn't use a timestamp service.
+
+The signature covers the whole PDF. The field keeps its widget, which shows `Digitally signed by` and the name in the ID's certificate, and the date and time in your computer's time zone. The certificate's name is all it shows, so it can't tell readers whether to trust the signer.
+
+The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and a digital ID of your own, `signer.p12`:
+
+=== "Library"
+    === "Digital ID"
+        Give the ID and its password as a `DigitalSignature`. It takes the ID as a file path, an open binary file object or bytes. A text password is encoded as UTF-8, and bytes are used as they are:
+
+        ```python
+        from getpass import getpass
+
+        from PyPDFForm import DigitalSignature, PdfWrapper
+
+        identity = DigitalSignature("signer.p12", password=getpass("Digital ID password: "))
+        signed = PdfWrapper("sample_template_with_signature.pdf").fill(
+            {"signature": identity},
+            readonly=False,  # optional, set to True to make the filled PDF form read-only
+        )
+
+        signed.write("output.pdf")
+        ```
+    === "Without a Password"
+        An ID without a password can be given as a file path, an open binary file object or bytes on its own:
+
+        ```python
+        from PyPDFForm import PdfWrapper
+
+        signed = PdfWrapper("sample_template_with_signature.pdf").fill(
+            {"signature": "signer.p12"},
+        )
+
+        signed.write("output.pdf")
+        ```
+    === "Fill and Sign"
+        Fill the other fields in the same call. They are filled first, and the signature covers them. This example uses [this PDF](pdfs/sample_template_with_full_key.pdf) and generates appearance streams, as [explained below](#appearance-streams-for-signing):
+
+        ```python
+        from getpass import getpass
+
+        from PyPDFForm import DigitalSignature, PdfWrapper
+
+        identity = DigitalSignature("signer.p12", password=getpass("Digital ID password: "))
+        signed = PdfWrapper(
+            "sample_template_with_full_key.pdf", generate_appearance_streams=True
+        ).fill(
+            {
+                "Nom Prénom P5": "Jane Roe",
+                "Fait à": "Paris",
+                "Signature17": identity,
+            },
+        )
+
+        signed.write("output.pdf")
+        ```
+=== "CLI"
+    === "data.yaml"
+        ```yaml
+        signature: signer.p12
+        ```
+    === "Command"
+        ```shell
+        pypdfform fill sample_template_with_signature.pdf -f data.yaml -o output.pdf
+        ```
+    === "Fill and Sign"
+        ```yaml
+        Nom Prénom P5: Jane Roe
+        Fait à: Paris
+        Signature17: signer.p12
+        ```
+
+        ```shell
+        pypdfform --generate-appearance-streams fill sample_template_with_full_key.pdf -f data.yaml -o output.pdf
+        ```
+    === "Passwords From Standard Input"
+        `passwords.json`, which a script writes, for example from a secret store:
+
+        ```json
+        {"signature": "the password of signer.p12"}
+        ```
+
+        ```shell
+        pypdfform fill sample_template_with_signature.pdf -f data.yaml -o output.pdf --signature-passwords-from-stdin < passwords.json
+        ```
+
+The CLI asks for the password of each digital ID on the terminal, naming the field, without showing what you type. If the terminal can't hide it, the CLI fails before you type anything. Press Enter for an ID without a password. Press Ctrl+C to stop, which exits with status 130. The end of input exits with status 1. Nothing is written in either case.
+
+For scripts, add `--signature-passwords-from-stdin` and give a JSON object on standard input with each signature field to sign and the password of its ID, or `null` for an ID without one. It must have exactly those fields. The CLI never takes passwords in fill files or arguments, and an error about a signature field's entry doesn't show what the entry holds. Without a terminal or this option, it fails without asking or reading any ID. Filling only images never asks for a password.
+
+Before it asks for a password or reads standard input, the CLI checks the fill, reads each ID, and checks that the output path isn't one of them. That is the only time it reads an ID, so an ID can come from a named pipe, such as `<(...)` in Bash. ID paths are used as written, relative to the current directory, as image paths are, so `~` isn't your home directory.
+
+A field with a nested entry, such as `signature: {path: signer.p12}`, is signed too, unless the entry has `draw_on_page: true`.
+
+#### What signing needs
+
+* **One signature field.** A PDF can have one signature from PyPDFForm. Filling two fields with digital IDs raises an [`InvalidOperationError`](basic.md#handle-errors), and nothing is changed.
+* **An unsigned PDF.** After signing, the PDF is final. `read()` and `write()` give the signed bytes, and every change raises an `InvalidOperationError`, as for [any signed PDF](basic.md#verification-status). Keep the unsigned PDF if you need to edit it again.
+* **A field that can be signed.** It must be empty, writable and visible, with one widget on a page. The PDF must not be encrypted or have an XFA form, certification or usage rights. Otherwise filling raises an error and changes nothing.
+* **Appearance streams.** See below.
+
+A digital ID that can't be read as PKCS#12, such as an image, raises an `InvalidInputError` that says to enable `draw_on_page`. A missing or wrong password raises an `InvalidInputError` that says to check the ID and password. Choose ID paths yourself rather than taking them from users, as for [untrusted files](basic.md#process-untrusted-files).
+
+If filling fails or is interrupted, such as by Ctrl+C, the PDF and the fields are as they were, and a file object you gave is moved back to where it was. One that can't be moved back, such as a pipe, can't be read again, so give the ID again.
+
+#### Appearance streams for signing
+
+A signature covers the PDF's appearance streams, which show the fields. A PDF viewer draws a field itself when the form asks it to, or when the field has a value but no appearance stream, and the signature doesn't cover what it draws. So PyPDFForm signs only when:
+
+* the form doesn't ask viewers to draw its fields (`/NeedAppearances`), as `need_appearances=True` or `--need-appearances` makes it do, and
+* each text field and dropdown with a value has an appearance stream. Empty fields may lack one.
+
+Otherwise filling raises an `InvalidOperationError` that names the fields, and nothing is changed. By default, filling a text field or dropdown removes its appearance stream, so [generate appearance streams](basic.md#handling-appearance-streams) with `PdfWrapper(template, generate_appearance_streams=True)` or `pypdfform --generate-appearance-streams fill input.pdf -f data.yaml -o output.pdf` to fill and sign in one call. Do the same to sign alone a PDF that asks viewers to draw its fields or has values without appearance streams, such as one filled earlier by default. Opening it again by default can't sign it, since only the generator draws the missing streams. The generator can't draw every field, so signing can still fail with it.
+
+#### Check the signature
+
+PyPDFForm doesn't check signatures. To check one, open the signed PDF in a signature validator, such as Adobe Acrobat, `pdfsig` from [Poppler](https://poppler.freedesktop.org/) or [pyHanko](https://docs.pyhanko.eu/). It shows whether the PDF changed since it was signed. Whether to trust the signer's certificate is a separate question, which the validator answers from its own trusted certificates. A self-signed ID is valid but not trusted.
+
+Neither a read-only field nor a drawn signature image signs a PDF.
+
+### Draw a signature image
+
+To draw a handwritten signature image on top of the page content, set the `draw_on_page` property to `True` on the signature field before filling it. Filling then draws the image and removes the field, as PyPDFForm 7 and earlier did. A drawing doesn't sign the PDF.
 
 The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and [this signature image](https://github.com/chinapandaman/PyPDFForm/raw/master/image_samples/sample_signature.png):
 
@@ -227,44 +355,51 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and [
         ```python
         from PyPDFForm import PdfWrapper
 
-        signed = PdfWrapper("sample_template_with_signature.pdf").fill(
+        pdf = PdfWrapper("sample_template_with_signature.pdf")
+        pdf.widgets["signature"].draw_on_page = True
+        pdf.fill(
             {"signature": "sample_signature.png"},
             readonly=False,  # optional, set to True to make the filled PDF form read-only
         )
 
-        signed.write("output.pdf")
+        pdf.write("output.pdf")
         ```
     === "Open File Object"
         ```python
         from PyPDFForm import PdfWrapper
 
+        pdf = PdfWrapper("sample_template_with_signature.pdf")
+        pdf.widgets["signature"].draw_on_page = True
         with open("sample_signature.png", "rb+") as sig:
-            signed = PdfWrapper("sample_template_with_signature.pdf").fill(
+            pdf.fill(
                 {"signature": sig},
                 readonly=False,  # optional, set to True to make the filled PDF form read-only
             )
 
-        signed.write("output.pdf")
+        pdf.write("output.pdf")
         ```
     === "Bytes File Stream"
         ```python
         from PyPDFForm import PdfWrapper
 
+        pdf = PdfWrapper("sample_template_with_signature.pdf")
+        pdf.widgets["signature"].draw_on_page = True
         with open("sample_signature.png", "rb+") as sig:
-            signed = PdfWrapper("sample_template_with_signature.pdf").fill(
+            pdf.fill(
                 {"signature": sig.read()},
                 readonly=False,  # optional, set to True to make the filled PDF form read-only
             )
 
-        signed.write("output.pdf")
+        pdf.write("output.pdf")
         ```
     === "Aspect Ratio"
-        By default, PyPDFForm preserves a signature image's aspect ratio. To stretch the image to the field bounds, set the `preserve_aspect_ratio` property to `False` on the signature field:
+        By default, PyPDFForm preserves a signature image's aspect ratio. To stretch the image to the field bounds, set the `preserve_aspect_ratio` property to `False` on the signature field. It only affects drawings:
 
         ```python
         from PyPDFForm import PdfWrapper
 
         pdf = PdfWrapper("sample_template_with_signature.pdf")
+        pdf.widgets["signature"].draw_on_page = True
         pdf.widgets["signature"].preserve_aspect_ratio = False
         pdf.fill(
             {"signature": "sample_signature.png"},
@@ -275,12 +410,15 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and [
 === "CLI"
     === "data.yaml"
         ```yaml
-        signature: sample_signature.png
+        signature:
+          path: sample_signature.png
+          draw_on_page: true
         ```
     === "aspect_ratio.yaml"
         ```yaml
         signature:
           path: sample_signature.png
+          draw_on_page: true
           preserve_aspect_ratio: false
         ```
     === "Command"
@@ -288,9 +426,13 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and [
         pypdfform fill sample_template_with_signature.pdf -f data.yaml -o output.pdf
         ```
 
+Drawing works with every [appearance setting](basic.md#handling-appearance-streams), as before. The settings aren't stored in the PDF, so a PDF you open again starts with `draw_on_page` set to `False`. In the CLI, a signature field takes `preserve_aspect_ratio` only with `draw_on_page: true` in the same entry.
+
+You can't change `draw_on_page` while a field has an image you assigned to its `value` but haven't filled. Set `value` to `None` first. A field that signs with a digital ID has no `value` to assign, since `fill()` takes the ID.
+
 ## Fill image field
 
-An image field accepts the same input types as a signature field: a file path, an open file object, or a bytes stream.
+An image field accepts the same input types as a signature field that draws an image: a file path, an open file object, or a bytes stream.
 
 Filling an image field shows the image in the field and keeps the field, so filling it again replaces the image, also after you write the PDF and open it again. The image is stretched to the field's bounds, inside its border. A transparent PNG stays transparent, so the field's background shows through. The field keeps its actions, so in Adobe Acrobat a field that imports images still lets a reader choose another one.
 
@@ -365,7 +507,7 @@ The examples below use [this PDF](pdfs/sample_template_with_image_field.pdf), [t
         replaced.write("replaced.pdf")
         ```
     === "Draw on Page"
-        PyPDFForm 7 and earlier draw the image on the page and remove the field, as for a signature field. To do that, set the `draw_on_page` property to `True` on the image field before filling it:
+        PyPDFForm 7 and earlier draw the image on the page and remove the field, as a signature field with `draw_on_page` does. To do that, set the `draw_on_page` property to `True` on the image field before filling it:
 
         ```python
         from PyPDFForm import PdfWrapper

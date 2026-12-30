@@ -88,6 +88,8 @@ The schema accepts a few values that `fill()` rejects:
 * **Integers too large for a float**, such as `10**400`, in a text field. The CLI rejects them too. Give them as a string instead.
 * **Whole numbers with a decimal point**, such as `1.0`, where an integer is needed. The CLI accepts them and reads `1.0` as `1`.
 
+A signature or image field takes a path to a file, since JSON has no file objects or bytes. For a signature field, the path names a digital ID, unless the CLI entry sets [`draw_on_page`](fill.md#draw-a-signature-image).
+
 See [the values each field accepts](fill.md#values-each-field-accepts) for the full rules, and [what happens when a value is rejected](fill.md#when-a-value-is-rejected).
 
 ## Inspect PDF form data
@@ -121,9 +123,11 @@ To inspect the current values in a filled PDF form, use the `.data` attribute. F
 
 If a text field's value cannot be decoded or has an unsupported type, such as an array or a boolean, the widget's `.value` and its entry in `.data` are `None`. The CLI prints `null` for that field.
 
+PyPDFForm doesn't read the image or signature that a signature or image field shows, so its entry in `.data` is `None`, also after you [sign](fill.md#sign-with-a-digital-id) or fill it. To see whether a field is signed and the signature is valid, use a [signature validator](fill.md#check-the-signature).
+
 ## Generate sample data
 
-PyPDFForm can also generate sample fill data for a PDF form. Dropdowns use their last option, and radio groups use the last option that can be selected. Fields without a usable sample value, including dropdowns and radio groups with no options, are omitted so the generated data remains valid against the form's schema.
+PyPDFForm can also generate sample fill data for a PDF form. Dropdowns use their last option, and radio groups use the last option that can be selected. Fields without a usable sample value, including dropdowns and radio groups with no options, are omitted so the generated data remains valid against the form's schema. A signature field's sample is a path to a digital ID, `sample_digital_id.p12` in your `Downloads` folder, and an image field's is `sample_image.jpg` there. These files are examples, which PyPDFForm doesn't create. Replace them with your own before filling.
 
 For example:
 

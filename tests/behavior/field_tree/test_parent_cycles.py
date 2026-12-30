@@ -16,6 +16,7 @@ from PyPDFForm import Fields, PdfWrapper
 from PyPDFForm._lib.operations.remove import get_field_keys
 from tests.support.builders import (
     drawing_images,
+    drawing_signatures,
     get_field,
     group_fields,
     save,
@@ -146,8 +147,10 @@ def test_fill_consumed_widget_in_parent_cycle(
             second_field.Kids = Array([first_field])
         stream = save(pdf)
 
-    # the image field is drawn with draw_on_page
-    obj = drawing_images(PdfWrapper(stream, use_full_widget_name=True))
+    # the image and signature fields are drawn with draw_on_page
+    obj = drawing_signatures(
+        drawing_images(PdfWrapper(stream, use_full_widget_name=True))
+    )
     image = os.path.join(image_samples, "sample_signature.png")
     obj.fill(
         {
@@ -277,8 +280,10 @@ def test_fill_consumed_widget_below_parent(
         )
         stream = save(pdf)
 
-    # the image field is drawn with draw_on_page
-    form = drawing_images(PdfWrapper(stream, use_full_widget_name=True))
+    # the image and signature fields are drawn with draw_on_page
+    form = drawing_signatures(
+        drawing_images(PdfWrapper(stream, use_full_widget_name=True))
+    )
     image = os.path.join(image_samples, "sample_signature.png")
     form.fill({"top.first": image, "top.first.second": "foo"})
     output = form.read()
@@ -324,8 +329,8 @@ def test_fill_consumed_widget_with_inline_child(template_stream, image_samples, 
             )
         stream = save(pdf)
 
-    # the image field is drawn with draw_on_page
-    form = drawing_images(PdfWrapper(stream)).fill(data)
+    # the image and signature fields are drawn with draw_on_page
+    form = drawing_signatures(drawing_images(PdfWrapper(stream))).fill(data)
     assert data.keys().isdisjoint(form.widgets)
     with Pdf.open(BytesIO(form.read())) as pdf:
         parent = get_field(pdf, "outer" if nested else "first")

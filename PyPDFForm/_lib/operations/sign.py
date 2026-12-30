@@ -9,13 +9,14 @@ does by default, finds the field again, gives its widget the appearance of
 a signature and its field a signature dictionary as its value, and writes
 the PDF, once unless the signature needs more room than it reserved. The
 signature covers every byte of the result but itself, so nothing may rewrite
-the result. PyPDFForm's public API doesn't use it yet.
+the result. `PdfWrapper.fill` signs with it, after it checks the field
+with `check_signable` before it changes anything.
 """
 
 from datetime import UTC, datetime
 from typing import NamedTuple
 
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ByteStringObject,
     DictionaryObject,
@@ -74,6 +75,7 @@ from ..core.pdf_names import (
 from ..core.pdf_names import Type as PdfType
 from ..model.digital_signature import DigitalSignature
 from ..model.widgets.signature import Signature
+from ..pdf.fields.appearances import check_shown_by_viewers
 from ..pdf.fields.graph import FieldGraph, WidgetOccurrence
 from ..pdf.fields.inheritance import get_inherited_value
 from ..pdf.fields.keys import get_widget_field, get_widget_key
@@ -82,6 +84,7 @@ from ..pdf.fields.signatures import find_signed_fields
 from ..pdf.fields.types import check_field_flag, get_widget_type
 from ..pdf.versions import get_newest_version, get_version
 from .output import sync_writer_fields
+from .style.fields import update_field_readonly
 
 # the PDF version that signatures with SHA-256 need (ISO 32000-1, Table 257)
 _SIGNATURE_VERSION = "1.6"
@@ -115,6 +118,7 @@ def sign_field(
     signature: DigitalSignature,
     use_full_widget_name: bool = False,
     when: datetime | None = None,
+    readonly: bool = False,
 ) -> bytes:
     """
     Signs a signature field of a PDF with a digital ID.
@@ -136,7 +140,11 @@ def sign_field(
     content (`/OC`), kept the same size at every zoom (NoZoom) or kept
     upright (NoRotate). These are checked before the PDF is repaired and
     before the digital ID is read, and the `/Fields` and `/Kids` again once
-    the fields are listed.
+    the fields are listed. The form must not ask PDF viewers to draw its
+    fields (`/NeedAppearances` true), and each widget of a text field or
+    dropdown with a value must have a normal appearance stream, as
+    `find_drawn_by_viewers` describes, since the signature wouldn't cover
+    what a viewer draws.
 
     The fields are then listed and their widgets repaired, as
     `sync_writer_fields` does in the writer that signs, and the field is
@@ -163,6 +171,9 @@ def sign_field(
         when (datetime | None): The signing time, which `/M` and the
             appearance show, or None for now. A time without a time zone is
             in the computer's. It is shown to the second. Defaults to None.
+        readonly (bool): Whether to make the field read-only too, as filling
+            with `readonly=True` makes the other fields. The field must still
+            not be read-only in `pdf`. Defaults to False.
 
     Returns:
         bytes: The signed PDF.
@@ -173,8 +184,10 @@ def sign_field(
             `DigitalSignature.load` describes. It is also a `ValueError`, or
             the error that `DigitalSignature.load` describes.
         InvalidOperationError: If several fields have the key, the PDF
-            already has a signature, which any value of the field is, or the
-            field is read-only. It is also a `ValueError`.
+            already has a signature, which any value of the field is, the
+            field is read-only, or PDF viewers would draw fields themselves,
+            as described above, which is an `AppearancesNeededError` that
+            names the fields. It is also a `ValueError`.
         UnsupportedFeatureError: If the PDF or the field is one that can't
             be signed, as described above, or its entries can't be read. It
             is also a `ValueError`.
@@ -183,7 +196,7 @@ def sign_field(
             an `OSError`.
     """
     subject = f"Cannot sign signature field '{key}'"
-    target = _check_document(pdf, key, use_full_widget_name, subject)
+    target = _check_document(pdf, key, use_full_widget_name, subject, True)
     writer = field_writer(pdf)
     sync_writer_fields(writer)
     graph = FieldGraph.discover(writer)
@@ -212,13 +225,11 @@ def sign_field(
             entries[Name] = TextStringObject(identity.name)
         show_signature(writer, widget, identity.name, when, visible)
         widget[NameObject(F)] = NumberObject(_get_flags(widget, subject) | _LOCKED)
+        if readonly:
+            update_field_readonly(widget, True)
         reference = add_signature(writer, entries)
         occurrence.field.obj[NameObject(V)] = reference
-        form = get_dictionary(writer.root_object, AcroForm)
-        if form is not None:
-            flags = get_entry(form, SigFlags)
-            flags = flags if isinstance(flags, NumberObject) else 0
-            form[NameObject(SigFlags)] = NumberObject(flags | _SIGNATURE_FLAGS)
+        _set_signature_flags(writer)
         version = get_newest_version([get_version(pdf), _SIGNATURE_VERSION])
         writer.pdf_header = f"%PDF-{version}"
         signed = write_signed(writer, reference, identity.sign, identity.signature_size)
@@ -229,6 +240,33 @@ def sign_field(
     return signed
 
 
+def check_signable(pdf: bytes, key: str, use_full_widget_name: bool = False) -> None:
+    """
+    Checks that `sign_field` could sign a field of a PDF, but for its appearances.
+
+    Filling checks the field before it changes anything, as `sign_field`
+    describes, except what filling and output can change: whether PDF
+    viewers would draw fields themselves.
+
+    Args:
+        pdf (bytes): The PDF.
+        key (str): The key of the signature field.
+        use_full_widget_name (bool): Whether `key` is the field's fully
+            qualified name. Defaults to False.
+
+    Raises:
+        InvalidInputError: If no field has the key, or it isn't a signature
+            field, as `sign_field` describes.
+        InvalidOperationError: If several fields have the key, the PDF
+            already has a signature, or the field is read-only, as
+            `sign_field` describes.
+        UnsupportedFeatureError: If the PDF or the field can't be signed, as
+            `sign_field` describes.
+    """
+    subject = f"Cannot sign signature field '{key}'"
+    _check_document(pdf, key, use_full_widget_name, subject, False)
+
+
 def _format_pdf_date(when: datetime) -> str:
     """Writes a time, with its time zone, as a PDF date: `D:20261228140509-06'00'`."""
     offset = format_utc_offset(when, "'", "'")
@@ -237,7 +275,11 @@ def _format_pdf_date(when: datetime) -> str:
 
 @reading_pdf()
 def _check_document(
-    pdf: bytes, key: str, use_full_widget_name: bool, subject: str
+    pdf: bytes,
+    key: str,
+    use_full_widget_name: bool,
+    subject: str,
+    appearances: bool,
 ) -> _Target:
     """
     Checks that a PDF can be signed in a field, as `sign_field` describes.
@@ -247,6 +289,8 @@ def _check_document(
         key (str): The key of the signature field.
         use_full_widget_name (bool): Whether `key` is a fully qualified name.
         subject (str): What fails, for errors.
+        appearances (bool): Whether to check that PDF viewers wouldn't draw
+            fields themselves, as `check_shown_by_viewers` describes.
 
     Returns:
         _Target: Where the field's widget is.
@@ -255,8 +299,9 @@ def _check_document(
         InvalidInputError: If no field has the key, or it isn't a signature
             field. It is also a `ValueError`.
         InvalidOperationError: If several fields have the key, the PDF
-            already has a signature, which any value of the field is, or the
-            field is read-only. It is also a `ValueError`.
+            already has a signature, which any value of the field is, the
+            field is read-only, or, with `appearances`, viewers would draw
+            fields themselves. It is also a `ValueError`.
         UnsupportedFeatureError: If the PDF or the field can't be signed.
             It is also a `ValueError`.
     """
@@ -280,6 +325,8 @@ def _check_document(
     occurrence = _find_target(graph, key, use_full_widget_name, subject)
     _check_field(graph, occurrence, subject)
     _check_widget(reader, occurrence, subject)
+    if appearances:
+        check_shown_by_viewers(reader.root_object, graph, use_full_widget_name, subject)
     return _locate(occurrence)
 
 
@@ -593,6 +640,22 @@ def _read_box(obj: DictionaryObject, key: str, subject: str) -> Box:
         raise UnsupportedFeatureValueError(msg)
     x0, y0, x1, y1 = (float(each) for each in numbers)
     return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+
+
+def _set_signature_flags(writer: PdfWriter) -> None:
+    """
+    Sets the form's `/SigFlags` to say that it has signatures and is append-only.
+
+    The other flags are kept, and a PDF without a form gets none.
+
+    Args:
+        writer (PdfWriter): The PDF to sign.
+    """
+    form = get_dictionary(writer.root_object, AcroForm)
+    if form is not None:
+        flags = get_entry(form, SigFlags)
+        flags = flags if isinstance(flags, NumberObject) else 0
+        form[NameObject(SigFlags)] = NumberObject(flags | _SIGNATURE_FLAGS)
 
 
 def _get_flags(widget: DictionaryObject, subject: str) -> int:
