@@ -497,6 +497,8 @@ def _validate_input_data(
     else:
         return _integers_as_int(input_data, schema, CliValidator)
 
+    # raised outside the except clause, so the validation error, which holds
+    # the values, isn't its context
     raise typer.BadParameter(message, param_hint=param_hint) from None
 
 

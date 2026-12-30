@@ -141,14 +141,15 @@ def prepare_signing(
     for key in digital:
         try:
             with Path(data[key]).open("rb") as file:
-                read = os.fstat(file.fileno())
+                opened = os.fstat(file.fileno())
                 identities[key] = file.read()
         except (OSError, ValueError) as error:
-            # as the fill reports a path that doesn't open; a path that can't
-            # name a file, such as one with a null character, raises ValueError
+            # worded as DigitalSignature words a path that doesn't open; a
+            # path that can't name a file, such as one with a null character,
+            # raises ValueError
             message = f"Signature field '{key}': {error}"
             _bad_input(message.translate(LINE_BREAK_ESCAPES), input_hint)
-        if _names(output, read):
+        if _names_file(output, opened):
             _bad_input(
                 f"The output path is the digital ID of signature field '{key}', "
                 "which writing the PDF would replace.",
@@ -160,7 +161,7 @@ def prepare_signing(
         data[key] = DigitalSignature(identity, password=passwords[key])
 
 
-def _names(path: Path, file: os.stat_result) -> bool:
+def _names_file(path: Path, file: os.stat_result) -> bool:
     """
     Tells whether a path names a file, such as through a link.
 
@@ -189,11 +190,11 @@ def get_passwords(digital: list[str], from_stdin: bool) -> dict[str, str | None]
     With `--signature-passwords-from-stdin`, standard input holds a JSON
     object with exactly these keys, each with a password or null for an ID
     without one. Otherwise each password is asked for on the terminal,
-    which `prepare_signing` checks is there, naming the field, without
-    showing it, and Enter gives None. Nothing is read from a terminal that
-    can't hide what is typed, for which `getpass` would only warn. Ctrl+C
-    exits with status 130, and the end of input with status 1, as Typer
-    exits for them. No error shows what was read.
+    naming the field, without showing it, and Enter gives None.
+    `prepare_signing` checks first that there is a terminal. Nothing is read
+    from a terminal that can't hide what is typed, for which `getpass` would
+    only warn. Ctrl+C exits with status 130, and the end of input with status
+    1, as Typer exits for them. No error shows what was read.
 
     Args:
         digital (list[str]): The keys of the signature fields to sign.

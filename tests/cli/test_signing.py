@@ -465,47 +465,33 @@ def test_reject_unreadable_id_before_asking(tmp_path, template, options, name, m
 
 
 @requires_fifo
+@pytest.mark.parametrize(
+    ("unlink", "output"),
+    [(False, "new"), (True, "in-place"), (True, "existing")],
+    ids=["kept", "removed-in-place", "removed-existing"],
+)
 @pytest.mark.usefixtures("no_prompt")
-def test_sign_with_id_from_named_pipe(tmp_path, template, identity):
-    # the ID is read once, so what writes it to the pipe writes it once
+def test_sign_with_id_from_named_pipe(tmp_path, template, identity, unlink, output):
+    # the ID is read once, so what writes it to the pipe writes it once; a
+    # writer that removes the pipe's name once it is open leaves an output
+    # path that exists, which is compared with the open ID, not its name
     pipe = tmp_path / "pipe.p12"
-    with _piped(pipe, identity.read_bytes()) as waits:
-        result = _fill(
-            tmp_path,
-            template,
-            {"signature": pipe},
-            "--signature-passwords-from-stdin",
-            stdin=json.dumps({"signature": PASSWORD}),
-        )
-
-    assert result.exit_code == 0, result.output
-    assert not waits
-    _assert_signed(tmp_path / "output.pdf")
-
-
-@requires_fifo
-@pytest.mark.parametrize("output", [None, "output.pdf"], ids=["in-place", "existing"])
-@pytest.mark.usefixtures("no_prompt")
-def test_sign_with_id_from_removed_named_pipe(tmp_path, template, identity, output):
-    # the writer removes the pipe's name once it is open, so the output path,
-    # which exists, is compared with the open ID, not with the ID's name
-    pipe = tmp_path / "pipe.p12"
-    written = template if output is None else tmp_path / output
-    if output is not None:
+    written = template if output == "in-place" else tmp_path / "output.pdf"
+    if output == "existing":
         written.write_bytes(b"replaced by the signed PDF")
-    with _piped(pipe, identity.read_bytes(), unlink=True) as waits:
+    with _piped(pipe, identity.read_bytes(), unlink=unlink) as waits:
         result = _fill(
             tmp_path,
             template,
             {"signature": pipe},
             "--signature-passwords-from-stdin",
             stdin=json.dumps({"signature": PASSWORD}),
-            output=output,
+            output=None if output == "in-place" else "output.pdf",
         )
 
     assert result.exit_code == 0, result.output
     assert not waits
-    assert not pipe.exists()
+    assert pipe.exists() is not unlink
     _assert_signed(written)
 
 
@@ -682,8 +668,8 @@ def test_reject_output_that_is_digital_id(tmp_path, template, identity, same):
 
 @pytest.mark.usefixtures("no_prompt")
 def test_tilde_names_a_directory(tmp_path, template, monkeypatch):
-    # "~" isn't expanded, as for images, so the check of the output path and
-    # the fill read the same ID, in a directory called "~"
+    # "~" isn't expanded, as for images, so the ID that is read, which the
+    # output path is compared with, is in a directory called "~"
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))

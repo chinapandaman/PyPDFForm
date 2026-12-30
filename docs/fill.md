@@ -314,7 +314,7 @@ The CLI asks for the password of each digital ID on the terminal, naming the fie
 
 For scripts, add `--signature-passwords-from-stdin` and give a JSON object on standard input with each signature field to sign and the password of its ID, or `null` for an ID without one. It must have exactly those fields. The CLI never takes passwords in fill files or arguments, and an error about a signature field's entry doesn't show what the entry holds. Without a terminal or this option, it fails without asking or reading any ID. Filling only images never asks for a password.
 
-Before it asks for a password or reads standard input, the CLI checks the fill, reads each ID, and checks that the output path isn't one of them. It reads each ID only once, so an ID can come from a named pipe, such as `<(...)` in Bash. ID paths are used as written, relative to the current directory, as image paths are, so `~` isn't your home directory.
+Before it asks for a password or reads standard input, the CLI checks the fill, reads each ID, and checks that the output path isn't one of them. That is the only time it reads an ID, so an ID can come from a named pipe, such as `<(...)` in Bash. ID paths are used as written, relative to the current directory, as image paths are, so `~` isn't your home directory.
 
 A field with a nested entry, such as `signature: {path: signer.p12}`, is signed too, unless the entry has `draw_on_page: true`.
 
