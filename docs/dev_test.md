@@ -59,6 +59,7 @@ Test modules contain only tests and their parametrize tables, and don't import e
 
 * `builders.py` builds PDFs for tests, such as nested, inherited, and cyclic field trees, fields with null entries, and forms with actions.
 * `checks.py` reads and checks PDFs. It implements the [shared assertions](#shared-assertions).
+* `cli.py` runs `pypdfform fill` for the CLI signing tests and checks the PDFs it signs.
 * `corpus.py` reads the [corpus](#corpus) samples with pikepdf, without PyPDFForm.
 * `isolated.py` runs one [malformed or cyclic case](#malformed-and-cyclic-pdfs) with resource limits on Linux.
 * `samples.py` has the fixtures for [sample directories](#sample-pdfs), template streams, and fill data. `tests/conftest.py` loads it for every test.

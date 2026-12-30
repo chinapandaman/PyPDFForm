@@ -1369,6 +1369,18 @@ def make_signed(stream, key="signature", name="Jane Roe"):
     return sign_field(stream, key, signature, when=SIGNING_TIME)
 
 
+def make_signer_id(name="Jane Roe", password=None):
+    # the PKCS#12 data of make_signer's key and certificate for this name
+    return make_digital_id(*make_signer(name), password=password)
+
+
+def build_signature_form(*fields, **options):
+    # a blank page with a signature field "signature" and these fields
+    return PdfWrapper(BlankPage(), **options).bulk_create_fields(
+        [Fields.SignatureField("signature", 1, 300, 30, width=200, height=50), *fields]
+    )
+
+
 def with_signature_field(stream, name="signature"):
     # adds an empty signature field with this name near the bottom left of
     # the first page
