@@ -6,6 +6,7 @@ from io import BytesIO, StringIO
 import pytest
 
 from PyPDFForm import (
+    Annotations,
     DigitalSignature,
     Fields,
     InvalidInputError,
@@ -25,8 +26,11 @@ from tests.support.builders import (
     with_field_entry,
 )
 from tests.support.checks import (
+    assert_annotations_preserved,
+    assert_drawn_images,
     assert_error_category,
     assert_hides_secrets,
+    assert_image_button,
     assert_ready_to_sign,
     assert_signature_widget,
     assert_signed_field,
@@ -262,6 +266,62 @@ def test_fill_draws_one_signature_and_signs_another(
     # the drawing removed its field, before signing
     assert "Signature19" not in pdf.widgets
     assert "Signature19" not in PdfWrapper(stream).widgets
+
+
+def test_fill_mixed_values_and_sign(image_samples):
+    # one fill gives a text field a value, shows an image in one image field
+    # and draws another, draws the image of one signature field, signs
+    # another and leaves a field empty, and the annotations that aren't
+    # widgets stay as they were; signing changes only the signature field of
+    # the same fill without it, which draws as filling only the drawings does
+    photo = os.path.join(image_samples, "sample_png_image.png")
+    drawing = os.path.join(image_samples, "sample_signature.png")
+    form = (
+        build_signature_form(
+            Fields.TextField("name", 1, 100, 650, width=200, height=30),
+            Fields.TextField("note", 1, 100, 600, width=200, height=30),
+            Fields.ImageField("photo", 1, 100, 400, width=300, height=150),
+            Fields.ImageField("logo", 1, 100, 250, width=150, height=60),
+            Fields.SignatureField("drawn", 1, 300, 250, width=150, height=60),
+        )
+        .annotate(
+            [
+                Annotations.TextAnnotation(1, 450, 700, contents="unrelated"),
+                Annotations.LinkAnnotation(
+                    1, 450, 650, 95, 20, uri="https://example.com/"
+                ),
+            ]
+        )
+        .read()
+    )
+
+    def prepared():
+        # the form, with the logo and the drawn signature stretched on the page
+        pdf = PdfWrapper(form, generate_appearance_streams=True)
+        for key in ("logo", "drawn"):
+            pdf.widgets[key].draw_on_page = True
+        pdf.widgets["drawn"].preserve_aspect_ratio = False
+        return pdf
+
+    values = {"name": "Jane Roe", "photo": photo, "logo": drawing, "drawn": drawing}
+    drawn = prepared().fill({"logo": drawing, "drawn": drawing}).read()
+    unsigned = prepared().fill(values).read()
+    pdf = prepared()
+
+    pdf.fill({**values, "signature": DigitalSignature(make_signer_id())})
+
+    stream = pdf.read()
+    assert_signed_field(stream, "signature", get_fingerprint("Jane Roe"))
+    assert_ready_to_sign(stream)
+    assert_signature_widget(stream, unsigned, "signature")
+    # the photo two points inside the edges of its field, which has a border
+    assert_image_button(unsigned, drawn, "photo", photo, (2, 2, 296, 146))
+    assert_drawn_images(drawn, form, ["logo", "drawn"], drawing)
+    assert_annotations_preserved(
+        form, stream, ["name", "photo", "logo", "drawn", "signature"]
+    )
+    data = {"name": "Jane Roe", "note": "", "photo": None, "signature": None}
+    assert pdf.data == PdfWrapper(stream).data == data
 
 
 def test_fill_readonly_signs_and_locks_fields():

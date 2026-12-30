@@ -2,17 +2,22 @@ import json
 import os
 import threading
 from contextlib import contextmanager
+from io import BytesIO
 
 import pytest
 import yaml
+from pypdf import PdfReader
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
 from PyPDFForm._cli.root import cli_app
+from PyPDFForm._lib.backends.pypdf import byte_range
 from tests.support.builders import (
     make_digital_id,
     make_signed,
     make_signer,
+    put_under_outer,
+    with_encryption,
     with_form_entry,
     with_signature_field,
 )
@@ -133,12 +138,15 @@ def test_fill_and_sign(tmp_path, template_stream, identity):
     assert PdfWrapper(stream).data["check"] is True
 
 
+@pytest.mark.parametrize("preserve_aspect_ratio", [False, True])
 @pytest.mark.usefixtures("no_prompt")
-def test_draw_signature_never_asks(tmp_path, template, image_samples):
+def test_draw_signature_never_asks(
+    tmp_path, template, image_samples, preserve_aspect_ratio
+):
     image = os.path.join(image_samples, "sample_signature.png")
     expected = PdfWrapper(template.read_bytes())
     expected.widgets["signature"].draw_on_page = True
-    expected.widgets["signature"].preserve_aspect_ratio = False
+    expected.widgets["signature"].preserve_aspect_ratio = preserve_aspect_ratio
     expected = expected.fill({"signature": image}).read()
 
     result = run_fill(
@@ -148,7 +156,7 @@ def test_draw_signature_never_asks(tmp_path, template, image_samples):
             "signature": {
                 "path": image,
                 "draw_on_page": True,
-                "preserve_aspect_ratio": False,
+                "preserve_aspect_ratio": preserve_aspect_ratio,
             }
         },
     )
@@ -491,3 +499,136 @@ def test_reject_signed_pdf_before_asking(
     assert_cli_error(
         result, "the PDF is signed", output_path=str(tmp_path / "output.pdf")
     )
+
+
+@pytest.mark.usefixtures("no_prompt")
+def test_reject_encrypted_pdf_before_asking(
+    tmp_path, sample_template_with_signature, identity
+):
+    # PyPDFForm can't sign an encrypted PDF, which is the PDF's content, not
+    # the command's, so the command exits with status 1
+    pdf = tmp_path / "input.pdf"
+    pdf.write_bytes(with_encryption(sample_template_with_signature))
+
+    result = run_fill(tmp_path, pdf, {"signature": identity})
+
+    assert_cli_error(
+        result,
+        "Error: Cannot sign signature field 'signature': the PDF is encrypted.",
+        output_path=str(tmp_path / "output.pdf"),
+        exit_code=1,
+    )
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        ("destination", "Error: Cannot write the PDF: "),
+        (
+            "signing",
+            (
+                "Error: Cannot sign the PDF: it is too large for the numbers of "
+                "its /ByteRange."
+            ),
+        ),
+    ],
+)
+def test_output_error_while_signing(
+    tmp_path, template, identity, monkeypatch, failure, message
+):
+    # the signed PDF can't be written to a directory that doesn't exist, or
+    # signing it fails, as for a PDF too large for its /ByteRange; the
+    # command exits with status 1 and writes nothing
+    before = template.read_bytes()
+    output = os.path.join("missing", "output.pdf")
+    if failure == "signing":
+        output = "output.pdf"
+        monkeypatch.setattr(byte_range, "_DIGITS", 3)
+
+    result = run_fill(
+        tmp_path,
+        template,
+        {"signature": identity},
+        "--signature-passwords-from-stdin",
+        stdin=json.dumps({"signature": PASSWORD}),
+        output=output,
+    )
+
+    assert_cli_error(result, message, output_path=str(tmp_path / output), exit_code=1)
+    assert template.read_bytes() == before
+    assert PASSWORD not in result.output
+
+
+@pytest.mark.usefixtures("no_prompt")
+def test_data_file_takes_precedence(tmp_path, template, identity, unprotected):
+    # field options alone give the signature field's digital ID, and with a
+    # data file they are left out, so the data file's ID signs
+    options = ["--signature", str(unprotected), "--signature-passwords-from-stdin"]
+
+    alone = runner.invoke(
+        cli_app,
+        ["fill", str(template), *options, "-o", str(tmp_path / "alone.pdf")],
+        input=json.dumps({"signature": None}),
+        env=WIDE,
+    )
+    both = run_fill(
+        tmp_path,
+        template,
+        {"signature": identity},
+        *options,
+        stdin=json.dumps({"signature": PASSWORD}),
+    )
+
+    assert alone.exit_code == 0, alone.output
+    assert_signed_file(tmp_path / "alone.pdf", "John Doe")
+    assert both.exit_code == 0, both.output
+    assert_signed_file(tmp_path / "output.pdf")
+
+
+@pytest.mark.usefixtures("no_prompt")
+def test_sign_and_draw_with_full_names(
+    tmp_path, sample_template_with_signature, identity, image_samples
+):
+    # with full names, the data and the passwords name the signature fields
+    # by them, and a nested entry draws the image of one of them
+    pdf = tmp_path / "input.pdf"
+    pdf.write_bytes(
+        put_under_outer(
+            with_signature_field(sample_template_with_signature, "drawn"),
+            ["signature", "drawn"],
+            {},
+        )
+    )
+    image = os.path.join(image_samples, "sample_signature.png")
+    data = tmp_path / "data.yaml"
+    data.write_text(
+        yaml.safe_dump(
+            {
+                "outer.signature": str(identity),
+                "outer.drawn": {"path": image, "draw_on_page": True},
+            }
+        )
+    )
+
+    result = runner.invoke(
+        cli_app,
+        [
+            "--use-full-widget-name",
+            "fill",
+            str(pdf),
+            "-f",
+            str(data),
+            "-o",
+            str(tmp_path / "output.pdf"),
+            "--signature-passwords-from-stdin",
+        ],
+        input=json.dumps({"outer.signature": PASSWORD}),
+        env=WIDE,
+    )
+
+    assert result.exit_code == 0, result.output
+    stream = assert_signed_file(tmp_path / "output.pdf", name="outer.signature")
+    assert list(PdfWrapper(stream, use_full_widget_name=True).widgets) == [
+        "outer.signature"
+    ]
+    assert len(PdfReader(BytesIO(stream)).pages[0].images) == 1
