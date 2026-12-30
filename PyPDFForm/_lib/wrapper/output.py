@@ -131,7 +131,9 @@ class OutputMethods(WrapperCore):
                 Nothing is written. It is also a `ValueError`.
             OutputError: If the path isn't a regular file, the temporary file or stream was written
                 incompletely, or writing raised an `OSError`, such as `PermissionError`. It is also
-                an `OSError`, the one writing raised, which is its cause.
+                an `OSError`, the one writing raised, which is its cause. If the path can't name a
+                file, such as one with a null character, it is also the `ValueError` that writing
+                raised, which is its cause. Nothing is written.
         """
 
         is_path = isinstance(dest, (str, bytes, PathLike))

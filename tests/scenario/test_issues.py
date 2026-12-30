@@ -11,6 +11,7 @@ from decimal import localcontext
 from functools import partial
 from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import patch
 
 import pikepdf
@@ -33,6 +34,7 @@ from PyPDFForm import (
     Fields,
     InvalidInputError,
     InvalidOperationError,
+    OutputError,
     PdfArray,
     PdfWrapper,
     RawElements,
@@ -6542,3 +6544,84 @@ def test_ppf_2414_cli_reports_unusable_path(
         words,
         output_path=str(output),
     )
+
+
+# each way to give write a path that can't name a file, the class of the error
+# Python raises for it, and the words of its message on every platform; only
+# Windows decodes a bytes path, and it can name a file with an unpaired surrogate
+UNUSABLE_DESTINATIONS = [
+    pytest.param("a\0.pdf", ValueError, "embedded null", id="null"),
+    pytest.param(b"a\0.pdf", ValueError, "embedded null", id="null-bytes"),
+    pytest.param(Path("a\0.pdf"), ValueError, "embedded null", id="null-path-like"),
+    pytest.param(
+        "\ud800.pdf",
+        UnicodeEncodeError,
+        "surrogates not allowed",
+        id="unencodable",
+        marks=pytest.mark.skipif(
+            sys.platform == "win32", reason="Windows can name such a file"
+        ),
+    ),
+    pytest.param(
+        Path("\ud800.pdf"),
+        UnicodeEncodeError,
+        "surrogates not allowed",
+        id="unencodable-path-like",
+        marks=pytest.mark.skipif(
+            sys.platform == "win32", reason="Windows can name such a file"
+        ),
+    ),
+    pytest.param(
+        b"\xff.pdf",
+        UnicodeDecodeError,
+        "invalid start byte",
+        id="undecodable-bytes",
+        marks=pytest.mark.skipif(
+            sys.platform != "win32", reason="POSIX doesn't decode a bytes path"
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize(("dest", "original", "words"), UNUSABLE_DESTINATIONS)
+def test_ppf_2416_unusable_path_is_output_error(
+    template_stream, tmp_path, monkeypatch, dest, original, words
+):
+    # a path that can't name a file raises an OutputError, as a directory
+    # that doesn't exist does, that is also of the class of the error Python
+    # raised for it, which is its cause; nothing is written, and the queued
+    # change stays queued for a retry
+    monkeypatch.chdir(tmp_path)
+    obj = PdfWrapper(template_stream)
+    obj.widgets["test"].font_size = 14
+
+    with pytest.raises(OutputError) as error:
+        obj.write(dest)
+
+    assert_error_category(error.value, OutputError, ValueError)
+    assert isinstance(error.value, original)
+    assert type(error.value.__cause__) is original
+    assert str(error.value) == f"Cannot write the PDF: {error.value.__cause__}"
+    assert words in str(error.value)
+    assert not list(tmp_path.iterdir())
+
+    obj.write("output.pdf")
+    assert PdfWrapper("output.pdf").widgets["test"].font_size == 14
+
+
+def test_ppf_2416_keeps_errors_from_fspath(template_stream):
+    # a path-like object gives its path before the handler, so an error of
+    # its own, even a ValueError, reaches the caller as it is
+    failure = type("PathFailure", (ValueError,), {})
+    error = failure("from __fspath__")
+
+    def fail(_self):
+        raise error
+
+    with pytest.raises(failure) as raised:
+        PdfWrapper(template_stream).write(
+            type("FailingPath", (), {"__fspath__": fail})()
+        )
+
+    assert raised.value is error
+    assert "Cannot write the PDF" not in str(raised.value)

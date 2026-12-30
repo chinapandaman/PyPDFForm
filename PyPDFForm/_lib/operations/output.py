@@ -9,7 +9,9 @@ flag.
 
 For path output, `write_path()` writes serialized bytes to a sibling temporary
 file and closes it before atomic replacement. It follows symlinks, preserves
-existing permission bits, and cleans up failed temporary writes.
+existing permission bits, and cleans up failed temporary writes. A path that
+can't name a file, such as one with a null character, raises
+`UnusablePathError` before anything is written.
 """
 
 import os
@@ -24,7 +26,7 @@ from pypdf.generic import ArrayObject
 from ..appearance.repair import repair_appearance, repair_checkbox_state
 from ..backends.pypdf.adapter import field_writer, write_pdf
 from ..backends.pypdf.encryption import use_encryption
-from ..core.errors import OutputOSError
+from ..core.errors import OutputOSError, UnusablePathError
 from ..core.pdf_names import AP, AS
 from ..pdf.catalog_fields import FieldKey, list_catalog_fields, list_field
 from ..pdf.fields.graph import FieldGraph
@@ -42,14 +44,25 @@ def write_path(dest: str | bytes | os.PathLike, content: bytes) -> None:
     new files retain the temporary file's private permissions. Other file metadata
     and hard-link relationships are not preserved. Failures before replacement
     leave the destination's bytes unchanged and remove the temporary file.
+    A path-like `dest` gives its path with `os.fspath` first, so an error its
+    `__fspath__` raises is left as it is.
+
+    Args:
+        dest (str | bytes | os.PathLike): The path to write to.
+        content (bytes): The bytes to write.
+
+    Raises:
+        UnusablePathError: If `dest` can't name a file, such as a path with a
+            null character, as `UnusablePathError` describes. Nothing is
+            written. It is also a `ValueError`.
+        OSError: If writing fails, such as `PermissionError` or
+            `FileNotFoundError` for a directory that doesn't exist, or an
+            `OutputError` if `dest` isn't a regular file or the temporary
+            file was written incompletely.
     """
-    path = os.path.realpath(os.fsdecode(dest))
+    path, destination_stat = _find_destination(os.fspath(dest))
     mode = None
-    try:
-        destination_stat = os.stat(path)
-    except FileNotFoundError:
-        pass
-    else:
+    if destination_stat is not None:
         if not stat.S_ISREG(destination_stat.st_mode):
             message = "The output destination must be a regular file."
             raise OutputOSError(message)
@@ -77,6 +90,37 @@ def write_path(dest: str | bytes | os.PathLike, content: bytes) -> None:
                     # Windows cannot unlink a temporary file made read-only above.
                     os.chmod(temporary_path, stat.S_IRUSR | stat.S_IWUSR)
                     os.unlink(temporary_path)
+
+
+def _find_destination(path: str | bytes) -> tuple[str, os.stat_result | None]:
+    """
+    Follows the symlinks of a destination path and reads what it names.
+
+    Args:
+        path (str | bytes): The path, as `os.fspath` gives it.
+
+    Returns:
+        tuple[str, os.stat_result | None]: The path with its symlinks
+            followed, and the status of what it names, or None when nothing
+            is there.
+
+    Raises:
+        UnusablePathError: If the path can't name a file, such as one with a
+            null character, as `UnusablePathError` describes. It is also a
+            `ValueError`.
+        OSError: If the status can't be read, such as `PermissionError`.
+    """
+    try:
+        # on POSIX os.path.realpath raises the ValueError for such a path; on
+        # Windows, where it gives the path back, os.stat does, or os.fsdecode
+        # for bytes that aren't UTF-8
+        real_path = os.path.realpath(os.fsdecode(path))
+        try:
+            return real_path, os.stat(real_path)
+        except FileNotFoundError:
+            return real_path, None
+    except ValueError as error:
+        raise UnusablePathError(str(error)) from error
 
 
 def sync_acroform_fields(
