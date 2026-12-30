@@ -65,9 +65,12 @@ class InspectMethods(WrapperCore):
         """
 
         # only a signed PDF has fields that hold a signature, so other PDFs
-        # aren't read again, and nor is a signed one until its sample is read
+        # aren't read again, and nor is a signed one until its sample is read.
+        # The widgets were built from the stream as loaded, which is decrypted
+        # and shares each inline field with its copy in /Fields, so the keys
+        # come from it, not from the bytes as they were opened
         signed = (
-            get_signed_keys(self._signed_pdf, self._full_widget_keys)
+            get_signed_keys(self._stream, self._full_widget_keys)
             if self._signed_pdf is not None
             else set()
         )

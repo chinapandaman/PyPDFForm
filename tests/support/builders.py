@@ -1403,10 +1403,13 @@ def signature_value(kind=Name.Sig):
     )
 
 
-def with_inline_signature():
-    # a page lists a signature field's widget inline, with a signature as its
-    # value, while /Fields lists a copy of it
-    def widget():
+def with_inline_signature(inline_value=True):
+    # a page lists a signature field's widget inline, while /Fields lists a
+    # copy of it. The copy has a signature as its value, and so does the
+    # inline widget unless "inline_value" is false
+    def widget(signed=True):
+        if not signed:
+            return text_widget("signature", FT=NameObject("/Sig"))
         value = DictionaryObject(
             {
                 NameObject(Type): NameObject("/Sig"),
@@ -1418,7 +1421,7 @@ def with_inline_signature():
         )
         return text_widget("signature", FT=NameObject("/Sig"), V=value)
 
-    return with_inline_copies(widget(), [widget()])
+    return with_inline_copies(widget(inline_value), [widget()])
 
 
 def make_signing_chain():

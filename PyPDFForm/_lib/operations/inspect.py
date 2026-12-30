@@ -454,7 +454,8 @@ def get_signed_keys(pdf_stream: bytes, use_full_widget_name: bool) -> set[str | 
     field whose value is a signature.
 
     Args:
-        pdf_stream (bytes): The PDF, which isn't empty.
+        pdf_stream (bytes): The PDF, which isn't empty: the one the widgets
+            were built from, such as a wrapper's stream as loaded.
         use_full_widget_name (bool): Whether the keys are full names.
 
     Returns:

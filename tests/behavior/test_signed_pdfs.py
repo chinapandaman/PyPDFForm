@@ -1,4 +1,5 @@
 import copy
+import logging
 import os
 import pickle
 from io import BytesIO
@@ -402,6 +403,38 @@ def test_signed_field_has_no_sample(unsigned_form, build, signed, full_names):
     assert pdf.sample_data["other"] == os.path.expanduser(
         "~/Downloads/sample_digital_id.p12"
     )
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(
+            lambda _: with_inline_signature(inline_value=False),
+            id="value-of-inline-field-copy",
+        ),
+        pytest.param(
+            lambda template: with_encryption(make_signed(template)), id="encrypted"
+        ),
+    ],
+)
+@pytest.mark.parametrize("full_names", [False, True], ids=["short", "full"])
+def test_loaded_signed_field_has_no_sample(
+    sample_template_with_signature, build, full_names, caplog
+):
+    # loading changes the PDF: it shares an inline widget with its copy in
+    # /Fields, which alone holds the signature, or it decrypts the PDF. The
+    # field holds a signature in the PDF as loaded, which built the widgets,
+    # so it has no sample, and the PDF isn't decrypted again, which makes
+    # pypdf warn about the padding of this signature
+    pdf = PdfWrapper(
+        build(sample_template_with_signature), use_full_widget_name=full_names
+    )
+    assert pdf.widgets["signature"].sample_value is not None
+
+    with caplog.at_level(logging.WARNING):
+        assert pdf.sample_data == {}
+
+    assert caplog.records == []
 
 
 @pytest.mark.parametrize("edit", EDITS.values(), ids=EDITS)
