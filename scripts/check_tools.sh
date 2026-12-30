@@ -20,6 +20,8 @@ fi
 
 check_command pdftoppm Poppler "make compare-pdf-diffs, make benchmark, make viewers"
 check_command pdftocairo Poppler "make viewers"
+check_command pdfsig Poppler "make viewers"
+check_command openssl "OpenSSL 3" "make viewers"
 check_command "$convert" ImageMagick "make compare-pdf-diffs"
 check_command compare ImageMagick "make compare-pdf-diffs"
 

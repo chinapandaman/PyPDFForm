@@ -25,6 +25,7 @@ PyPDFForm is a project built with Python. This part of the documentation is spec
 
     * [Poppler](https://poppler.freedesktop.org/), for `make compare-pdf-diffs`, `make benchmark` and `make viewers`
     * [ImageMagick](https://imagemagick.org/), for `make compare-pdf-diffs`
+    * [OpenSSL](https://openssl-library.org/) 3 or later, for `make viewers`. macOS has LibreSSL as `openssl`, so set `PYPDFFORM_OPENSSL` to the path of OpenSSL 3, such as `$(brew --prefix openssl@3)/bin/openssl`.
 === "Development Container"
     PyPDFForm also offers a development container. It uses the median of the five supported Python versions, currently Python 3.13. To build it, run the following command in the project's root directory:
 
@@ -38,7 +39,7 @@ PyPDFForm is a project built with Python. This part of the documentation is spec
     docker run -it --rm -p 8000:8000 -p 8080:8080 -v .:/pypdfform pypdfform-dev
     ```
 
-    The container includes Poppler and ImageMagick, which some commands run.
+    The container includes Poppler, ImageMagick and OpenSSL, which some commands run.
 
 ## Running tests
 

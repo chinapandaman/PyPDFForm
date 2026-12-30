@@ -1,6 +1,7 @@
-"""Render the viewer matrix and image fields, and compare corpus pages.
+"""Render the viewer matrix, image fields and signatures, and compare corpus pages.
 
-The corpus comparison renders each sample before and after read(). Run
+The corpus comparison renders each sample before and after read(). The
+signatures are checked and rendered by scripts/viewer_signatures.py. Run
 `make viewers` from the repository root. See docs/dev_test.md for the
 requirements and how to review the output.
 """
@@ -539,9 +540,12 @@ def render_image(case):
 
 
 def save_sheet(path, columns):
-    """Save the crops with a column for each mode and a row for each path."""
-    labels = ["Expected", *IMAGE_PATHS]
-    width, height = next(iter(columns.values()))["Expected"].size
+    """Save the crops with a column for each mode and a row for each path.
+
+    The rows are in the order of the first column's crops.
+    """
+    labels = list(next(iter(columns.values())))
+    width, height = next(iter(columns.values()))[labels[0]].size
     sheet = Image.new(
         "RGB",
         (130 + len(columns) * (width + 2), 24 + len(labels) * (height + 2)),
@@ -645,11 +649,16 @@ def main():
     if not __debug__:
         msg = "Run without Python optimization to enable the PDF checks."
         raise SystemExit(msg)
-    for command in ("pdftoppm", "pdftocairo"):
+    for command in ("pdftoppm", "pdftocairo", "pdfsig"):
         if not shutil.which(command):
             msg = f"Install Poppler's {command} to run make viewers."
             raise SystemExit(msg)
         subprocess.run([command, "-v"], check=True)
+    # imported here, since they import this module's renderers
+    from scripts.signature_checks import find_openssl
+    from scripts.viewer_signatures import signature_fields
+
+    openssl = find_openssl()
     try:
         print("PDFium", import_module("pypdfium2").PDFIUM_INFO)
         print("MuPDF", import_module("pymupdf").VersionFitz)
@@ -662,8 +671,9 @@ def main():
     print("Writing to", directory, flush=True)
     appearances(directory)
     image_fields(directory)
+    signature_fields(directory, openssl)
     compare_corpus(directory)
-    print("Review the PNGs, images/ and corpus.txt in", directory)
+    print("Review the PNGs, images/, signatures/ and corpus.txt in", directory)
 
 
 if __name__ == "__main__":
