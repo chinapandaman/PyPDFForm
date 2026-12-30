@@ -1489,6 +1489,16 @@ def with_serial_number(certificate, key, serial):
     return _with_changed_tbs(certificate, key, change)
 
 
+def with_version_1(certificate, key):
+    # the certificate as version 1, which leaves out its version and can't
+    # have extensions, signed again by "key"
+    def change(tbs):
+        tbs["version"] = "v1"
+        del tbs["extensions"]
+
+    return _with_changed_tbs(certificate, key, change)
+
+
 def with_repeated_extensions(certificate, key):
     # the certificate with each of its extensions twice, which cryptography's
     # builder refuses, signed again by "key"
@@ -1581,6 +1591,23 @@ def _with_byte_range(stream, byte_range):
     return stream[: match.start(1)] + numbers + stream[match.end(1) :]
 
 
+def make_builder_signature(data, key, certificate, others=()):
+    # the detached CMS object of the data that cryptography's
+    # PKCS7SignatureBuilder makes with SHA-256 and RSA PKCS #1 v1.5, which
+    # holds the other certificates too, and the time of its own clock
+    builder = (
+        pkcs7.PKCS7SignatureBuilder()
+        .set_data(data)
+        .add_signer(certificate, key, hashes.SHA256(), rsa_padding=padding.PKCS1v15())
+    )
+    for each in others:
+        builder = builder.add_certificate(each)
+    return builder.sign(
+        Encoding.DER,
+        [pkcs7.PKCS7Options.DetachedSignature, pkcs7.PKCS7Options.Binary],
+    )
+
+
 def with_resigned(stream, signer, byte_range=None):
     # the only signature of the PDF is signed again by "signer", a common name,
     # with the key and certificate that make_signer makes for it: a detached
@@ -1593,15 +1620,9 @@ def with_resigned(stream, signer, byte_range=None):
     if byte_range is not None:
         stream = _with_byte_range(stream, byte_range)
     start, length, offset, rest = _read_byte_range(stream)[1]
-    key, certificate = make_signer(signer)
-    der = (
-        pkcs7.PKCS7SignatureBuilder()
-        .set_data(stream[start : start + length] + stream[offset : offset + rest])
-        .add_signer(certificate, key, hashes.SHA256())
-        .sign(
-            Encoding.DER,
-            [pkcs7.PKCS7Options.DetachedSignature, pkcs7.PKCS7Options.Binary],
-        )
+    der = make_builder_signature(
+        stream[start : start + length] + stream[offset : offset + rest],
+        *make_signer(signer),
     )
     size = (resume - before - 2) // 2
     assert len(der) <= size

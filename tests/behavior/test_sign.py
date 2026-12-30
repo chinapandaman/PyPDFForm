@@ -63,6 +63,7 @@ from tests.support.checks import (
     assert_signature_widget,
     assert_signed_field,
     get_appearance_operations,
+    get_signing_time,
 )
 
 # the signing time of most tests, in a zone other than UTC, and how /M and
@@ -234,8 +235,10 @@ def test_signs_field(sample_template_with_signature):
 def test_signature_dictionary(sample_template_with_signature):
     # the value is an indirect dictionary with direct entries: the type,
     # the handler, the format, the signing time, the signer's name, and the
-    # /ByteRange and /Contents that the signature fills in
-    pdf, field, value = _signature_value(_sign(sample_template_with_signature))
+    # /ByteRange and /Contents that the signature fills in; the signature
+    # has the same signing time
+    signed = _sign(sample_template_with_signature)
+    pdf, field, value = _signature_value(signed)
     with pdf:
         assert field.V.is_indirect
         assert set(value.keys()) == ENTRIES
@@ -245,6 +248,7 @@ def test_signature_dictionary(sample_template_with_signature):
         assert value.SubFilter == Name("/adbe.pkcs7.detached")
         assert str(value.M) == WHEN_PDF
         assert str(value.Name) == "Jane Roe"
+    assert _signing_time(signed) == ("utc_time", WHEN.astimezone(UTC))
 
 
 def test_signature_appearance(sample_template_with_signature):
@@ -747,6 +751,7 @@ def test_time_now(sample_template_with_signature):
     assert when.utcoffset() == datetime.now(UTC).astimezone().utcoffset()
     zone = f"{text[16:19]}:{text[20:22]}"
     assert _shown_lines(signed)[1] == f"Date: {when:%Y-%m-%d %H:%M:%S} {zone}"
+    assert _signing_time(signed) == ("utc_time", when.astimezone(UTC))
 
 
 # Versions
@@ -1602,7 +1607,7 @@ def test_signature_size(kind):
     # the room is at least the signature, with at most 1 KiB to spare
     signature, _ = _signer(kind)
     with signature.load("signature") as identity:
-        signed = identity.sign(b"data" * 1000)
+        signed = identity.sign(b"data" * 1000, WHEN)
 
         assert len(signed) <= identity.signature_size <= len(signed) + 1024
 
@@ -1697,6 +1702,14 @@ def _signature_length(signed):
     with pdf:
         contents = bytes(value.Contents)
     return 4 + int.from_bytes(contents[2:4], "big")
+
+
+def _signing_time(signed):
+    # the signing time of the signature, as get_signing_time gives it
+    pdf, _, value = _signature_value(signed)
+    with pdf:
+        contents = bytes(value.Contents)
+    return get_signing_time(contents[: _signature_length(signed)])
 
 
 @pytest.mark.parametrize(

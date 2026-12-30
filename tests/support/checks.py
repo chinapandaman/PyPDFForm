@@ -2276,6 +2276,23 @@ def describe_cms(der):
     }
 
 
+def get_signing_time(der):
+    # the signing time of the only signer of a DER-encoded CMS object, as
+    # asn1crypto reads it: how it is encoded, "utc_time" or "generalized_time",
+    # and the time, in UTC; None when the signer has none
+    signed_data = cms.ContentInfo.load(der, strict=True)["content"]
+    (signer,) = signed_data["signer_infos"]
+    times = [
+        each["values"][0]
+        for each in signer["signed_attrs"]
+        if each["type"].native == "signing_time"
+    ]
+    if not times:
+        return None
+    (time,) = times
+    return time.name, time.native
+
+
 def assert_hides_secrets(error, *secrets):
     # none of the secrets, text or bytes, is in the error as Python prints
     # it, with its traceback, cause and context, or in the arguments of the
