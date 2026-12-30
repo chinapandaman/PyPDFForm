@@ -155,7 +155,7 @@ class FillMethods(WrapperCore):
                 Nothing is changed. If an image or signature can't be read, such as a path that
                 doesn't exist or data that isn't an image, the error is also the `OSError` that
                 reading it raised, which is its cause, and names the field. For a path that can't
-                name a file, such as one with a null character, it is also a `ValueError`
+                name a file, such as one with a null character, that error is a `ValueError`
                 instead. The widget values and the PDF are restored. A digital ID that can't be
                 read, loaded or sign raises as `DigitalSignature.load` describes, and restores
                 them too.

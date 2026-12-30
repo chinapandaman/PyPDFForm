@@ -6346,12 +6346,13 @@ def test_ppf_2392_signs_viewer_drawn_form_with_generated_appearances(
             )
 
 
-# paths that open() raises a ValueError for, and the words of its message on
-# every platform; Windows can name a file with an unpaired surrogate
+# paths that open() raises an error of this class for, and the words of its
+# message on every platform; Windows can name a file with an unpaired surrogate
 UNUSABLE_PATHS = [
-    pytest.param("a\0.png", "embedded null", id="null"),
+    pytest.param("a\0.png", ValueError, "embedded null", id="null"),
     pytest.param(
         "\ud800.png",
+        UnicodeEncodeError,
         "surrogates not allowed",
         id="unencodable",
         marks=pytest.mark.skipif(
@@ -6360,65 +6361,90 @@ UNUSABLE_PATHS = [
     ),
 ]
 
-
-@pytest.mark.parametrize(("path", "words"), UNUSABLE_PATHS)
-@pytest.mark.parametrize(
-    ("read", "subject"),
-    [
-        (
-            lambda samples, path: PdfWrapper(
-                os.path.join(samples, "sample_template_with_image_field.pdf")
-            ).fill({"image_1": path}),
-            "Image field 'image_1'",
-        ),
-        (
-            lambda samples, path: drawing_signatures(
-                PdfWrapper(
-                    os.path.join(
-                        samples, "signature", "sample_template_with_signature.pdf"
-                    )
-                )
-            ).fill({"signature": path}),
-            "Signature field 'signature'",
-        ),
-        (
-            lambda samples, path: PdfWrapper(
+# each way to give PyPDFForm a path that it reads, and how its errors name it
+PATH_READS = [
+    pytest.param(
+        lambda samples, path: PdfWrapper(
+            os.path.join(samples, "sample_template_with_image_field.pdf")
+        ).fill({"image_1": path}),
+        "Image field 'image_1'",
+        id="image",
+    ),
+    pytest.param(
+        lambda samples, path: drawing_signatures(
+            PdfWrapper(
                 os.path.join(samples, "signature", "sample_template_with_signature.pdf")
-            ).fill({"signature": DigitalSignature(path)}),
-            "Signature field 'signature'",
-        ),
-        (lambda _samples, path: PdfWrapper(path), "PdfWrapper argument 'template'"),
-        (
-            lambda samples, path: PdfWrapper(
-                os.path.join(samples, "sample_template.pdf")
-            ).register_font("font", path),
-            "register_font argument 'ttf_file'",
-        ),
-        (
-            lambda samples, path: PdfWrapper(
-                os.path.join(samples, "sample_template.pdf")
-            ).draw([RawElements.RawImage(path, 1, 100, 100, 50, 50)]),
-            "RawImage at index 0 argument 'image'",
-        ),
-    ],
-    ids=["image", "drawn-signature", "digital-id", "template", "font", "raw-image"],
-)
+            )
+        ).fill({"signature": path}),
+        "Signature field 'signature'",
+        id="drawn-signature",
+    ),
+    pytest.param(
+        lambda samples, path: PdfWrapper(
+            os.path.join(samples, "signature", "sample_template_with_signature.pdf")
+        ).fill({"signature": DigitalSignature(path)}),
+        "Signature field 'signature'",
+        id="digital-id",
+    ),
+    pytest.param(
+        lambda _samples, path: PdfWrapper(path),
+        "PdfWrapper argument 'template'",
+        id="template",
+    ),
+    pytest.param(
+        lambda samples, path: PdfWrapper(
+            os.path.join(samples, "sample_template.pdf")
+        ).register_font("font", path),
+        "register_font argument 'ttf_file'",
+        id="font",
+    ),
+    pytest.param(
+        lambda samples, path: PdfWrapper(
+            os.path.join(samples, "sample_template.pdf")
+        ).draw([RawElements.RawImage(path, 1, 100, 100, 50, 50)]),
+        "RawImage at index 0 argument 'image'",
+        id="raw-image",
+    ),
+]
+
+
+@pytest.mark.parametrize(("path", "original", "words"), UNUSABLE_PATHS)
+@pytest.mark.parametrize(("read", "subject"), PATH_READS)
 def test_ppf_2414_unusable_path_is_invalid_input(
-    pdf_samples, read, subject, path, words
+    pdf_samples, read, subject, path, original, words
 ):
     # a path that can't name a file raises an InvalidInputError that names
-    # the field or argument, as a path that doesn't exist does, and is a
-    # ValueError, whose cause is the error open() raised
+    # the field or argument, as a path that doesn't exist does, and is also
+    # of the class of the error open() raised, which is its cause, so an
+    # except clause for either catches it
     with pytest.raises(InvalidInputError) as error:
         read(pdf_samples, path)
 
     assert_error_category(error.value, InvalidInputError, ValueError)
-    assert isinstance(error.value.__cause__, ValueError)
+    assert isinstance(error.value, original)
+    assert type(error.value.__cause__) is original
     assert str(error.value) == f"{subject}: {error.value.__cause__}"
     assert words in str(error.value)
 
 
-@pytest.mark.parametrize(("path", "words"), UNUSABLE_PATHS)
+@pytest.mark.parametrize(("read", "subject"), PATH_READS)
+def test_ppf_2414_keeps_errors_from_fspath(pdf_samples, read, subject):
+    # a path-like object gives its path before anything is opened, so an
+    # error of its own, even a ValueError, reaches the caller as it is
+    failure = type("PathFailure", (ValueError,), {})
+    error = failure("from __fspath__")
+
+    def fail(_self):
+        raise error
+
+    with pytest.raises(failure) as raised:
+        read(pdf_samples, type("FailingPath", (), {"__fspath__": fail})())
+
+    assert raised.value is error
+    assert subject not in str(raised.value)
+
+
+@pytest.mark.parametrize(("path", "original", "words"), UNUSABLE_PATHS)
 @pytest.mark.parametrize(
     ("command", "template", "data", "subject"),
     [
@@ -6488,11 +6514,12 @@ def test_ppf_2414_unusable_path_is_invalid_input(
     ],
 )
 def test_ppf_2414_cli_reports_unusable_path(
-    pdf_samples, tmp_path, command, template, data, subject, path, words
+    pdf_samples, tmp_path, command, template, data, subject, path, original, words
 ):
     # such a path in a data file is an input error, with exit status 2, as a
     # path that doesn't exist is, and nothing is written; JSON writes the
-    # characters as escapes
+    # characters as escapes, and the message doesn't depend on the original
+    # error's class
     data_path, output = tmp_path / "data.json", tmp_path / "output.pdf"
     data_path.write_text(json.dumps(data(path)))
 

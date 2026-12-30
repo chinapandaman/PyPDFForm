@@ -31,7 +31,7 @@ character, as `UnusablePathError` describes.
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import cache
-from typing import Any
+from typing import Any, cast
 
 
 class PyPDFFormError(Exception):
@@ -150,10 +150,10 @@ class UnusablePathError(ValueError):
     `open` raises a `ValueError` for a path with a null character, and a
     `UnicodeEncodeError`, which is also one, for a path that the file system's
     encoding can't encode. `fp_or_f_obj_or_stream_to_stream` raises this error
-    from it, with its message. `translating` raises it again as an error of a
-    category that is also a `ValueError`, whichever of the two `open` raised,
-    with `open`'s error as its cause. It isn't a `PyPDFFormError`, so it only
-    reaches a caller outside such a block.
+    from it, with its message. `translating` raises `open`'s error again as it
+    does an `OSError`, as an error of a category that is also an instance of
+    the original error's class, with it as its cause. It isn't a
+    `PyPDFFormError`, so it only reaches a caller outside such a block.
     """
 
 
@@ -168,24 +168,31 @@ class _TranslatedError:
     library or the operating system raised, such as `FileNotFoundError`. Its
     message is its first argument, also for an `OSError`, whose `errno`,
     `strerror`, and `filename` are copied from the original error but would
-    otherwise make up its message. It can be pickled, although the class is
-    created at run time.
+    otherwise make up its message. A `UnicodeError`, such as a
+    `UnicodeEncodeError`, has the original error's arguments instead, which
+    its constructor needs, so its message is kept in `message`. It can be
+    pickled, although the class is created at run time.
 
     Attributes:
         CATEGORY (type): The category, such as `InvalidInputError`.
         ORIGINAL (type): The class of the original error.
+        message (str | None): The message of an error whose arguments are the
+            original error's, or None when it is the first argument.
     """
 
     CATEGORY: type[Exception] = Exception
     ORIGINAL: type[Exception] = Exception
+    message: str | None = None
 
     def __str__(self) -> str:
         """
         Gives the message of the error.
 
         Returns:
-            str: The first argument of the error.
+            str: `message`, or the first argument of the error when it is None.
         """
+        if self.message is not None:
+            return self.message
         args = getattr(self, "args", ())
         return str(args[0]) if args else ""
 
@@ -251,8 +258,10 @@ def translate(
 
     The new error is an instance of the category and of the original error's
     class, so `except` clauses for either keep working. An `OSError` keeps its
-    `errno`, `strerror`, and `filename`. Raise it from the original error, so
-    that error is its cause.
+    `errno`, `strerror`, and `filename`. A `UnicodeError` keeps the original
+    error's arguments, and so attributes such as the `encoding` and `object`
+    of a `UnicodeEncodeError`. Raise it from the original error, so that error
+    is its cause.
 
     Args:
         category (type): The category, such as `InvalidInputError`.
@@ -262,7 +271,14 @@ def translate(
     Returns:
         PyPDFFormError: The new error.
     """
-    result = translated_class(category, type(error))(message)
+    translated = translated_class(category, type(error))
+    if isinstance(error, UnicodeError):
+        # its constructor needs the original's arguments, such as the five of a
+        # UnicodeEncodeError
+        result = translated(*error.args)
+        result.message = message
+    else:
+        result = translated(message)
     if isinstance(error, OSError):
         for name in _OS_ERROR_ATTRIBUTES:
             setattr(result, name, getattr(error, name))
@@ -277,11 +293,11 @@ def translating(category: type[PyPDFFormError], subject: str) -> Iterator[None]:
     The new error is described by `translate`, its message is the subject
     followed by the original message, as in
     `Image field 'image': [Errno 2] No such file or directory: 'a.png'`, and
-    its cause is the original error. An `UnusablePathError` is raised again
-    the same way, as an error that is also a `ValueError`, as in
-    `Image field 'image': embedded null byte`, whose cause is the error that
-    `open` raised. An error PyPDFForm raised on purpose, or of another type,
-    such as any other `ValueError`, is left as it is.
+    its cause is the original error. For an `UnusablePathError`, the error
+    that `open` raised is raised again the same way, as in
+    `Image field 'image': embedded null byte`. An error PyPDFForm raised on
+    purpose, or of another type, such as any other `ValueError`, is left as
+    it is.
 
     Args:
         category (type): The category, such as `InvalidInputError` for
@@ -298,10 +314,9 @@ def translating(category: type[PyPDFFormError], subject: str) -> Iterator[None]:
     try:
         yield
     except UnusablePathError as error:
-        # a ValueError, since translate can't make a UnicodeEncodeError, whose
-        # constructor needs more than a message
-        message = f"{subject}: {error}"
-        raise translated_class(category, ValueError)(message) from error.__cause__
+        # the ValueError or UnicodeEncodeError that open() raised
+        original = cast("ValueError", error.__cause__)
+        raise translate(category, original, f"{subject}: {original}") from original
     except OSError as error:
         # such as an OutputError, which is also an OSError
         if isinstance(error, PyPDFFormError):
@@ -372,8 +387,14 @@ def name_field(error: PyPDFFormError, label: str) -> None:
     """
     Prepends a field's description to the message of an error.
 
+    The message is the first argument, or the `message` of a translated
+    error whose arguments are the original error's.
+
     Args:
         error (PyPDFFormError): The error to change.
         label (str): The field's description, as `field_label` gives it.
     """
-    error.args = (f"{label}: {error}", *error.args[1:])
+    if isinstance(error, _TranslatedError) and error.message is not None:
+        error.message = f"{label}: {error.message}"
+    else:
+        error.args = (f"{label}: {error}", *error.args[1:])

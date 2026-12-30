@@ -107,8 +107,8 @@ class FontMethods(WrapperCore):
                 as text or None, which is also a `TypeError`. If the font path cannot be
                 opened, it is also the `OSError` that opening it raised, such as
                 `FileNotFoundError`, which is its cause. If the path can't name a file, such as
-                one with a null character, it is also a `ValueError`, and the error opening it
-                raised is its cause.
+                one with a null character, it is also the `ValueError` that opening it raised,
+                which is its cause.
             InvalidOperationError: If the PDF is signed, whatever the arguments.
                 Nothing is changed. It is also a `ValueError`.
         """
