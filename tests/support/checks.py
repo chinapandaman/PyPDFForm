@@ -49,6 +49,8 @@ with warnings.catch_warnings():
     warnings.filterwarnings(
         "ignore", "DSA is deprecated", CryptographyDeprecationWarning
     )
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    from pyhanko.sign.validation import async_validate_pdf_signature
     from pyhanko.sign.validation.generic_cms import async_validate_detached_cms
 
 # the subtype of a pop-up annotation, and the entry that links to one
@@ -2327,6 +2329,45 @@ def assert_signed_revisions(stream, signers):
         assert after[1] != before[1], (
             f"the revision that signs {name} keeps the second file identifier"
         )
+
+
+class Modification(NamedTuple):
+    # pyHanko's verdict on a signature of a whole PDF, as get_modification
+    # gives it: whether it matches the bytes it covers and is valid, the name
+    # of the ModificationLevel of the revisions after it, whether the
+    # document's DocMDP permissions allow them, and pyHanko's explanation
+    intact: bool
+    valid: bool
+    level: str | None
+    docmdp_ok: bool | None
+    explanation: str
+
+
+def get_modification(stream, name):
+    # pyHanko's verdict on the signature of the field with this fully
+    # qualified name, with the revisions after it, which assert_signed_field
+    # doesn't read; the signer isn't trusted, which doesn't change it
+    (signature,) = (
+        each
+        for each in PdfFileReader(BytesIO(stream)).embedded_signatures
+        if each.field_name == name
+    )
+    status = asyncio.run(
+        async_validate_pdf_signature(
+            signature,
+            signer_validation_context=ValidationContext(
+                trust_roots=[], allow_fetching=False
+            ),
+        )
+    )
+    level = status.modification_level
+    return Modification(
+        status.intact,
+        status.valid,
+        None if level is None else level.name,
+        status.docmdp_ok,
+        str(status.diff_result),
+    )
 
 
 def _get_signature(stream, name):

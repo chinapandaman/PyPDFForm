@@ -408,8 +408,10 @@ def _add_signature(
 
     The widget gets the appearance that `show_signature` gives, for the name
     of the ID's certificate and the signing time, with the text in the part
-    of the widget that the page shows, and the Locked flag, and is made
-    read-only with `readonly`. The field's value becomes the signature
+    of the widget that the page shows, and the Locked flag. With `readonly`,
+    the field is made read-only, and so is the widget when it has field flags
+    of its own, so PDF viewers and PyPDFForm both read the field as
+    read-only. The field's value becomes the signature
     dictionary, as `sign_field` describes, which `write_signed` fills in.
     Nothing else of the field and widget may change, which the signature
     would cover: `_check_entries` compares their entries with the ones they
@@ -452,35 +454,42 @@ def _add_signature(
     }
     if identity.name is not None:
         entries[Name] = TextStringObject(identity.name)
-    # the entries of the field and widget, one dictionary when they are one,
-    # with the changes that signing makes, without the appearance
-    expected = {id(each): get_entry_bytes(each) for each in (widget, field)}
+    # the field and widget, one dictionary when they are one
+    own = {id(widget): widget, id(field): field}
+    # their entries, with the changes that signing makes, without the
+    # appearance
+    expected = {key: get_entry_bytes(each) for key, each in own.items()}
     flags = get_flags(widget, subject) | _LOCKED
     for key in (AP, AS):
         expected[id(widget)].pop(key, None)
     expected[id(widget)][F] = get_object_bytes(NumberObject(flags))
     if readonly:
-        # where update_field_readonly writes the field's flags
-        inherited = resolve_inherited_entry(widget, Ff, None)
-        field_flags = parse_field_flags(inherited.value) | READ_ONLY
-        expected.setdefault(id(inherited.target), {})[Ff] = get_object_bytes(
-            NumberObject(field_flags)
-        )
+        # ReadOnly in the field's own flags, which PDF viewers read, and in
+        # the widget's, when it has flags of its own, which PyPDFForm reads
+        # first, each with its other bits, where update_field_readonly
+        # writes them
+        for each in own.values():
+            inherited = resolve_inherited_entry(each, Ff, None)
+            field_flags = parse_field_flags(inherited.value) | READ_ONLY
+            expected.setdefault(id(inherited.target), {})[Ff] = get_object_bytes(
+                NumberObject(field_flags)
+            )
 
     show_signature(writer, widget, identity.name, when, visible)
     widget[NameObject(F)] = NumberObject(flags)
     if readonly:
-        update_field_readonly(widget, True)
+        for each in own.values():
+            update_field_readonly(each, True)
     reference = add_signature(writer, entries)
     field[NameObject(V)] = reference
     expected[id(field)][V] = get_object_bytes(reference)
-    _check_entries(widget, field, expected, subject)
+    _check_entries(own, widget, expected, subject)
     return reference, when
 
 
 def _check_entries(
+    own: dict[int, DictionaryObject],
     widget: DictionaryObject,
-    field: DictionaryObject,
     expected: dict[int, dict[str, bytes]],
     subject: str,
 ) -> None:
@@ -490,15 +499,16 @@ def _check_entries(
     Those are the field's value (`/V`), the widget's appearance (`/AP`),
     which `show_signature` replaces, its appearance state (`/AS`), which it
     removes, its flags (`/F`), with Locked added, and, with `readonly`, the
-    field flags (`/Ff`) where `update_field_readonly` writes them, with
-    ReadOnly added. Every other entry keeps its bytes, as `get_entry_bytes`
+    field flags (`/Ff`) of the field and of a widget with flags of its own,
+    where `update_field_readonly` writes them, with ReadOnly added. Every
+    other entry keeps its bytes, as `get_entry_bytes`
     gives them, so no lock, seed value, action or flag that the checks before
     signing didn't see is signed.
 
     Args:
-        widget (DictionaryObject): The widget, after signing.
-        field (DictionaryObject): The field, which is the widget when they
-            are one dictionary, after signing.
+        own (dict[int, DictionaryObject]): The widget and its field, one
+            dictionary when they are one, after signing, by their `id`.
+        widget (DictionaryObject): The widget.
         expected (dict[int, dict[str, bytes]]): The entries that each of
             them should have, but the widget's `/AP`, by the `id` of the
             dictionary.
@@ -508,7 +518,7 @@ def _check_entries(
         UnsupportedFeatureError: If an entry differs. It is also a
             `ValueError`.
     """
-    for each in {id(widget): widget, id(field): field}.values():
+    for each in own.values():
         entries = get_entry_bytes(each)
         if each is widget:
             entries.pop(AP, None)
