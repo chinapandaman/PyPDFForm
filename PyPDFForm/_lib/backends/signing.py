@@ -244,6 +244,30 @@ class DigitalId:
         )
 
 
+def is_nonpositive_serial_warning(
+    category: type[Warning], message: Warning | str
+) -> bool:
+    """
+    Tells whether a warning is cryptography's about a nonpositive serial number.
+
+    cryptography warns when it loads a certificate whose serial number isn't
+    positive, which RFC 5280 doesn't allow and a later version won't load.
+    Some digital IDs that Adobe Acrobat creates have one.
+
+    Args:
+        category (type[Warning]): The warning's category.
+        message (Warning | str): The warning, or its message.
+
+    Returns:
+        bool: Whether it is that warning.
+    """
+    from cryptography.utils import CryptographyDeprecationWarning  # pylint: disable=import-outside-toplevel
+
+    return issubclass(category, CryptographyDeprecationWarning) and str(
+        message
+    ).startswith("Parsed a serial number which wasn't positive")
+
+
 def load_digital_id(data: bytes, password: bytes | None, described: str) -> DigitalId:
     """
     Loads a digital ID from PKCS#12 data and checks that it can sign.

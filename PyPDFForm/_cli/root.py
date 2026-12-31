@@ -34,7 +34,12 @@ from .common import (
 from .create import create_cli
 from .inspect import inspect_cli
 from .remove import remove_cli
-from .signing import PASSWORDS_OPTION, apply_entry_settings, prepare_signing
+from .signing import (
+    PASSWORDS_OPTION,
+    apply_entry_settings,
+    prepare_signing,
+    serial_number_warnings,
+)
 from .update import update_cli
 
 cli_app = typer.Typer(
@@ -258,4 +263,5 @@ def fill(
                 signature_passwords_from_stdin,
                 input_hint,
             )
-        obj.fill(input_data, readonly=readonly).write(output or pdf)
+        with serial_number_warnings(digital):
+            obj.fill(input_data, readonly=readonly).write(output or pdf)

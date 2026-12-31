@@ -1,6 +1,7 @@
 import json
 import os
 import threading
+import warnings
 from contextlib import contextmanager
 from io import BytesIO
 
@@ -10,18 +11,21 @@ from pypdf import PdfReader
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
+from PyPDFForm._cli import signing
 from PyPDFForm._cli.root import cli_app
 from PyPDFForm._lib.backends.pypdf import byte_range
 from tests.support.builders import (
+    get_certificate_fingerprint,
     make_digital_id,
     make_signed,
     make_signer,
     put_under_outer,
     with_encryption,
     with_form_entry,
+    with_serial_number,
     with_signature_field,
 )
-from tests.support.checks import assert_cli_error
+from tests.support.checks import assert_cli_error, assert_signed_field
 from tests.support.cli import PASSWORD, WIDE, assert_signed_file, run_fill
 
 runner = CliRunner()
@@ -163,6 +167,61 @@ def test_draw_signature_never_asks(
 
     assert result.exit_code == 0, result.output
     assert (tmp_path / "output.pdf").read_bytes() == expected
+
+
+NONPOSITIVE_SERIAL_NUMBER = (
+    "Warning: the certificate in the digital ID for signature field 'signature' "
+    "has a serial number that isn't positive, which RFC 5280 doesn't allow. "
+    "PyPDFForm signs with it, but a later version of cryptography won't load the "
+    "ID.\n"
+)
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        pytest.param(NONPOSITIVE_SERIAL_NUMBER, id="shown"),
+        pytest.param(
+            "",
+            marks=pytest.mark.filterwarnings("ignore:Parsed a serial number"),
+            id="ignored",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("no_prompt")
+def test_nonpositive_serial_number(tmp_path, template, stderr):
+    # cryptography warns, when it loads the certificate, that a later version
+    # won't, as for some IDs Adobe Acrobat creates; the CLI says so in one line
+    # instead of showing its own source, unless a filter hides the warning,
+    # and signs
+    key, certificate = make_signer("Jane Roe")
+    certificate = with_serial_number(certificate, key, -12345)
+    identity = tmp_path / "signer.p12"
+    identity.write_bytes(make_digital_id(key, certificate))
+
+    result = run_fill(
+        tmp_path,
+        template,
+        {"signature": identity},
+        "--signature-passwords-from-stdin",
+        stdin=json.dumps({"signature": None}),
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == stderr
+    assert_signed_field(
+        (tmp_path / "output.pdf").read_bytes(),
+        "signature",
+        get_certificate_fingerprint(certificate),
+    )
+
+
+def test_other_warnings_are_shown_as_before():
+    with (
+        pytest.warns(UserWarning, match="^other$"),
+        signing.serial_number_warnings(["signature"]),
+    ):
+        warnings.warn("other", UserWarning, stacklevel=1)
 
 
 @pytest.mark.usefixtures("no_prompt")
