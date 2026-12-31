@@ -168,12 +168,14 @@ def serial_number_warnings(keys: list[str]) -> Iterator[None]:
     """
     Shows cryptography's warning about a nonpositive serial number as one line.
 
-    cryptography warns when it loads a digital ID whose certificate has a
-    serial number that isn't positive, as `is_nonpositive_serial_warning`
-    describes. Python would show the line of PyPDFForm that loaded it, so the
-    warning is shown as one line starting with `Warning:`, as errors start
-    with `Error:`. Other warnings are shown as before, and warning filters
-    still apply.
+    cryptography warns when it loads a digital ID with a certificate whose
+    serial number isn't positive, which can be the signer's or any other
+    certificate in the ID, as `is_nonpositive_serial_warning` describes.
+    Python would show the line of PyPDFForm that loaded it, so the warning is
+    shown as one line starting with `Warning:`, with line breaks in field
+    names escaped, as errors are. It doesn't say whether the ID signs, which
+    the command reports. Other warnings are shown as before, and warning
+    filters still apply.
 
     Args:
         keys (list[str]): The keys of the signature fields whose digital IDs
@@ -182,7 +184,7 @@ def serial_number_warnings(keys: list[str]) -> Iterator[None]:
     Yields:
         None: While the digital IDs are loaded.
     """
-    fields = ", ".join(f"'{key}'" for key in keys)
+    fields = ", ".join(f"'{key}'" for key in keys).translate(LINE_BREAK_ESCAPES)
     with warnings.catch_warnings():
         show = warnings.showwarning
 
@@ -198,10 +200,9 @@ def serial_number_warnings(keys: list[str]) -> Iterator[None]:
                 show(message, category, filename, lineno, file, line)
                 return
             typer.echo(
-                f"Warning: the certificate in the digital ID for signature field "
+                f"Warning: a certificate in the digital ID for signature field "
                 f"{fields} has a serial number that isn't positive, which RFC 5280 "
-                "doesn't allow. PyPDFForm signs with it, but a later version of "
-                "cryptography won't load the ID.",
+                "doesn't allow. A later version of cryptography may reject the ID.",
                 err=True,
             )
 

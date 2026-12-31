@@ -169,19 +169,33 @@ def test_draw_signature_never_asks(
     assert (tmp_path / "output.pdf").read_bytes() == expected
 
 
-NONPOSITIVE_SERIAL_NUMBER = (
-    "Warning: the certificate in the digital ID for signature field 'signature' "
-    "has a serial number that isn't positive, which RFC 5280 doesn't allow. "
-    "PyPDFForm signs with it, but a later version of cryptography won't load the "
-    "ID.\n"
-)
+def _nonpositive_serial_number(field):
+    # the CLI's warning about a nonpositive serial number for this field
+    return (
+        f"Warning: a certificate in the digital ID for signature field '{field}' "
+        "has a serial number that isn't positive, which RFC 5280 doesn't allow. "
+        "A later version of cryptography may reject the ID.\n"
+    )
 
 
 @pytest.mark.parametrize(
-    "stderr",
+    ("field", "in_signer", "stderr"),
     [
-        pytest.param(NONPOSITIVE_SERIAL_NUMBER, id="shown"),
         pytest.param(
+            "signature", True, _nonpositive_serial_number("signature"), id="signer"
+        ),
+        pytest.param(
+            "signature", False, _nonpositive_serial_number("signature"), id="other"
+        ),
+        pytest.param(
+            "Review\nSignature",
+            True,
+            _nonpositive_serial_number("Review\\nSignature"),
+            id="line-break",
+        ),
+        pytest.param(
+            "signature",
+            True,
             "",
             marks=pytest.mark.filterwarnings("ignore:Parsed a serial number"),
             id="ignored",
@@ -189,29 +203,37 @@ NONPOSITIVE_SERIAL_NUMBER = (
     ],
 )
 @pytest.mark.usefixtures("no_prompt")
-def test_nonpositive_serial_number(tmp_path, template, stderr):
-    # cryptography warns, when it loads the certificate, that a later version
-    # won't, as for some IDs Adobe Acrobat creates; the CLI says so in one line
-    # instead of showing its own source, unless a filter hides the warning,
-    # and signs
+def test_nonpositive_serial_number(tmp_path, template_stream, field, in_signer, stderr):
+    # cryptography warns, when it loads a certificate with one, that a later
+    # version may reject it, as for some IDs Adobe Acrobat creates; the
+    # certificate can be the signer's or another in the ID. The CLI says so
+    # in one line, with line breaks escaped, instead of showing its own
+    # source, unless a filter hides the warning, and signs
     key, certificate = make_signer("Jane Roe")
-    certificate = with_serial_number(certificate, key, -12345)
+    others = ()
+    if in_signer:
+        certificate = with_serial_number(certificate, key, -12345)
+    else:
+        other_key, other = make_signer("John Doe")
+        others = (with_serial_number(other, other_key, -12345),)
+    pdf = tmp_path / "input.pdf"
+    pdf.write_bytes(with_signature_field(template_stream, name=field))
     identity = tmp_path / "signer.p12"
-    identity.write_bytes(make_digital_id(key, certificate))
+    identity.write_bytes(make_digital_id(key, certificate, others))
 
     result = run_fill(
         tmp_path,
-        template,
-        {"signature": identity},
+        pdf,
+        {field: identity},
         "--signature-passwords-from-stdin",
-        stdin=json.dumps({"signature": None}),
+        stdin=json.dumps({field: None}),
     )
 
     assert result.exit_code == 0, result.output
     assert result.stderr == stderr
     assert_signed_field(
         (tmp_path / "output.pdf").read_bytes(),
-        "signature",
+        field,
         get_certificate_fingerprint(certificate),
     )
 

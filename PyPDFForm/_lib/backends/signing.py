@@ -251,7 +251,7 @@ def is_nonpositive_serial_warning(
     Tells whether a warning is cryptography's about a nonpositive serial number.
 
     cryptography warns when it loads a certificate whose serial number isn't
-    positive, which RFC 5280 doesn't allow and a later version won't load.
+    positive, which RFC 5280 doesn't allow and a later version may reject.
     Some digital IDs that Adobe Acrobat creates have one.
 
     Args:
