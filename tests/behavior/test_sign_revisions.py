@@ -556,6 +556,44 @@ def test_pyhanko_verdict_on_tagged_sample(sample_template_with_full_key, order):
         assert get_modification(stream, order[1])[:4] == (True, True, "NONE", True)
 
 
+@pytest.mark.parametrize(
+    ("order", "level"),
+    [(["signature", "second"], "OTHER"), (["second", "signature"], "FORM_FILLING")],
+)
+def test_pyhanko_verdict_on_separate_later_widget(order, level):
+    # "second" holds its value and its kid widget the appearance; pyHanko
+    # 0.38.2 and 0.38.3 approve the later revision's change to the field but
+    # not to that widget, through the field's /Kids or the page's /Annots,
+    # though the digests verify, for PyPDFForm's revision and for its own;
+    # signed first, the field is in the first revision, which nothing
+    # judges; Acrobat's verdict, which #2395 checks, decides
+    template = with_split_widgets(_three_fields(), "second", 1)
+    signed = _sign(template, order)
+    by_pyhanko = _sign_with_pyhanko(
+        sign_field(
+            template, order[0], DigitalSignature(make_signer_id(SIGNERS[order[0]]))
+        ),
+        order[1],
+        SIGNERS[order[1]],
+    )
+
+    for stream in (signed, by_pyhanko):
+        modification = get_modification(stream, order[0])
+        if level == "FORM_FILLING":
+            _assert_form_filling(modification, order[1])
+            continue
+        with pikepdf.open(BytesIO(stream)) as pdf:
+            (widget,) = get_field(pdf, "second").Kids
+            number = widget.objgen[0]
+        assert modification[:4] == (True, True, "OTHER", False)
+        for text in (
+            rf"Reference\(idnum={number}, generation=0\)",
+            r"\.Root\.AcroForm\.Fields\[\d+\]\.Kids\[0\]",
+            r"\.Root\.Pages\.Kids\[0\]\.Annots\[\d+\]",
+        ):
+            assert re.search(text, modification.explanation), modification.explanation
+
+
 # Digital IDs
 def test_one_id_signs_two_fields(monkeypatch, sample_template_with_full_key):
     loads = _record_loads(monkeypatch)

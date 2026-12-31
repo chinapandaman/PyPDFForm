@@ -254,7 +254,8 @@ These checks ran on macOS 26.7.5 with PyPDFForm at `a436c5a1` and the changes fo
     * pyHanko 0.38.3 gives it the modification level `FORM_FILLING`, with only the later field changed.
     * pyHanko 0.38.2, which the tests still support, gives it `OTHER`, with `docmdp_ok` false. It explains a changed widget that the tree refers to only when the reference is a structure element's `/K` itself, and it says the same of a second signature that pyHanko adds itself.
     * `tests/behavior/test_sign_revisions.py` checks the result of each version, and that a form without a structure tree, or with each reference as `/K` itself, gives `FORM_FILLING`. So does the sample once its tree is unlinked, which means the outline items' `/SE` too: with only the catalog's `/StructTreeRoot` gone, both versions give `OTHER`, and 0.38.2 takes minutes and gigabytes to list every path to the widget.
-    * Neither the digests nor pyHanko 0.38.2 show whether a validator accepts the later revisions, so #2395 checks the earlier signatures in Acrobat, and with pyHanko 0.38.3 or later as the independent validator.
+    * Both versions give `OTHER`, with `docmdp_ok` false, when the later field has a separate widget, a kid of the field, even without a structure tree. They approve the change to the field but not to its widget, through the field's `/Kids` or the page's `/Annots`, and they say the same of a second signature that pyHanko adds itself. When that field is signed first, they give `FORM_FILLING`. `test_pyhanko_verdict_on_separate_later_widget` checks both orders.
+    * Neither the digests nor pyHanko 0.38.2 show whether a validator accepts the later revisions, and neither version does for a later field with a separate widget. So #2395 checks the earlier signatures in Acrobat, including one whose later field has a separate widget, and uses pyHanko 0.38.3 or later as the independent validator for the other cases.
 
 ### Operation sequences
 
