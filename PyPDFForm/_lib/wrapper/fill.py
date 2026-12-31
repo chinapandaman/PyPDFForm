@@ -24,7 +24,8 @@ from ..model.widgets.dropdown import Dropdown
 from ..model.widgets.image import Image
 from ..model.widgets.signature import Signature
 from ..operations.fill import ImageReads, fill
-from ..operations.sign import check_signable, sign_field
+from ..operations.sign import sign_field
+from ..operations.sign_checks import check_signable
 from ..operations.style.hooks import check_cleared_selections
 from ..pdf.fields.values import record_pdf_value
 from ..pdf.form_fonts import load_form
