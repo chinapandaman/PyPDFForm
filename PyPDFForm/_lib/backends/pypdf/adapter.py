@@ -347,6 +347,38 @@ def get_name(obj: DictionaryObject, key: str) -> NameObject | None:
     return value if isinstance(value, NameObject) else None
 
 
+def get_object_bytes(obj: PdfObject) -> bytes:
+    """
+    Gets the bytes a writer writes for an object, without following references.
+
+    A reference is written as its object number and generation, and a direct
+    dictionary or array with everything in it, so the bytes of an entry
+    change when it, or anything direct in it, changes.
+
+    Args:
+        obj (PdfObject): The object, or a reference to it.
+
+    Returns:
+        bytes: The bytes.
+    """
+    with BytesIO() as stream:
+        obj.write_to_stream(stream)
+        return stream.getvalue()
+
+
+def get_entry_bytes(obj: DictionaryObject) -> dict[str, bytes]:
+    """
+    Gets the bytes of each entry of a dictionary, as `get_object_bytes` does.
+
+    Args:
+        obj (DictionaryObject): The dictionary.
+
+    Returns:
+        dict[str, bytes]: The bytes of each entry's value, by its key.
+    """
+    return {key: get_object_bytes(obj.raw_get(key)) for key in obj}
+
+
 def get_content_digest(obj: PdfObject) -> bytes:
     """
     Gets a digest of an object's content, to compare objects of different PDFs.

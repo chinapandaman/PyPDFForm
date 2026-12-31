@@ -9,7 +9,12 @@ import pytest
 from pikepdf import Dictionary, Name
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
-from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+from pypdf.generic import (
+    DictionaryObject,
+    NameObject,
+    NumberObject,
+    TextStringObject,
+)
 
 from PyPDFForm import (
     DigitalSignature,
@@ -173,15 +178,34 @@ def test_sign_three_fields_in_order(order):
     assert PdfWrapper(signed).read() == signed
 
 
+@pytest.mark.parametrize("readonly", [False, True])
 @pytest.mark.parametrize("split", ["Signature17", "Signature19"])
-def test_sign_field_with_separate_widget(sample_template_with_full_key, split):
+def test_sign_field_with_separate_widget(
+    sample_template_with_full_key, split, readonly
+):
     # the field holds the value and its kid widget the appearance, so the
-    # later revision can store both
+    # later revision can store both, and the field's flags with readonly
     order = ["Signature17", "Signature19"]
     template = with_split_widgets(sample_template_with_full_key, split, 1)
 
+    signed = _sign(template, order, readonly=readonly)
+
+    assert_signed_revisions(signed, _signers(order))
+    assert PdfWrapper(signed).widgets[split].readonly is readonly
+
+
+def test_sign_fields_without_file_identifiers():
+    # a PDF whose trailer has no /ID gets none; the trailer follows the
+    # table, so blanks keep every offset
+    template = _three_fields()
+    identifiers = re.search(rb"/ID ?\[[^\]]*\]", template)
+    assert identifiers
+    template = template.replace(identifiers[0], b" " * len(identifiers[0]))
+    order = ["signature", "second"]
+
     signed = _sign(template, order)
 
+    assert b"/ID" not in signed
     assert_signed_revisions(signed, _signers(order))
 
 
@@ -411,6 +435,130 @@ def test_reject_change_to_other_objects(
     assert_error_category(error.value, UnsupportedFeatureError, ValueError)
 
 
+def _find_widget(writer, name):
+    # the widget of the field with this name, its own or its parent's
+    for page in writer.pages:
+        for annotation in page.get("/Annots", []):
+            widget = annotation.get_object()
+            parent = widget.get("/Parent")
+            if name in (widget.get("/T"), parent and parent.get_object().get("/T")):
+                return widget
+    pytest.fail(f"no widget of {name}")
+
+
+def _add_lock(widget):
+    field = widget["/Parent"].get_object() if "/Parent" in widget else widget
+    field[NameObject("/Lock")] = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/SigFieldLock"),
+            NameObject("/Action"): NameObject("/All"),
+        }
+    )
+
+
+def _add_seed_values(widget):
+    widget[NameObject("/SV")] = DictionaryObject(
+        {NameObject("/Type"): NameObject("/SV")}
+    )
+
+
+def _hide(widget):
+    widget[NameObject("/F")] = NumberObject(int(widget["/F"]) | 2)
+
+
+def _require(widget):
+    widget[NameObject("/Ff")] = NumberObject(int(widget.get("/Ff", 0)) | 2)
+
+
+def _set_state(widget):
+    widget[NameObject("/AS")] = NameObject("/Off")
+
+
+def _rename(widget):
+    widget[NameObject("/TU")] = TextStringObject("changed")
+
+
+def _change_after_signature(monkeypatch, name, change, incremental=True):
+    # the change, to the field with this name, once its signature dictionary
+    # is added, the last step before its value is set: in a revision
+    # appended to the first, or otherwise in the first
+    original = sign.add_signature
+
+    def changed(writer, entries):
+        reference = original(writer, entries)
+        if writer.incremental is incremental:
+            change(_find_widget(writer, name))
+        return reference
+
+    monkeypatch.setattr(sign, "add_signature", changed)
+
+
+@pytest.mark.parametrize(
+    ("split", "change", "readonly"),
+    [
+        (False, _add_lock, False),
+        (True, _add_lock, False),
+        (False, _add_seed_values, False),
+        (False, _hide, False),
+        (False, _require, False),
+        (False, _require, True),
+        (False, _set_state, False),
+        (True, _rename, True),
+    ],
+    ids=[
+        "lock",
+        "lock above a separate widget",
+        "seed values",
+        "hidden",
+        "required",
+        "required and read-only",
+        "appearance state",
+        "tooltip of a separate widget",
+    ],
+)
+def test_reject_change_to_signed_field(
+    monkeypatch, sample_template_with_full_key, split, change, readonly
+):
+    # signing a field changes only its value, appearance and flags, even
+    # when nothing else of the PDF changes
+    template = sample_template_with_full_key
+    if split:
+        template = with_split_widgets(template, "Signature19", 1)
+    _change_after_signature(monkeypatch, "Signature19", change)
+
+    with pytest.raises(UnsupportedFeatureError) as error:
+        _sign(template, ["Signature17", "Signature19"], readonly=readonly)
+
+    assert str(error.value) == (
+        "Cannot sign signature field 'Signature19': signing it would change other "
+        "entries of its field and widget than its value, appearance and flags."
+    )
+    assert_error_category(error.value, UnsupportedFeatureError, ValueError)
+
+
+def test_reject_change_to_first_signed_field(
+    monkeypatch, sample_template_with_full_key
+):
+    _change_after_signature(monkeypatch, "Signature17", _add_lock, incremental=False)
+
+    with pytest.raises(UnsupportedFeatureError, match="other entries of its field"):
+        _sign(sample_template_with_full_key, ["Signature17", "Signature19"])
+
+
+def test_verifier_rejects_changed_entries(monkeypatch, sample_template_with_full_key):
+    # assert_signed_revisions finds a lock added to the field it signs,
+    # though every signature verifies and no other object changed
+    order = ["Signature17", "Signature19"]
+    monkeypatch.setattr(sign, "_check_entries", lambda *_: None)
+    _change_after_signature(monkeypatch, "Signature19", _add_lock)
+    signed = _sign(sample_template_with_full_key, order)
+
+    for revision, signer in zip(get_revisions(signed), _signers(order), strict=True):
+        assert_signed_field(signed, *signer, revision.end)
+    with pytest.raises(pytest.fail.Exception, match="changes /Lock of object"):
+        assert_signed_revisions(signed, _signers(order))
+
+
 def test_verifier_rejects_other_changes(monkeypatch, sample_template_with_full_key):
     # assert_signed_revisions finds a revision that changes another object,
     # though every signature still verifies
@@ -447,6 +595,18 @@ def test_verifier_rejects_unsigned_revision(sample_template_with_full_key):
         assert_signed_revisions(updated, _signers(order))
     with pytest.raises(AssertionError, match="covers"):
         assert_signed_field(updated, *_signers(order)[1])
+
+
+def test_revisions_must_go_back(sample_template_with_full_key):
+    # a /Prev that gives the table of its own revision ends the walk; the
+    # trailer follows its table, so no offset moves
+    signed = _sign(sample_template_with_full_key, ["Signature17", "Signature19"])
+    last = get_revisions(signed)[-1]
+    at = signed.rindex(b"/Prev")
+    looped = re.sub(rb"/Prev \d+", b"/Prev %d" % last.start, signed[at:], count=1)
+
+    with pytest.raises(AssertionError, match="doesn't go back"):
+        get_revisions(signed[:at] + looped)
 
 
 def test_reject_rewritten_earlier_revision(monkeypatch, sample_template_with_full_key):

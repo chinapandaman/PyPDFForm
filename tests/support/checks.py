@@ -2174,10 +2174,18 @@ def get_revisions(stream):
         previous = re.search(rb"/Prev%s+(\d+)" % WHITE_SPACE, trailer)
         if previous is None:
             return revisions[::-1]
+        # so the walk ends, each step goes back
+        assert int(previous[1]) < start, (
+            f"the /Prev of the revision that ends at byte {end} doesn't go back"
+        )
         found = re.compile(
             rb"startxref%s+\d+%s+%%%%EOF(\r\n|\r|\n)?" % (WHITE_SPACE, WHITE_SPACE)
         ).search(stream, int(previous[1]))
         assert found, "the revision before has no end"
+        assert found.end() <= start, (
+            f"the revision before the one that ends at byte {end} ends after its "
+            "cross-reference table"
+        )
         end = found.end()
 
 
@@ -2206,6 +2214,61 @@ def _get_field_objects(stream, name):
     pytest.fail(f"the form has no field named {name}")
 
 
+def _get_entry_bytes(obj):
+    # the bytes of each entry of a dictionary, a reference as "N G R"; pikepdf
+    # gives numbers and booleans as Python's, which an array writes
+    return {key: Array([obj[key]]).unparse() for key in obj.keys()}  # noqa: SIM118
+
+
+def _get_field_flags(obj):
+    # a field's flags (/Ff), its own or inherited along its /Parent chain
+    seen = set()
+    while obj is not None and obj.objgen not in seen:
+        seen.add(obj.objgen)
+        if "/Ff" in obj:
+            return int(obj.Ff)
+        obj = obj.get("/Parent")
+    return 0
+
+
+def _assert_signing_entries(before, after, numbers, name):
+    # each of these objects, the field and widgets of the field with this
+    # name, changes from the PDF "before" to the PDF "after" only in the
+    # entries that signing changes: its value, which becomes a signature
+    # dictionary, the widget's appearance and appearance state, which goes,
+    # its flags, which add Locked, and its field flags, which may add
+    # ReadOnly
+    what = f"the revision that signs {name}"
+    with Pdf.open(BytesIO(before)) as old_pdf, Pdf.open(BytesIO(after)) as new_pdf:
+        for number in sorted(numbers):
+            old, new = old_pdf.get_object(number, 0), new_pdf.get_object(number, 0)
+            old_entries, new_entries = _get_entry_bytes(old), _get_entry_bytes(new)
+            for key in sorted(old_entries.keys() | new_entries.keys()):
+                if old_entries.get(key) == new_entries.get(key) or key == "/AP":
+                    continue
+                if key == "/V":
+                    assert old_entries.get(key, b"[ null ]") == b"[ null ]", (
+                        f"{what} changes the value of object {number}"
+                    )
+                    assert new.V.is_indirect, f"{what} gives object {number} a value"
+                elif key == "/AS":
+                    assert key not in new_entries, (
+                        f"{what} changes the appearance state of object {number}"
+                    )
+                elif key == "/F":
+                    assert int(new.F) == int(old.get("/F", 0)) | 128, (
+                        f"{what} changes other flags of object {number} than Locked"
+                    )
+                elif key == "/Ff":
+                    flags = _get_field_flags(old)
+                    assert int(new.Ff) in {flags, flags | 1}, (
+                        f"{what} changes other field flags of object {number} "
+                        "than ReadOnly"
+                    )
+                else:
+                    pytest.fail(f"{what} changes {key} of object {number}")
+
+
 def assert_signed_revisions(stream, signers):
     # the PDF has one revision for each signer, a pair of a field's fully
     # qualified name and its signer's fingerprint, in order, as
@@ -2213,9 +2276,10 @@ def assert_signed_revisions(stream, signers):
     # the PDF from its first byte to the end of that revision, so it covers
     # the revisions before it too. Each revision after the first is an
     # incremental update that stores only its field and the field's widget,
-    # which an earlier revision has, and new objects, and whose trailer has
-    # the /Root and /Info of the trailer before it, its first file
-    # identifier but not its second, a larger /Size and a /Prev that gives
+    # which an earlier revision has, changed only as _assert_signing_entries
+    # allows, and new objects, and whose trailer has the /Root and /Info of
+    # the trailer before it, its first file identifier but not its second, or
+    # no /ID after one without it, a larger /Size and a /Prev that gives
     # where the table before it starts
     revisions = get_revisions(stream)
     assert len(revisions) == len(signers), (
@@ -2228,8 +2292,12 @@ def assert_signed_revisions(stream, signers):
     ):
         size = int(_get_trailer_entry(previous.trailer, b"Size"))
         changed = {number for number in revision.objects if number < size}
-        assert changed == _get_field_objects(stream[: revision.end], name), (
+        numbers = _get_field_objects(stream[: revision.end], name)
+        assert changed == numbers, (
             f"the revision that signs {name} stores objects {sorted(changed)}"
+        )
+        _assert_signing_entries(
+            stream[: previous.end], stream[: revision.end], numbers, name
         )
         for key in (b"Root", b"Info"):
             assert _get_trailer_entry(revision.trailer, key) == (
@@ -2242,8 +2310,18 @@ def assert_signed_revisions(stream, signers):
             f"the /Prev of the revision that signs {name} isn't the table before it"
         )
         before, after = (
-            re.findall(rb"<([0-9A-Fa-f]*)>", _get_trailer_entry(each, b"ID") or b"")
+            _get_trailer_entry(each, b"ID")
             for each in (previous.trailer, revision.trailer)
+        )
+        if before is None:
+            assert after is None, f"the revision that signs {name} adds an /ID"
+            continue
+        before, after = (
+            re.findall(rb"<([0-9A-Fa-f]*)>", each or b"") for each in (before, after)
+        )
+        assert len(before) == len(after) == 2, (
+            f"the revision that signs {name} or the one before has no two file "
+            "identifiers"
         )
         assert after[0] == before[0], f"the revision that signs {name} has another /ID"
         assert after[1] != before[1], (

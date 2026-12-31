@@ -25,6 +25,7 @@ from functools import partial
 from pypdf import PdfWriter
 from pypdf.generic import (
     ByteStringObject,
+    DictionaryObject,
     IndirectObject,
     NameObject,
     NumberObject,
@@ -39,19 +40,25 @@ from ..backends.pypdf.adapter import (
     get_changed_objects,
     get_dictionary,
     get_entry,
+    get_entry_bytes,
+    get_object_bytes,
     incremental_writer,
     read_pdf,
     reading_pdf,
 )
 from ..backends.pypdf.byte_range import add_signature, write_signed
 from ..backends.signing import DigitalId
+from ..core.constants import READ_ONLY
 from ..core.errors import OutputOSError, UnsupportedFeatureValueError
 from ..core.pdf_names import (
+    AP,
+    AS,
     AcroForm,
     Adobe_PPKLite,
     ByteRange,
     Contents,
     F,
+    Ff,
     Filter,
     M,
     Name,
@@ -64,6 +71,8 @@ from ..core.pdf_names import (
 from ..core.pdf_names import Type as PdfType
 from ..model.digital_signature import DigitalSignature
 from ..pdf.fields.graph import FieldGraph, WidgetOccurrence
+from ..pdf.fields.inheritance import resolve_inherited_entry
+from ..pdf.fields.types import parse_field_flags
 from ..pdf.versions import get_newest_version, get_version
 from .output import sync_writer_fields
 from .sign_checks import (
@@ -167,8 +176,10 @@ def sign_field(
             as described above, which is an `AppearancesNeededError` that
             names the fields. It is also a `ValueError`.
         UnsupportedFeatureError: If the PDF or the field is one that can't
-            be signed, as described above, or its entries can't be read. It
-            is also a `ValueError`.
+            be signed, as described above, its entries can't be read, or
+            signing it would change other entries of its field and widget
+            than its value, appearance and flags, as `_add_signature`
+            describes. It is also a `ValueError`.
         OutputError: If writing or signing the PDF fails, as `write_signed`
             describes, or the result doesn't read back as signed. It is also
             an `OSError`.
@@ -227,7 +238,8 @@ def sign_fields(
         UnsupportedFeatureError: If the PDF or a field can't be signed, as
             `sign_field` describes, the field moved since the PDF was
             checked, or signing it would change other objects than its field
-            and widget. It is also a `ValueError`.
+            and widget, or other entries of them than its value, appearance
+            and flags. It is also a `ValueError`.
         OutputError: If writing or signing the PDF fails, as `write_signed`
             describes, or the result doesn't read back as signed, with the
             earlier revisions as they were. It is also an `OSError`.
@@ -399,6 +411,9 @@ def _add_signature(
     of the widget that the page shows, and the Locked flag, and is made
     read-only with `readonly`. The field's value becomes the signature
     dictionary, as `sign_field` describes, which `write_signed` fills in.
+    Nothing else of the field and widget may change, which the signature
+    would cover: `_check_entries` compares their entries with the ones they
+    had.
 
     Args:
         writer (PdfWriter): The writer that signs.
@@ -416,9 +431,12 @@ def _add_signature(
     Raises:
         UnsupportedFeatureError: If the widget's rectangle, its page's
             boundaries or its flags can't be read, or it has no room for the
-            text, as `get_visible` describes. It is also a `ValueError`.
+            text, as `get_visible` describes, or signing it would change
+            other entries of the field and widget, as `_check_entries`
+            describes. It is also a `ValueError`.
     """
     widget = occurrence.widget.obj
+    field = occurrence.field.obj
     visible = get_visible(widget, writer.pages[occurrence.page - 1], subject)
     if when is None:
         # now, in the computer's time zone
@@ -434,13 +452,72 @@ def _add_signature(
     }
     if identity.name is not None:
         entries[Name] = TextStringObject(identity.name)
+    # the entries of the field and widget, one dictionary when they are one,
+    # with the changes that signing makes, without the appearance
+    expected = {id(each): get_entry_bytes(each) for each in (widget, field)}
+    flags = get_flags(widget, subject) | _LOCKED
+    for key in (AP, AS):
+        expected[id(widget)].pop(key, None)
+    expected[id(widget)][F] = get_object_bytes(NumberObject(flags))
+    if readonly:
+        # where update_field_readonly writes the field's flags
+        inherited = resolve_inherited_entry(widget, Ff, None)
+        field_flags = parse_field_flags(inherited.value) | READ_ONLY
+        expected.setdefault(id(inherited.target), {})[Ff] = get_object_bytes(
+            NumberObject(field_flags)
+        )
+
     show_signature(writer, widget, identity.name, when, visible)
-    widget[NameObject(F)] = NumberObject(get_flags(widget, subject) | _LOCKED)
+    widget[NameObject(F)] = NumberObject(flags)
     if readonly:
         update_field_readonly(widget, True)
     reference = add_signature(writer, entries)
-    occurrence.field.obj[NameObject(V)] = reference
+    field[NameObject(V)] = reference
+    expected[id(field)][V] = get_object_bytes(reference)
+    _check_entries(widget, field, expected, subject)
     return reference, when
+
+
+def _check_entries(
+    widget: DictionaryObject,
+    field: DictionaryObject,
+    expected: dict[int, dict[str, bytes]],
+    subject: str,
+) -> None:
+    """
+    Checks that signing a field changed only the entries that it changes.
+
+    Those are the field's value (`/V`), the widget's appearance (`/AP`),
+    which `show_signature` replaces, its appearance state (`/AS`), which it
+    removes, its flags (`/F`), with Locked added, and, with `readonly`, the
+    field flags (`/Ff`) where `update_field_readonly` writes them, with
+    ReadOnly added. Every other entry keeps its bytes, as `get_entry_bytes`
+    gives them, so no lock, seed value, action or flag that the checks before
+    signing didn't see is signed.
+
+    Args:
+        widget (DictionaryObject): The widget, after signing.
+        field (DictionaryObject): The field, which is the widget when they
+            are one dictionary, after signing.
+        expected (dict[int, dict[str, bytes]]): The entries that each of
+            them should have, but the widget's `/AP`, by the `id` of the
+            dictionary.
+        subject (str): What fails, for errors.
+
+    Raises:
+        UnsupportedFeatureError: If an entry differs. It is also a
+            `ValueError`.
+    """
+    for each in {id(widget): widget, id(field): field}.values():
+        entries = get_entry_bytes(each)
+        if each is widget:
+            entries.pop(AP, None)
+        if entries != expected[id(each)]:
+            msg = (
+                f"{subject}: signing it would change other entries of its field "
+                "and widget than its value, appearance and flags."
+            )
+            raise UnsupportedFeatureValueError(msg)
 
 
 def _format_pdf_date(when: datetime) -> str:
