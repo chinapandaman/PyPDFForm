@@ -2,12 +2,14 @@ import os
 import re
 import warnings
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import version
 from io import BytesIO
 from types import SimpleNamespace
 
 import pikepdf
 import pytest
 from cryptography.utils import CryptographyDeprecationWarning
+from packaging.version import Version
 from pikepdf import Dictionary, Name
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
@@ -40,6 +42,7 @@ from tests.support.builders import (
     get_field,
     get_fingerprint,
     make_signer_id,
+    split_widgets,
     with_split_widgets,
 )
 from tests.support.checks import (
@@ -61,6 +64,12 @@ with warnings.catch_warnings():
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
     from pyhanko.sign import signers
 
+# pyHanko 0.38.3 finds where the structure tree refers to a widget through
+# its usage map, so it explains a changed widget that a structure element's
+# /K array refers to; 0.38.2, which the tests still support, explains only a
+# reference that is the element's /K itself
+PYHANKO_FINDS_TAGGED_WIDGETS = Version(version("pyhanko")) >= Version("0.38.3")
+
 # the signer of each field of the forms below
 SIGNERS = {
     "Signature17": "John Doe",
@@ -68,6 +77,8 @@ SIGNERS = {
     "signature": "Jane Roe",
     "second": "John Doe",
     "third": "Alex Poe",
+    "": "John Doe",
+    "group.third": "Alex Poe",
 }
 
 
@@ -251,6 +262,58 @@ def test_readonly_on_field_and_flagged_widget(sample_template_with_full_key, nam
     assert PdfWrapper(signed).widgets[name].readonly is True
 
 
+def _with_unnamed_field_in_group():
+    # the three fields, with "second" split into a field without a name and
+    # a kid widget with field flags of its own, none, and that field and
+    # "third" the kids of a field "group", whose flags they share
+    def change(pdf):
+        second, third = get_field(pdf, "second"), get_field(pdf, "third")
+        (widget,) = split_widgets(pdf, second)
+        widget.Ff = 0
+        del second.T
+        group = pdf.make_indirect(
+            Dictionary(T="group", Kids=pikepdf.Array([second, third]))
+        )
+        second.Parent = group
+        third.Parent = group
+        kids = {second.objgen, third.objgen}
+        pdf.Root.AcroForm.Fields = pikepdf.Array(
+            [each for each in pdf.Root.AcroForm.Fields if each.objgen not in kids]
+            + [group]
+        )
+
+    return edit_pdf(_three_fields(), change)
+
+
+@pytest.mark.parametrize("order", [["", "group.third"], ["group.third", ""]])
+def test_readonly_keeps_shared_parent(order):
+    # a field without a name gets ReadOnly in its own flags, never in its
+    # parent's, which would make "third" read-only before its turn
+    template = _with_unnamed_field_in_group()
+
+    signed = _sign(template, order, readonly=True, use_full_widget_name=True)
+
+    # the field without a name has no fully qualified name to find it by
+    revisions = get_revisions(signed)
+    assert len(revisions) == 2
+    named = order.index("group.third")
+    key, signer = _signers(order)[named]
+    assert_signed_field(signed, key, signer, revisions[named].end)
+    first = PdfWrapper(
+        signed[: get_revisions(signed)[0].end], use_full_widget_name=True
+    )
+    assert first.widgets[order[1]].readonly is not True
+    reopened = PdfWrapper(signed, use_full_widget_name=True)
+    assert all(reopened.widgets[key].readonly is True for key in order)
+    with pikepdf.open(BytesIO(signed)) as pdf:
+        (group,) = (
+            each for each in pdf.Root.AcroForm.Fields if each.get("/T") == "group"
+        )
+        assert "/Ff" not in group
+        unnamed, third = group.Kids
+        assert (int(unnamed.Ff), int(unnamed.Kids[0].Ff), int(third.Ff)) == (1, 1, 1)
+
+
 def test_change_covered_by_all_fails_every_signature():
     order = ["signature", "second", "third"]
     signed = _sign(_three_fields(), order)
@@ -401,16 +464,26 @@ def test_untagged_sample_is_form_filling(sample_template_with_full_key, order):
 
     signed = _sign(template, order)
 
-    earlier = get_modification(signed, order[0])
-    assert earlier[:4] == (True, True, "FORM_FILLING", True)
-    assert f"changed_form_fields={{'{order[1]}'}}" in earlier.explanation
+    _assert_form_filling(get_modification(signed, order[0]), order[1])
 
 
-def _assert_unexplained_widget(modification, stream, name):
-    # pyHanko 0.38.2 calls the later revision that signs the field with this
-    # name OTHER, because it can't explain why its widget, which a structure
-    # element's /K array refers to, changed, though the digests verify
-    (widget,) = _get_widget_numbers(stream, name)
+def _assert_form_filling(modification, later):
+    # pyHanko's verdict on an earlier signature: the revisions after it
+    # fill in only the field "later", which signatures allow
+    assert modification[:4] == (True, True, "FORM_FILLING", True)
+    assert f"changed_form_fields={{'{later}'}}" in modification.explanation
+
+
+def _assert_tagged_revision(modification, stream, later):
+    # pyHanko's verdict on an earlier signature of a PDF whose structure
+    # tree refers to the widget of "later", which a later revision signs,
+    # from a structure element's /K array: from 0.38.3 on, form filling;
+    # 0.38.2 calls it OTHER, since it can't explain why the widget changed,
+    # though the digests verify
+    if PYHANKO_FINDS_TAGGED_WIDGETS:
+        _assert_form_filling(modification, later)
+        return
+    (widget,) = _get_widget_numbers(stream, later)
     assert modification[:4] == (True, True, "OTHER", False)
     assert re.search(
         rf"Reference\(idnum={widget}, generation=0\) is also used in "
@@ -421,9 +494,13 @@ def _assert_unexplained_widget(modification, stream, name):
 
 
 def _get_widget_numbers(stream, name):
+    # the object numbers of the widgets named name, on any page
     with pikepdf.open(BytesIO(stream)) as pdf:
         return [
-            each.objgen[0] for each in pdf.pages[4].Annots if each.get("/T") == name
+            each.objgen[0]
+            for page in pdf.pages
+            for each in page.get("/Annots", [])
+            if each.get("/T") == name
         ]
 
 
@@ -435,33 +512,34 @@ def test_later_signature_is_form_filling(order):
 
     earlier, last = (get_modification(signed, name) for name in order)
 
-    assert earlier[:4] == (True, True, "FORM_FILLING", True)
-    assert f"changed_form_fields={{'{order[1]}'}}" in earlier.explanation
+    _assert_form_filling(earlier, order[1])
     assert last[:4] == (True, True, "NONE", True)
 
 
-@pytest.mark.parametrize(
-    ("in_array", "level"), [(False, "FORM_FILLING"), (True, "OTHER")]
-)
-def test_pyhanko_explains_tagged_widget_only_without_array(in_array, level):
-    # pyHanko 0.38.2 allows a changed widget that the structure tree refers
-    # to only when the reference is a structure element's /K, not one of the
-    # kids in its /K array, which ISO 32000-1 (14.7.2) allows too
+@pytest.mark.parametrize("in_array", [False, True])
+def test_pyhanko_explains_tagged_widget(in_array):
+    # a structure element refers to each widget, as its /K or one of the kids
+    # in its /K array, which ISO 32000-1 (14.7.2) both allows; pyHanko 0.38.2
+    # explains only the first
     template = _tag_widgets(_three_fields(), in_array)
 
     signed = _sign(template, ["signature", "second"])
 
-    assert get_modification(signed, "signature")[:3] == (True, True, level)
+    modification = get_modification(signed, "signature")
+    if in_array:
+        _assert_tagged_revision(modification, signed, "second")
+    else:
+        _assert_form_filling(modification, "second")
 
 
 @pytest.mark.parametrize(
     "order", [["Signature17", "Signature19"], ["Signature19", "Signature17"]]
 )
-def test_pyhanko_flags_tagged_later_widget(sample_template_with_full_key, order):
-    # the sample's structure tree refers to each widget from a /K array, so
-    # pyHanko 0.38.2 calls the later revision OTHER, for PyPDFForm's
-    # revision and for its own alike; the digests and the later signature
-    # verify, so Acrobat's verdict, which #2395 checks, decides
+def test_pyhanko_verdict_on_tagged_sample(sample_template_with_full_key, order):
+    # the sample's structure tree refers to each widget from a /K array;
+    # pyHanko judges PyPDFForm's later revision as it judges its own, and the
+    # digests and the later signature verify; Acrobat's verdict, which #2395
+    # checks, decides
     signed = _sign(sample_template_with_full_key, order)
     by_pyhanko = _sign_with_pyhanko(
         sign_field(
@@ -474,7 +552,7 @@ def test_pyhanko_flags_tagged_later_widget(sample_template_with_full_key, order)
     )
 
     for stream in (signed, by_pyhanko):
-        _assert_unexplained_widget(get_modification(stream, order[0]), stream, order[1])
+        _assert_tagged_revision(get_modification(stream, order[0]), stream, order[1])
         assert get_modification(stream, order[1])[:4] == (True, True, "NONE", True)
 
 

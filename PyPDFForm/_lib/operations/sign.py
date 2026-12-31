@@ -87,7 +87,6 @@ from .sign_checks import (
     is_listed,
     locate,
 )
-from .style.fields import update_field_readonly
 
 # the PDF version that signatures with SHA-256 need (ISO 32000-1, Table 257)
 _SIGNATURE_VERSION = "1.6"
@@ -409,9 +408,10 @@ def _add_signature(
     The widget gets the appearance that `show_signature` gives, for the name
     of the ID's certificate and the signing time, with the text in the part
     of the widget that the page shows, and the Locked flag. With `readonly`,
-    the field is made read-only, and so is the widget when it has field flags
-    of its own, so PDF viewers and PyPDFForm both read the field as
-    read-only. The field's value becomes the signature
+    the field is made read-only in its own flags, with the bits it has or
+    inherits, and so is a separate widget that has field flags of its own,
+    so PDF viewers and PyPDFForm both read the field as read-only. No field
+    above it changes. The field's value becomes the signature
     dictionary, as `sign_field` describes, which `write_signed` fills in.
     Nothing else of the field and widget may change, which the signature
     would cover: `_check_entries` compares their entries with the ones they
@@ -463,23 +463,27 @@ def _add_signature(
     for key in (AP, AS):
         expected[id(widget)].pop(key, None)
     expected[id(widget)][F] = get_object_bytes(NumberObject(flags))
+    # with readonly, the field flags of the field, which PDF viewers read,
+    # with the bits it has or inherits, and of a separate widget that has
+    # flags of its own, which PyPDFForm reads first, with ReadOnly; a field
+    # above the field never changes, since other fields can share it
+    readonly_flags: dict[int, tuple[DictionaryObject, int]] = {}
     if readonly:
-        # ReadOnly in the field's own flags, which PDF viewers read, and in
-        # the widget's, when it has flags of its own, which PyPDFForm reads
-        # first, each with its other bits, where update_field_readonly
-        # writes them
-        for each in own.values():
-            inherited = resolve_inherited_entry(each, Ff, None)
-            field_flags = parse_field_flags(inherited.value) | READ_ONLY
-            expected.setdefault(id(inherited.target), {})[Ff] = get_object_bytes(
-                NumberObject(field_flags)
+        inherited = resolve_inherited_entry(field, Ff, None).value
+        readonly_flags[id(field)] = (field, parse_field_flags(inherited) | READ_ONLY)
+        widget_flags = get_entry(widget, Ff)
+        if widget is not field and widget_flags is not None:
+            readonly_flags[id(widget)] = (
+                widget,
+                parse_field_flags(widget_flags) | READ_ONLY,
             )
+    for key, (_, value) in readonly_flags.items():
+        expected[key][Ff] = get_object_bytes(NumberObject(value))
 
     show_signature(writer, widget, identity.name, when, visible)
     widget[NameObject(F)] = NumberObject(flags)
-    if readonly:
-        for each in own.values():
-            update_field_readonly(each, True)
+    for each, value in readonly_flags.values():
+        each[NameObject(Ff)] = NumberObject(value)
     reference = add_signature(writer, entries)
     field[NameObject(V)] = reference
     expected[id(field)][V] = get_object_bytes(reference)
@@ -499,8 +503,8 @@ def _check_entries(
     Those are the field's value (`/V`), the widget's appearance (`/AP`),
     which `show_signature` replaces, its appearance state (`/AS`), which it
     removes, its flags (`/F`), with Locked added, and, with `readonly`, the
-    field flags (`/Ff`) of the field and of a widget with flags of its own,
-    where `update_field_readonly` writes them, with ReadOnly added. Every
+    field flags (`/Ff`) of the field and of a separate widget with flags of
+    its own, with ReadOnly added. Every
     other entry keeps its bytes, as `get_entry_bytes`
     gives them, so no lock, seed value, action or flag that the checks before
     signing didn't see is signed.
