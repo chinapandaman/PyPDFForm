@@ -33,6 +33,7 @@ from scripts.signature_checks import (
     quiet_pyhanko,
     read_signature,
     run_cli,
+    run_update,
     unsigned,
 )
 from scripts.viewers import (
@@ -178,9 +179,15 @@ def blank_template_signatures(signers, folder):
     acrobat = ACROBAT_SIGNED.read_bytes()
     der = read_signature(acrobat, FIELD).der
     (acrobat_signer,) = describe_cms(der)["certificates"]
+    # Acrobat's own appearance, and no CMS signing time
     signed = {
         "acrobat": Signed(
-            "acrobat", acrobat, template.read_bytes(), acrobat_signer, None
+            "acrobat",
+            acrobat,
+            template.read_bytes(),
+            acrobat_signer,
+            None,
+            signing_time=False,
         )
     }
     wrappers = {}
@@ -292,6 +299,19 @@ def full_key_signatures(signers, folder, report):
         lambda: pdf.fill({key: jane.identity()}),
     )
     assert pdf.read() == PdfWrapper(plain).read(), "the failed fill changed the PDF"
+    # the same with the CLI: a default fill, then signing it by default
+    status, printed, cli_plain = run_cli(folder, FULL_KEY, FULL_KEY_VALUES, {})
+    assert status == 0, f"the CLI failed: {printed}"
+    plain_path = Path(folder, "default-fill.pdf")
+    plain_path.write_bytes(cli_plain)
+    lines += expect_cli_error(
+        "CLI on a reopened default fill, by default",
+        run_cli(folder, plain_path, {key: str(jane.path)}, {key: jane.password}),
+        [
+            "'Fait à' on page 5, 'Nom Prénom P5' on page 5 have a value but no",
+            "--generate-appearance-streams",
+        ],
+    )
     regenerated = PdfWrapper(plain, **generated).fill({key: jane.identity()}).read()
     results["reopened-generated"] = signed(
         "reopened-generated", regenerated, PdfWrapper(plain, **generated).read()
@@ -382,6 +402,22 @@ def appearance_signatures(signers, folder, report):
         InvalidOperationError,
         ["'test' on page 1 has a value but no appearance stream", "can't generate"],
         lambda: centered.fill({"test": "hello", FIELD: identity()}),
+    )
+    # the same with the CLI, which centers the field with `update field`
+    centered_path = Path(folder, "centered.pdf")
+    centered_path.write_bytes(with_signature_field(TEXT_TEMPLATE.read_bytes()))
+    run_update(folder, centered_path, {"test": {"alignment": 1}})
+    assert PdfWrapper(str(centered_path)).widgets["test"].alignment == 1
+    lines += expect_cli_error(
+        "CLI on centered text, generated",
+        run_cli(
+            folder,
+            centered_path,
+            {"test": "hello", FIELD: str(jane.path)},
+            {FIELD: jane.password},
+            "--generate-appearance-streams",
+        ),
+        ["'test' on page 1 has a value but no appearance stream", "can't generate"],
     )
     # an image without draw_on_page is read as a digital ID
     image = "Cannot parse the digital ID for signature field 'signature' as PKCS#12"

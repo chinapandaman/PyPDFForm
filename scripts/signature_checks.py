@@ -111,6 +111,9 @@ class Signed(NamedTuple):
     # whether assert_signature_widget can check it, which needs the catalog
     # to list exactly the widgets on the pages
     structure: bool = True
+    # whether the CMS must hold the signing time, as PyPDFForm's signatures
+    # do; Acrobat's has none, and pdfsig shows its /M instead
+    signing_time: bool = True
 
 
 def unsigned(source, values=None, **options):
@@ -343,7 +346,8 @@ def check_signed(signed, directory, openssl):
 
     # pdfsig shows the CMS signing time, or /M when the CMS has none, as
     # Acrobat's own signatures do, in the computer's time zone
-    assert signature.signed_at in (None, signature.when), (
+    allowed = (signature.when,) if signed.signing_time else (None, signature.when)
+    assert signature.signed_at in allowed, (
         f"{signed.label} signs at {signature.signed_at}, but /M is {signature.when}"
     )
     shown_time = f"{signature.when.astimezone():%b %d %Y %H:%M:%S}"
@@ -415,8 +419,10 @@ def check_changed(signed, directory, openssl):
         msg = "the tests' checks passed a changed byte"
         raise AssertionError(msg)
     status, entries, _ = run_pdfsig(path, signed.field)
-    assert status != 0, "pdfsig passed a changed byte"
-    assert entries["Signature Validation"] != "Signature is Valid."
+    # Poppler 26.12.0 exits with 1 for a digest mismatch, and 25.03.0, which
+    # the development container has, with 0
+    assert status in (0, 1), f"pdfsig exited with {status} on a changed byte"
+    assert entries["Signature Validation"] == "Digest Mismatch.", entries
     signature = read_signature(changed, signed.field)
     openssl_status, _ = run_openssl(openssl, changed, signature)
     assert openssl_status != 0, "OpenSSL passed a changed byte"
@@ -428,16 +434,41 @@ def check_changed(signed, directory, openssl):
     ]
 
 
+def find_cli():
+    """The CLI of the PyPDFForm being checked, next to this Python.
+
+    Another `pypdfform` on the path, such as one from Homebrew, would run
+    another PyPDFForm.
+    """
+    command = Path(sys.executable).with_name("pypdfform")
+    if not command.exists():
+        msg = f"Install PyPDFForm with its CLI so {command} exists."
+        raise SystemExit(msg)
+    return command
+
+
+def run_update(folder, path, properties):
+    """Run `pypdfform update field` on the PDF, in place, with the properties."""
+    styles = Path(folder, "styles.yaml")
+    styles.write_text(yaml.safe_dump(properties, allow_unicode=True), encoding="utf-8")
+    result = subprocess.run(
+        [str(find_cli()), "update", "field", str(path), "-f", str(styles)],
+        capture_output=True,
+        text=True,
+        env=WIDE,
+        check=False,
+    )
+    styles.unlink()
+    assert result.returncode == 0, f"the CLI failed: {result.stdout}{result.stderr}"
+
+
 def run_cli(folder, source, data, passwords, *options):
     """Run `pypdfform fill` on the source with the data, as docs/fill.md does.
 
     The passwords go to standard input. Return the exit status, what it
     printed with its panels' borders and line breaks removed, and the output.
     """
-    command = Path(sys.executable).with_name("pypdfform")
-    if not command.exists():
-        msg = f"Install PyPDFForm with its CLI so {command} exists."
-        raise SystemExit(msg)
+    command = find_cli()
     data_path, output = Path(folder, "data.yaml"), Path(folder, "output.pdf")
     output.unlink(missing_ok=True)
     data_path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
