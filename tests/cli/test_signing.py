@@ -238,7 +238,7 @@ def test_nonpositive_serial_number(tmp_path, template_stream, field, in_signer, 
     )
 
 
-def test_other_warnings_are_shown_as_before():
+def test_other_warnings_pass_through():
     with (
         pytest.warns(UserWarning, match="^other$"),
         signing.serial_number_warnings(["signature"]),

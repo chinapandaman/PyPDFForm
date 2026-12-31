@@ -160,8 +160,8 @@ def sign_field(
     both signature flags (`/SigFlags`), and the header the version of the
     given PDF, or 1.6, which signatures with SHA-256 need, when it is older.
     The catalog's `/Version` and `/Extensions` stay. The PDF is written and
-    signed, as `write_signed` describes, with the signing time as the CMS
-    object's too, and the result is read back to check that the field's
+    signed, as `write_signed` describes, and the CMS object holds the same
+    signing time. The result is read back to check that the field's
     signature covers it.
 
     Args:
@@ -171,8 +171,9 @@ def sign_field(
         use_full_widget_name (bool): Whether `key` is the field's fully
             qualified name. Defaults to False.
         when (datetime | None): The signing time, which `/M`, the
-            appearance and the signature show, or None for now. A time without a time zone is
-            in the computer's. It is shown to the second. Defaults to None.
+            appearance and the signature show, or None for now. A time
+            without a time zone is in the computer's. It is shown to the
+            second. Defaults to None.
         readonly (bool): Whether to make the field read-only too, as filling
             with `readonly=True` makes the other fields. The field must still
             not be read-only in `pdf`. Defaults to False.
