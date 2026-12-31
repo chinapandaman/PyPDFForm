@@ -229,7 +229,7 @@ These checks ran on macOS 26.7.5 with PyPDFForm at `2f39c46d` and the changes of
 
 #### Digital signatures
 
-These checks ran on macOS 26.7.5 with PyPDFForm at `a436c5a1` and the changes for [#2393](https://github.com/chinapandaman/PyPDFForm/issues/2393), last on December 30, 2026. They used Poppler 26.12.0, including `pdfsig`, PDFium 161.0.8216.0 (pypdfium2 5.16.1), MuPDF 1.28.7 (PyMuPDF 2.3), OpenSSL 3.5.10, pyHanko 0.38.2 and cryptography 51.0.1. The signature checks also passed in the development container, with Poppler 25.03.0. The maintainer checked Adobe Acrobat 26.003.22210 by hand on the same Mac.
+These checks ran on macOS 26.7.5 with PyPDFForm at `a436c5a1` and the changes for [#2393](https://github.com/chinapandaman/PyPDFForm/issues/2393), last on December 30, 2026. They used Poppler 26.12.0, including `pdfsig`, PDFium 161.0.8216.0 (pypdfium2 5.16.1), MuPDF 1.28.7 (PyMuPDF 2.3), OpenSSL 3.5.10, pyHanko 0.38.2 and cryptography 51.0.1. The signature checks also passed in the development container, with Poppler 25.03.0. Each rendering showed the page with the signature field: page 1, or page 5, which has `Signature17`, for `sample_template_with_full_key.pdf`. The maintainer checked Adobe Acrobat 26.003.22210 by hand on the same Mac.
 
 | Field | Poppler | PDFium | MuPDF |
 | --- | --- | --- | --- |
