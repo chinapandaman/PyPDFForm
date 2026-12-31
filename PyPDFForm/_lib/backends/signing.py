@@ -7,10 +7,13 @@ checks that they can sign. The `DigitalId` it gives makes detached PKCS #7
 signatures: DER-encoded CMS objects that sign data with SHA-256 and RSA
 PKCS #1 v1.5 and don't contain the data.
 
-A signature holds the time of the computer's clock when it was made, which
-isn't a trusted timestamp. This module doesn't check whether the certificate
-is trusted or revoked, and doesn't ask a timestamp service, a remote signer or
-a hardware key.
+A signature holds the signing time it is given, which isn't a trusted
+timestamp. The module encodes the CMS object itself, since cryptography's
+`PKCS7SignatureBuilder` always signs with the time of its own clock, which can
+be a second after the time that the signed PDF shows. It encodes what that
+builder does, and cryptography makes the RSA signature. This module doesn't
+check whether the certificate is trusted or revoked, and doesn't ask a
+timestamp service, a remote signer or a hardware key.
 
 cryptography's modules for keys, certificates and PKCS are imported on first
 use, so importing PyPDFForm doesn't load them for a program that never signs.
@@ -19,6 +22,7 @@ use, so importing PyPDFForm doesn't load them for a program that never signs.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
@@ -53,10 +57,44 @@ _LOAD_ERRORS = {
 }
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S UTC"
 # the bytes that a signature takes besides its certificates, the name of the
-# signer's issuer and the RSA signature, with room to spare: cryptography 50
-# and 51 take 293 for the structure, the algorithms, the signer's serial
-# number of up to 20 bytes and the signed attributes
+# signer's issuer and the RSA signature, with room to spare: the structure,
+# the algorithms, the signer's serial number of up to 20 bytes and the signed
+# attributes take 293, or 295 for a signing time encoded as GeneralizedTime
 _SIGNATURE_OVERHEAD = 1024
+
+# DER tags
+_INTEGER = 0x02
+_OCTET_STRING = 0x04
+_NULL = 0x05
+_OBJECT_IDENTIFIER = 0x06
+_UTC_TIME = 0x17
+_GENERALIZED_TIME = 0x18
+_SEQUENCE = 0x30
+_SET = 0x31
+# [0], constructed: the explicit content of a ContentInfo, and the implicitly
+# tagged certificates and signed attributes of SignedData and SignerInfo
+_CONTEXT_0 = 0xA0
+
+# object identifiers: the content types of CMS (RFC 5652) and its signed
+# attributes, and the algorithms (RFC 3370, RFC 3565, RFC 8017)
+_DATA = "1.2.840.113549.1.7.1"
+_SIGNED_DATA = "1.2.840.113549.1.7.2"
+_CONTENT_TYPE = "1.2.840.113549.1.9.3"
+_MESSAGE_DIGEST = "1.2.840.113549.1.9.4"
+_SIGNING_TIME = "1.2.840.113549.1.9.5"
+_SMIME_CAPABILITIES = "1.2.840.113549.1.9.15"
+_SHA256 = "2.16.840.1.101.3.4.2.1"
+_RSA_ENCRYPTION = "1.2.840.113549.1.1.1"
+# the S/MIME capabilities that cryptography's builder lists, in its order;
+# PDF validators ignore them, and they keep the signatures as they were
+_SMIME_CIPHERS = (
+    "2.16.840.1.101.3.4.1.42",  # AES-256-CBC
+    "2.16.840.1.101.3.4.1.22",  # AES-192-CBC
+    "2.16.840.1.101.3.4.1.2",  # AES-128-CBC
+)
+# RFC 5652 encodes a signing time from 1950 through 2049 as UTCTime, and
+# other years as GeneralizedTime
+_UTC_TIME_YEARS = range(1950, 2050)
 
 
 class DigitalId:
@@ -129,18 +167,21 @@ class DigitalId:
         """
         self._key = None
 
-    def sign(self, data: bytes) -> bytes:
+    def sign(self, data: bytes, when: datetime) -> bytes:
         """
         Makes a detached signature of data.
 
         The signature is a DER-encoded CMS object that signs the data as it
         is, without changing its line endings, with SHA-256 and RSA PKCS #1
         v1.5. It holds the certificate and the intermediate certificates but
-        not the data, and the time of the computer's clock as its signing
-        time, which isn't a trusted timestamp.
+        not the data. Its signed attributes are the content type, the signing
+        time, the data's digest and the S/MIME capabilities, as cryptography's
+        `PKCS7SignatureBuilder` gives them, except that the signing time is
+        `when`, to the second, which isn't a trusted timestamp.
 
         Args:
             data (bytes): The data to sign.
+            when (datetime): The signing time, with its time zone.
 
         Returns:
             bytes: The signature.
@@ -151,28 +192,80 @@ class DigitalId:
         """
         from cryptography.hazmat.primitives import hashes  # pylint: disable=import-outside-toplevel
         from cryptography.hazmat.primitives.asymmetric import padding  # pylint: disable=import-outside-toplevel
-        from cryptography.hazmat.primitives.serialization import Encoding, pkcs7  # pylint: disable=import-outside-toplevel
+        from cryptography.hazmat.primitives.serialization import Encoding  # pylint: disable=import-outside-toplevel
 
         if self._key is None:
             msg = "The digital ID can't sign after its `with` statement ends."
             raise InvalidOperationValueError(msg)
 
-        builder = (
-            pkcs7.PKCS7SignatureBuilder()
-            .set_data(data)
-            .add_signer(
-                self._certificate,
-                self._key,
-                hashes.SHA256(),
-                rsa_padding=padding.PKCS1v15(),
-            )
+        attributes = [
+            _encode_attribute(_CONTENT_TYPE, _encode_oid(_DATA)),
+            _encode_attribute(_SIGNING_TIME, _encode_time(when)),
+            _encode_attribute(
+                _MESSAGE_DIGEST, _encode(_OCTET_STRING, sha256(data).digest())
+            ),
+            _encode_attribute(
+                _SMIME_CAPABILITIES,
+                _encode(
+                    _SEQUENCE,
+                    *(_encode(_SEQUENCE, _encode_oid(each)) for each in _SMIME_CIPHERS),
+                ),
+            ),
+        ]
+        # the signature signs the signed attributes as a DER set, which the
+        # signer info holds with the [0] tag in its place
+        signature = self._key.sign(
+            _encode_set(*attributes), padding.PKCS1v15(), hashes.SHA256()
         )
-        for certificate in self._intermediates:
-            builder = builder.add_certificate(certificate)
-        return builder.sign(
-            Encoding.DER,
-            [pkcs7.PKCS7Options.DetachedSignature, pkcs7.PKCS7Options.Binary],
+        signer = _encode(
+            _SEQUENCE,
+            _encode(_INTEGER, b"\x01"),
+            _get_issuer_and_serial_number(self._certificate),
+            _encode_algorithm(_SHA256),
+            _encode(_CONTEXT_0, *sorted(attributes)),
+            _encode_algorithm(_RSA_ENCRYPTION),
+            _encode(_OCTET_STRING, signature),
         )
+        # a DER set of certificates, sorted as cryptography's builder sorts them
+        certificates = sorted(
+            each.public_bytes(Encoding.DER)
+            for each in (self._certificate, *self._intermediates)
+        )
+        signed_data = _encode(
+            _SEQUENCE,
+            _encode(_INTEGER, b"\x01"),
+            _encode_set(_encode_algorithm(_SHA256)),
+            _encode(_SEQUENCE, _encode_oid(_DATA)),
+            _encode(_CONTEXT_0, *certificates),
+            _encode_set(signer),
+        )
+        return _encode(
+            _SEQUENCE, _encode_oid(_SIGNED_DATA), _encode(_CONTEXT_0, signed_data)
+        )
+
+
+def is_nonpositive_serial_warning(
+    category: type[Warning], message: Warning | str
+) -> bool:
+    """
+    Tells whether a warning is cryptography's about a nonpositive serial number.
+
+    cryptography warns when it loads a certificate whose serial number isn't
+    positive, which RFC 5280 doesn't allow and a later version may reject.
+    Some digital IDs that Adobe Acrobat creates have one.
+
+    Args:
+        category (type[Warning]): The warning's category.
+        message (Warning | str): The warning, or its message.
+
+    Returns:
+        bool: Whether it is that warning.
+    """
+    from cryptography.utils import CryptographyDeprecationWarning  # pylint: disable=import-outside-toplevel
+
+    return issubclass(category, CryptographyDeprecationWarning) and str(
+        message
+    ).startswith("Parsed a serial number which wasn't positive")
 
 
 def load_digital_id(data: bytes, password: bytes | None, described: str) -> DigitalId:
@@ -440,3 +533,148 @@ def _get_common_name(certificate: x509.Certificate) -> str | None:
         return None
     value = names[-1].value
     return value if isinstance(value, str) and value else None
+
+
+def _encode(tag: int, *contents: bytes) -> bytes:
+    """
+    Encodes a DER element.
+
+    Args:
+        tag (int): Its tag, a single byte.
+        *contents (bytes): Its content, the encoded elements of a constructed
+            one, in order.
+
+    Returns:
+        bytes: The tag, the length and the content.
+    """
+    content = b"".join(contents)
+    size = len(content)
+    if size < 0x80:
+        return bytes([tag, size]) + content
+    count = (size.bit_length() + 7) // 8
+    return bytes([tag, 0x80 | count]) + size.to_bytes(count, "big") + content
+
+
+def _encode_set(*elements: bytes) -> bytes:
+    """
+    Encodes a DER set of encoded elements, which DER sorts by their bytes.
+
+    Args:
+        *elements (bytes): The encoded elements.
+
+    Returns:
+        bytes: The set.
+    """
+    return _encode(_SET, *sorted(elements))
+
+
+def _encode_oid(dotted: str) -> bytes:
+    """
+    Encodes an object identifier.
+
+    Args:
+        dotted (str): The identifier, such as `1.2.840.113549.1.7.2`.
+
+    Returns:
+        bytes: The DER element.
+    """
+    first, second, *rest = (int(each) for each in dotted.split("."))
+    content = bytearray()
+    for number in (40 * first + second, *rest):
+        # base 128, most significant group first, with the high bit set on
+        # every byte but the last
+        groups = [number & 0x7F]
+        number >>= 7
+        while number:
+            groups.append(0x80 | (number & 0x7F))
+            number >>= 7
+        content += bytes(reversed(groups))
+    return _encode(_OBJECT_IDENTIFIER, bytes(content))
+
+
+def _encode_algorithm(dotted: str) -> bytes:
+    """
+    Encodes an algorithm identifier with NULL parameters.
+
+    Args:
+        dotted (str): The algorithm's object identifier.
+
+    Returns:
+        bytes: The DER element.
+    """
+    return _encode(_SEQUENCE, _encode_oid(dotted), _encode(_NULL))
+
+
+def _encode_attribute(dotted: str, value: bytes) -> bytes:
+    """
+    Encodes a CMS attribute with one value.
+
+    Args:
+        dotted (str): The attribute's object identifier.
+        value (bytes): Its encoded value.
+
+    Returns:
+        bytes: The DER element.
+    """
+    return _encode(_SEQUENCE, _encode_oid(dotted), _encode_set(value))
+
+
+def _encode_time(when: datetime) -> bytes:
+    """
+    Encodes a signing time in UTC, to the second.
+
+    Args:
+        when (datetime): The time, with its time zone.
+
+    Returns:
+        bytes: The UTCTime or GeneralizedTime element.
+    """
+    utc = when.astimezone(UTC)
+    rest = f"{utc:%m%d%H%M%S}Z"
+    if utc.year in _UTC_TIME_YEARS:
+        return _encode(_UTC_TIME, f"{utc.year % 100:02d}{rest}".encode("ascii"))
+    return _encode(_GENERALIZED_TIME, f"{utc.year:04d}{rest}".encode("ascii"))
+
+
+def _get_issuer_and_serial_number(certificate: x509.Certificate) -> bytes:
+    """
+    Encodes the issuer and serial number that identify a certificate.
+
+    They are the bytes of the certificate's own issuer name and serial
+    number, so a signature names the certificate as it is encoded, such as
+    for a serial number that isn't positive.
+
+    Args:
+        certificate (x509.Certificate): The certificate.
+
+    Returns:
+        bytes: The DER sequence of the issuer's name and the serial number.
+    """
+    tbs = certificate.tbs_certificate_bytes
+    at = _read_element(tbs, 0)[0]
+    # the version, which a version 1 certificate leaves out
+    if tbs[at] == _CONTEXT_0:
+        at = _read_element(tbs, at)[1]
+    serial_end = _read_element(tbs, at)[1]
+    # the algorithm of the certificate's signature, then its issuer
+    issuer_start = _read_element(tbs, serial_end)[1]
+    issuer_end = _read_element(tbs, issuer_start)[1]
+    return _encode(_SEQUENCE, tbs[issuer_start:issuer_end], tbs[at:serial_end])
+
+
+def _read_element(data: bytes, at: int) -> tuple[int, int]:
+    """
+    Reads where a DER element of data that cryptography parsed holds its content.
+
+    Args:
+        data (bytes): The DER data.
+        at (int): Where the element starts, at its tag.
+
+    Returns:
+        tuple[int, int]: Where its content starts, and where the element ends.
+    """
+    size = data[at + 1]
+    if size < 0x80:
+        return at + 2, at + 2 + size
+    start = at + 2 + (size & 0x7F)
+    return start, start + int.from_bytes(data[at + 2 : start], "big")

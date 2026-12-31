@@ -7,6 +7,7 @@ CLI module into `PyPDFForm._lib`, so adding a name here is the only way to use
 one more.
 """
 
+from .._lib.backends.signing import is_nonpositive_serial_warning
 from .._lib.core.constants import PdfVersion
 from .._lib.core.errors import (
     GENERATE_APPEARANCES,
@@ -35,5 +36,6 @@ __all__ = [
     "get_field_keys",
     "get_page_count",
     "is_finite_number",
+    "is_nonpositive_serial_warning",
     "nullable",
 ]

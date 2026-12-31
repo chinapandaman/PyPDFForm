@@ -327,6 +327,8 @@ A field with a nested entry, such as `signature: {path: signer.p12}`, is signed 
 
 A digital ID that can't be read as PKCS#12, such as an image, raises an `InvalidInputError` that says to enable `draw_on_page`. A missing or wrong password raises an `InvalidInputError` that says to check the ID and password. Choose ID paths yourself rather than taking them from users, as for [untrusted files](basic.md#process-untrusted-files).
 
+Some digital IDs, including some that Adobe Acrobat creates, hold a certificate with a serial number that isn't positive, which the certificate standard, RFC 5280, doesn't allow. When PyPDFForm loads such an ID, cryptography warns that a later version may reject it. The warning alone doesn't stop signing. In Python, the warning is a `CryptographyDeprecationWarning`. The CLI prints it as one line starting with `Warning:`. Warning filters, such as `PYTHONWARNINGS=ignore`, hide it in both. A new ID may not have the problem.
+
 If filling fails or is interrupted, such as by Ctrl+C, the PDF and the fields are as they were, and a file object you gave is moved back to where it was. One that can't be moved back, such as a pipe, can't be read again, so give the ID again.
 
 #### Appearance streams for signing

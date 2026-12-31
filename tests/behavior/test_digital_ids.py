@@ -1,7 +1,7 @@
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO
 
 import pytest
@@ -15,6 +15,7 @@ from PyPDFForm._lib.backends.signing import load_digital_id
 from PyPDFForm._lib.model.digital_signature import DigitalSignature
 from tests.support.builders import (
     get_certificate_fingerprint,
+    make_builder_signature,
     make_certificate,
     make_digital_id,
     make_key,
@@ -22,18 +23,22 @@ from tests.support.builders import (
     with_changed_byte,
     with_repeated_extensions,
     with_serial_number,
+    with_version_1,
 )
 from tests.support.checks import (
     assert_detached_cms,
     assert_error_category,
     assert_hides_secrets,
     describe_cms,
+    get_signing_time,
 )
 
 # loading a digital ID and signing with it, as the cryptography adapter does
 # data with every byte value and every kind of line ending, which a signature
 # must cover as it is
 MIXED = b"%PDF-1.7\nfirst\r\nsecond\rthird\n\r" + bytes(range(256))
+# the signing time of most tests, in a zone other than UTC
+WHEN = datetime(2026, 12, 28, 14, 5, 9, tzinfo=timezone(timedelta(hours=-6)))
 PASSWORD = "pässwörd-2389"
 WRONG_PASSWORD = "wrong-pässwörd-2389"
 CANNOT_PARSE = (
@@ -62,7 +67,7 @@ def _sign(data):
     # the signature of MIXED that the digital ID in the PKCS#12 data, without
     # a password, makes
     with load_digital_id(data, None, DESCRIBED) as identity:
-        return identity.sign(MIXED)
+        return identity.sign(MIXED, WHEN)
 
 
 def _assert_certificates(der, *certificates):
@@ -99,7 +104,7 @@ def test_sign_with_digital_signature(tmp_path, password, given, source):
         "signature"
     ) as identity:
         name = identity.name
-        der = identity.sign(MIXED)
+        der = identity.sign(MIXED, WHEN)
 
     assert name == "Jane Roe"
     assert_detached_cms(MIXED, der, get_certificate_fingerprint(certificate))
@@ -127,6 +132,90 @@ def test_signature_profile():
         ],
         "unsigned_attributes": [],
     }
+
+
+def _builder_case(kind):
+    # a key, its certificate and the intermediate certificates of a kind of
+    # digital ID
+    if kind == "chain":
+        chain = make_signing_chain()
+        return *chain["signer"], [chain["intermediate"][1]]
+    key, certificate = _own(size=4096 if kind == "4096" else 2048)
+    changes = {
+        "2048": lambda: certificate,
+        "4096": lambda: certificate,
+        "negative-serial": lambda: with_serial_number(certificate, key, -128),
+        "high-bit-serial": lambda: with_serial_number(certificate, key, 2**159),
+        "version-1": lambda: with_version_1(certificate, key),
+    }
+    return key, changes[kind](), []
+
+
+@pytest.mark.filterwarnings("ignore:Parsed a serial number")
+@pytest.mark.parametrize(
+    "kind",
+    ["2048", "4096", "chain", "negative-serial", "high-bit-serial", "version-1"],
+)
+def test_signature_matches_cryptography_builder(kind):
+    # the signature is the bytes that cryptography's PKCS7SignatureBuilder
+    # makes, which PyPDFForm signed with before, at the builder's own
+    # signing time: the same structure, certificates in the same order, the
+    # signer's issuer and serial number as the certificate encodes them, and
+    # the same signed attributes
+    key, certificate, others = _builder_case(kind)
+    expected = make_builder_signature(MIXED, key, certificate, others)
+    signing_time = get_signing_time(expected)
+    assert signing_time is not None
+    when = signing_time[1]
+
+    with load_digital_id(
+        make_digital_id(key, certificate, others), None, DESCRIBED
+    ) as identity:
+        der = identity.sign(MIXED, when)
+
+    assert der == expected
+
+
+@pytest.mark.parametrize(
+    ("when", "expected"),
+    [
+        (WHEN, ("utc_time", datetime(2026, 12, 28, 20, 5, 9, tzinfo=UTC))),
+        (
+            datetime(2026, 12, 28, 20, 5, 9, 999999, tzinfo=UTC),
+            ("utc_time", datetime(2026, 12, 28, 20, 5, 9, tzinfo=UTC)),
+        ),
+        (
+            datetime(1950, 1, 1, tzinfo=UTC),
+            ("utc_time", datetime(1950, 1, 1, tzinfo=UTC)),
+        ),
+        (
+            datetime(2049, 12, 31, 23, 59, 59, tzinfo=UTC),
+            ("utc_time", datetime(2049, 12, 31, 23, 59, 59, tzinfo=UTC)),
+        ),
+        (
+            datetime(1949, 12, 31, 23, 59, 59, tzinfo=UTC),
+            ("generalized_time", datetime(1949, 12, 31, 23, 59, 59, tzinfo=UTC)),
+        ),
+        (
+            datetime(2050, 1, 1, tzinfo=UTC),
+            ("generalized_time", datetime(2050, 1, 1, tzinfo=UTC)),
+        ),
+    ],
+    ids=["zone", "microseconds", "1950", "2049", "1949", "2050"],
+)
+def test_signing_time(when, expected):
+    # the signing time is the one given, in UTC and to the second; RFC 5652
+    # encodes the years 1950 through 2049 as UTCTime and others as
+    # GeneralizedTime
+    key, certificate = _own()
+
+    with load_digital_id(
+        make_digital_id(key, certificate), None, DESCRIBED
+    ) as identity:
+        der = identity.sign(MIXED, when)
+
+    assert get_signing_time(der) == expected
+    assert_detached_cms(MIXED, der, get_certificate_fingerprint(certificate))
 
 
 @pytest.mark.parametrize(
@@ -503,7 +592,7 @@ def test_digital_id_forgets_key():
 
     assert identity.name == "Jane Roe"
     with pytest.raises(InvalidOperationError) as error:
-        identity.sign(MIXED)
+        identity.sign(MIXED, WHEN)
     assert str(error.value) == (
         "The digital ID can't sign after its `with` statement ends."
     )
@@ -518,7 +607,7 @@ def test_digital_id_forgets_key_after_error():
         raise KeyError
 
     with pytest.raises(InvalidOperationError):
-        identity.sign(MIXED)
+        identity.sign(MIXED, WHEN)
 
 
 @pytest.mark.parametrize(
@@ -552,7 +641,6 @@ def test_import_leaves_signing_modules_unloaded(pytestconfig):
     modules = [
         "cryptography.x509",
         "cryptography.hazmat.primitives.asymmetric.rsa",
-        "cryptography.hazmat.primitives.serialization.pkcs7",
         "cryptography.hazmat.primitives.serialization.pkcs12",
     ]
     result = subprocess.run(

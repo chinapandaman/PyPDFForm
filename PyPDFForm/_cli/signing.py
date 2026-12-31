@@ -14,15 +14,17 @@ import json
 import os
 import sys
 import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from getpass import GetPassWarning, getpass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NoReturn, TextIO
 
 import typer
 
 from .. import DigitalSignature, PdfWrapper, Widgets
 from .common import LINE_BREAK_ESCAPES
-from .internals import check_fill
+from .internals import check_fill, is_nonpositive_serial_warning
 
 PASSWORDS_OPTION = "--signature-passwords-from-stdin"
 """The option that reads the passwords of digital IDs from standard input."""
@@ -159,6 +161,53 @@ def prepare_signing(
     passwords = get_passwords(digital, from_stdin)
     for key, identity in identities.items():
         data[key] = DigitalSignature(identity, password=passwords[key])
+
+
+@contextmanager
+def serial_number_warnings(keys: list[str]) -> Iterator[None]:
+    """
+    Shows cryptography's warning about a nonpositive serial number as one line.
+
+    cryptography warns when it loads a digital ID with a certificate whose
+    serial number isn't positive, which can be the signer's or any other
+    certificate in the ID, as `is_nonpositive_serial_warning` describes.
+    Python would show the line of PyPDFForm that loaded it, so the warning is
+    shown as one line starting with `Warning:`, with line breaks in field
+    names escaped, as errors are. It doesn't say whether the ID signs, which
+    the command reports. Other warnings are shown as before, and warning
+    filters still apply.
+
+    Args:
+        keys (list[str]): The keys of the signature fields whose digital IDs
+            are loaded.
+
+    Yields:
+        None: While the digital IDs are loaded.
+    """
+    fields = ", ".join(f"'{key}'" for key in keys).translate(LINE_BREAK_ESCAPES)
+    with warnings.catch_warnings():
+        show = warnings.showwarning
+
+        def show_serial_number(
+            message: Warning | str,
+            category: type[Warning],
+            filename: str,
+            lineno: int,
+            file: TextIO | None = None,
+            line: str | None = None,
+        ) -> None:
+            if not is_nonpositive_serial_warning(category, message):
+                show(message, category, filename, lineno, file, line)
+                return
+            typer.echo(
+                f"Warning: a certificate in the digital ID for signature field "
+                f"{fields} has a serial number that isn't positive, which RFC 5280 "
+                "doesn't allow. A later version of cryptography may reject the ID.",
+                err=True,
+            )
+
+        warnings.showwarning = show_serial_number
+        yield
 
 
 def _names_file(path: Path, file: os.stat_result) -> bool:

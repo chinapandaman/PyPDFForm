@@ -19,6 +19,7 @@ RUN apt-get update && \
     bash-completion \
     git \
     libatomic1 \
+    openssl \
     poppler-utils \
     imagemagick \
     sudo && \

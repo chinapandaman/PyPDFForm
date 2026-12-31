@@ -14,6 +14,7 @@ with `check_signable` before it changes anything.
 """
 
 from datetime import UTC, datetime
+from functools import partial
 from typing import NamedTuple
 
 from pypdf import PdfReader, PdfWriter
@@ -159,8 +160,9 @@ def sign_field(
     both signature flags (`/SigFlags`), and the header the version of the
     given PDF, or 1.6, which signatures with SHA-256 need, when it is older.
     The catalog's `/Version` and `/Extensions` stay. The PDF is written and
-    signed, as `write_signed` describes, and the result is read back to
-    check that the field's signature covers it.
+    signed, as `write_signed` describes, and the CMS object holds the same
+    signing time. The result is read back to check that the field's
+    signature covers it.
 
     Args:
         pdf (bytes): The PDF.
@@ -168,9 +170,10 @@ def sign_field(
         signature (DigitalSignature): The digital ID and its password.
         use_full_widget_name (bool): Whether `key` is the field's fully
             qualified name. Defaults to False.
-        when (datetime | None): The signing time, which `/M` and the
-            appearance show, or None for now. A time without a time zone is
-            in the computer's. It is shown to the second. Defaults to None.
+        when (datetime | None): The signing time, which `/M`, the
+            appearance and the signature show, or None for now. A time
+            without a time zone is in the computer's. It is shown to the
+            second. Defaults to None.
         readonly (bool): Whether to make the field read-only too, as filling
             with `readonly=True` makes the other fields. The field must still
             not be read-only in `pdf`. Defaults to False.
@@ -232,7 +235,13 @@ def sign_field(
         _set_signature_flags(writer)
         version = get_newest_version([get_version(pdf), _SIGNATURE_VERSION])
         writer.pdf_header = f"%PDF-{version}"
-        signed = write_signed(writer, reference, identity.sign, identity.signature_size)
+        # the CMS signing time is /M's, which the appearance shows
+        signed = write_signed(
+            writer,
+            reference,
+            partial(identity.sign, when=when),
+            identity.signature_size,
+        )
 
     if not _reads_as_signed(signed, target):
         msg = f"{subject}: the signed PDF doesn't read back as signed."
