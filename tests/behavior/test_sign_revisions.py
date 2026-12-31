@@ -353,6 +353,28 @@ def _tag_widgets(stream, in_array):
     return edit_pdf(stream, change)
 
 
+def _without_structure_tree(stream):
+    # the PDF with its structure tree unlinked: from the catalog, the pages
+    # and the outline items, whose /SE refers to structure elements; with
+    # only the catalog's entry gone, pyHanko still reaches the tree through
+    # them, without the root that tells it which links to skip, and takes
+    # minutes and gigabytes to list every path to a widget
+    def change(pdf):
+        del pdf.Root.StructTreeRoot
+        for page in pdf.pages:
+            if "/StructParents" in page:
+                del page.StructParents
+        pending = [pdf.Root.Outlines.get("/First")]
+        while pending:
+            item = pending.pop()
+            if item is not None:
+                if "/SE" in item:
+                    del item.SE
+                pending.extend([item.get("/First"), item.get("/Next")])
+
+    return edit_pdf(stream, change)
+
+
 def _sign_with_pyhanko(stream, name, signer):
     # the PDF with the field signed by pyHanko in an incremental update, with
     # an ID for this signer
@@ -367,6 +389,21 @@ def _sign_with_pyhanko(stream, name, signer):
             output=output,
         )
         return output.getvalue()
+
+
+@pytest.mark.parametrize(
+    "order", [["Signature17", "Signature19"], ["Signature19", "Signature17"]]
+)
+def test_untagged_sample_is_form_filling(sample_template_with_full_key, order):
+    # without its structure tree, pyHanko explains the sample's later
+    # revision as filling in the later field
+    template = _without_structure_tree(sample_template_with_full_key)
+
+    signed = _sign(template, order)
+
+    earlier = get_modification(signed, order[0])
+    assert earlier[:4] == (True, True, "FORM_FILLING", True)
+    assert f"changed_form_fields={{'{order[1]}'}}" in earlier.explanation
 
 
 def _assert_unexplained_widget(modification, stream, name):
