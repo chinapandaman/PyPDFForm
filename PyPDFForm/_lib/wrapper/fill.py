@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from contextlib import nullcontext
+from contextlib import ExitStack
 from os import PathLike
 from typing import TYPE_CHECKING, Self, TypedDict, Unpack
 
@@ -24,8 +24,8 @@ from ..model.widgets.dropdown import Dropdown
 from ..model.widgets.image import Image
 from ..model.widgets.signature import Signature
 from ..operations.fill import ImageReads, fill
-from ..operations.sign import sign_field
-from ..operations.sign_checks import check_signable
+from ..operations.sign import sign_fields
+from ..operations.sign_checks import check_signable, get_subject
 from ..operations.style.hooks import check_cleared_selections
 from ..pdf.fields.values import record_pdf_value
 from ..pdf.form_fonts import load_form
@@ -49,6 +49,8 @@ _FillValue = (
 
 # what an AppearancesNeededError adds when the generator drew the appearances
 _NOT_GENERATED = "PyPDFForm can't generate the appearance streams they need."
+# the most signature fields one fill signs; #2395 lifts the limit
+_SIGNING_LIMIT = 1
 
 
 class _FillArguments(TypedDict, total=False):
@@ -190,7 +192,10 @@ class FillMethods(WrapperCore):
             for key, value in data.items()
         )
         reads = ImageReads()
-        with nullcontext() if signing is None else signing[1].rewinding():
+        with ExitStack() as rewinding:
+            # a digital ID that signs several fields is read once
+            for signature in {id(each): each for _, each in signing}.values():
+                rewinding.enter_context(signature.rewinding())
             try:
                 with self._restore_on_failure(defer=True, for_fill=batch_styles) as (
                     cleared,
@@ -210,7 +215,7 @@ class FillMethods(WrapperCore):
                         supplied=set(data) | replaced,
                         readonly=readonly,
                         reads=reads,
-                        signing=None if signing is None else signing[0],
+                        signing={key for key, _ in signing},
                     )
 
                     self._stream = (
@@ -229,10 +234,10 @@ class FillMethods(WrapperCore):
                             widget.held_value = widget.__dict__["_value"]
                     if image_drawn_stream is not None:
                         self._init_helper()
-                    if signing is not None:
+                    if signing:
                         # the checks that follow the block, before signing
                         check_cleared_selections(self._stream, cleared)
-                        self._sign(*signing, readonly=readonly)
+                        self._sign(signing, readonly=readonly)
             except BaseException:
                 # the widgets are restored, so the readers of the images that
                 # were read are moved back for the next fill, also when the
@@ -252,7 +257,7 @@ class FillMethods(WrapperCore):
     ) -> tuple[
         Mapping[str | None, _FillValue],
         list[Callable[[], None]],
-        tuple[str, DigitalSignature] | None,
+        list[tuple[str, DigitalSignature]],
     ]:
         """
         Checks and prepares the values of a fill before anything changes.
@@ -263,10 +268,10 @@ class FillMethods(WrapperCore):
 
         Returns:
             tuple[Mapping[str | None, _FillValue], list[Callable[[], None]],
-                tuple[str, DigitalSignature] | None]: The values to assign,
+                list[tuple[str, DigitalSignature]]]: The values to assign,
                 without None or digital IDs, the functions that assign them,
-                as `Widget.prepare_fill` gives them, and the field to sign and
-                its digital ID, as `_check_signing` gives them.
+                as `Widget.prepare_fill` gives them, and the fields to sign and
+                their digital IDs, as `_check_signing` gives them.
 
         Raises:
             InvalidInputError: If a value isn't allowed, as `fill` describes.
@@ -295,86 +300,87 @@ class FillMethods(WrapperCore):
 
     def _check_signing(
         self, digital_ids: dict[str, DigitalSignature]
-    ) -> tuple[str, DigitalSignature] | None:
+    ) -> list[tuple[str, DigitalSignature]]:
         """
-        Checks that a fill can sign the field it has a digital ID for.
+        Checks that a fill can sign the fields it has digital IDs for.
 
-        The PDF must not be encrypted, and the field must be one that
+        The PDF must not be encrypted, and the fields must be ones that
         `check_signable` accepts in the stored PDF, before anything changes.
-        Filling and output then change only its appearances, which `sign_field`
-        checks once the PDF is prepared.
+        Filling and output then change only their appearances, which
+        `sign_fields` checks once the PDF is prepared. A fill signs at most
+        `_SIGNING_LIMIT` fields.
 
         Args:
             digital_ids (dict[str, DigitalSignature]): The digital ID for each
                 signature field to sign, as `_get_digital_ids` gives them.
 
         Returns:
-            tuple[str, DigitalSignature] | None: The key of the field to sign
-                and its digital ID, or None when no field is to be signed.
+            list[tuple[str, DigitalSignature]]: The key of each field to sign
+                and its digital ID, in the order of the fill's data, or none.
 
         Raises:
-            InvalidInputError: If the field can't be signed, as `check_signable`
+            InvalidInputError: If a field can't be signed, as `check_signable`
                 describes.
-            InvalidOperationError: If more than one field is to be signed,
-                which is also a `NotImplementedError`, or the field can't be
-                signed, as `check_signable` describes.
-            UnsupportedFeatureError: If the field has no name and is given by
-                its short name, the PDF is encrypted, or the field can't be
+            InvalidOperationError: If more fields are to be signed than a fill
+                signs, which is also a `NotImplementedError`, or a field can't
+                be signed, as `check_signable` describes.
+            UnsupportedFeatureError: If a field has no name and is given by
+                its short name, the PDF is encrypted, or a field can't be
                 signed, as `check_signable` describes. It is also a
                 `ValueError`.
         """
         if not digital_ids:
-            return None
-        if len(digital_ids) > 1:
+            return []
+        if len(digital_ids) > _SIGNING_LIMIT:
             names = ", ".join(f"'{key}'" for key in digital_ids)
             msg = (
                 f"Cannot sign signature fields {names} in one fill: PyPDFForm "
                 "signs only one signature field of a PDF."
             )
             raise InvalidOperationNotImplementedError(msg)
-        key, signature = next(iter(digital_ids.items()))
-        if key is None:
+        if None in digital_ids:
             msg = (
                 "Cannot sign a signature field without a name by its short name. "
                 "Open the PDF with use_full_widget_name=True to sign it by its full "
                 "name."
             )
             raise UnsupportedFeatureValueError(msg)
-        subject = f"Cannot sign signature field '{key}'"
         if self._encryption is not None:
-            msg = f"{subject}: the PDF is encrypted."
+            msg = f"{get_subject(next(iter(digital_ids)))}: the PDF is encrypted."
             raise UnsupportedFeatureValueError(msg)
-        check_signable(self._stream, key, self.use_full_widget_name)
-        return key, signature
+        check_signable(self._stream, list(digital_ids), self.use_full_widget_name)
+        return list(digital_ids.items())
 
-    def _sign(self, key: str, signature: DigitalSignature, readonly: bool) -> None:
+    def _sign(
+        self, signing: list[tuple[str, DigitalSignature]], readonly: bool
+    ) -> None:
         """
-        Signs a field of the filled PDF and keeps the signed bytes.
+        Signs fields of the filled PDF and keeps the signed bytes.
 
         The PDF is prepared as `read()` prepares it, then signed, as
-        `sign_field` describes. The wrapper then holds the signed PDF, as a
+        `sign_fields` describes. The wrapper then holds the signed PDF, as a
         wrapper opened from it does, and keeps its widgets.
 
         Args:
-            key (str): The key of the signature field.
-            signature (DigitalSignature): The digital ID and its password.
+            signing (list[tuple[str, DigitalSignature]]): The key of each
+                signature field to sign and its digital ID, in order.
             readonly (bool): Whether the fill makes the fields read-only.
 
         Raises:
-            InvalidInputError: If the digital ID can't be read, loaded or sign,
-                as `sign_field` describes.
-            InvalidOperationError: If the field can't be signed, as
-                `sign_field` describes. When PDF viewers would draw fields, the
+            InvalidInputError: If a digital ID can't be read, loaded or sign,
+                as `sign_fields` describes.
+            InvalidOperationError: If a field can't be signed, as
+                `sign_fields` describes. When PDF viewers would draw fields, the
                 error says how to generate the appearance streams they need,
                 or that PyPDFForm can't. It is also a `ValueError`.
-            UnsupportedFeatureError: If the PDF or the field can't be signed,
-                as `sign_field` describes.
-            OutputError: If signing fails, as `sign_field` describes.
+            UnsupportedFeatureError: If the PDF or a field can't be signed,
+                as `sign_fields` describes.
+            OutputError: If signing fails, as `sign_fields` describes.
         """
         prepared = self._output()
         try:
-            signed = sign_field(
-                prepared, key, signature, self.use_full_widget_name, readonly=readonly
+            signed = sign_fields(
+                prepared, signing, self.use_full_widget_name, readonly=readonly
             )
         except AppearancesNeededError as error:
             advice = (
@@ -444,8 +450,9 @@ def _get_digital_ids(
 
     A signature field without `draw_on_page` takes a `DigitalSignature`, or
     PKCS#12 data as a path, bytes or file object, for an ID without a
-    password, which is held in a new `DigitalSignature`. A `DigitalSignature`
-    is checked for every key, even one that no field has.
+    password, which is held in a new `DigitalSignature`, one for each object
+    given, so an object given for several fields is read once. A
+    `DigitalSignature` is checked for every key, even one that no field has.
 
     Args:
         widgets (Mapping[str | None, WidgetType]): The wrapper's widgets.
@@ -464,6 +471,8 @@ def _get_digital_ids(
             `TypeError`. The error names the field.
     """
     result = {}
+    # the DigitalSignature that holds each object given as an ID, by its id
+    held: dict[int, DigitalSignature] = {}
     for key, value in data.items():
         widget = widgets.get(key)
         if isinstance(value, DigitalSignature):
@@ -481,7 +490,10 @@ def _get_digital_ids(
             and isinstance(widget, Signature)
             and widget.signs_digitally
         ):
-            result[key] = DigitalSignature(widget.check_value(value))
+            checked = widget.check_value(value)
+            if id(value) not in held:
+                held[id(value)] = DigitalSignature(checked)
+            result[key] = held[id(value)]
     return result
 
 

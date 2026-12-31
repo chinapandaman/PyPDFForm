@@ -1,5 +1,6 @@
 """Resolve and compare PDF objects and serialize writers with pypdf."""
 
+import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from hashlib import sha256
@@ -10,21 +11,29 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.errors import ParseError, PdfReadError, PyPdfError
 from pypdf.generic import (
     ArrayObject,
+    ByteStringObject,
     DictionaryObject,
     IndirectObject,
     NameObject,
     NullObject,
+    NumberObject,
     PdfObject,
     StreamObject,
+    TextStringObject,
 )
 
 from ...core.errors import (
     OutputError,
+    OutputOSError,
     PyPDFFormError,
     UnsupportedFeatureError,
     translate,
 )
-from ...core.pdf_names import Length, Resources, XObject
+from ...core.pdf_names import ID, Length, Prev, Resources, Size, XObject, XRefStm
+
+# how a revision of a PDF ends: with the position of its cross-reference
+# section, after `startxref`, and `%%EOF` (ISO 32000-1, 7.5.5)
+_END_OF_REVISION = re.compile(rb"startxref\s+(\d+)\s+%%EOF\s*\Z")
 
 
 @contextmanager
@@ -67,6 +76,153 @@ def field_writer(stream: bytes) -> PdfWriter:
         writer = PdfWriter(clone_from=reader)
         writer.reset_translation()
         return writer
+
+
+@reading_pdf()
+def incremental_writer(data: bytes) -> PdfWriter:
+    """
+    Opens a PDF to append a revision to, which `write_increment` writes.
+
+    The writer remembers each object of the PDF as it was, so it can tell
+    which ones change, as `get_changed_objects` gives them.
+
+    Args:
+        data (bytes): The PDF, which isn't encrypted.
+
+    Returns:
+        PdfWriter: The writer.
+    """
+    return PdfWriter(BytesIO(data), incremental=True)
+
+
+def get_changed_objects(writer: PdfWriter) -> list[PdfObject]:
+    """
+    Gives the objects of the PDF that an incremental writer opened that it changed.
+
+    New objects aren't listed.
+
+    Args:
+        writer (PdfWriter): The writer, from `incremental_writer`.
+
+    Returns:
+        list[PdfObject]: The changed objects, the writer's own.
+    """
+    # pypdf numbers the PDF's objects first, and remembers each one as it was
+    count = len(writer._original_hash)  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001 # pylint: disable=W0212
+    return [
+        cast("PdfObject", each.get_object())
+        for each in writer.list_objects_in_increment()
+        if each.idnum <= count
+    ]
+
+
+def write_increment(writer: PdfWriter, previous: bytes) -> bytes:
+    """
+    Writes a PDF with what an incremental writer changed appended to it.
+
+    The PDF that the writer opened stays as it is, and an incremental update
+    follows it (ISO 32000-1, 7.5.6): the objects that changed and the new
+    ones, a cross-reference table of just those objects and a trailer. The
+    trailer has the entries of the PDF's trailer, with a `/Size` that counts
+    the new objects and a `/Prev` that gives where the PDF's
+    cross-reference section starts. The second file identifier of `/ID`
+    changes, since it identifies the file as it was last updated (ISO
+    32000-1, 14.4), and the first stays.
+
+    Args:
+        writer (PdfWriter): The writer, from `incremental_writer`.
+        previous (bytes): The PDF it opened, which ends with `startxref`,
+            the position of its cross-reference section and `%%EOF`, as a
+            PDF that pypdf or this function writes does.
+
+    Returns:
+        bytes: The PDF with the update.
+
+    Raises:
+        OutputError: If the PDF doesn't end as it should, or writing an
+            object fails. It is also an `OSError`.
+    """
+    end = _END_OF_REVISION.search(previous)
+    if end is None:
+        msg = "Cannot write PDF: the PDF to update doesn't end with its cross-reference position."
+        raise OutputOSError(msg)
+    trailer = read_pdf(previous).trailer
+    references = sorted(writer.list_objects_in_increment(), key=lambda each: each.idnum)
+    with BytesIO() as stream:
+        stream.write(previous)
+        positions: list[tuple[int, int, int]] = []
+        try:
+            for reference in references:
+                positions.append((reference.idnum, reference.generation, stream.tell()))
+                stream.write(f"{reference.idnum} {reference.generation} obj\n".encode())
+                cast("PdfObject", reference.get_object()).write_to_stream(stream)
+                stream.write(b"\nendobj\n")
+        except PyPdfError as error:
+            raise translate(OutputError, error, f"Cannot write PDF: {error}") from error
+        start = stream.tell()
+        stream.write(_get_cross_references(positions))
+        entries = DictionaryObject(
+            {
+                NameObject(key): trailer.raw_get(key)
+                for key in trailer
+                if key not in (Prev, Size, XRefStm)
+            }
+        )
+        size = trailer.get(Size)
+        entries[NameObject(Size)] = NumberObject(
+            max(
+                [int(size) if isinstance(size, NumberObject) else 0]
+                + [idnum + 1 for idnum, _, _ in positions]
+            )
+        )
+        entries[NameObject(Prev)] = NumberObject(int(end[1]))
+        identifiers = get_array(trailer, ID)
+        if len(identifiers) == 2:
+            # as hexadecimal strings, as pypdf writes them; the second is a
+            # digest of the bytes so far, which identify this version
+            first = identifiers[0]
+            entries[NameObject(ID)] = ArrayObject(
+                [
+                    ByteStringObject(first.original_bytes)
+                    if isinstance(first, (ByteStringObject, TextStringObject))
+                    else first,
+                    ByteStringObject(sha256(stream.getvalue()).digest()[:16]),
+                ]
+            )
+        stream.write(b"trailer\n")
+        entries.write_to_stream(stream)
+        stream.write(f"\nstartxref\n{start}\n%%EOF\n".encode())
+        return stream.getvalue()
+
+
+def _get_cross_references(positions: list[tuple[int, int, int]]) -> bytes:
+    """
+    Writes the cross-reference table of an incremental update.
+
+    Each run of consecutive object numbers gets a subsection, and each
+    object an entry of 20 bytes (ISO 32000-1, 7.5.4).
+
+    Args:
+        positions (list[tuple[int, int, int]]): The number, generation and
+            position of each object, in the order of their numbers.
+
+    Returns:
+        bytes: The table, from `xref`.
+    """
+    sections: list[list[tuple[int, int, int]]] = []
+    for each in positions:
+        if sections and sections[-1][-1][0] + 1 == each[0]:
+            sections[-1].append(each)
+        else:
+            sections.append([each])
+    lines = [b"xref\n"]
+    for section in sections:
+        lines.append(f"{section[0][0]} {len(section)}\n".encode())
+        lines.extend(
+            f"{position:010d} {generation:05d} n \n".encode()
+            for _, generation, position in section
+        )
+    return b"".join(lines)
 
 
 @reading_pdf()

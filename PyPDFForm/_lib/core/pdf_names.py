@@ -167,3 +167,7 @@ CropBox = "/CropBox"  # pylint: disable=invalid-name
 # the standard font that a signature's appearance writes its text in
 Type1 = "/Type1"  # pylint: disable=invalid-name
 Helvetica = "/Helvetica"  # pylint: disable=invalid-name
+# trailer entries that an incremental update doesn't copy from the trailer before it
+Prev = "/Prev"  # pylint: disable=invalid-name
+Size = "/Size"  # pylint: disable=invalid-name
+XRefStm = "/XRefStm"  # pylint: disable=invalid-name

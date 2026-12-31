@@ -1,24 +1,31 @@
 """
-Sign a signature field of a PDF with a digital ID.
+Sign signature fields of a PDF with digital IDs.
 
-`sign_field` signs one empty signature field of an unsigned, unencrypted
-PDF form, whose key, with or without its parents' names, names only that
-field. It checks the PDF as it is given, before anything repairs it. Then it
-lists the form's fields and repairs their widgets, as `PdfWrapper.read()`
-does by default, finds the field again, gives its widget the appearance of
-a signature and its field a signature dictionary as its value, and writes
-the PDF, once unless the signature needs more room than it reserved. The
-signature covers every byte of the result but itself, so nothing may rewrite
-the result. `PdfWrapper.fill` signs with it, after it checks the field
-with `check_signable` before it changes anything.
+`sign_fields` signs empty signature fields of an unsigned, unencrypted PDF
+form, each in a revision of its own, and `sign_field` signs one. Each key,
+with or without its parents' names, names only its field. The PDF is checked
+as it is given, before anything repairs it, as `check_document` in
+`sign_checks.py` describes. Then the form's fields are listed and their
+widgets repaired, as `PdfWrapper.read()` does by default, and the first field
+is found again, given the appearance of a signature and a signature
+dictionary as its value, and the PDF written, once unless the signature needs
+more room than it reserved. Each other field is signed in a revision appended
+to the PDF that the field before it gave (ISO 32000-1, 7.5.6), which holds
+only its signature and the changes to its field and widget. A signature
+covers every byte of its revision but itself, so nothing may rewrite it.
+`PdfWrapper.fill` signs with `sign_fields`, after it checks the fields with
+`check_signable` before it changes anything.
 """
 
+from collections.abc import Sequence
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from functools import partial
 
 from pypdf import PdfWriter
 from pypdf.generic import (
     ByteStringObject,
+    IndirectObject,
     NameObject,
     NumberObject,
     PdfObject,
@@ -29,12 +36,15 @@ from ..appearance.signature import format_utc_offset, show_signature
 from ..backends.pypdf.adapter import (
     field_writer,
     get_array,
+    get_changed_objects,
     get_dictionary,
     get_entry,
+    incremental_writer,
     read_pdf,
     reading_pdf,
 )
 from ..backends.pypdf.byte_range import add_signature, write_signed
+from ..backends.signing import DigitalId
 from ..core.errors import OutputOSError, UnsupportedFeatureValueError
 from ..core.pdf_names import (
     AcroForm,
@@ -53,15 +63,17 @@ from ..core.pdf_names import (
 )
 from ..core.pdf_names import Type as PdfType
 from ..model.digital_signature import DigitalSignature
-from ..pdf.fields.graph import FieldGraph
+from ..pdf.fields.graph import FieldGraph, WidgetOccurrence
 from ..pdf.versions import get_newest_version, get_version
 from .output import sync_writer_fields
 from .sign_checks import (
     Target,
+    check_appended,
     check_document,
     check_kids,
     find_target,
     get_flags,
+    get_subject,
     get_visible,
     is_listed,
     locate,
@@ -161,8 +173,125 @@ def sign_field(
             describes, or the result doesn't read back as signed. It is also
             an `OSError`.
     """
-    subject = f"Cannot sign signature field '{key}'"
-    target = check_document(pdf, key, use_full_widget_name, subject, True)
+    return sign_fields(pdf, [(key, signature)], use_full_widget_name, when, readonly)
+
+
+def sign_fields(
+    pdf: bytes,
+    fields: Sequence[tuple[str, DigitalSignature]],
+    use_full_widget_name: bool = False,
+    when: datetime | None = None,
+    readonly: bool = False,
+) -> bytes:
+    """
+    Signs signature fields of a PDF with digital IDs, each in a revision of its own.
+
+    Each field and the PDF are checked first, as `sign_field` describes, in
+    the order given, and no two keys may name the same field, as
+    `check_document` describes. Then each digital ID is loaded, each
+    `DigitalSignature` once, though it signs several fields. The first field
+    is signed as `sign_field` describes, and each other one in a revision
+    appended to the PDF that the field before it gave, so the earlier
+    signatures keep covering their revisions. Before a field is signed in a
+    new revision, the PDF is checked again, as `check_appended` describes,
+    and nothing else is repaired or rewritten. The revision holds only what
+    signing the field changes: its widget's appearance and flags, its value,
+    read-only with `readonly`, and its signature dictionary. Its signature
+    covers the PDF up to its own end, and the result is read back to check
+    that the earlier revisions are kept as they are. Each ID forgets its
+    private key once the last field is signed, or signing fails, and no
+    signed PDF is given unless every field is signed.
+
+    Args:
+        pdf (bytes): The PDF.
+        fields (Sequence[tuple[str, DigitalSignature]]): The key of each
+            signature field to sign and its digital ID, in the order to sign
+            them, at least one.
+        use_full_widget_name (bool): Whether the keys are the fields' fully
+            qualified names. Defaults to False.
+        when (datetime | None): The signing time of every signature, as
+            `sign_field` describes, or None for the time each one is made.
+            Defaults to None.
+        readonly (bool): Whether to make each field read-only as it is
+            signed, as `sign_field` describes. Defaults to False.
+
+    Returns:
+        bytes: The signed PDF.
+
+    Raises:
+        InvalidInputError: If a field can't be found or signed, or a digital
+            ID can't be read, loaded or sign, as `sign_field` describes.
+        InvalidOperationError: If a field can't be signed, as `sign_field`
+            describes, or two keys name the same field. It is also a
+            `ValueError`.
+        UnsupportedFeatureError: If the PDF or a field can't be signed, as
+            `sign_field` describes, the field moved since the PDF was
+            checked, or signing it would change other objects than its field
+            and widget. It is also a `ValueError`.
+        OutputError: If writing or signing the PDF fails, as `write_signed`
+            describes, or the result doesn't read back as signed, with the
+            earlier revisions as they were. It is also an `OSError`.
+    """
+    keys = [key for key, _ in fields]
+    targets = check_document(pdf, keys, use_full_widget_name, True)
+    with ExitStack() as loaded:
+        identities: dict[int, DigitalId] = {}
+        for key, signature in fields:
+            if id(signature) not in identities:
+                identities[id(signature)] = loaded.enter_context(signature.load(key))
+        signed = _sign_first(
+            pdf,
+            keys[0],
+            targets[0],
+            identities[id(fields[0][1])],
+            use_full_widget_name,
+            when,
+            readonly,
+        )
+        for index in range(1, len(fields)):
+            signed = _sign_appended(
+                signed,
+                keys[index],
+                targets[: index + 1],
+                identities[id(fields[index][1])],
+                use_full_widget_name,
+                when,
+                readonly,
+            )
+    return signed
+
+
+def _sign_first(
+    pdf: bytes,
+    key: str,
+    target: Target,
+    identity: DigitalId,
+    use_full_widget_name: bool,
+    when: datetime | None,
+    readonly: bool,
+) -> bytes:
+    """
+    Signs the first field of a batch, as `sign_field` describes.
+
+    Args:
+        pdf (bytes): The PDF, which `check_document` checked.
+        key (str): The key of the signature field.
+        target (Target): Where its widget is.
+        identity (DigitalId): The loaded digital ID.
+        use_full_widget_name (bool): Whether `key` is a fully qualified name.
+        when (datetime | None): The signing time, or None for now.
+        readonly (bool): Whether to make the field read-only too.
+
+    Returns:
+        bytes: The signed PDF.
+
+    Raises:
+        UnsupportedFeatureError: If the field changed when the form's fields
+            were listed, or it can't be signed. It is also a `ValueError`.
+        OutputError: If writing or signing the PDF fails, or the result
+            doesn't read back as signed. It is also an `OSError`.
+    """
+    subject = get_subject(key)
     writer = field_writer(pdf)
     sync_writer_fields(writer)
     graph = FieldGraph.discover(writer)
@@ -171,9 +300,126 @@ def sign_field(
         msg = f"{subject}: the field changed when the form's fields were listed."
         raise UnsupportedFeatureValueError(msg)
     check_kids(graph, occurrence, subject)
+    reference, when = _add_signature(
+        writer, occurrence, identity, when, readonly, subject
+    )
+    _set_signature_flags(writer)
+    version = get_newest_version([get_version(pdf), _SIGNATURE_VERSION])
+    writer.pdf_header = f"%PDF-{version}"
+    # the CMS signing time is /M's, which the appearance shows
+    signed = write_signed(
+        writer, reference, partial(identity.sign, when=when), identity.signature_size
+    )
+    if not _reads_as_signed(signed, target):
+        msg = f"{subject}: the signed PDF doesn't read back as signed."
+        raise OutputOSError(msg)
+    return signed
+
+
+def _sign_appended(
+    previous: bytes,
+    key: str,
+    targets: Sequence[Target],
+    identity: DigitalId,
+    use_full_widget_name: bool,
+    when: datetime | None,
+    readonly: bool,
+) -> bytes:
+    """
+    Signs another field of a batch in a revision appended to the signed PDF.
+
+    Args:
+        previous (bytes): The PDF that signing the earlier fields gave.
+        key (str): The key of the signature field.
+        targets (Sequence[Target]): Where the widgets of the earlier fields
+            are, followed by where this field's is.
+        identity (DigitalId): The loaded digital ID.
+        use_full_widget_name (bool): Whether `key` is a fully qualified name.
+        when (datetime | None): The signing time, or None for now.
+        readonly (bool): Whether to make the field read-only too.
+
+    Returns:
+        bytes: The PDF, with the revision.
+
+    Raises:
+        InvalidInputError: If the field can't be found, as `check_appended`
+            describes.
+        InvalidOperationError: If it can't be signed, as `check_appended`
+            describes.
+        UnsupportedFeatureError: If it can't be signed, as `check_appended`
+            describes, or signing it would change other objects than its
+            field and widget. It is also a `ValueError`.
+        OutputError: If writing or signing the revision fails, or the result
+            doesn't read back as signed, after `previous` as it is. It is
+            also an `OSError`.
+    """
+    subject = get_subject(key)
+    *earlier, target = targets
+    writer = incremental_writer(previous)
+    occurrence = check_appended(writer, key, target, earlier, use_full_widget_name)
+    reference, when = _add_signature(
+        writer, occurrence, identity, when, readonly, subject
+    )
+    own = {id(occurrence.widget.obj), id(occurrence.field.obj)}
+    if any(id(each) not in own for each in get_changed_objects(writer)):
+        msg = (
+            f"{subject}: signing it would change other objects of the PDF than "
+            "its field and widget."
+        )
+        raise UnsupportedFeatureValueError(msg)
+    signed = write_signed(
+        writer,
+        reference,
+        partial(identity.sign, when=when),
+        identity.signature_size,
+        previous,
+    )
+    if not signed.startswith(previous) or not _reads_as_signed(signed, target):
+        msg = (
+            f"{subject}: the signed PDF doesn't read back as signed after the "
+            "earlier revisions."
+        )
+        raise OutputOSError(msg)
+    return signed
+
+
+def _add_signature(
+    writer: PdfWriter,
+    occurrence: WidgetOccurrence,
+    identity: DigitalId,
+    when: datetime | None,
+    readonly: bool,
+    subject: str,
+) -> tuple[IndirectObject, datetime]:
+    """
+    Gives a signature field its appearance and a signature dictionary to fill in.
+
+    The widget gets the appearance that `show_signature` gives, for the name
+    of the ID's certificate and the signing time, with the text in the part
+    of the widget that the page shows, and the Locked flag, and is made
+    read-only with `readonly`. The field's value becomes the signature
+    dictionary, as `sign_field` describes, which `write_signed` fills in.
+
+    Args:
+        writer (PdfWriter): The writer that signs.
+        occurrence (WidgetOccurrence): The field's widget on its page.
+        identity (DigitalId): The loaded digital ID.
+        when (datetime | None): The signing time, or None for now. A time
+            without a time zone is in the computer's.
+        readonly (bool): Whether to make the field read-only.
+        subject (str): What fails, for errors.
+
+    Returns:
+        tuple[IndirectObject, datetime]: The signature dictionary, and the
+            signing time, to the second, with its time zone.
+
+    Raises:
+        UnsupportedFeatureError: If the widget's rectangle, its page's
+            boundaries or its flags can't be read, or it has no room for the
+            text, as `get_visible` describes. It is also a `ValueError`.
+    """
     widget = occurrence.widget.obj
     visible = get_visible(widget, writer.pages[occurrence.page - 1], subject)
-
     if when is None:
         # now, in the computer's time zone
         when = datetime.now(UTC).astimezone()
@@ -186,30 +432,15 @@ def sign_field(
         SubFilter: NameObject(adbe_pkcs7_detached),
         M: TextStringObject(_format_pdf_date(when)),
     }
-    with signature.load(key) as identity:
-        if identity.name is not None:
-            entries[Name] = TextStringObject(identity.name)
-        show_signature(writer, widget, identity.name, when, visible)
-        widget[NameObject(F)] = NumberObject(get_flags(widget, subject) | _LOCKED)
-        if readonly:
-            update_field_readonly(widget, True)
-        reference = add_signature(writer, entries)
-        occurrence.field.obj[NameObject(V)] = reference
-        _set_signature_flags(writer)
-        version = get_newest_version([get_version(pdf), _SIGNATURE_VERSION])
-        writer.pdf_header = f"%PDF-{version}"
-        # the CMS signing time is /M's, which the appearance shows
-        signed = write_signed(
-            writer,
-            reference,
-            partial(identity.sign, when=when),
-            identity.signature_size,
-        )
-
-    if not _reads_as_signed(signed, target):
-        msg = f"{subject}: the signed PDF doesn't read back as signed."
-        raise OutputOSError(msg)
-    return signed
+    if identity.name is not None:
+        entries[Name] = TextStringObject(identity.name)
+    show_signature(writer, widget, identity.name, when, visible)
+    widget[NameObject(F)] = NumberObject(get_flags(widget, subject) | _LOCKED)
+    if readonly:
+        update_field_readonly(widget, True)
+    reference = add_signature(writer, entries)
+    occurrence.field.obj[NameObject(V)] = reference
+    return reference, when
 
 
 def _format_pdf_date(when: datetime) -> str:

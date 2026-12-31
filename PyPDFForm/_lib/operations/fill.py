@@ -9,7 +9,7 @@ field after filling, as `sign_field` describes. The module also supports making
 the filled form read-only to prevent further modifications.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from io import BytesIO
@@ -389,7 +389,7 @@ def fill(
     supplied: set[str | None],
     readonly: bool = False,
     reads: ImageReads | None = None,
-    signing: str | None = None,
+    signing: Collection[str | None] = (),
 ) -> tuple[bytes, bytes | None]:
     """Fills a PDF template with the given widgets.
 
@@ -435,10 +435,11 @@ def fill(
         reads (ImageReads | None): Where to keep the images it reads, so a
             caller can move their readers back if it fails. Defaults to None,
             for a new one.
-        signing (str | None): The key of the signature field that a digital ID
-            signs once the PDF is filled, which `readonly` leaves alone, since
-            the signature can't be added to a read-only field, and
-            `sign_field` makes it read-only as it signs. Defaults to None.
+        signing (Collection[str | None]): The keys of the signature fields that
+            digital IDs sign once the PDF is filled, which `readonly` leaves
+            alone, since a signature can't be added to a read-only field, and
+            `sign_fields` makes each one read-only as it signs it. Defaults to
+            none.
 
     Returns:
         tuple[bytes, bytes | None]: A tuple containing the filled PDF as bytes and the image-drawn
@@ -474,7 +475,7 @@ def fill(
             radio_options,
             images,
             generate_appearance_streams,
-            readonly and (signing is None or key != signing),
+            readonly and key not in signing,
             write_values[key],
         ):
             consumed[id(node.obj)] = node.obj

@@ -1,17 +1,20 @@
 """
-Check that a PDF can be signed in a signature field, before anything changes.
+Check that a PDF can be signed in signature fields, before anything changes.
 
 `check_document` checks the PDF as it is given, before anything repairs it,
-and finds the field to sign: one empty signature field of an unsigned,
-unencrypted PDF form, whose key, with or without its parents' names, names
-only that field, with one widget that a page shows. `sign_field` in `sign.py`
-signs it, and `PdfWrapper.fill` checks it with `check_signable` before it
-changes anything.
+and finds the fields to sign: empty signature fields of an unsigned,
+unencrypted PDF form, each with a key that, with or without its parents'
+names, names only that field, and one widget that a page shows. `sign_fields`
+in `sign.py` signs them, and `PdfWrapper.fill` checks them with
+`check_signable` before it changes anything. Before `sign_fields` signs a
+field in a revision that it appends, `check_appended` checks the PDF that the
+earlier fields' signatures gave.
 """
 
+from collections.abc import Sequence
 from typing import NamedTuple
 
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject, IndirectObject, NumberObject
 
 from ..appearance.signature import get_text_area
@@ -76,88 +79,223 @@ class Target(NamedTuple):
     full_key: str
 
 
-def check_signable(pdf: bytes, key: str, use_full_widget_name: bool = False) -> None:
+def check_signable(
+    pdf: bytes, keys: Sequence[str], use_full_widget_name: bool = False
+) -> None:
     """
-    Checks that `sign_field` could sign a field of a PDF, but for its appearances.
+    Checks that `sign_fields` could sign fields of a PDF, but for their appearances.
 
-    Filling checks the field before it changes anything, as `sign_field`
+    Filling checks the fields before it changes anything, as `sign_field`
     describes, except what filling and output can change: whether PDF
     viewers would draw fields themselves.
 
     Args:
         pdf (bytes): The PDF.
-        key (str): The key of the signature field.
-        use_full_widget_name (bool): Whether `key` is the field's fully
-            qualified name. Defaults to False.
+        keys (Sequence[str]): The keys of the signature fields, at least one.
+        use_full_widget_name (bool): Whether the keys are the fields' fully
+            qualified names. Defaults to False.
 
     Raises:
-        InvalidInputError: If no field has the key, or it isn't a signature
+        InvalidInputError: If no field has a key, or it isn't a signature
             field, as `sign_field` describes.
-        InvalidOperationError: If several fields have the key, the PDF
-            already has a signature, or the field is read-only, as
-            `sign_field` describes.
-        UnsupportedFeatureError: If the PDF or the field can't be signed, as
+        InvalidOperationError: If several fields have a key, two keys name
+            the same field, the PDF already has a signature, or a field is
+            read-only, as `check_document` describes.
+        UnsupportedFeatureError: If the PDF or a field can't be signed, as
             `sign_field` describes.
     """
-    subject = f"Cannot sign signature field '{key}'"
-    check_document(pdf, key, use_full_widget_name, subject, False)
+    check_document(pdf, keys, use_full_widget_name, False)
 
 
 @reading_pdf()
 def check_document(
     pdf: bytes,
-    key: str,
+    keys: Sequence[str],
     use_full_widget_name: bool,
-    subject: str,
     appearances: bool,
-) -> Target:
+) -> list[Target]:
     """
-    Checks that a PDF can be signed in a field, as `sign_field` describes.
+    Checks that a PDF can be signed in fields, as `sign_field` describes.
+
+    The PDF is checked once, and its errors name the first field. Then each
+    field is found and checked, in order, and no two keys may name the same
+    field. The appearances are checked last.
 
     Args:
         pdf (bytes): The PDF, as it is given.
-        key (str): The key of the signature field.
-        use_full_widget_name (bool): Whether `key` is a fully qualified name.
-        subject (str): What fails, for errors.
+        keys (Sequence[str]): The keys of the signature fields, at least one.
+        use_full_widget_name (bool): Whether the keys are fully qualified
+            names.
         appearances (bool): Whether to check that PDF viewers wouldn't draw
             fields themselves, as `check_shown_by_viewers` describes.
 
     Returns:
-        Target: Where the field's widget is.
+        list[Target]: Where each field's widget is, in the order of the keys.
 
     Raises:
-        InvalidInputError: If no field has the key, or it isn't a signature
+        InvalidInputError: If no field has a key, or it isn't a signature
             field. It is also a `ValueError`.
-        InvalidOperationError: If several fields have the key, the PDF
-            already has a signature, which any value of the field is, the
-            field is read-only, or, with `appearances`, viewers would draw
-            fields themselves. It is also a `ValueError`.
-        UnsupportedFeatureError: If the PDF or the field can't be signed.
-            It is also a `ValueError`.
+        InvalidOperationError: If several fields have a key, two keys name
+            the same field, the PDF already has a signature, which any value
+            of a field is, a field is read-only, or, with `appearances`,
+            viewers would draw fields themselves. It is also a `ValueError`.
+        UnsupportedFeatureError: If the PDF or a field can't be signed. It
+            is also a `ValueError`.
     """
+    subject = get_subject(keys[0])
     reader = read_pdf(pdf)
     if reader.is_encrypted:
         msg = f"{subject}: the PDF is encrypted."
         raise UnsupportedFeatureValueError(msg)
-    form = get_dictionary(reader.root_object, AcroForm)
-    if form is not None and get_entry(form, XFA) is not None:
-        msg = f"{subject}: the PDF has an XFA form."
-        raise UnsupportedFeatureValueError(msg)
-    if get_dictionary(reader.root_object, Perms):
-        msg = f"{subject}: the PDF has certification or usage rights (/Perms)."
-        raise UnsupportedFeatureValueError(msg)
+    _check_restrictions(reader.root_object, subject)
 
     graph = FieldGraph.discover(reader)
     signed = find_signed_fields(graph)
     if signed:
         msg = f"{subject}: field '{signed[0].full_key}' already has a signature."
         raise InvalidOperationValueError(msg)
-    occurrence = find_target(graph, key, use_full_widget_name, subject)
-    check_field(graph, occurrence, subject)
-    check_widget(reader, occurrence, subject)
+    occurrences = [
+        _check_target(reader, graph, key, use_full_widget_name) for key in keys
+    ]
+    _check_distinct(keys, occurrences)
     if appearances:
         check_shown_by_viewers(reader.root_object, graph, use_full_widget_name, subject)
-    return locate(occurrence)
+    return [locate(each) for each in occurrences]
+
+
+def check_appended(
+    writer: PdfWriter,
+    key: str,
+    target: Target,
+    earlier: Sequence[Target],
+    use_full_widget_name: bool,
+) -> WidgetOccurrence:
+    """
+    Checks a PDF that a batch signed, before it signs another field in a new revision.
+
+    The PDF is the one that signing the earlier fields of the batch gave, as
+    `sign_fields` describes, opened to append a revision to. It must still
+    have no XFA form or `/Perms`, and its only signatures must be those of
+    the earlier fields, which `check_document` checked first. The field must
+    be the one `check_document` found, at the same place, and is checked
+    again, as `sign_field` describes.
+
+    Args:
+        writer (PdfWriter): The PDF, opened to append a revision to.
+        key (str): The key of the signature field to sign.
+        target (Target): Where its widget was when the batch began.
+        earlier (Sequence[Target]): Where the widgets of the fields that the
+            batch signed are.
+        use_full_widget_name (bool): Whether `key` is a fully qualified name.
+
+    Returns:
+        WidgetOccurrence: The field's widget on its page.
+
+    Raises:
+        InvalidInputError: If no field has the key, or it isn't a signature
+            field. It is also a `ValueError`.
+        InvalidOperationError: If several fields have the key, a field that
+            the batch didn't sign has a signature, which any value of the
+            field is, or the field is read-only. It is also a `ValueError`.
+        UnsupportedFeatureError: If the PDF or the field can't be signed, or
+            the field moved. It is also a `ValueError`.
+    """
+    subject = get_subject(key)
+    _check_restrictions(writer.root_object, subject)
+    graph = FieldGraph.discover(writer)
+    signers = [each for each in graph.widgets if locate(each) in earlier]
+    allowed = {id(node.obj) for each in signers for node in (each.widget, each.field)}
+    for node in find_signed_fields(graph):
+        if id(node.obj) not in allowed:
+            msg = f"{subject}: field '{node.full_key}' already has a signature."
+            raise InvalidOperationValueError(msg)
+    occurrence = _check_target(writer, graph, key, use_full_widget_name)
+    if locate(occurrence) != target or not is_listed(graph, occurrence):
+        msg = f"{subject}: the field changed when an earlier field was signed."
+        raise UnsupportedFeatureValueError(msg)
+    return occurrence
+
+
+def get_subject(key: str) -> str:
+    """What fails when a field can't be signed, for errors: `Cannot sign signature field 'key'`."""
+    return f"Cannot sign signature field '{key}'"
+
+
+def _check_restrictions(root: DictionaryObject, subject: str) -> None:
+    """
+    Checks that a PDF has no XFA form, certification or usage rights.
+
+    Args:
+        root (DictionaryObject): The PDF's catalog.
+        subject (str): What fails, for errors.
+
+    Raises:
+        UnsupportedFeatureError: If it has an XFA form or `/Perms`. It is
+            also a `ValueError`.
+    """
+    form = get_dictionary(root, AcroForm)
+    if form is not None and get_entry(form, XFA) is not None:
+        msg = f"{subject}: the PDF has an XFA form."
+        raise UnsupportedFeatureValueError(msg)
+    if get_dictionary(root, Perms):
+        msg = f"{subject}: the PDF has certification or usage rights (/Perms)."
+        raise UnsupportedFeatureValueError(msg)
+
+
+def _check_target(
+    pdf: PdfReader | PdfWriter, graph: FieldGraph, key: str, use_full_widget_name: bool
+) -> WidgetOccurrence:
+    """
+    Finds the field that a key names and checks that it can be signed.
+
+    Args:
+        pdf (PdfReader | PdfWriter): The PDF.
+        graph (FieldGraph): Its graph.
+        key (str): The key of the signature field.
+        use_full_widget_name (bool): Whether `key` is a fully qualified name.
+
+    Returns:
+        WidgetOccurrence: The field's widget on its page.
+
+    Raises:
+        InvalidInputError: If no field has the key, or it isn't a signature
+            field, as `find_target` and `check_field` describe.
+        InvalidOperationError: If several fields have the key, or the field
+            is read-only, as `find_target` and `check_field` describe.
+        UnsupportedFeatureError: If the field can't be signed, as
+            `find_target`, `check_field` and `check_widget` describe.
+    """
+    subject = get_subject(key)
+    occurrence = find_target(graph, key, use_full_widget_name, subject)
+    check_field(graph, occurrence, subject)
+    check_widget(pdf, occurrence, subject)
+    return occurrence
+
+
+def _check_distinct(keys: Sequence[str], occurrences: list[WidgetOccurrence]) -> None:
+    """
+    Checks that no two keys name the same field.
+
+    Args:
+        keys (Sequence[str]): The keys of the signature fields.
+        occurrences (list[WidgetOccurrence]): The widget of each one's field,
+            in the same order.
+
+    Raises:
+        InvalidOperationError: If two keys name the same field. It is also a
+            `ValueError`.
+    """
+    # the first key of each field, by the field's identity
+    seen: dict[int, str] = {}
+    for key, occurrence in zip(keys, occurrences, strict=True):
+        field = id(occurrence.field.obj)
+        if field in seen:
+            msg = (
+                f"Cannot sign signature fields '{seen[field]}' and '{key}' in one "
+                "fill: both name the same field."
+            )
+            raise InvalidOperationValueError(msg)
+        seen[field] = key
 
 
 def find_target(
@@ -267,12 +405,14 @@ def check_field(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -
             raise UnsupportedFeatureValueError(msg)
 
 
-def check_widget(reader: PdfReader, occurrence: WidgetOccurrence, subject: str) -> None:
+def check_widget(
+    pdf: PdfReader | PdfWriter, occurrence: WidgetOccurrence, subject: str
+) -> None:
     """
     Checks that a signature field's widget can show a signature.
 
     Args:
-        reader (PdfReader): The PDF.
+        pdf (PdfReader | PdfWriter): The PDF.
         occurrence (WidgetOccurrence): The widget on its page.
         subject (str): What fails, for errors.
 
@@ -285,7 +425,7 @@ def check_widget(reader: PdfReader, occurrence: WidgetOccurrence, subject: str) 
             `get_visible` describes. It is also a `ValueError`.
     """
     widget = occurrence.widget.obj
-    page_object = reader.pages[occurrence.page - 1]
+    page_object = pdf.pages[occurrence.page - 1]
     page = page_object.indirect_reference
     owner = widget.raw_get(P) if P in widget else None
     if get_entry(widget, P) is not None and not (

@@ -17,7 +17,7 @@ from PyPDFForm import (
     PdfArray,
     PdfWrapper,
 )
-from PyPDFForm._lib.operations.sign import sign_field
+from PyPDFForm._lib.operations.sign import sign_fields
 from PyPDFForm._lib.wrapper import fill as wrapper_fill
 from tests.support.builders import SIGNING_TIME, make_signer_id, with_repeated_widget
 from tests.support.checks import (
@@ -230,7 +230,7 @@ def test_signature_keeps_aspect_ratio_setting(
     template = sample_template_with_signature
     image = os.path.join(image_samples, "sample_signature.png")
     monkeypatch.setattr(
-        wrapper_fill, "sign_field", partial(sign_field, when=SIGNING_TIME)
+        wrapper_fill, "sign_fields", partial(sign_fields, when=SIGNING_TIME)
     )
     appearances = []
     for preserve_aspect_ratio in (True, False):
