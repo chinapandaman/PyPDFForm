@@ -157,9 +157,9 @@ def sign_field(
             appearance and the signature show, or None for now. A time
             without a time zone is in the computer's. It is shown to the
             second. Defaults to None.
-        readonly (bool): Whether to make the field read-only too, as filling
-            with `readonly=True` makes the other fields. The field must still
-            not be read-only in `pdf`. Defaults to False.
+        readonly (bool): Whether to make the field read-only too, as
+            `_add_signature` describes. The field must still not be read-only
+            in `pdf`. Defaults to False.
 
     Returns:
         bytes: The signed PDF.
@@ -411,11 +411,11 @@ def _add_signature(
     the field is made read-only in its own flags, with the bits it has or
     inherits, and so is a separate widget that has field flags of its own,
     so PDF viewers and PyPDFForm both read the field as read-only. No field
-    above it changes. The field's value becomes the signature
-    dictionary, as `sign_field` describes, which `write_signed` fills in.
-    Nothing else of the field and widget may change, which the signature
-    would cover: `_check_entries` compares their entries with the ones they
-    had.
+    above it changes, since other fields can share it. The field's value
+    becomes the signature dictionary, as `sign_field` describes, which
+    `write_signed` fills in. Nothing else of the field and widget may
+    change, which the signature would cover: `_check_entries` compares
+    their entries with the ones they had.
 
     Args:
         writer (PdfWriter): The writer that signs.
@@ -463,26 +463,20 @@ def _add_signature(
     for key in (AP, AS):
         expected[id(widget)].pop(key, None)
     expected[id(widget)][F] = get_object_bytes(NumberObject(flags))
-    # with readonly, the field flags of the field, which PDF viewers read,
-    # with the bits it has or inherits, and of a separate widget that has
-    # flags of its own, which PyPDFForm reads first, with ReadOnly; a field
-    # above the field never changes, since other fields can share it
-    readonly_flags: dict[int, tuple[DictionaryObject, int]] = {}
+    # with readonly, the field flags that each dictionary gets
+    readonly_flags: list[tuple[DictionaryObject, int]] = []
     if readonly:
         inherited = resolve_inherited_entry(field, Ff, None).value
-        readonly_flags[id(field)] = (field, parse_field_flags(inherited) | READ_ONLY)
+        readonly_flags.append((field, parse_field_flags(inherited) | READ_ONLY))
         widget_flags = get_entry(widget, Ff)
         if widget is not field and widget_flags is not None:
-            readonly_flags[id(widget)] = (
-                widget,
-                parse_field_flags(widget_flags) | READ_ONLY,
-            )
-    for key, (_, value) in readonly_flags.items():
-        expected[key][Ff] = get_object_bytes(NumberObject(value))
+            readonly_flags.append((widget, parse_field_flags(widget_flags) | READ_ONLY))
+    for each, value in readonly_flags:
+        expected[id(each)][Ff] = get_object_bytes(NumberObject(value))
 
     show_signature(writer, widget, identity.name, when, visible)
     widget[NameObject(F)] = NumberObject(flags)
-    for each, value in readonly_flags.values():
+    for each, value in readonly_flags:
         each[NameObject(Ff)] = NumberObject(value)
     reference = add_signature(writer, entries)
     field[NameObject(V)] = reference
@@ -504,10 +498,9 @@ def _check_entries(
     which `show_signature` replaces, its appearance state (`/AS`), which it
     removes, its flags (`/F`), with Locked added, and, with `readonly`, the
     field flags (`/Ff`) of the field and of a separate widget with flags of
-    its own, with ReadOnly added. Every
-    other entry keeps its bytes, as `get_entry_bytes`
-    gives them, so no lock, seed value, action or flag that the checks before
-    signing didn't see is signed.
+    its own, with ReadOnly added. Every other entry keeps its bytes, as
+    `get_entry_bytes` gives them, so no lock, seed value, action or flag that
+    the checks before signing didn't see is signed.
 
     Args:
         own (dict[int, DictionaryObject]): The widget and its field, one

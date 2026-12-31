@@ -420,8 +420,8 @@ def _without_structure_tree(stream):
     # the PDF with its structure tree unlinked: from the catalog, the pages
     # and the outline items, whose /SE refers to structure elements; with
     # only the catalog's entry gone, pyHanko still reaches the tree through
-    # them, without the root that tells it which links to skip, and takes
-    # minutes and gigabytes to list every path to a widget
+    # them, without the root that tells it which links to skip, and 0.38.2
+    # takes minutes and gigabytes to list every path to a widget
     def change(pdf):
         del pdf.Root.StructTreeRoot
         for page in pdf.pages:
@@ -454,17 +454,17 @@ def _sign_with_pyhanko(stream, name, signer):
         return output.getvalue()
 
 
-@pytest.mark.parametrize(
-    "order", [["Signature17", "Signature19"], ["Signature19", "Signature17"]]
-)
-def test_untagged_sample_is_form_filling(sample_template_with_full_key, order):
-    # without its structure tree, pyHanko explains the sample's later
-    # revision as filling in the later field
-    template = _without_structure_tree(sample_template_with_full_key)
-
-    signed = _sign(template, order)
-
-    _assert_form_filling(get_modification(signed, order[0]), order[1])
+def _sign_both_ways(template, order):
+    # the template signed in this order by PyPDFForm, and with its first
+    # field signed by PyPDFForm and the second by pyHanko
+    by_pyhanko = _sign_with_pyhanko(
+        sign_field(
+            template, order[0], DigitalSignature(make_signer_id(SIGNERS[order[0]]))
+        ),
+        order[1],
+        SIGNERS[order[1]],
+    )
+    return _sign(template, order), by_pyhanko
 
 
 def _assert_form_filling(modification, later):
@@ -504,6 +504,19 @@ def _get_widget_numbers(stream, name):
         ]
 
 
+@pytest.mark.parametrize(
+    "order", [["Signature17", "Signature19"], ["Signature19", "Signature17"]]
+)
+def test_untagged_sample_is_form_filling(sample_template_with_full_key, order):
+    # without its structure tree, pyHanko explains the sample's later
+    # revision as filling in the later field
+    template = _without_structure_tree(sample_template_with_full_key)
+
+    signed = _sign(template, order)
+
+    _assert_form_filling(get_modification(signed, order[0]), order[1])
+
+
 @pytest.mark.parametrize("order", [["signature", "second"], ["second", "signature"]])
 def test_later_signature_is_form_filling(order):
     # pyHanko validates each signature with the revisions after it: the later
@@ -540,18 +553,9 @@ def test_pyhanko_verdict_on_tagged_sample(sample_template_with_full_key, order):
     # pyHanko judges PyPDFForm's later revision as it judges its own, and the
     # digests and the later signature verify; Acrobat's verdict, which #2395
     # checks, decides
-    signed = _sign(sample_template_with_full_key, order)
-    by_pyhanko = _sign_with_pyhanko(
-        sign_field(
-            sample_template_with_full_key,
-            order[0],
-            DigitalSignature(make_signer_id(SIGNERS[order[0]])),
-        ),
-        order[1],
-        SIGNERS[order[1]],
-    )
+    streams = _sign_both_ways(sample_template_with_full_key, order)
 
-    for stream in (signed, by_pyhanko):
+    for stream in streams:
         _assert_tagged_revision(get_modification(stream, order[0]), stream, order[1])
         assert get_modification(stream, order[1])[:4] == (True, True, "NONE", True)
 
@@ -567,17 +571,9 @@ def test_pyhanko_verdict_on_separate_later_widget(order, level):
     # though the digests verify, for PyPDFForm's revision and for its own;
     # signed first, the field is in the first revision, which nothing
     # judges; Acrobat's verdict, which #2395 checks, decides
-    template = with_split_widgets(_three_fields(), "second", 1)
-    signed = _sign(template, order)
-    by_pyhanko = _sign_with_pyhanko(
-        sign_field(
-            template, order[0], DigitalSignature(make_signer_id(SIGNERS[order[0]]))
-        ),
-        order[1],
-        SIGNERS[order[1]],
-    )
+    streams = _sign_both_ways(with_split_widgets(_three_fields(), "second", 1), order)
 
-    for stream in (signed, by_pyhanko):
+    for stream in streams:
         modification = get_modification(stream, order[0])
         if level == "FORM_FILLING":
             _assert_form_filling(modification, order[1])
