@@ -80,6 +80,7 @@ class _Pairs(Mapping):
     # a mapping whose items give a key more than once, as a MultiDict's do;
     # looking a key up gives its first value
     def __init__(self, pairs):
+        super().__init__()
         self.pairs = pairs
 
     def __getitem__(self, key):
