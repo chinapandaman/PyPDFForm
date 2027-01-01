@@ -101,13 +101,13 @@ A signature field signs unless its widget has `draw_on_page`, as `Signature.sign
 The CLI does these before it asks for a password, in this order:
 
 1. `_cli/repeated_keys.py` rejects a signature field that the fill data gives twice, or a key that its nested entry gives twice, as the data is parsed, since YAML, JSON and a mapping of options keep the last. Its docstring describes how it reads YAML merges, so that the order and the repeats don't depend on PyYAML's version.
-2. `check_fill` runs the checks of step 1.
+2. `check_fill` checks that the PDF isn't signed and that the data is a mapping, as `fill()` does, then runs `_prepare_fill`.
 3. The CLI reads each ID once and checks that the output path doesn't name the open file, a check that doesn't need the ID's name. It gives the fill the bytes it read, so a named pipe works, even one whose name is removed while it is read.
 
 Errors and retries:
 
 * `DigitalSignature.load` reads the ID once for each call. `rewinding()` moves a file object back on failure, and marks a `DigitalSignature` whose source can't be moved back as consumed, so a retry raises an error that asks for the ID again. The fill enters it once for each `DigitalSignature`.
-* An `AppearancesNeededError` from step 3 ends with the Python fix, `GENERATE_APPEARANCES`, which the CLI's `library_errors` replaces with its option. When the wrapper already generates appearance streams, the message says that the generator can't draw them instead.
+* An `AppearancesNeededError` from `_sign` ends with the Python fix, `GENERATE_APPEARANCES`, which the CLI's `library_errors` replaces with its option. When the wrapper already generates appearance streams, the message says that the generator can't draw them instead.
 
 ## Custom fonts
 
