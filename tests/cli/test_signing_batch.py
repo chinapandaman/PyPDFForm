@@ -261,6 +261,25 @@ def test_drawing_never_asks(tmp_path, image_samples, terminal, monkeypatch):
             ),
         ),
         (
+            "data.yaml",
+            "<<: {Signature17: john.p12}\n<<: {Signature19: jane.p12}\n",
+            [],
+            (
+                "Invalid YAML file: '<<' is given more than once in a mapping that "
+                "merges signature field 'Signature17'; '<<' is given more than once "
+                "in a mapping that merges signature field 'Signature19'."
+            ),
+        ),
+        (
+            "data.yaml",
+            "Signature17: {<<: {draw_on_page: true}, <<: {path: x.png}}\n",
+            [],
+            (
+                "Invalid YAML file: '<<' is given more than once in the entry of "
+                "signature field 'Signature17'."
+            ),
+        ),
+        (
             "data.json",
             '{"Signature17": "john.p12", "Signature17": "jane.p12"}',
             [],
@@ -297,6 +316,8 @@ def test_drawing_never_asks(tmp_path, image_samples, terminal, monkeypatch):
         "yaml-merge",
         "yaml-entry",
         "yaml-entry-setting",
+        "yaml-repeated-merge",
+        "yaml-entry-repeated-merge",
         "json",
         "json-entry",
         "options",
@@ -483,6 +504,54 @@ def test_merges_read_as_written(data, order, repeats):
     assert loaded == yaml.safe_load(data)
     assert list(loaded) == order
     assert found == repeats
+
+
+MERGES = "'<<' is given more than once in a mapping that merges signature field '{}'"
+ENTRY_MERGES = "'<<' is given more than once in the entry of signature field '{}'"
+
+
+@pytest.mark.parametrize(
+    ("data", "key", "repeats"),
+    [
+        (
+            "<<: {S17: john.p12}\n<<: {S19: jane.p12}\n",
+            None,
+            [MERGES.format("S17"), MERGES.format("S19")],
+        ),
+        # a field in the last merge, which every version keeps, counts too
+        ("<<: {T: 1}\n<<: {S17: k}\n", None, [MERGES.format("S17")]),
+        # in a mapping that the data merges
+        ("a: &a {<<: {S17: k}, <<: {T: 1}}\n<<: *a\n", None, [MERGES.format("S17")]),
+        ("<<: {<<: {<<: {S19: j}}, <<: {T: 1}}\n", None, [MERGES.format("S19")]),
+        ("&a {<<: *a, <<: {S17: k}}\n", None, [MERGES.format("S17")]),
+        # in a signature field's entry, and in one that it merges
+        (
+            "S17: {<<: {draw_on_page: true}, <<: {path: a.png}}\n",
+            None,
+            [ENTRY_MERGES.format("S17")],
+        ),
+        (
+            "<<: {S17: {<<: {<<: {path: a}, <<: {draw_on_page: true}}}}\n",
+            None,
+            [ENTRY_MERGES.format("S17")],
+        ),
+        (
+            "{<<: {path: a}, <<: {draw_on_page: true}}",
+            "S17",
+            [ENTRY_MERGES.format("S17")],
+        ),
+        # merges that give no signature field, or aren't in the entry of one
+        ("<<: {T: 1}\n<<: {U: 2}\nS17: k\n", None, []),
+        ("&a {<<: *a, <<: {T: 1}}\n", None, []),
+        ("T: {<<: {a: 1}, <<: {b: 2}}\nS17: k\n", None, []),
+        ("{<<: {path: a}, <<: {draw_on_page: true}}", "T", []),
+    ],
+)
+def test_repeated_merges(data, key, repeats):
+    # PyYAML 6.0.3 resolves every merge of a mapping, and 6.0.4 and later
+    # only the last, so a mapping that merges a signature field, or is in the
+    # entry of one, can give `<<` only once, on every version
+    assert load_yaml(data, {"S17", "S19"}, key)[1] == repeats
 
 
 @pytest.mark.usefixtures("no_prompt")

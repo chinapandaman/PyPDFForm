@@ -348,7 +348,7 @@ Before it asks for a password or reads standard input, the CLI checks the fill, 
 
 A field with a nested entry, such as `signature: {path: signer.p12}`, is signed too, unless the entry has `draw_on_page: true`.
 
-The fill data can give each signature field only once, and each key of its nested entry once. YAML and JSON keep only the last of a repeated key, so the CLI fails instead, before it asks for a password. Other repeated fields keep their last value. The keys of a YAML merge (`<<`) count where the merge is, in the order of its mappings, and a mapping merged again counts once.
+The fill data can give each signature field only once, and each key of its nested entry once. YAML and JSON keep only the last of a repeated key, so the CLI fails instead, before it asks for a password. Other repeated fields keep their last value. The keys of a YAML merge (`<<`) count where the merge is, in the order of its mappings, and a mapping merged again counts once. A mapping that merges a signature field, and a signature field's entry, can give `<<` only once, since PyYAML 6.0.4 and later keep only the last.
 
 #### What signing needs
 

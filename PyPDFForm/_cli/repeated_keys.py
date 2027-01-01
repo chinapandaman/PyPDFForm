@@ -13,7 +13,10 @@ The fields are signed in the order of the data. Resolving a YAML merge
 PyYAML 6.0.4 and later drop an alias merged again, where 6.0.3 repeats its
 keys. So the YAML is read as it is written, before its merges are resolved:
 the keys of a merge are where the merge is, a mapping merged again gives
-nothing more, and the data's keys are put in that order.
+nothing more, and the data's keys are put in that order. PyYAML 6.0.3
+resolves every merge of a mapping, and 6.0.4 and later only the last, so a
+mapping can give `<<` only once where it merges a signature field or is in
+the entry of one.
 """
 
 import json
@@ -74,7 +77,12 @@ def load_yaml(
             for name, value_node in given:
                 if name in unique and isinstance(value_node, yaml.MappingNode):
                     entries.setdefault(name, []).extend(_repeated(loader, value_node))
-            problems = describe_repeats(_repeated_names(names), entries, unique)
+            problems = describe_repeats(
+                _repeated_names(names),
+                entries,
+                unique,
+                _merged_signatures(loader, node, unique),
+            )
         elif key in unique and isinstance(node, yaml.MappingNode):
             problems = describe_repeats([], {key: _repeated(loader, node)}, unique)
         data = loader.construct_document(node)
@@ -135,7 +143,10 @@ def load_json(file: IO[str], unique: Collection[str]) -> tuple[Any, list[str]]:
 
 
 def describe_repeats(
-    repeated: list, entries: dict[str, list], unique: Collection[str]
+    repeated: list,
+    entries: dict[str, list],
+    unique: Collection[str],
+    merged: Collection = (),
 ) -> list[str]:
     """
     Describes the repeated signature fields, and the repeats in their entries.
@@ -144,8 +155,11 @@ def describe_repeats(
         repeated (list): The keys of the data that it gives more than once,
             of which those in `unique` are described.
         entries (dict[str, list]): The keys that the nested entry of each
-            signature field gives more than once.
+            signature field gives more than once, `<<` included.
         unique (Collection[str]): The keys of the signature fields.
+        merged (Collection): The signature fields that a mapping with more
+            than one `<<` merges, as `_merged_signatures` finds them.
+            Defaults to none.
 
     Returns:
         list[str]: The descriptions, such as `signature field 'signature' is
@@ -161,6 +175,11 @@ def describe_repeats(
             f"'{each}' is given more than once in the entry of signature field '{name}'"
             for name, names in entries.items()
             for each in dict.fromkeys(names)
+        ),
+        *(
+            f"'<<' is given more than once in a mapping that merges signature "
+            f"field '{name}'"
+            for name in merged
         ),
     ]
 
@@ -204,9 +223,7 @@ def _given(loader: yaml.SafeLoader, node: yaml.MappingNode) -> list[tuple]:
         if entry is None:
             stack.pop()
         elif entry[0].tag == _MERGE:
-            value = entry[1]
-            sources = value.value if isinstance(value, yaml.SequenceNode) else [value]
-            stack.append(entries(sources))
+            stack.append(entries(_sources(entry[1])))
         elif (name := _key(loader, entry[0])) is not _NOT_SCALAR:
             given.append((name, entry[1]))
     return given
@@ -216,17 +233,103 @@ def _repeated(loader: yaml.SafeLoader, node: yaml.MappingNode) -> list:
     """
     Finds the keys that a YAML mapping gives more than once, as `_given` reads it.
 
+    `<<` counts too, when the mapping or one it merges gives it more than
+    once.
+
     Args:
         loader (yaml.SafeLoader): The loader that composed the mapping.
         node (yaml.MappingNode): The mapping.
 
     Returns:
-        list: Each key given more than once, once, in order.
+        list: Each key given more than once, once, in order, then `<<`.
 
     Raises:
         yaml.YAMLError: If a key can't be constructed.
     """
-    return _repeated_names([name for name, _ in _given(loader, node)])
+    repeated = _repeated_names([name for name, _ in _given(loader, node)])
+    read: set[int] = set()
+    pending = [node]
+    while pending:
+        mapping = pending.pop()
+        if id(mapping) not in read:
+            read.add(id(mapping))
+            merges = [value for key, value in mapping.value if key.tag == _MERGE]
+            if len(merges) > 1:
+                return [*repeated, "<<"]
+            pending.extend(source for value in merges for source in _sources(value))
+    return repeated
+
+
+def _merged_signatures(
+    loader: yaml.SafeLoader, node: yaml.MappingNode, unique: Collection[str]
+) -> list:
+    """
+    Finds the signature fields that a mapping with more than one `<<` merges.
+
+    The mapping is the fill data or one it merges. Each mapping is read once,
+    after the mappings it merges, and keeps only the signature fields it
+    gives, so the work stays linear in the YAML.
+
+    Args:
+        loader (yaml.SafeLoader): The loader that composed the mapping.
+        node (yaml.MappingNode): The fill data.
+        unique (Collection[str]): The keys of the signature fields.
+
+    Returns:
+        list: Each such field once, in the order found.
+
+    Raises:
+        yaml.YAMLError: If a key can't be constructed.
+    """
+    # the signature fields that each mapping gives with its merges, by id
+    gives: dict[int, dict] = {}
+    entered: set[int] = set()
+    found: dict = {}
+    # each mapping, then again once the mappings it merges are read
+    stack: list[tuple[yaml.MappingNode, bool]] = [(node, False)]
+    while stack:
+        mapping, merged_read = stack.pop()
+        merges = [value for key, value in mapping.value if key.tag == _MERGE]
+        if not merged_read:
+            if id(mapping) not in entered:
+                entered.add(id(mapping))
+                stack.append((mapping, True))
+                stack.extend(
+                    (source, False) for value in merges for source in _sources(value)
+                )
+            continue
+        # a mapping that merges itself gives nothing to itself
+        merged = {
+            name: None
+            for value in merges
+            for source in _sources(value)
+            for name in gives.get(id(source), {})
+        }
+        if len(merges) > 1:
+            found.update(merged)
+        own = {
+            name: None
+            for key, _ in mapping.value
+            if key.tag != _MERGE and (name := _key(loader, key)) in unique
+        }
+        gives[id(mapping)] = {**merged, **own}
+    return list(found)
+
+
+def _sources(value: yaml.Node) -> list[yaml.MappingNode]:
+    """
+    Lists the mappings that a merge (`<<`) gives, in order.
+
+    Constructing the document rejects a merge of anything else.
+
+    Args:
+        value (yaml.Node): The merge's value, a mapping or a sequence of them.
+
+    Returns:
+        list[yaml.MappingNode]: The mappings.
+    """
+    values = value.value if isinstance(value, yaml.SequenceNode) else [value]
+    return [each for each in values if isinstance(each, yaml.MappingNode)]
 
 
 def _repeated_names(names: list) -> list:
