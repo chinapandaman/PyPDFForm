@@ -294,7 +294,7 @@ This enables accessing fields by their full names. For instance, you can access 
     | `InvalidOperationError` | The arguments and the PDF are valid, but the operation isn't allowed. | Renaming fields when using full names |
     | `OutputError` | Writing the PDF failed. | Writing to a directory you don't have permission to write to |
 
-    They are all subclasses of `PyPDFFormError`. Each one is also a built-in exception, such as `ValueError` or `TypeError`, so code that catches those keeps working. An error about a field starts with the field's type and name. A backslash in the name is written as `\\` and a line break as an escape, such as `\n`. A field without a name, which is keyed `None` without full names, reads as `None`, without quotes. So different fields' names read differently:
+    They are all subclasses of `PyPDFFormError`. Each one is also a built-in exception, such as `ValueError` or `TypeError`, so code that catches those keeps working. An error about a field starts with the field's type and name:
 
     ```python
     from PyPDFForm import InvalidInputError, PdfWrapper
@@ -306,6 +306,8 @@ This enables accessing fields by their full names. For instance, you can access 
     except InvalidInputError as error:
         print(error)  # Checkbox field 'check' does not support property 'max_length'.
     ```
+
+    A backslash in the name is written as `\\` and a line break as an escape, such as `\n`. A field without a name, which is keyed `None` without full names, reads as `None`, without quotes. So different fields' names read differently.
 
     A file that can't be read, such as an image path that doesn't exist or data that isn't an image, raises an `InvalidInputError`. A file that can't be written raises an `OutputError`. You can also catch these as the original error, such as `FileNotFoundError`, `PermissionError`, or PIL's `UnidentifiedImageError`, which is kept as the cause:
 

@@ -22,6 +22,8 @@ This table shows Python values:
 | Signature field | A [`DigitalSignature`](#sign-with-a-digital-id), or a digital ID without a password as a file path, an open binary file object, or bytes | `5`, a file opened in text mode, an image |
 | Signature field with [`draw_on_page`](#draw-a-signature-image), or image field | A file path, an open binary file object, or bytes | `5`, a file opened in text mode, a `DigitalSignature` |
 
+Convert other values before filling, for example with `bool(value)` for a checkbox.
+
 An integer that is too large for a float, such as `10**400`, is rejected in every text field. Give it as a string instead, if it fits the field's maximum length.
 
 The CLI follows the same rules, with one difference: a fill value can be a whole number with a decimal point, such as `1.0`, where an integer is needed. For example, `1.0` selects option `1` of a radio button group or dropdown, and fills a text field that has a maximum length with `1`.
@@ -36,9 +38,6 @@ In the library, you can also assign `None` to a field's `value`, as in `pdf.widg
 Values already in a PDF aren't checked. For example, a PDF whose text is longer than its field's maximum length still opens and fills.
 
 The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) follows the same rules, with a few exceptions listed there. The CLI checks fill data against it.
-
-???+ note
-    Convert other values before filling, for example with `bool(value)` for a checkbox.
 
 ### Option indices
 
@@ -352,7 +351,7 @@ A signature covers the PDF's appearance streams, which show the fields. A PDF vi
 * the form doesn't ask viewers to draw its fields (`/NeedAppearances`), as `need_appearances=True` or `--need-appearances` makes it do without the built-in generator, and
 * each text field and dropdown with a value has an appearance stream. Empty fields may lack one.
 
-Otherwise filling raises an `InvalidOperationError` that names the fields, and nothing is changed.
+Otherwise filling raises an `InvalidOperationError` that names the fields, and nothing is changed. This is checked before any digital ID is parsed, so this error comes before one about the ID.
 
 By default, filling a text field or dropdown removes its appearance stream. To fill and sign in one call, [generate appearance streams](basic.md#handling-appearance-streams):
 
@@ -373,7 +372,7 @@ Generate them too to sign, on its own, a PDF that asks viewers to draw its field
 
 #### When signing fails
 
-* **An ID that isn't PKCS#12,** such as an image, raises an `InvalidInputError` that says to enable `draw_on_page`. The CLI's errors for a password it can't ask for, without a terminal or on one that would show it, say so too, since they come before the ID is read as PKCS#12. Signing checks the [appearance streams](#appearance-streams-for-signing) of the whole form before it reads the ID, including those of values filled earlier, so a PDF that fails that check raises that error first.
+* **An ID that isn't PKCS#12,** such as an image, raises an `InvalidInputError` that says to enable `draw_on_page`, unless the PDF fails the [check of appearance streams](#appearance-streams-for-signing), which comes first. The CLI's errors for a password it can't ask for, without a terminal or on one that would show it, say so too, since they come before the ID is read as PKCS#12.
 * **A missing or wrong password** raises an `InvalidInputError` that says to check the ID and password.
 * **A fill that fails or is interrupted,** such as by Ctrl+C, leaves the PDF and the fields as they were, and moves a file object you gave back to where it was. One that can't be moved back, such as a pipe, can't be read again, so give the ID again.
 

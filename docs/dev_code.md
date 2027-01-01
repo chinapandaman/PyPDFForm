@@ -135,7 +135,7 @@ When typing PDF objects:
 
 ## Errors
 
-Raise the errors in `_lib/core/errors.py`, in the category its docstring describes, such as `InvalidInputValueError`. Never raise a built-in exception such as `ValueError` directly. Name a field in a message with `field_label` or `quote_key`, which escape backslashes and line breaks in its key, so two keys never read the same. The User Guide [lists the categories](basic.md#handle-errors), so a new category changes the public API.
+Raise the errors in `_lib/core/errors.py`, in the category its docstring describes, such as `InvalidInputValueError`. Never raise a built-in exception such as `ValueError` directly. Name a field in a message with `field_label` or `quote_key`, or with `escape_key` where the key isn't quoted, such as in a CLI data path. The User Guide [lists the categories](basic.md#handle-errors), so a new category changes the public API.
 
 ### Backend errors
 
