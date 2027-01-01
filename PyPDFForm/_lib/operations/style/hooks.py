@@ -25,18 +25,16 @@ from ...backends.pypdf.adapter import (
 from ...core.constants import CHOICES_HOOK, COMB, DEFAULT_APPEARANCE_HOOKS, MULTILINE
 from ...core.errors import (
     PyPDFFormError,
-    UnsupportedFeatureValueError,
     field_label,
     name_field,
     naming_field,
 )
-from ...core.pdf_names import AcroForm, Annots, Ff, V
+from ...core.pdf_names import AcroForm, Annots, V
 from ...core.rules.sequences import Choice
 from ...model.widgets import WidgetType
 from ...model.widgets.base import PropertyHook
 from ...model.widgets.dropdown import Dropdown
 from ...model.widgets.text import Text
-from ...pdf.fields.inheritance import get_inherited_value
 from ...pdf.fields.keys import get_widget_field, get_widget_key
 from ...pdf.fields.properties import (
     get_dropdown_choices,
@@ -45,7 +43,7 @@ from ...pdf.fields.properties import (
     get_text_field_max_length,
     get_text_field_style,
 )
-from ...pdf.fields.types import check_field_flag, get_widget_type, parse_field_flags
+from ...pdf.fields.types import check_field_flag, get_widget_type
 from ...pdf.fields.values import (
     clear_variable_text,
     get_selected_option,
@@ -415,9 +413,8 @@ def _get_drawn_state(annot: DictionaryObject, acroform: DictionaryObject) -> tup
     and comb flags, maximum length, options, and a dropdown's selected
     option, which new choices can move or clear, read as reopening the PDF
     reads them, so a hook that sets the value the PDF already has changes
-    none of them. The multiline and comb flags of the field the widget
-    belongs to are read too, as `_get_field_drawn_flags` describes, since a
-    widget's own flags hide them.
+    none of them. The multiline and comb flags are the field's, as
+    `get_field_flags` reads them.
 
     Args:
         annot (DictionaryObject): The widget annotation.
@@ -435,33 +432,7 @@ def _get_drawn_state(annot: DictionaryObject, acroform: DictionaryObject) -> tup
         get_text_field_alignment(annot),
         check_field_flag(annot, MULTILINE),
         check_field_flag(annot, COMB),
-        _get_field_drawn_flags(annot),
         get_text_field_max_length(annot),
         get_dropdown_choices(annot),
         get_selected_option(annot) if get_widget_type(annot) is Dropdown else None,
     )
-
-
-def _get_field_drawn_flags(annot: DictionaryObject) -> int | None:
-    """
-    Reads the multiline and comb flags of the field a widget belongs to.
-
-    A widget's own flags hide its field's from `check_field_flag`, though PDF
-    viewers read the field's, and a flag hook changes both, as
-    `update_field_flag` describes. The field's flags are the ones it has or
-    inherits. Flags that aren't a number read as None. They can't change,
-    since changing a flag of such a field raises, so they compare equal
-    before and after the hooks, and the other hooks still apply.
-
-    Args:
-        annot (DictionaryObject): The widget annotation.
-
-    Returns:
-        int | None: The field's multiline and comb bits, or None when its
-            flags aren't a number.
-    """
-    flags = get_inherited_value(get_widget_field(annot), Ff)
-    try:
-        return parse_field_flags(flags) & (MULTILINE | COMB)
-    except UnsupportedFeatureValueError:
-        return None

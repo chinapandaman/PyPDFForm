@@ -410,7 +410,8 @@ def _add_signature(
     of the widget that the page shows, and the Locked flag. With `readonly`,
     the field is made read-only in its own flags, with the bits it has or
     inherits, and so is a separate widget that has field flags of its own,
-    so PDF viewers and PyPDFForm both read the field as read-only. No field
+    so readers of either, such as PyPDFForm and MuPDF, read the field as
+    read-only. No field
     above it changes, since other fields can share it. The field's value
     becomes the signature dictionary, as `sign_field` describes, which
     `write_signed` fills in. Nothing else of the field and widget may

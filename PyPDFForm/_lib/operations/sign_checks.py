@@ -56,7 +56,7 @@ from ..pdf.fields.inheritance import get_inherited_value
 from ..pdf.fields.keys import get_widget_field, get_widget_key
 from ..pdf.fields.properties import get_field_rect
 from ..pdf.fields.signatures import find_signed_fields
-from ..pdf.fields.types import check_field_flag, get_widget_type
+from ..pdf.fields.types import check_field_or_widget_flag, get_widget_type
 
 # annotation flag bits
 _NO_ZOOM = 1 << 3
@@ -372,9 +372,10 @@ def check_field(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -
     Raises:
         InvalidInputError: If it isn't a signature field. It is also a
             `ValueError`.
-        InvalidOperationError: If it is read-only. It is also a
-            `ValueError`. A value, its own or inherited, is a signature, which
-            the PDF is checked for first.
+        InvalidOperationError: If it is read-only, by its field's flags or
+            its widget's own, as `check_field_or_widget_flag` reads them. It
+            is also a `ValueError`. A value, its own or inherited, is a
+            signature, which the PDF is checked for first.
         UnsupportedFeatureError: If its parent fields form a cycle, its
             form's fields don't lead to its widget by one path, its widget's
             type isn't its own, it has a lock or seed values, or its
@@ -391,11 +392,9 @@ def check_field(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -
     if get_inherited_value(field, FT) != Sig:
         msg = f"{subject}: the field's type isn't its widget's."
         raise UnsupportedFeatureValueError(msg)
-    # a widget's own /Ff would hide the field's from check_field_flag
+    # qpdf and MuPDF read a separate widget's own /Ff first
     with naming_field(subject):
-        read_only = check_field_flag(widget, READ_ONLY) or check_field_flag(
-            field, READ_ONLY
-        )
+        read_only = check_field_or_widget_flag(widget, READ_ONLY)
     if read_only:
         msg = f"{subject}: the field is read-only."
         raise InvalidOperationValueError(msg)

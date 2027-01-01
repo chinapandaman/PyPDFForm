@@ -30,16 +30,15 @@ def update_field_flag(annot: DictionaryObject, flag: int, should_set: bool) -> N
     """
     Sets or unsets a bit flag for a form field annotation.
 
-    The field flags (`/Ff`) are resolved from the widget and the fields along
-    its `/Parent` chain, so a widget's own flags take precedence. The flag
-    is set or unset in the field the widget belongs to, as
-    `get_widget_field` describes, which PDF viewers read, with the bits it
-    has or inherits, so fields above it, which other fields can share, are
-    not changed. A separate widget with flags of its own, which PyPDFForm
-    reads first, gets the change too, with its own other bits. All other
-    bits are preserved, and every change is worked out before any is made.
-    Hooks change a PDF writer that is written only when every hook succeeds,
-    so an error leaves the PDF unchanged.
+    The flag is set or unset in the field the widget belongs to, as
+    `get_widget_field` describes, whose flags PyPDFForm reads, as
+    `get_field_flags` describes, with the bits it has or inherits, so fields
+    above it, which other fields can share, are not changed. A separate
+    widget with flags of its own, which qpdf and MuPDF read first, gets the
+    change too, with its own other bits. All other bits are preserved, and
+    every change is worked out before any is made. Hooks change a PDF writer
+    that is written only when every hook succeeds, so an error leaves the
+    PDF unchanged.
 
     Args:
         annot (DictionaryObject): The annotation dictionary for the form field.

@@ -65,6 +65,7 @@ def draw_text(
     field: AcroFormField,
     annot: Dictionary,
     text: str | None,
+    flags: int,
     acroform: object,
     fonts: EmbeddedFonts,
 ) -> bool:
@@ -90,6 +91,8 @@ def draw_text(
         annot (Dictionary): The widget annotation, whose appearance, if it
             shows one, `fields._needs_drawing` could read.
         text (str | None): The text the widget shows, or None.
+        flags (int): The field flags (`/Ff`) of the field the widget belongs
+            to, as `ShownText` describes, rather than the flags of `field`.
         acroform (object): The AcroForm dictionary, for its resources.
         fonts: TrueType files in the form resources.
 
@@ -101,7 +104,6 @@ def draw_text(
             aren't found, or whose font or text `read_text_font` and
             `draw_field_text` can't use.
     """
-    flags = field.flags
     characteristics = annot.get(MK)
     rotation = (
         characteristics.get(R, 0) if isinstance(characteristics, Dictionary) else 0
@@ -293,6 +295,7 @@ def draw_spliced(
     field: AcroFormField,
     annot: Dictionary,
     text: str | None,
+    flags: int,
     acroform: object,
 ) -> bool:
     """
@@ -326,6 +329,8 @@ def draw_spliced(
         annot (Dictionary): The widget annotation, whose appearance, if it
             shows one, `fields._needs_drawing` could read.
         text (str | None): The text the widget shows, or None.
+        flags (int): The field flags (`/Ff`) of the field the widget belongs
+            to, as `ShownText` describes, rather than the flags of `field`.
         acroform (object): The AcroForm dictionary, for its resources.
 
     Returns:
@@ -349,7 +354,7 @@ def draw_spliced(
         if cleared is None:
             del annot[AP]
             data = None
-        elif text == "" and (field.field_type == Tx or field.flags & COMBO):
+        elif text == "" and (field.field_type == Tx or flags & COMBO):
             # List boxes still show their options without a selection.
             # qpdf would name a possibly missing font for an empty string.
             set_shown_appearance(annot, copy_stream(pdf, normal, cleared))

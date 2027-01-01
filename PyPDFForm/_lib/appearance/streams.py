@@ -46,14 +46,14 @@ from ..model.widgets.text import Text
 from ..pdf.content_section import font_operations
 from ..pdf.fields.inheritance import resolve_inherited_entry
 from ..pdf.fields.properties import parse_alignment
-from ..pdf.fields.types import check_field_flag, get_widget_type
+from ..pdf.fields.types import check_field_flag, get_field_flags, get_widget_type
 from ..pdf.fields.values import (
     decode_text_stream,
     get_selected_option,
     get_shown_appearance,
     has_format_action,
 )
-from .generation.fields import Position, generate_appearances
+from .generation.fields import Position, ShownText, generate_appearances
 
 
 @cached
@@ -105,17 +105,18 @@ def appearance_streams_handler(pdf: bytes, generate_appearance_streams: bool) ->
     return result
 
 
-def _get_shown_texts(writer: PdfWriter) -> dict[Position, str | None]:
+def _get_shown_texts(writer: PdfWriter) -> dict[Position, ShownText]:
     """
-    Reads displayed text by position, skipping password fields.
+    Reads displayed text and field flags by position, skipping password fields.
 
     Args:
         writer (PdfWriter): The PDF.
 
     Returns:
-        dict[Position, str | None]: The text `_get_shown_text` reads for
-            each widget, by its page's index and its index in the page's
-            `/Annots`.
+        dict[Position, ShownText]: The text `_get_shown_text` reads for each
+            text field and dropdown widget, with the flags of its field, as
+            `get_field_flags` reads them, by its page's index and its index
+            in the page's `/Annots`.
     """
     shown = {}
     for page_index, page in enumerate(writer.pages):
@@ -123,11 +124,15 @@ def _get_shown_texts(writer: PdfWriter) -> dict[Position, str | None]:
             widget = annot.get_object()
             if isinstance(widget, DictionaryObject):
                 _type = get_widget_type(widget)
-                # A password mask cannot be compared with the stored value.
-                if _type is Text and check_field_flag(widget, PASSWORD):
+                if _type not in (Text, Dropdown):
                     continue
-                if _type in (Text, Dropdown):
-                    shown[(page_index, index)] = _get_shown_text(widget, _type)
+                flags = get_field_flags(widget)
+                # A password mask cannot be compared with the stored value.
+                if _type is Text and flags & PASSWORD:
+                    continue
+                shown[(page_index, index)] = ShownText(
+                    _get_shown_text(widget, _type), flags
+                )
     return shown
 
 
