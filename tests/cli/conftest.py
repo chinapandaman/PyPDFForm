@@ -1,7 +1,7 @@
 import pytest
 
 from PyPDFForm._cli import signing
-from tests.support.builders import make_digital_id, make_signer
+from tests.support.builders import make_digital_id, make_signer, with_signature_field
 from tests.support.cli import PASSWORD
 
 
@@ -57,3 +57,11 @@ def terminal(monkeypatch):
     monkeypatch.setattr(signing, "getpass", ask)
     monkeypatch.setattr(signing, "has_terminal", lambda: True)
     return prompts, answers
+
+
+@pytest.fixture
+def line_break_template(tmp_path, template_stream):
+    # a PDF with an empty signature field named "Review\nSignature"
+    path = tmp_path / "line_break.pdf"
+    path.write_bytes(with_signature_field(template_stream, name="Review\nSignature"))
+    return path

@@ -293,6 +293,52 @@ def test_reject_entry_before_asking(tmp_path, template, identity, entry, message
 
 
 @pytest.mark.parametrize(
+    ("entry", "output", "message"),
+    [
+        (
+            {"path": "signer.p12", "preserve_aspect_ratio": False},
+            "output.pdf",
+            (
+                "Invalid YAML file at Review\\nSignature.preserve_aspect_ratio: a "
+                "signature field takes it only with draw_on_page: true"
+            ),
+        ),
+        (
+            "missing.p12",
+            "output.pdf",
+            "Signature field 'Review\\nSignature': [Errno 2]",
+        ),
+        (
+            "signer.p12",
+            "signer.p12",
+            "The output path is the digital ID of signature field 'Review\\nSignature'",
+        ),
+    ],
+    ids=["preserve-aspect-ratio", "unreadable-id", "output-is-id"],
+)
+@pytest.mark.usefixtures("no_prompt")
+def test_signing_errors_escape_line_breaks(
+    tmp_path, line_break_template, identity, monkeypatch, entry, output, message
+):
+    # each error stays on one line, as for the other errors that name fields;
+    # ID paths are relative to the current directory
+    monkeypatch.chdir(tmp_path)
+    before = identity.read_bytes()
+
+    result = run_fill(
+        tmp_path,
+        line_break_template,
+        {"Review\nSignature": entry},
+        "--signature-passwords-from-stdin",
+        stdin=json.dumps({"Review\nSignature": PASSWORD}),
+        output=output,
+    )
+
+    assert_cli_error(result, message)
+    assert identity.read_bytes() == before
+
+
+@pytest.mark.parametrize(
     ("entry", "message"),
     [
         (

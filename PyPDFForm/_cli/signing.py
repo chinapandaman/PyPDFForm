@@ -149,8 +149,7 @@ def prepare_signing(
             # worded as DigitalSignature words a path that doesn't open; a
             # path that can't name a file, such as one with a null character,
             # raises ValueError
-            message = f"Signature field '{key}': {error}"
-            _bad_input(message.translate(LINE_BREAK_ESCAPES), input_hint)
+            _bad_input(f"Signature field '{key}': {error}", input_hint)
         if _names_file(output, opened):
             _bad_input(
                 f"The output path is the digital ID of signature field '{key}', "
@@ -267,6 +266,7 @@ def _ask_password(key: str) -> str | None:
     """
     Asks for the password of a digital ID on the terminal, without showing it.
 
+    The prompt names the field, with line breaks escaped, as errors do.
     `getpass` warns, then reads what is typed and may show it, when it can't
     stop the terminal from showing it. The warning is raised instead, before
     anything is read.
@@ -282,7 +282,7 @@ def _ask_password(key: str) -> str | None:
     """
     prompt = (
         f"Password for the digital ID of signature field '{key}' (Enter for none): "
-    )
+    ).translate(LINE_BREAK_ESCAPES)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", GetPassWarning)
@@ -384,7 +384,9 @@ def _bad_input(message: str, param_hint: str | None) -> NoReturn:
     """
     Reports bad input about signing without the error that found it.
 
-    The error isn't chained, since what was read can hold passwords.
+    The error isn't chained, since what was read can hold passwords. Line
+    breaks in the message, such as in a field name, are escaped, so it stays
+    on one line.
 
     Args:
         message (str): The message.
@@ -393,4 +395,6 @@ def _bad_input(message: str, param_hint: str | None) -> NoReturn:
     Raises:
         typer.BadParameter: Always.
     """
-    raise typer.BadParameter(message, param_hint=param_hint) from None
+    raise typer.BadParameter(
+        message.translate(LINE_BREAK_ESCAPES), param_hint=param_hint
+    ) from None

@@ -170,6 +170,85 @@ def test_reject_passwords_from_stdin(tmp_path, template, identity, stdin, messag
 
 
 @pytest.mark.parametrize(
+    ("options", "stdin", "message"),
+    [
+        (
+            (),
+            None,
+            "signature field 'Review\\nSignature' without a terminal.",
+        ),
+        (
+            ("--signature-passwords-from-stdin",),
+            "{}",
+            "Standard input: 'Review\\nSignature' is missing.",
+        ),
+        (
+            ("--signature-passwords-from-stdin",),
+            '{"Review\\nSignature": null, "Review\\nSignature": null}',
+            "Standard input: 'Review\\nSignature' is given more than once.",
+        ),
+        (
+            ("--signature-passwords-from-stdin",),
+            '{"Review\\nSignature": null, "other\\nfield": null}',
+            "Standard input: 'other\\nfield' isn't a signature field to sign.",
+        ),
+        (
+            ("--signature-passwords-from-stdin",),
+            '{"Review\\nSignature": 1}',
+            "the password of 'Review\\nSignature' isn't text or null.",
+        ),
+    ],
+    ids=["no-terminal", "missing", "duplicate", "extra", "number"],
+)
+def test_password_errors_escape_line_breaks(
+    tmp_path, line_break_template, identity, options, stdin, message
+):
+    # each error stays on one line, as for the other errors that name fields
+    result = run_fill(
+        tmp_path,
+        line_break_template,
+        {"Review\nSignature": identity},
+        *options,
+        stdin=stdin,
+    )
+
+    assert_cli_error(result, message, output_path=str(tmp_path / "output.pdf"))
+
+
+def test_terminal_that_shows_password_escapes_line_breaks(
+    tmp_path, line_break_template, identity, monkeypatch
+):
+    monkeypatch.setattr(signing, "getpass", fallback_getpass)
+    monkeypatch.setattr(signing, "has_terminal", lambda: True)
+
+    result = run_fill(
+        tmp_path,
+        line_break_template,
+        {"Review\nSignature": identity},
+        stdin=f"{PASSWORD}\n",
+    )
+
+    assert_cli_error(
+        result,
+        "signature field 'Review\\nSignature', since the terminal would show",
+        output_path=str(tmp_path / "output.pdf"),
+    )
+
+
+def test_password_prompt_escapes_line_breaks(
+    tmp_path, line_break_template, identity, terminal
+):
+    prompts, answers = terminal
+    answers.append(PASSWORD)
+
+    result = run_fill(tmp_path, line_break_template, {"Review\nSignature": identity})
+
+    assert result.exit_code == 0, result.output
+    assert prompts == [PROMPT.format(key="Review\\nSignature")]
+    assert_signed_file(tmp_path / "output.pdf", name="Review\nSignature")
+
+
+@pytest.mark.parametrize(
     "stdin",
     [
         {"signature": PASSWORD, "other": PASSWORD},
