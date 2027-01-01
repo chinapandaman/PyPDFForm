@@ -161,7 +161,7 @@ This section of the documentation uses [this PDF](pdfs/sample_template.pdf) as a
     The merged PDF has the fonts of every form, so fields keep their fonts. If different fonts use the same name in the PDFs, such as `/F1`, the later ones get a new name, so reading a field's `font` can give another name than before. Names given with [`register_font`](font.md) are only kept for the first input that isn't empty.
 
     ???+ warning
-        Adding `PdfWrapper` objects with `+` is no longer supported. Replace `pdf_one + pdf_two` with `PdfArray([pdf_one, pdf_two]).merge().pdf`.
+        `PdfWrapper` objects can't be added with `+`. To merge `pdf_one` and `pdf_two`, use `PdfArray([pdf_one, pdf_two]).merge().pdf`.
 === "CLI"
     For CLI merges, pass the input PDFs to `create merge`:
 

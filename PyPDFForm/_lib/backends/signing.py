@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 
 from ..core.errors import (
+    ENABLE_DRAW_ON_PAGE,
     InvalidInputError,
     InvalidInputValueError,
     InvalidOperationValueError,
@@ -48,8 +49,7 @@ MAX_KEY_SIZE = 4096
 # such as an image, and for a wrong or missing password or damaged data
 _LOAD_ERRORS = {
     "Could not deserialize PKCS12 data": (
-        "Cannot parse the {described} as PKCS#12. "
-        "To draw an image, enable `draw_on_page`."
+        "Cannot parse the {described} as PKCS#12. " + ENABLE_DRAW_ON_PAGE
     ),
     "Invalid password or PKCS12 data": (
         "Cannot unlock the {described}. Check the ID and password."

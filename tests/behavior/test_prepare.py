@@ -376,7 +376,7 @@ def test_bulk_create_fields_failure_creates_nothing(
         (
             Fields.TextField(5, 1, 100, 100),
             TypeError,
-            "Text field '5' argument 'name' must be a string, not int",
+            "Text field 5 argument 'name' must be a string, not int",
         ),
         (
             Fields.TextField("new", 1, True, 100),

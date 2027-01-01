@@ -10,9 +10,12 @@ one more.
 from .._lib.backends.signing import is_nonpositive_serial_warning
 from .._lib.core.constants import PdfVersion
 from .._lib.core.errors import (
+    ENABLE_DRAW_ON_PAGE,
     GENERATE_APPEARANCES,
     AppearancesNeededError,
     SignedPdfError,
+    escape_key,
+    quote_key,
 )
 from .._lib.core.rules.properties import is_finite_number, nullable
 from .._lib.model.widgets.base import Widget
@@ -25,6 +28,7 @@ from .._lib.wrapper.fill import check_fill
 from .._lib.wrapper.rename import RENAME_ARGUMENT_RULES
 
 __all__ = [
+    "ENABLE_DRAW_ON_PAGE",
     "GENERATE_APPEARANCES",
     "RENAME_ARGUMENT_RULES",
     "AppearancesNeededError",
@@ -34,10 +38,12 @@ __all__ = [
     "check_fill",
     "check_unsigned",
     "count_widget_occurrences",
+    "escape_key",
     "get_field_keys",
     "get_page_count",
     "is_finite_number",
     "is_nonpositive_serial_warning",
     "is_signature_field",
     "nullable",
+    "quote_key",
 ]

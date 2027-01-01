@@ -25,6 +25,8 @@ from typing import IO, Any
 
 import yaml
 
+from .internals import quote_key
+
 # what _key gives for a key that isn't a scalar, such as a mapping, which
 # constructing the mapping rejects
 _NOT_SCALAR = object()
@@ -196,22 +198,23 @@ def describe_repeats(
 
     Returns:
         list[str]: The descriptions, such as `signature field 'signature' is
-            given more than once`, with field names as given.
+            given more than once`, with keys as `quote_key` writes them.
     """
     return [
         *(
-            f"signature field '{name}' is given more than once"
+            f"signature field {quote_key(name)} is given more than once"
             for name in repeated
             if name in unique
         ),
         *(
-            f"'{each}' is given more than once in the entry of signature field '{name}'"
+            f"{quote_key(each)} is given more than once in the entry of signature "
+            f"field {quote_key(name)}"
             for name, names in entries.items()
             for each in dict.fromkeys(names)
         ),
         *(
             f"'<<' is given more than once in a mapping that merges signature "
-            f"field '{name}'"
+            f"field {quote_key(name)}"
             for name in merged
         ),
     ]

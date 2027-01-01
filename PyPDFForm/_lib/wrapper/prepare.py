@@ -6,7 +6,7 @@ from collections import defaultdict
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any, Self
 
-from ..core.errors import InvalidInputValueError, field_label
+from ..core.errors import InvalidInputValueError, field_label, quote_key
 from ..core.rules.arguments import check_placements
 from ..model.fields import (
     CheckBoxField,
@@ -147,7 +147,7 @@ class PrepareMethods(WrapperCore):
                 msg = (
                     f"{field.describe(i)} argument 'name' must not be the key of a "
                     f"field of another type, such as {other.__name__} field "
-                    f"'{field.name}'."
+                    f"{quote_key(field.name)}."
                 )
                 raise InvalidInputValueError(msg)
             kinds[field.MIDDLEWARE] = None

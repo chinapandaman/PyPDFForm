@@ -16,6 +16,7 @@ from ..core.errors import (
     InvalidInputError,
     InvalidInputTypeError,
     InvalidInputValueError,
+    quote_key,
     translating,
 )
 from ..core.inputs import Readable, get_position, read_bytes, readable, set_position
@@ -144,7 +145,7 @@ class DigitalSignature:
                 `ValueError`, or the ID can't be loaded or can't sign, as
                 `load_digital_id` describes.
         """
-        subject = f"Signature field '{key}'"
+        subject = f"Signature field {quote_key(key)}"
         if self._source is _CONSUMED:
             msg = (
                 f"{subject}: the digital ID was read from a file object that "
@@ -158,7 +159,7 @@ class DigitalSignature:
             data = read_bytes(self._source, f"{subject}: the digital ID")
 
         return load_digital_id(
-            data, self._password, f"digital ID for signature field '{key}'"
+            data, self._password, f"digital ID for signature field {quote_key(key)}"
         )
 
     @contextmanager

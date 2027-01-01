@@ -26,6 +26,9 @@ is also an instance of the original error's class, as `translating` describes,
 with the original as its cause. So is the `ValueError` that opening or writing
 to a path of the caller's raises when the path can't name a file, such as one
 with a null character, as `UnusablePathError` describes.
+
+Messages name a field by its key, as `quote_key` writes it, so a key with a
+line break stays on one line and no two keys read the same, also in a list.
 """
 
 from collections.abc import Iterator
@@ -129,6 +132,10 @@ class AppearancesNeededError(InvalidOperationValueError):
 
 # how to fix an AppearancesNeededError in Python, which the CLI replaces
 GENERATE_APPEARANCES = "To sign it, open the PDF with generate_appearance_streams=True."
+
+# how to draw a file given to a signature field that signs with a digital ID,
+# for errors about the ID, since the file can be an image meant for drawing
+ENABLE_DRAW_ON_PAGE = "To draw an image, enable `draw_on_page`."
 
 
 class InvalidOperationNotImplementedError(InvalidOperationError, NotImplementedError):
@@ -326,6 +333,54 @@ def translating(category: type[PyPDFFormError], subject: str) -> Iterator[None]:
         raise translate(category, error, f"{subject}: {error}") from error
 
 
+def escape_key(key: Any) -> str:
+    """
+    Writes a field's key as messages show it without quotes.
+
+    The key is written as Python writes a string, without its quotes: each
+    backslash is doubled and each character that doesn't print, such as a
+    line break or a tab, is written as its escape, such as `\\n`. So the key
+    stays on one line, and two different strings never read the same, such
+    as one with a line break and one with a backslash and an `n`.
+
+    Args:
+        key (Any): The key of the field, or another key that data gives, such
+            as a key of a CLI fill entry.
+
+    Returns:
+        str: The key as messages show it.
+    """
+    text = str(key)
+    if text.isprintable() and "\\" not in text:
+        return text
+
+    return "".join(
+        each if each.isprintable() and each != "\\" else repr(each)[1:-1]
+        for each in text
+    )
+
+
+def quote_key(key: Any) -> str:
+    """
+    Quotes a field's key for a message, as Python writes it.
+
+    A string is written as `repr` writes it, in single quotes, or in double
+    quotes when it has a single quote and no double quote, with the
+    characters `escape_key` escapes and any quote that would end it written
+    as escapes. So no two keys read the same, also in a list of keys, and
+    each stays on one line. The key of a field without a name, None without
+    full names, is written as `None`, without quotes, so it reads unlike the
+    key of a field named `None`.
+
+    Args:
+        key (Any): The key of the field.
+
+    Returns:
+        str: The quoted key, such as `'test'`, `"it's"` or `None`.
+    """
+    return repr(str(key)) if isinstance(key, str) else repr(key)
+
+
 def field_label(key: Any, widget: Any = None) -> str:
     """
     Describes a field for an error message.
@@ -336,12 +391,13 @@ def field_label(key: Any, widget: Any = None) -> str:
             None when its type isn't known. Defaults to None.
 
     Returns:
-        str: The description, such as `Text field 'test'` or `Field 'test'`.
+        str: The description, such as `Text field 'test'` or `Field 'test'`,
+            with the key as `quote_key` writes it.
     """
     if widget is None:
-        return f"Field '{key}'"
+        return f"Field {quote_key(key)}"
 
-    return f"{type(widget).__name__} field '{key}'"
+    return f"{type(widget).__name__} field {quote_key(key)}"
 
 
 def signed_pdf_error(action: str) -> SignedPdfError:

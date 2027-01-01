@@ -133,8 +133,6 @@ To preserve existing signatures, PyPDFForm treats a signed PDF as read-only:
 
 PyPDFForm can't remove a signature, so keep an unsigned copy to edit. It doesn't check that a signature is valid either. Use a [signature validator](fill.md#check-the-signature) for that.
 
-PyPDFForm 7 and earlier allowed these changes, and rewrote signed PDFs even without them, which invalidated their signatures.
-
 ## Handling appearance streams
 
 For a PDF viewer to display content in a form field (especially text fields), it needs an "appearance stream." This stream defines how the field's content is rendered.
@@ -308,6 +306,8 @@ This enables accessing fields by their full names. For instance, you can access 
     except InvalidInputError as error:
         print(error)  # Checkbox field 'check' does not support property 'max_length'.
     ```
+
+    The name is written as Python writes a string: a backslash as `\\`, a line break or another character that doesn't print as an escape, such as `\n`, and a name with a single quote in double quotes, as in `"it's"`. A field without a name, which is keyed `None` without full names, reads as `None`, without quotes. So different fields' names read differently, also in a list of names.
 
     A file that can't be read, such as an image path that doesn't exist or data that isn't an image, raises an `InvalidInputError`. A file that can't be written raises an `OutputError`. You can also catch these as the original error, such as `FileNotFoundError`, `PermissionError`, or PIL's `UnidentifiedImageError`, which is kept as the cause:
 

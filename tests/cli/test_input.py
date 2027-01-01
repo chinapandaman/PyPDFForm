@@ -20,6 +20,7 @@ from PyPDFForm._lib.core.rules.properties import Number, Page
 from PyPDFForm._lib.wrapper.rename import RENAME_ARGUMENT_RULES
 from tests.support.builders import change_widgets
 from tests.support.checks import assert_cli_error, page_contents
+from tests.support.cli import run_fill
 
 runner = CliRunner()
 
@@ -574,13 +575,45 @@ def test_write_failure_is_reported(template_stream, tmp_path, monkeypatch):
 
 
 @pytest.mark.cli_test
-def test_missing_field_name_is_one_line(template_stream, tmp_path):
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [("a\nb", "'a\\nb'"), ("a\\nb", "'a\\\\nb'")],
+    ids=["line-break", "backslash"],
+)
+def test_missing_field_name_is_escaped(template_stream, tmp_path, name, shown):
+    # a name with a line break reads unlike one with a backslash and an "n"
     pdf = tmp_path / "input.pdf"
     pdf.write_bytes(template_stream)
 
-    result = _run("update", "field", pdf, "--field", "a\nb", "--required", "true")
+    result = _run("update", "field", pdf, "--field", name, "--required", "true")
 
-    assert_cli_error(result, "Form field 'a\\nb' does not exist.")
+    assert_cli_error(result, f"Form field {shown} does not exist.")
+
+
+@pytest.mark.cli_test
+@pytest.mark.parametrize(
+    ("key", "shown"),
+    [
+        ("Review\nSignature", "Review\\nSignature"),
+        ("Review\\nSignature", "Review\\\\nSignature"),
+    ],
+    ids=["line-break", "backslash"],
+)
+def test_schema_error_path_tells_look_alike_names_apart(
+    tmp_path, look_alike_template, key, shown
+):
+    result = run_fill(
+        tmp_path,
+        look_alike_template,
+        {key: {"path": "image.png", "draw_on_page": "yes"}},
+    )
+
+    assert_cli_error(
+        result,
+        f"Invalid YAML file at {shown}.draw_on_page: the value is not of type "
+        "'boolean'",
+        output_path=str(tmp_path / "output.pdf"),
+    )
 
 
 @pytest.mark.cli_test

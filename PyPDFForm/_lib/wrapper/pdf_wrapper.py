@@ -21,6 +21,7 @@ from ..core.errors import (
     InvalidInputValueError,
     InvalidOperationValueError,
     UnsupportedFeatureValueError,
+    quote_key,
     signed_pdf_error,
 )
 from ..core.rules.properties import Boolean
@@ -754,7 +755,7 @@ def _describe_by_input(names: list[list[str]]) -> str:
             inputs without names.
     """
     return "; ".join(
-        f"input {i} has {', '.join(repr(name) for name in each)}"
+        f"input {i} has {', '.join(quote_key(name) for name in each)}"
         for i, each in enumerate(names)
         if each
     )

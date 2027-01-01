@@ -8,7 +8,13 @@ from PIL import UnidentifiedImageError
 
 from PyPDFForm import InvalidInputError, PdfWrapper
 from PyPDFForm._lib.core.rules.properties import is_finite_number
-from tests.support.builders import get_field, save, under_parents
+from tests.support.builders import (
+    get_field,
+    save,
+    under_parents,
+    with_field_entry,
+    without_field_entry,
+)
 from tests.support.checks import assert_error_category, get_option_states
 
 TEXT = "Text field 'test' value"
@@ -206,6 +212,32 @@ def test_reject_value(request, template, key, value, builtin, message):
 
     assert str(error.value) == message
     assert obj.data == data
+
+
+@pytest.mark.parametrize(
+    ("key", "shown"),
+    [(None, "None"), ("None", "'None'"), ("it's", '"it\'s"')],
+    ids=["unnamed", "named-none", "quote"],
+)
+def test_errors_write_keys_as_python_does(template_stream, key, shown):
+    # without full names, "test" has no name, so it is keyed None; "test_2" is
+    # named "None", and "test_3" "it's", which is in double quotes, so that a
+    # key with a quote can't read as several keys
+    stream = without_field_entry(template_stream, "test", "/T")
+    stream = with_field_entry(stream, "test_2", "/T", "None")
+    obj = PdfWrapper(with_field_entry(stream, "test_3", "/T", "it's"))
+
+    with pytest.raises(InvalidInputError) as filling:
+        obj.fill({key: []})
+    with pytest.raises(InvalidInputError) as setting:
+        obj.widgets[key].max_length = "x"
+
+    assert str(filling.value) == (
+        f"Text field {shown} value must be a string, integer, or float, not list."
+    )
+    assert str(setting.value) == (
+        f"Text field {shown} property 'max_length' must be an integer, not str."
+    )
 
 
 @pytest.mark.parametrize(

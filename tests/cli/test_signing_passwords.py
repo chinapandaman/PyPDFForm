@@ -78,33 +78,54 @@ def test_wrong_password(tmp_path, template, identity):
     assert wrong not in result.output
 
 
-def test_reject_terminal_that_shows_password(tmp_path, template, identity, monkeypatch):
+@pytest.mark.parametrize(
+    ("pdf", "key", "shown"),
+    [
+        ("template", "signature", "signature"),
+        ("look_alike_template", "Review\nSignature", "Review\\nSignature"),
+    ],
+    ids=["plain", "line-break"],
+)
+def test_reject_terminal_that_shows_password(
+    request, tmp_path, identity, monkeypatch, pdf, key, shown
+):
     # getpass warns, then reads what is typed and may show it, when it can't
     # hide it; the warning stops the CLI before anything is read
     monkeypatch.setattr(signing, "getpass", fallback_getpass)
     monkeypatch.setattr(signing, "has_terminal", lambda: True)
 
     result = run_fill(
-        tmp_path, template, {"signature": identity}, stdin=f"{PASSWORD}\n"
+        tmp_path, request.getfixturevalue(pdf), {key: identity}, stdin=f"{PASSWORD}\n"
     )
 
     assert_cli_error(
         result,
         "Cannot ask for the password of the digital ID of signature field "
-        "'signature', since the terminal would show what is typed. Give it with "
-        "--signature-passwords-from-stdin.",
+        f"'{shown}', since the terminal would show what is typed. Give it with "
+        "--signature-passwords-from-stdin. To draw an image, enable `draw_on_page`.",
         output_path=str(tmp_path / "output.pdf"),
     )
     assert "may be echoed" not in result.output
 
 
-def test_reject_without_terminal(tmp_path, template, identity):
-    result = run_fill(tmp_path, template, {"signature": identity})
+@pytest.mark.parametrize(
+    ("pdf", "key", "shown"),
+    [
+        ("template", "signature", "signature"),
+        ("look_alike_template", "Review\nSignature", "Review\\nSignature"),
+    ],
+    ids=["plain", "line-break"],
+)
+def test_reject_without_terminal(request, tmp_path, identity, pdf, key, shown):
+    # the CLI stops before it reads the ID, so a fill file from PyPDFForm 7
+    # that gives the field an image to draw gets this error too
+    result = run_fill(tmp_path, request.getfixturevalue(pdf), {key: identity})
 
     assert_cli_error(
         result,
-        "Cannot ask for the password of the digital ID of signature field",
-        "--signature-passwords-from-stdin",
+        "Cannot ask for the password of the digital ID of signature field "
+        f"'{shown}' without a terminal. Give it with "
+        "--signature-passwords-from-stdin. To draw an image, enable `draw_on_page`.",
         output_path=str(tmp_path / "output.pdf"),
     )
 
@@ -167,6 +188,71 @@ def test_reject_passwords_from_stdin(tmp_path, template, identity, stdin, messag
         "--signature-passwords-from-stdin",
         output_path=str(tmp_path / "output.pdf"),
     )
+
+
+@pytest.mark.parametrize(
+    ("stdin", "message"),
+    [
+        (
+            '{"Review\\\\nSignature": null}',
+            (
+                "Standard input: 'Review\\nSignature' is missing; "
+                "'Review\\\\nSignature' isn't a signature field to sign."
+            ),
+        ),
+        (
+            '{"Review\\nSignature": null, "Review\\nSignature": null}',
+            "Standard input: 'Review\\nSignature' is given more than once.",
+        ),
+        (
+            '{"Review\\nSignature": null, "other\\nfield": null}',
+            "Standard input: 'other\\nfield' isn't a signature field to sign.",
+        ),
+        (
+            '{"Review\\nSignature": 1}',
+            "the password of 'Review\\nSignature' isn't text or null.",
+        ),
+    ],
+    ids=["misspelled", "duplicate", "extra", "number"],
+)
+def test_passwords_from_stdin_errors_escape_names(
+    tmp_path, look_alike_template, identity, stdin, message
+):
+    # each error stays on one line, as for the other errors that name fields,
+    # and a key with a backslash and an "n" reads unlike the name with a line
+    # break that it misspells
+    result = run_fill(
+        tmp_path,
+        look_alike_template,
+        {"Review\nSignature": identity},
+        "--signature-passwords-from-stdin",
+        stdin=stdin,
+    )
+
+    assert_cli_error(result, message, output_path=str(tmp_path / "output.pdf"))
+
+
+def test_password_prompts_tell_look_alike_names_apart(
+    tmp_path, look_alike_template, identity, terminal
+):
+    # a field name with a line break and one with a backslash and an "n" are
+    # asked for differently, as errors name them
+    prompts, answers = terminal
+    answers.extend([PASSWORD, PASSWORD])
+
+    result = run_fill(
+        tmp_path,
+        look_alike_template,
+        {"Review\nSignature": identity, "Review\\nSignature": identity},
+    )
+
+    assert result.exit_code == 0, result.output
+    assert prompts == [
+        PROMPT.format(key="Review\\nSignature"),
+        PROMPT.format(key="Review\\\\nSignature"),
+    ]
+    # the field signed last, whose signature covers the whole file
+    assert_signed_file(tmp_path / "output.pdf", name="Review\\nSignature")
 
 
 @pytest.mark.parametrize(

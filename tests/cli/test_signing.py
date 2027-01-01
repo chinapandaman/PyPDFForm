@@ -7,6 +7,7 @@ from io import BytesIO
 
 import pytest
 import yaml
+from cryptography.utils import CryptographyDeprecationWarning
 from pypdf import PdfReader
 from typer.testing import CliRunner
 
@@ -238,6 +239,23 @@ def test_nonpositive_serial_number(tmp_path, template_stream, field, in_signer, 
     )
 
 
+def test_serial_number_warning_tells_names_apart(capsys):
+    # the warning lists the fields, so one named "a', 'b" reads unlike "a" and
+    # "b", as the warnings for a fill of each show
+    shown = []
+    for keys in (["a", "b"], ["a', 'b"]):
+        with signing.serial_number_warnings(keys):
+            warnings.warn(
+                "Parsed a serial number which wasn't positive",
+                CryptographyDeprecationWarning,
+                stacklevel=1,
+            )
+        shown.append(capsys.readouterr().err)
+
+    assert "for signature field 'a', 'b' has a serial number" in shown[0]
+    assert "for signature field \"a', 'b\" has a serial number" in shown[1]
+
+
 def test_other_warnings_pass_through():
     with (
         pytest.warns(UserWarning, match="^other$"),
@@ -246,22 +264,32 @@ def test_other_warnings_pass_through():
         warnings.warn("other", UserWarning, stacklevel=1)
 
 
+@pytest.mark.parametrize(
+    ("pdf", "key", "shown"),
+    [
+        ("template", "signature", "signature"),
+        ("look_alike_template", "Review\nSignature", "Review\\nSignature"),
+        ("look_alike_template", "Review\\nSignature", "Review\\\\nSignature"),
+    ],
+    ids=["plain", "line-break", "backslash"],
+)
 @pytest.mark.usefixtures("no_prompt")
-def test_image_as_digital_id(tmp_path, template, image_samples):
-    # the image is read as a digital ID, after its password is read
+def test_image_as_digital_id(request, tmp_path, image_samples, pdf, key, shown):
+    # the image is read as a digital ID, after its password is read; the
+    # library's error names the field as the CLI's own messages do
     image = os.path.join(image_samples, "sample_signature.png")
 
     result = run_fill(
         tmp_path,
-        template,
-        {"signature": image},
+        request.getfixturevalue(pdf),
+        {key: image},
         "--signature-passwords-from-stdin",
-        stdin=json.dumps({"signature": None}),
+        stdin=json.dumps({key: None}),
     )
 
     assert_cli_error(
         result,
-        "Cannot parse the digital ID for signature field 'signature' as PKCS#12.",
+        f"Cannot parse the digital ID for signature field '{shown}' as PKCS#12.",
         "enable `draw_on_page`.",
         output_path=str(tmp_path / "output.pdf"),
     )
@@ -290,6 +318,52 @@ def test_reject_entry_before_asking(tmp_path, template, identity, entry, message
 
     assert_cli_error(result, message, output_path=str(tmp_path / "output.pdf"))
     assert PASSWORD not in result.output
+
+
+@pytest.mark.parametrize(
+    ("entry", "output", "message"),
+    [
+        (
+            {"path": "signer.p12", "preserve_aspect_ratio": False},
+            "output.pdf",
+            (
+                "Invalid YAML file at Review\\nSignature.preserve_aspect_ratio: a "
+                "signature field takes it only with draw_on_page: true"
+            ),
+        ),
+        (
+            "missing.p12",
+            "output.pdf",
+            "Signature field 'Review\\nSignature': [Errno 2]",
+        ),
+        (
+            "signer.p12",
+            "signer.p12",
+            "The output path is the digital ID of signature field 'Review\\nSignature'",
+        ),
+    ],
+    ids=["preserve-aspect-ratio", "unreadable-id", "output-is-id"],
+)
+@pytest.mark.usefixtures("no_prompt")
+def test_signing_errors_escape_line_breaks(
+    tmp_path, look_alike_template, identity, monkeypatch, entry, output, message
+):
+    # each error stays on one line, as for the other errors that name fields;
+    # ID paths are relative to the current directory
+    monkeypatch.chdir(tmp_path)
+    before = identity.read_bytes()
+
+    result = run_fill(
+        tmp_path,
+        look_alike_template,
+        {"Review\nSignature": entry},
+        "--signature-passwords-from-stdin",
+        stdin=json.dumps({"Review\nSignature": PASSWORD}),
+        output=output,
+    )
+
+    assert_cli_error(result, message)
+    assert identity.read_bytes() == before
 
 
 @pytest.mark.parametrize(

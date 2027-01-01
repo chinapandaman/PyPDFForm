@@ -1427,6 +1427,16 @@ def build_signature_form(*fields, **options):
     )
 
 
+@cache
+def build_look_alike_form():
+    # build_signature_form's PDF, with the signature fields "Review\nSignature",
+    # with a line break, and "Review\\nSignature", with a backslash and an "n"
+    return build_signature_form(
+        Fields.SignatureField("Review\nSignature", 1, 50, 100, width=200, height=50),
+        Fields.SignatureField("Review\\nSignature", 1, 50, 200, width=200, height=50),
+    ).read()
+
+
 def with_signature_field(stream, name="signature"):
     # adds an empty signature field with this name near the bottom left of
     # the first page

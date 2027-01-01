@@ -1,7 +1,7 @@
 import pytest
 
 from PyPDFForm._cli import signing
-from tests.support.builders import make_digital_id, make_signer
+from tests.support.builders import build_look_alike_form, make_digital_id, make_signer
 from tests.support.cli import PASSWORD
 
 
@@ -57,3 +57,12 @@ def terminal(monkeypatch):
     monkeypatch.setattr(signing, "getpass", ask)
     monkeypatch.setattr(signing, "has_terminal", lambda: True)
     return prompts, answers
+
+
+@pytest.fixture
+def look_alike_template(tmp_path):
+    # build_look_alike_form's PDF, with the signature fields "Review\nSignature"
+    # and "Review\\nSignature"
+    path = tmp_path / "look_alike.pdf"
+    path.write_bytes(build_look_alike_form())
+    return path
