@@ -75,7 +75,7 @@ def test_sign_both_in_file_order(tmp_path, page_5, terminal, monkeypatch, data):
     # a merge where the merge is, and the fields are signed in that order
     monkeypatch.chdir(tmp_path)
     prompts, answers = terminal
-    answers += [PASSWORDS["Signature19"], PASSWORDS["Signature17"]]
+    answers.extend([PASSWORDS["Signature19"], PASSWORDS["Signature17"]])
 
     result = _fill(tmp_path, page_5, data=data)
 
@@ -145,7 +145,7 @@ def test_sign_by_full_names_without_passwords(tmp_path, terminal, monkeypatch):
     (tmp_path / "jane.p12").write_bytes(make_signer_id("Jane Roe"))
     (tmp_path / "john.p12").write_bytes(make_signer_id("John Doe"))
     prompts, answers = terminal
-    answers += ["", ""]
+    answers.extend(["", ""])
 
     result = _fill(
         tmp_path,
@@ -188,7 +188,7 @@ def test_drawing_never_asks(tmp_path, image_samples, terminal, monkeypatch):
         "signature": "jane.p12",
     }
     prompts, answers = terminal
-    answers += ["", ""]
+    answers.extend(["", ""])
 
     result = run_fill(tmp_path, pdf, data, output="both.pdf")
 
@@ -351,7 +351,7 @@ def test_other_repeated_fields_keep_last(tmp_path, page_5, terminal, monkeypatch
     # a repeated text field keeps its last value, as before
     monkeypatch.chdir(tmp_path)
     prompts, answers = terminal
-    answers += [PASSWORDS["Signature17"]]
+    answers.append(PASSWORDS["Signature17"])
 
     result = _fill(
         tmp_path,

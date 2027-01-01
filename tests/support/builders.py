@@ -53,13 +53,16 @@ from PyPDFForm._lib.core.pdf_names import (
     AcroForm,
     Annot,
     Annots,
+    ExtGState,
     Kids,
     Parent,
+    Properties,
     Rect,
     Subtype,
     T,
     Type,
 )
+from PyPDFForm._lib.core.pdf_names import Fields as FieldsConst
 from PyPDFForm._lib.model.digital_signature import DigitalSignature
 from PyPDFForm._lib.operations.sign import sign_field
 from PyPDFForm._lib.pdf.fields.keys import get_widget_key
@@ -67,6 +70,10 @@ from PyPDFForm._lib.pdf.fields.types import RADIO
 
 # a name that PDF doesn't define, used as an entry and as an appearance state
 CUSTOM = "/Custom"
+# content that paints a gray box, as an image button's placeholder does
+GRAY_BOX = b"0.5 g 0 0 9 9 re f"
+# the name that make_signer certifies unless it is given another
+SIGNER = "Jane Roe"
 
 
 def page_annotations(page: PageObject) -> ArrayObject:
@@ -502,14 +509,7 @@ def gray_tiff(rows, depth, big_endian=False, white_is_zero=False):
     # significant bit, and each row ends on a byte
     order = ">" if big_endian else "<"
     width, height = len(rows[0]), len(rows)
-    data = b""
-    for row in rows:
-        if depth == 16:
-            data += struct.pack(f"{order}{width}H", *row)
-        else:
-            bits = "".join(format(each, f"0{depth}b") for each in row)
-            bits += "0" * (-len(bits) % 8)
-            data += int(bits, 2).to_bytes(len(bits) // 8, "big")
+    data = b"".join(_pack_tiff_row(row, width, depth, order) for row in rows)
     # (tag, whether it is a LONG rather than a SHORT, value): the width, the
     # height, the bits a sample, no compression, what 0 is, where the image
     # data starts, one sample a pixel, one strip of every row, and its length
@@ -528,14 +528,33 @@ def gray_tiff(rows, depth, big_endian=False, white_is_zero=False):
     start = 8 + 2 + 12 * len(entries) + 4
     directory = struct.pack(f"{order}H", len(entries))
     for tag, is_long, value in entries:
-        value = start if tag == 273 else value
-        directory += struct.pack(f"{order}HHI", tag, 4 if is_long else 3, 1)
-        directory += struct.pack(
-            f"{order}I" if is_long else f"{order}HH",
-            *([value] if is_long else [value, 0]),
+        directory += _pack_tiff_entry(
+            tag, is_long, start if tag == 273 else value, order
         )
     header = (b"MM\x00*" if big_endian else b"II*\x00") + struct.pack(f"{order}I", 8)
     return header + directory + struct.pack(f"{order}I", 0) + data
+
+
+def _pack_tiff_row(row, width, depth, order):
+    # a row of gray_tiff's samples, "depth" bits each, in the byte order of
+    # struct's "order"; samples of fewer than 16 bits are packed from the
+    # most significant bit, and the row ends on a byte; a 16-bit row must
+    # have "width" samples, the width that the header gives, or struct
+    # raises
+    if depth == 16:
+        return struct.pack(f"{order}{width}H", *row)
+    bits = "".join(format(each, f"0{depth}b") for each in row)
+    bits += "0" * (-len(bits) % 8)
+    return int(bits, 2).to_bytes(len(bits) // 8, "big")
+
+
+def _pack_tiff_entry(tag, is_long, value, order):
+    # a TIFF directory entry with one value, a LONG if "is_long" and a SHORT
+    # otherwise, in the byte order of struct's "order"
+    entry = struct.pack(f"{order}HHI", tag, 4 if is_long else 3, 1)
+    if is_long:
+        return entry + struct.pack(f"{order}I", value)
+    return entry + struct.pack(f"{order}HH", value, 0)
 
 
 def palette_key_png():
@@ -565,7 +584,7 @@ def with_icon_states(stream, name):
     # paint a gray box, as a placeholder does
     def change(pdf):
         characteristics = get_field(pdf, name).MK
-        characteristics.RI = make_form(pdf, b"0.5 g 0 0 9 9 re f")
+        characteristics.RI = make_form(pdf, GRAY_BOX)
         characteristics.IX = make_form(pdf, b"0.4 g 0 0 9 9 re f")
 
     return edit_pdf(stream, change)
@@ -575,7 +594,7 @@ def without_icon_use(stream, name):
     # the normal appearance of an image button paints a gray box, and its
     # resources still have the icon
     def change(pdf):
-        get_field(pdf, name).AP.N.write(b"0.5 g 0 0 9 9 re f")
+        get_field(pdf, name).AP.N.write(GRAY_BOX)
 
     return edit_pdf(stream, change)
 
@@ -599,7 +618,7 @@ def with_gray_rollover(stream, name):
     # an image button has a rollover appearance that paints only a gray box,
     # as a placeholder does
     def change(pdf):
-        get_field(pdf, name).AP.R = make_form(pdf, b"0.5 g 0 0 9 9 re f")
+        get_field(pdf, name).AP.R = make_form(pdf, GRAY_BOX)
 
     return edit_pdf(stream, change)
 
@@ -787,7 +806,7 @@ def with_appearance_graphics_state(stream, name, parameters, soft_mask=False):
     def change(pdf):
         appearance = get_field(pdf, name).AP.N
         state = _make_graphics_state(pdf, parameters, soft_mask)
-        _add_resource(appearance, "/ExtGState", "/GSCheck", state)
+        _add_resource(appearance, ExtGState, "/GSCheck", state)
         appearance.write(b"/GSCheck gs\n" + appearance.read_bytes())
 
     return edit_pdf(stream, change)
@@ -799,7 +818,7 @@ def with_drawing_graphics_state(stream, number, parameters):
     def change(pdf):
         page = pdf.pages[number - 1]
         state = _make_graphics_state(pdf, parameters, soft_mask=False)
-        _add_resource(page.obj, "/ExtGState", "/GSCheck", state)
+        _add_resource(page.obj, ExtGState, "/GSCheck", state)
         last = _last_contents(page)
         last.write(b"/GSCheck gs\n" + last.read_bytes())
 
@@ -961,7 +980,7 @@ def with_marked_appearance(stream, name, membership):
     # the optional content that "membership" makes
     def change(pdf):
         appearance = get_field(pdf, name).AP.N
-        _add_resource(appearance, "/Properties", "/MCCheck", membership(pdf))
+        _add_resource(appearance, Properties, "/MCCheck", membership(pdf))
         content = appearance.read_bytes()
         appearance.write(b"/OC /MCCheck BDC\n" + content + b"\nEMC\n")
 
@@ -973,7 +992,7 @@ def with_marked_drawing(stream, number, membership):
     # optional content that "membership" makes
     def change(pdf):
         page = pdf.pages[number - 1]
-        _add_resource(page.obj, "/Properties", "/MCCheck", membership(pdf))
+        _add_resource(page.obj, Properties, "/MCCheck", membership(pdf))
         last = _last_contents(page)
         last.write(b"/OC /MCCheck BDC\n" + last.read_bytes() + b"\nEMC\n")
 
@@ -1364,7 +1383,7 @@ SIGNING_TIME = datetime(2026, 12, 28, 20, 5, 9, tzinfo=UTC)
 
 
 @cache
-def make_signed(stream, key="signature", name="Jane Roe"):
+def make_signed(stream, key="signature", name=SIGNER):
     # signs the empty signature field with this key, as sign_field does, with
     # the digital ID of make_signer's key and certificate for this name
     signature = DigitalSignature(make_digital_id(*make_signer(name)))
@@ -1388,7 +1407,7 @@ def make_batch_signed(stream):
         PdfWrapper(stream)
         .fill(
             {
-                "signature": DigitalSignature(make_signer_id("Jane Roe")),
+                "signature": DigitalSignature(make_signer_id(SIGNER)),
                 "second": DigitalSignature(make_signer_id("John Doe")),
             }
         )
@@ -1396,7 +1415,7 @@ def make_batch_signed(stream):
     )
 
 
-def make_signer_id(name="Jane Roe", password=None):
+def make_signer_id(name=SIGNER, password=None):
     # the PKCS#12 data of make_signer's key and certificate for this name
     return make_digital_id(*make_signer(name), password=password)
 
@@ -1469,9 +1488,7 @@ def make_signing_chain():
         ),
         "signer": (
             signer_key,
-            make_certificate(
-                signer_key, "Jane Roe", (intermediate_key, "Intermediate CA")
-            ),
+            make_certificate(signer_key, SIGNER, (intermediate_key, "Intermediate CA")),
         ),
     }
 
@@ -1702,7 +1719,7 @@ def with_renamed_in_revision(stream, name, new_name):
     def change(writer):
         (field,) = (
             each.get_object()
-            for each in writer.root_object[AcroForm][NameObject("/Fields")]
+            for each in writer.root_object[AcroForm][NameObject(FieldsConst)]
             if each.get_object().get(T) == name
         )
         field[NameObject(T)] = TextStringObject(new_name)
@@ -2397,13 +2414,13 @@ def make_resource(kind):
                 ColorSpace=Name.DeviceRGB,
                 BitsPerComponent=8,
             ),
-            "/ExtGState": Dictionary(Type=Name.ExtGState, CA=0.5),
+            ExtGState: Dictionary(Type=Name.ExtGState, CA=0.5),
             "/ColorSpace": Array(
                 [Name.Indexed, Name.DeviceRGB, 0, String(b"\xff\x00\x00")]
             ),
             "/Pattern": Dictionary(PatternType=2, Shading=shading),
             "/Shading": shading,
-            "/Properties": Dictionary(Type=Name.OCG, Name=String("layer")),
+            Properties: Dictionary(Type=Name.OCG, Name=String("layer")),
         }[kind]
         return Dictionary({kind: Dictionary(Alias1=resource)})
 
@@ -2535,7 +2552,7 @@ def set_null_entries(stream, entries):
 def with_null_entry(stream, name, key):
     # sets an entry of the field with this name (/T), at any level, to null
     writer = PdfWriter(BytesIO(stream))
-    stack = list(writer.root_object[AcroForm]["/Fields"])
+    stack = list(writer.root_object[AcroForm][FieldsConst])
     while stack:
         field = stack.pop().get_object()
         if field.get("/T") == name:
@@ -2856,7 +2873,7 @@ def with_kids_array_cycle(stream, name):
     # /Kids is that same array; pypdf writes it, since qpdf doesn't finish
     # writing a field with this /Kids
     writer = PdfWriter(BytesIO(with_split_widgets(stream, name, 1)))
-    for field in writer.root_object[AcroForm]["/Fields"]:
+    for field in writer.root_object[AcroForm][FieldsConst]:
         field = field.get_object()
         if field.get("/T") == name:
             kids = ArrayObject(field[Kids])
@@ -3413,7 +3430,7 @@ def write_inline_form(make):
     annots, fields = make(partial(pypdf_adapter.add_object, writer))
     page[NameObject(Annots)] = ArrayObject(annots)
     writer.root_object[NameObject(AcroForm)] = DictionaryObject(
-        {NameObject("/Fields"): ArrayObject(fields)}
+        {NameObject(FieldsConst): ArrayObject(fields)}
     )
     with BytesIO() as f:
         writer.write(f)

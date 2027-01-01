@@ -50,7 +50,7 @@ def test_sign_with_password_prompt(tmp_path, template, identity, terminal):
 
 
 def test_enter_means_no_password(tmp_path, template, unprotected, terminal):
-    prompts, answers = terminal
+    _, answers = terminal
     answers.append("")
 
     result = run_fill(tmp_path, template, {"signature": unprotected})

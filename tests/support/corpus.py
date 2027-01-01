@@ -22,9 +22,11 @@ SAMPLES = os.path.join(ROOT, "pdf_samples", "input")
 # the synthetic samples, which scripts/corpus.py builds
 SYNTHETIC_SAMPLES = os.path.join(SAMPLES, "corpus")
 MANIFEST = os.path.join(ROOT, "pdf_samples", "corpus.json")
-# the keys of an annotation's subtype and of a page's annotations
+# the keys of an annotation's subtype, of a page's annotations and of a
+# field's kids
 SUBTYPE = "/Subtype"
 ANNOTS = "/Annots"
+KIDS = "/Kids"
 
 HIDDEN = 1 << 1
 RADIO = 1 << 15
@@ -421,7 +423,7 @@ def _read_catalog(acroform, widget_pages):
         pending.extend((kid, names) for kid in fields)
         on_pages = [each for each in widgets if each.objgen in widget_pages]
         listed.extend(each.objgen for each in on_pages)
-        if not on_pages and not field.get("/Kids"):
+        if not on_pages and not field.get(KIDS):
             without.append(".".join(names))
     return {
         "without_widgets": sorted(without),
@@ -435,12 +437,12 @@ def _split_kids(field, seen):
     # name or with kids of its own is a field, since the kids of a field
     # without a name can be fields with names, and a widget can have an empty
     # /Kids. A /Kids array that the walk has already reached adds no kids
-    kids = field.get("/Kids")
+    kids = field.get(KIDS)
     if not isinstance(kids, Array) or not _first_visit(kids, seen):
         kids = []
     kids = [kid for kid in kids if isinstance(kid, Dictionary)]
-    fields = [kid for kid in kids if "/T" in kid or kid.get("/Kids")]
-    widgets = [kid for kid in kids if "/T" not in kid and not kid.get("/Kids")]
+    fields = [kid for kid in kids if "/T" in kid or kid.get(KIDS)]
+    widgets = [kid for kid in kids if "/T" not in kid and not kid.get(KIDS)]
     return fields, widgets or ([field] if field.get(SUBTYPE) == Name.Widget else [])
 
 
