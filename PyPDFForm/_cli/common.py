@@ -31,11 +31,14 @@ from .. import (
 )
 from .internals import (
     GENERATE_APPEARANCES,
+    LINE_BREAK_ESCAPES,
     AppearancesNeededError,
     SignedPdfError,
     Widget,
+    escape_key,
     get_page_count,
     is_finite_number,
+    quote_key,
 )
 from .repeated_keys import load_json, load_options, load_yaml
 from .schemas.create import group_schema
@@ -136,15 +139,6 @@ GENERATE_APPEARANCES_CLI = (
     "To sign it, run pypdfform with --generate-appearance-streams."
 )
 
-# the characters str.splitlines() breaks lines at, written as escapes such
-# as "\n", so that a field name with one keeps a CLI message on one line
-LINE_BREAK_ESCAPES = str.maketrans(
-    {
-        each: each.encode("unicode_escape").decode("ascii")
-        for each in "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
-    }
-)
-
 # where validation errors say input data came from when no file gave it
 _CLI_OPTIONS = "CLI options"
 
@@ -200,9 +194,10 @@ def library_errors(
     command, so they are reported as parameter errors, which exit with status
     2. A PDF with content PyPDFForm can't process, or output that can't be
     written, is reported as one line starting with `Error:`, which exits with
-    status 1. Line breaks in a message, such as in a field name, are written
-    as escapes like `\\n`, so each message is one line. A change to a signed
-    PDF is rejected because of the PDF, so it names no parameter, and so is
+    status 1. Messages name fields as `quote_key` writes them, and any other
+    line break in a message is written as an escape like `\\n`, so each
+    message is one line. A change to a signed PDF is rejected because of the
+    PDF, so it names no parameter, and so is
     signing a PDF that needs appearance streams, whose message names the
     global option that generates them. Each keeps
     the library error as its cause. Other errors, such as programming errors,
@@ -289,9 +284,10 @@ def _validation_error_path(exc: ValidationError) -> str:
         exc (ValidationError): The JSON schema validation error.
 
     Returns:
-        str: Dotted path for the failing instance location.
+        str: Dotted path for the failing instance location, with each key
+            as `escape_key` writes it.
     """
-    return ".".join(str(each) for each in exc.absolute_path)
+    return ".".join(escape_key(each) for each in exc.absolute_path)
 
 
 # the validators whose messages name properties, never the values given
@@ -616,7 +612,7 @@ def _reject_repeats(repeats: list[str], source: str, param_hint: str) -> None:
     """
     Rejects input that gives a signature field, or a key of its entry, twice.
 
-    Field names can have line breaks, which are escaped, as in other errors.
+    Field names are written as `quote_key` writes them, as in other errors.
 
     Args:
         repeats (list[str]): What the input repeats, as `describe_repeats`
@@ -629,7 +625,7 @@ def _reject_repeats(repeats: list[str], source: str, param_hint: str) -> None:
     """
     if repeats:
         cli_bad_parameter(
-            f"Invalid {source}: {'; '.join(repeats)}.".translate(LINE_BREAK_ESCAPES),
+            f"Invalid {source}: {'; '.join(repeats)}.",
             param_hint=param_hint,
         )
 
@@ -667,14 +663,14 @@ def get_widget(wrapper: PdfWrapper, field: str, param_hint: str) -> Widget:
         Widget: The matching widget.
 
     Raises:
-        typer.BadParameter: Raised when the widget name is not present. Line
-            breaks in the name are written as escapes, as in `library_errors`.
+        typer.BadParameter: Raised when the widget name is not present,
+            which the message writes as `quote_key` does.
     """
     try:
         return wrapper.widgets[field]
     except KeyError as exc:
         cli_bad_parameter(
-            f"Form field '{field}' does not exist.".translate(LINE_BREAK_ESCAPES),
+            f"Form field {quote_key(field)} does not exist.",
             param_hint=param_hint,
             cause=exc,
         )

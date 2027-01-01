@@ -16,6 +16,7 @@ from ..core.errors import (
     InvalidOperationValueError,
     UnsupportedFeatureValueError,
     field_label,
+    quote_key,
 )
 from ..core.inputs import Readable
 from ..core.rules.properties import Boolean
@@ -518,7 +519,10 @@ def _add_given_field(key: str | None, given: set[str | None]) -> None:
             also a `ValueError`.
     """
     if key in given:
-        msg = f"Cannot fill signature field '{key}': the data gives it more than once."
+        msg = (
+            f"Cannot fill signature field {quote_key(key)}: the data gives it more "
+            "than once."
+        )
         raise InvalidOperationValueError(msg)
     given.add(key)
 
@@ -540,7 +544,8 @@ def _check_signs_digitally(key: str | None, widget: WidgetType | None) -> None:
     """
     if widget is None:
         msg = (
-            f"Cannot sign signature field '{key}': the PDF has no field with this key."
+            f"Cannot sign signature field {quote_key(key)}: the PDF has no field with "
+            "this key."
         )
         raise InvalidInputValueError(msg)
     if not (isinstance(widget, Signature) and widget.signs_digitally):

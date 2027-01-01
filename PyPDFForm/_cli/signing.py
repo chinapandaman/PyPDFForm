@@ -23,8 +23,13 @@ from typing import Any, NoReturn, TextIO
 import typer
 
 from .. import DigitalSignature, PdfWrapper, Widgets
-from .common import LINE_BREAK_ESCAPES
-from .internals import check_fill, is_nonpositive_serial_warning
+from .internals import (
+    LINE_BREAK_ESCAPES,
+    check_fill,
+    escape_key,
+    is_nonpositive_serial_warning,
+    quote_key,
+)
 
 PASSWORDS_OPTION = "--signature-passwords-from-stdin"
 """The option that reads the passwords of digital IDs from standard input."""
@@ -69,7 +74,7 @@ def apply_entry_settings(pdf: PdfWrapper, data: dict, source: str) -> list[str]:
             and entry.get("draw_on_page") is not True
         ):
             _bad_input(
-                f"Invalid {source} at {key}.preserve_aspect_ratio: a signature "
+                f"Invalid {source} at {escape_key(key)}.preserve_aspect_ratio: a signature "
                 "field takes it only with draw_on_page: true, since only drawing "
                 "uses it.",
                 None,
@@ -139,7 +144,7 @@ def prepare_signing(
     if digital and not from_stdin and not has_terminal():
         _bad_input(
             f"Cannot ask for the password of the digital ID of signature field "
-            f"'{digital[0]}' without a terminal. Give it with {PASSWORDS_OPTION}. "
+            f"{quote_key(digital[0])} without a terminal. Give it with {PASSWORDS_OPTION}. "
             f"{_DRAW_HINT}",
             None,
         )
@@ -154,10 +159,10 @@ def prepare_signing(
             # worded as DigitalSignature words a path that doesn't open; a
             # path that can't name a file, such as one with a null character,
             # raises ValueError
-            _bad_input(f"Signature field '{key}': {error}", input_hint)
+            _bad_input(f"Signature field {quote_key(key)}: {error}", input_hint)
         if _names_file(output, opened):
             _bad_input(
-                f"The output path is the digital ID of signature field '{key}', "
+                f"The output path is the digital ID of signature field {quote_key(key)}, "
                 "which writing the PDF would replace.",
                 "--output",
             )
@@ -176,8 +181,8 @@ def serial_number_warnings(keys: list[str]) -> Iterator[None]:
     serial number isn't positive, which can be the signer's or any other
     certificate in the ID, as `is_nonpositive_serial_warning` describes.
     Python would show the line of PyPDFForm that loaded it, so the warning is
-    shown as one line starting with `Warning:`, with line breaks in field
-    names escaped, as errors are. It doesn't say whether the ID signs, which
+    shown as one line starting with `Warning:`, with field names as
+    `quote_key` writes them, as errors do. It doesn't say whether the ID signs, which
     the command reports. Other warnings are shown as before, and warning
     filters still apply.
 
@@ -188,7 +193,7 @@ def serial_number_warnings(keys: list[str]) -> Iterator[None]:
     Yields:
         None: While the digital IDs are loaded.
     """
-    fields = ", ".join(f"'{key}'" for key in keys).translate(LINE_BREAK_ESCAPES)
+    fields = ", ".join(quote_key(key) for key in keys)
     with warnings.catch_warnings():
         show = warnings.showwarning
 
@@ -271,7 +276,7 @@ def _ask_password(key: str) -> str | None:
     """
     Asks for the password of a digital ID on the terminal, without showing it.
 
-    The prompt names the field, with line breaks escaped, as errors do.
+    The prompt names the field as `quote_key` writes it, as errors do.
     `getpass` warns, then reads what is typed and may show it, when it can't
     stop the terminal from showing it. The warning is raised instead, before
     anything is read.
@@ -286,8 +291,9 @@ def _ask_password(key: str) -> str | None:
         typer.BadParameter: If the terminal can't hide the password.
     """
     prompt = (
-        f"Password for the digital ID of signature field '{key}' (Enter for none): "
-    ).translate(LINE_BREAK_ESCAPES)
+        f"Password for the digital ID of signature field {quote_key(key)} "
+        "(Enter for none): "
+    )
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", GetPassWarning)
@@ -295,7 +301,7 @@ def _ask_password(key: str) -> str | None:
     except GetPassWarning:
         _bad_input(
             f"Cannot ask for the password of the digital ID of signature field "
-            f"'{key}', since the terminal would show what is typed. Give it with "
+            f"{quote_key(key)}, since the terminal would show what is typed. Give it with "
             f"{PASSWORDS_OPTION}. {_DRAW_HINT}",
             None,
         )
@@ -348,15 +354,18 @@ def _read_passwords(digital: list[str]) -> dict[str, str | None]:
             PASSWORDS_OPTION,
         )
     problems = [
-        *(f"'{key}' is given more than once" for key in dict.fromkeys(duplicates)),
-        *(f"'{key}' is missing" for key in digital if key not in passwords),
         *(
-            f"'{key}' isn't a signature field to sign"
+            f"{quote_key(key)} is given more than once"
+            for key in dict.fromkeys(duplicates)
+        ),
+        *(f"{quote_key(key)} is missing" for key in digital if key not in passwords),
+        *(
+            f"{quote_key(key)} isn't a signature field to sign"
             for key in passwords
             if key not in digital
         ),
         *(
-            f"the password of '{key}' isn't text or null"
+            f"the password of {quote_key(key)} isn't text or null"
             for key, value in passwords.items()
             if key in digital and not isinstance(value, (str, type(None)))
         ),
@@ -389,9 +398,9 @@ def _bad_input(message: str, param_hint: str | None) -> NoReturn:
     """
     Reports bad input about signing without the error that found it.
 
-    The error isn't chained, since what was read can hold passwords. Line
-    breaks in the message, such as in a field name, are escaped, so it stays
-    on one line.
+    The error isn't chained, since what was read can hold passwords. Its
+    field names are written as `quote_key` writes them, and any other line
+    break in the message as an escape, so it stays on one line.
 
     Args:
         message (str): The message.

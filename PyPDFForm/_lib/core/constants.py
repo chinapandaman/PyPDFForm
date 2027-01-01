@@ -5,8 +5,8 @@ A constant that only one module uses lives in that module, and PDF names, such
 as `T` and `Kids`, are in `pdf_names`. These constants include the PDF versions
 PyPDFForm supports, field flag bits, the widget property hooks that output and
 styling handle specially, default fonts, the tokens and operators of default
-appearances, the arguments every field needs, and the bucket of copied fields
-that aren't indexed by title.
+appearances, the arguments every field needs, the bucket of copied fields
+that aren't indexed by title, and the escapes of line breaks in messages.
 """
 
 import re
@@ -143,3 +143,12 @@ REQUIRED_FIELD_ARGUMENTS = frozenset({"name", "page_number", "x", "y"})
 # the bucket of the copied fields whose /T `title_key` in
 # `pdf/fields/copy_index.py` doesn't index
 UNINDEXED = object()
+
+# the characters str.splitlines() breaks lines at, written as escapes such as
+# "\n", so that a field key or a message with one stays on one line
+LINE_BREAK_ESCAPES = str.maketrans(
+    {
+        each: each.encode("unicode_escape").decode("ascii")
+        for each in "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+    }
+)

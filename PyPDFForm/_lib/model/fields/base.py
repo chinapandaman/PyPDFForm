@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ...core.constants import REQUIRED_FIELD_ARGUMENTS
+from ...core.errors import quote_key
 from ...core.rules.arguments import Arguments
 from ...core.rules.properties import FieldName, Integer
 from ..widgets.base import Widget as MiddlewareWidget
@@ -82,4 +83,4 @@ class Field(Arguments):
         if self.name == "":
             return f"{self.MIDDLEWARE.__name__} field at index {index}"
 
-        return f"{self.MIDDLEWARE.__name__} field '{self.name}'"
+        return f"{self.MIDDLEWARE.__name__} field {quote_key(self.name)}"

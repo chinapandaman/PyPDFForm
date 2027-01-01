@@ -248,6 +248,79 @@ def test_password_prompt_escapes_line_breaks(
     assert_signed_file(tmp_path / "output.pdf", name="Review\nSignature")
 
 
+def test_password_prompts_tell_look_alike_names_apart(
+    tmp_path, look_alike_template, identity, terminal
+):
+    # a field name with a line break and one with a backslash and an "n" are
+    # asked for differently, as errors name them
+    prompts, answers = terminal
+    answers.extend([PASSWORD, PASSWORD])
+
+    result = run_fill(
+        tmp_path,
+        look_alike_template,
+        {"Review\nSignature": identity, "Review\\nSignature": identity},
+    )
+
+    assert result.exit_code == 0, result.output
+    assert prompts == [
+        PROMPT.format(key="Review\\nSignature"),
+        PROMPT.format(key="Review\\\\nSignature"),
+    ]
+
+
+def test_misspelled_password_key_tells_names_apart(
+    tmp_path, line_break_template, identity
+):
+    # standard input gives the field with a line break under the name with a
+    # backslash and an "n", so one is missing and the other unknown
+    result = run_fill(
+        tmp_path,
+        line_break_template,
+        {"Review\nSignature": identity},
+        "--signature-passwords-from-stdin",
+        stdin=json.dumps({"Review\\nSignature": PASSWORD}),
+    )
+
+    assert_cli_error(
+        result,
+        "Standard input: 'Review\\nSignature' is missing; "
+        "'Review\\\\nSignature' isn't a signature field to sign.",
+        output_path=str(tmp_path / "output.pdf"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "shown"),
+    [
+        ("Review\nSignature", "'Review\\nSignature'"),
+        ("Review\\nSignature", "'Review\\\\nSignature'"),
+    ],
+    ids=["line-break", "backslash"],
+)
+def test_library_error_tells_look_alike_names_apart(
+    tmp_path, look_alike_template, key, shown
+):
+    # the library's error for an ID that isn't PKCS#12 names the field as
+    # the CLI's own messages and prompts do
+    image = tmp_path / "image.png"
+    image.write_bytes(b"not a digital ID")
+
+    result = run_fill(
+        tmp_path,
+        look_alike_template,
+        {key: image},
+        "--signature-passwords-from-stdin",
+        stdin=json.dumps({key: None}),
+    )
+
+    assert_cli_error(
+        result,
+        f"Cannot parse the digital ID for signature field {shown} as PKCS#12.",
+        output_path=str(tmp_path / "output.pdf"),
+    )
+
+
 @pytest.mark.parametrize(
     "stdin",
     [

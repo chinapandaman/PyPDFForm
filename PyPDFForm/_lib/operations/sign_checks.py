@@ -32,6 +32,7 @@ from ..core.errors import (
     InvalidOperationValueError,
     UnsupportedFeatureValueError,
     naming_field,
+    quote_key,
 )
 from ..core.pdf_names import (
     FT,
@@ -152,7 +153,9 @@ def check_document(
     graph = FieldGraph.discover(reader)
     signed = find_signed_fields(graph)
     if signed:
-        msg = f"{subject}: field '{signed[0].full_key}' already has a signature."
+        msg = (
+            f"{subject}: field {quote_key(signed[0].full_key)} already has a signature."
+        )
         raise InvalidOperationValueError(msg)
     occurrences = [
         _check_target(reader, graph, key, use_full_widget_name) for key in keys
@@ -207,7 +210,9 @@ def check_appended(
     allowed = {id(node.obj) for each in signers for node in (each.widget, each.field)}
     for node in find_signed_fields(graph):
         if id(node.obj) not in allowed:
-            msg = f"{subject}: field '{node.full_key}' already has a signature."
+            msg = (
+                f"{subject}: field {quote_key(node.full_key)} already has a signature."
+            )
             raise InvalidOperationValueError(msg)
     occurrence = _check_target(writer, graph, key, use_full_widget_name)
     if locate(occurrence) != target or not is_listed(graph, occurrence):
@@ -218,7 +223,7 @@ def check_appended(
 
 def get_subject(key: str) -> str:
     """What fails when a field can't be signed, for errors: `Cannot sign signature field 'key'`."""
-    return f"Cannot sign signature field '{key}'"
+    return f"Cannot sign signature field {quote_key(key)}"
 
 
 def _check_restrictions(root: DictionaryObject, subject: str) -> None:
@@ -291,7 +296,8 @@ def _check_distinct(keys: Sequence[str], occurrences: list[WidgetOccurrence]) ->
         field = id(occurrence.field.obj)
         if field in seen:
             msg = (
-                f"Cannot sign signature fields '{seen[field]}' and '{key}' in one "
+                f"Cannot sign signature fields {quote_key(seen[field])} and {quote_key(key)} "
+                "in one "
                 "fill: both name the same field."
             )
             raise InvalidOperationValueError(msg)

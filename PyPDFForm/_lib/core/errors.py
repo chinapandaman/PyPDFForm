@@ -26,12 +26,21 @@ is also an instance of the original error's class, as `translating` describes,
 with the original as its cause. So is the `ValueError` that opening or writing
 to a path of the caller's raises when the path can't name a file, such as one
 with a null character, as `UnusablePathError` describes.
+
+Messages name a field by its key, as `quote_key` writes it, so a key with a
+line break stays on one line and no two keys read the same.
 """
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import cache
 from typing import Any, cast
+
+from .constants import LINE_BREAK_ESCAPES
+
+# how a message writes a field's key: each backslash doubled and each line
+# break as its escape, as `escape_key` describes
+_KEY_ESCAPES = {ord("\\"): "\\\\"} | LINE_BREAK_ESCAPES
 
 
 class PyPDFFormError(Exception):
@@ -326,6 +335,38 @@ def translating(category: type[PyPDFFormError], subject: str) -> Iterator[None]:
         raise translate(category, error, f"{subject}: {error}") from error
 
 
+def escape_key(key: Any) -> str:
+    """
+    Writes a field's key as messages show it.
+
+    Each backslash is doubled and each line break written as its escape, such
+    as `\\n`, as in a Python string literal. So the key stays on one line, and
+    two different keys never read the same, such as one with a line break and
+    one with a backslash and an `n`.
+
+    Args:
+        key (Any): The key of the field, or another key that data gives, such
+            as a key of a CLI fill entry.
+
+    Returns:
+        str: The key as messages show it.
+    """
+    return str(key).translate(_KEY_ESCAPES)
+
+
+def quote_key(key: Any) -> str:
+    """
+    Quotes a field's key for a message, as `escape_key` writes it.
+
+    Args:
+        key (Any): The key of the field.
+
+    Returns:
+        str: The quoted key, such as `'test'`.
+    """
+    return f"'{escape_key(key)}'"
+
+
 def field_label(key: Any, widget: Any = None) -> str:
     """
     Describes a field for an error message.
@@ -336,12 +377,13 @@ def field_label(key: Any, widget: Any = None) -> str:
             None when its type isn't known. Defaults to None.
 
     Returns:
-        str: The description, such as `Text field 'test'` or `Field 'test'`.
+        str: The description, such as `Text field 'test'` or `Field 'test'`,
+            with the key as `quote_key` writes it.
     """
     if widget is None:
-        return f"Field '{key}'"
+        return f"Field {quote_key(key)}"
 
-    return f"{type(widget).__name__} field '{key}'"
+    return f"{type(widget).__name__} field {quote_key(key)}"
 
 
 def signed_pdf_error(action: str) -> SignedPdfError:

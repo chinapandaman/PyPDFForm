@@ -9,7 +9,7 @@ from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject
 
 from ..backends.pypdf.adapter import edit_pdf, write_pdf
-from ..core.errors import InvalidInputValueError
+from ..core.errors import InvalidInputValueError, quote_key
 from ..core.pdf_names import Annots
 from ..model.widgets import WidgetType
 from ..model.widgets.radio import Radio
@@ -262,9 +262,10 @@ def _check_one_key_per_field(renames: list[_Rename]) -> None:
         first = by_field.setdefault(field, rename)
         if rename.update.new_key != first.update.new_key:
             msg = (
-                f"{rename.kind.__name__} field '{rename.update.old_key}' has "
+                f"{rename.kind.__name__} field {quote_key(rename.update.old_key)} has "
                 f"widgets {first.widget_index} and {rename.widget_index} in "
                 "one field, so update_widget_key argument 'new_key' can't "
-                f"be both '{first.update.new_key}' and '{rename.update.new_key}'."
+                f"be both {quote_key(first.update.new_key)} and "
+                f"{quote_key(rename.update.new_key)}."
             )
             raise InvalidInputValueError(msg)

@@ -11,6 +11,7 @@ from ..core.errors import (
     InvalidInputValueError,
     InvalidOperationNotImplementedError,
     field_label,
+    quote_key,
 )
 from ..core.rules.properties import FieldName, Integer, String
 from ..model.widgets.radio import Radio
@@ -209,7 +210,7 @@ class RenameMethods(WrapperCore):
                 other = next(each for each in kinds if each is not kind)
                 msg = (
                     f"update_widget_key argument 'new_key' of {kind.__name__} "
-                    f"field '{old_key}' must not be the key of a field of "
-                    f"another type, such as {other.__name__} field '{new_key}'."
+                    f"field {quote_key(old_key)} must not be the key of a field of "
+                    f"another type, such as {other.__name__} field {quote_key(new_key)}."
                 )
                 raise InvalidInputValueError(msg)

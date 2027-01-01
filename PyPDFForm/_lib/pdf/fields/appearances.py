@@ -18,7 +18,7 @@ from pypdf.generic import (
 )
 
 from ...backends.pypdf.adapter import get_dictionary, get_entry
-from ...core.errors import AppearancesNeededError
+from ...core.errors import AppearancesNeededError, quote_key
 from ...core.pdf_names import AcroForm, NeedAppearances, V
 from ...model.widgets.dropdown import Dropdown
 from ...model.widgets.text import Text
@@ -64,7 +64,7 @@ def check_shown_by_viewers(
         for each in find_drawn_by_viewers(graph)
     }
     if drawn:
-        fields = ", ".join(f"'{name}' on page {page}" for name, page in drawn)
+        fields = ", ".join(f"{quote_key(name)} on page {page}" for name, page in drawn)
         what, verb, them = (
             ("field", "has", "it") if len(drawn) == 1 else ("fields", "have", "them")
         )
