@@ -248,8 +248,33 @@ def expected_lines(name, when):
     return [signer, f"Date: {when:%Y-%m-%d %H:%M:%S} {sign}{hours:02d}:{minutes:02d}"]
 
 
-def run_pdfsig(path, name):
-    """Run pdfsig without certificate checks on a PDF with one signature.
+def check_validators(path, stream, signature, name, fingerprint, openssl, signatures=1):
+    """Check a signature of the PDF at this path with pdfsig and OpenSSL.
+
+    pdfsig must find it valid, with its byte ranges and its /M, which it
+    shows in the computer's time zone, among these many signatures, and
+    OpenSSL must verify it with the signer of this fingerprint. Return
+    pdfsig's entries and notes, as `run_pdfsig` gives them, and the ranges
+    as pdfsig shows them.
+    """
+    start, before, resume, after = signature.byte_range
+    status, entries, notes = run_pdfsig(path, name, signatures)
+    assert status == 0, f"pdfsig exited with {status} on {path.stem}"
+    assert entries["Signature Validation"] == "Signature is Valid.", entries
+    ranges = f"[{start} - {start + before}], [{resume} - {resume + after}]"
+    assert entries["Signed Ranges"] == ranges, entries["Signed Ranges"]
+    shown = f"{signature.when.astimezone():%b %d %Y %H:%M:%S}"
+    assert entries["Signing Time"] == shown, (
+        f"pdfsig shows {entries['Signing Time']}, not {shown}"
+    )
+    status, found = run_openssl(openssl, stream, signature)
+    assert status == 0, f"OpenSSL exited with {status} on {path.stem}"
+    assert found == fingerprint, "OpenSSL found another signer"
+    return entries, notes, ranges
+
+
+def run_pdfsig(path, name, signatures=1):
+    """Run pdfsig without certificate checks on a PDF with these many signatures.
 
     pdfsig lists every signature field, and says that the others aren't
     signed. Return its exit status, its entries for the field with this
@@ -268,7 +293,7 @@ def run_pdfsig(path, name):
             signed += 1
         if entries.get("Signature Field Name") == name:
             found = entries, notes
-    assert signed == 1, f"pdfsig found {signed} signatures in {path.name}"
+    assert signed == signatures, f"pdfsig found {signed} signatures in {path.name}"
     assert found is not None, f"pdfsig didn't list {name} in {path.name}"
     return result.returncode, *found
 
@@ -329,20 +354,14 @@ def check_signed(signed, directory, openssl):
     assert_signed_field(stream, name, signed.fingerprint)
     assert_ready_to_sign(stream)
     signature = read_signature(stream, name)
-    start, before, resume, after = signature.byte_range
     assert signature.when is not None, f"{signed.label} has no signing time"
 
-    status, entries, notes = run_pdfsig(path, name)
-    assert status == 0, f"pdfsig exited with {status} on {signed.label}"
-    assert entries["Signature Field Name"] == name
-    assert entries["Signature Validation"] == "Signature is Valid.", entries
-    ranges = f"[{start} - {start + before}], [{resume} - {resume + after}]"
-    assert entries["Signed Ranges"] == ranges, entries["Signed Ranges"]
+    entries, notes, ranges = check_validators(
+        path, stream, signature, name, signed.fingerprint, openssl
+    )
+    _, _, resume, after = signature.byte_range
     assert resume + after == len(stream)
     assert "Total document signed" in notes, notes
-    status, fingerprint = run_openssl(openssl, stream, signature)
-    assert status == 0, f"OpenSSL exited with {status} on {signed.label}"
-    assert fingerprint == signed.fingerprint, "OpenSSL found another signer"
 
     # pdfsig shows the CMS signing time, or /M when the CMS has none, as
     # Acrobat's own signatures do, in the computer's time zone
@@ -350,8 +369,6 @@ def check_signed(signed, directory, openssl):
     assert signature.signed_at in allowed, (
         f"{signed.label} signs at {signature.signed_at}, but /M is {signature.when}"
     )
-    shown_time = f"{signature.when.astimezone():%b %d %Y %H:%M:%S}"
-    assert entries["Signing Time"] == shown_time, entries["Signing Time"]
     signer = entries["Signer Certificate Common Name"]
     tests = "passed" if signed.structure else "passed but for the structure check"
     lines = [
@@ -471,7 +488,10 @@ def run_cli(folder, source, data, passwords, *options):
     command = find_cli()
     data_path, output = Path(folder, "data.yaml"), Path(folder, "output.pdf")
     output.unlink(missing_ok=True)
-    data_path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    # in the order given, which fields are signed in
+    data_path.write_text(
+        yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
     result = subprocess.run(
         [
             str(command),

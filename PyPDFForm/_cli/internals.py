@@ -16,6 +16,7 @@ from .._lib.core.errors import (
 )
 from .._lib.core.rules.properties import is_finite_number, nullable
 from .._lib.model.widgets.base import Widget
+from .._lib.model.widgets.signature import is_signature_field
 from .._lib.operations.inspect import count_widget_occurrences
 from .._lib.operations.remove import get_field_keys
 from .._lib.pdf.objects import get_page_count
@@ -37,5 +38,6 @@ __all__ = [
     "get_page_count",
     "is_finite_number",
     "is_nonpositive_serial_warning",
+    "is_signature_field",
     "nullable",
 ]

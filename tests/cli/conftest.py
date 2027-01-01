@@ -38,3 +38,22 @@ def no_prompt(monkeypatch):
 
     monkeypatch.setattr(signing, "getpass", ask)
     monkeypatch.setattr(signing, "has_terminal", lambda: True)
+
+
+@pytest.fixture
+def terminal(monkeypatch):
+    # a terminal on which each password asked for is the next of "answers",
+    # or raises it if it is an exception; returns the prompts asked
+    prompts = []
+    answers = []
+
+    def ask(prompt):
+        prompts.append(prompt)
+        answer = answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(signing, "getpass", ask)
+    monkeypatch.setattr(signing, "has_terminal", lambda: True)
+    return prompts, answers

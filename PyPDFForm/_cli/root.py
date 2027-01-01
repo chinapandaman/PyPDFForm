@@ -33,6 +33,7 @@ from .common import (
 )
 from .create import create_cli
 from .inspect import inspect_cli
+from .internals import is_signature_field
 from .remove import remove_cli
 from .signing import (
     PASSWORDS_OPTION,
@@ -192,8 +193,11 @@ def fill(
     filled PDF to the requested output path or back to the input file. A
     plain path keeps the widget's settings, so an image field keeps its
     widget and shows the image, and a signature field is signed with the
-    digital ID the path names. The fill is checked before the password of
-    that ID is read, as `prepare_signing` describes. When both a data file
+    digital ID the path names. Several signature fields are signed in the
+    order the data gives them, and a signature field, or a key of its nested
+    entry, can be given only once, as `load_yaml` describes. The fill is
+    checked before the password of each ID is read, in that order, as
+    `prepare_signing` describes. When both a data file
     and field options are supplied, the data file takes precedence. Fields
     without a name are left out of the schema, as `without_unnamed`
     describes, so the data can't fill them.
@@ -239,17 +243,17 @@ def fill(
             }
 
     # a signature field's entry can hold a password given there by mistake,
-    # so an error in it shows none of its values
-    hidden = {
-        key
-        for key, widget in obj.widgets.items()
-        if isinstance(widget, Widgets.Signature) and widget.signs_digitally is not None
+    # so an error in it shows none of its values; and which ID signs it, or
+    # whether it is drawn, would depend on which entry the parser kept, so it
+    # can be given only once
+    signatures = {
+        key for key, widget in obj.widgets.items() if is_signature_field(widget)
     }
     input_hint = "--file" if data is not None else "form field options"
     input_data = (
-        load_data_file(data, schema, input_hint, hidden)
+        load_data_file(data, schema, input_hint, signatures)
         if data is not None
-        else load_data_options(ctx.args, schema, input_hint, hidden)
+        else load_data_options(ctx.args, schema, input_hint, signatures)
     )
     digital = apply_entry_settings(obj, input_data, describe_input(data))
 

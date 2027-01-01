@@ -1,4 +1,3 @@
-import os
 import re
 import warnings
 from datetime import UTC, datetime, timedelta
@@ -31,10 +30,9 @@ from PyPDFForm import (
 )
 from PyPDFForm._lib.backends.pypdf.adapter import incremental_writer, write_increment
 from PyPDFForm._lib.core.errors import OutputOSError
-from PyPDFForm._lib.operations import output, sign
+from PyPDFForm._lib.operations import sign
 from PyPDFForm._lib.operations.sign import sign_field, sign_fields
 from PyPDFForm._lib.operations.sign_checks import check_appended, check_document
-from PyPDFForm._lib.wrapper import fill as wrapper_fill
 from tests.support.builders import (
     SIGNING_TIME,
     build_signature_form,
@@ -43,16 +41,17 @@ from tests.support.builders import (
     get_fingerprint,
     make_signer_id,
     split_widgets,
+    with_changed_identifier,
     with_split_widgets,
 )
 from tests.support.checks import (
-    get_modification,
-    assert_drawn_image,
     assert_error_category,
+    assert_forgotten,
     assert_signed_field,
     assert_signed_revisions,
-    assert_wrapper_unchanged,
+    get_modification,
     get_revisions,
+    record_loads,
 )
 
 with warnings.catch_warnings():
@@ -100,38 +99,6 @@ def _signers(order):
     return [(key, get_fingerprint(SIGNERS[key])) for key in order]
 
 
-def _with_changed_identifier(stream, revision):
-    # the PDF with the last hexadecimal digit of the second file identifier
-    # in this revision's trailer changed, a byte that only this revision and
-    # the ones after it cover
-    trailer = stream.rindex(b"trailer", 0, revision.end)
-    digit = stream.index(b"> ]", trailer) - 1
-    changed = bytearray(stream)
-    changed[digit] = ord("1") if changed[digit] != ord("1") else ord("2")
-    return bytes(changed)
-
-
-def _record_loads(monkeypatch):
-    # the key of each DigitalSignature.load call, and the IDs it loaded
-    loads = []
-    original = DigitalSignature.load
-
-    def load(self, key):
-        identity = original(self, key)
-        loads.append((key, identity))
-        return identity
-
-    monkeypatch.setattr(DigitalSignature, "load", load)
-    return loads
-
-
-def _assert_forgotten(loads):
-    # every loaded ID forgot its private key
-    for _, identity in loads:
-        with pytest.raises(InvalidOperationError):
-            identity.sign(b"data", SIGNING_TIME)
-
-
 def _read_signing_time(stream, name):
     # the /M of the signature of the field with this name, as a datetime
     for field in (PdfReader(BytesIO(stream)).get_fields() or {}).values():
@@ -145,12 +112,6 @@ def _read_signing_time(stream, name):
     sign_of = 1 if match[2] == "+" else -1
     zone = sign_of * timedelta(hours=int(match[3]), minutes=int(match[4]))
     return datetime.strptime(match[1], "%Y%m%d%H%M%S").replace(tzinfo=UTC) - zone
-
-
-@pytest.fixture
-def batch_fill(monkeypatch):
-    # lets a fill sign up to three fields, as #2395 will for every fill
-    monkeypatch.setattr(wrapper_fill, "_SIGNING_LIMIT", 3)
 
 
 # Appending revisions
@@ -334,13 +295,13 @@ def test_change_in_later_revision_keeps_earlier_signatures():
     signed = _sign(_three_fields(), order)
     revisions = get_revisions(signed)
 
-    last = _with_changed_identifier(signed, revisions[2])
+    last = with_changed_identifier(signed, revisions[2].end)
     assert_signed_field(last, *signers[0], revisions[0].end)
     assert_signed_field(last, *signers[1], revisions[1].end)
     with pytest.raises(AssertionError, match="doesn't match the covered bytes"):
         assert_signed_field(last, *signers[2], revisions[2].end)
 
-    middle = _with_changed_identifier(signed, revisions[1])
+    middle = with_changed_identifier(signed, revisions[1].end)
     assert_signed_field(middle, *signers[0], revisions[0].end)
     for revision, signer in zip(revisions[1:], signers[1:], strict=True):
         with pytest.raises(AssertionError, match="doesn't match the covered bytes"):
@@ -593,7 +554,7 @@ def test_pyhanko_verdict_on_separate_later_widget(order, level):
 
 # Digital IDs
 def test_one_id_signs_two_fields(monkeypatch, sample_template_with_full_key):
-    loads = _record_loads(monkeypatch)
+    loads = record_loads(monkeypatch)
     identity = DigitalSignature(BytesIO(make_signer_id()))
 
     signed = sign_fields(
@@ -606,7 +567,7 @@ def test_one_id_signs_two_fields(monkeypatch, sample_template_with_full_key):
     assert_signed_revisions(
         signed, [("Signature17", fingerprint), ("Signature19", fingerprint)]
     )
-    _assert_forgotten(loads)
+    assert_forgotten(loads)
 
 
 def test_ids_load_before_first_signature(monkeypatch, sample_template_with_full_key):
@@ -618,7 +579,7 @@ def test_ids_load_before_first_signature(monkeypatch, sample_template_with_full_
         return original(*args)
 
     monkeypatch.setattr(sign, "write_signed", written)
-    loads = _record_loads(monkeypatch)
+    loads = record_loads(monkeypatch)
 
     with pytest.raises(InvalidInputError) as error:
         sign_fields(
@@ -633,11 +594,11 @@ def test_ids_load_before_first_signature(monkeypatch, sample_template_with_full_
         "Cannot parse the digital ID for signature field 'Signature19'"
     )
     assert writes == []
-    _assert_forgotten(loads)
+    assert_forgotten(loads)
 
 
 def test_reject_two_keys_of_one_field(monkeypatch, sample_template_with_full_key):
-    loads = _record_loads(monkeypatch)
+    loads = record_loads(monkeypatch)
 
     with pytest.raises(InvalidOperationError) as error:
         sign_fields(
@@ -671,7 +632,7 @@ def test_reject_restricted_later_field(
         get_field(pdf, "Signature19")[entry] = Dictionary(Type=Name(kind))
 
     template = edit_pdf(sample_template_with_full_key, restrict)
-    loads = _record_loads(monkeypatch)
+    loads = record_loads(monkeypatch)
 
     with pytest.raises(UnsupportedFeatureError) as error:
         _sign(template, ["Signature17", "Signature19"])
@@ -694,13 +655,13 @@ def test_failed_append_gives_nothing(monkeypatch, sample_template_with_full_key)
         return original(writer, signature, signer, size)
 
     monkeypatch.setattr(sign, "write_signed", fails_to_append)
-    loads = _record_loads(monkeypatch)
+    loads = record_loads(monkeypatch)
 
     with pytest.raises(OutputError, match="the disk is full"):
         _sign(sample_template_with_full_key, ["Signature17", "Signature19"])
 
     assert len(loads) == 2
-    _assert_forgotten(loads)
+    assert_forgotten(loads)
 
 
 def _set_page_mode(writer):
@@ -1054,226 +1015,3 @@ def test_update_keeps_odd_first_identifier():
         assert first == 1
         assert len(bytes(second)) == 16
         assert reopened.check_pdf_syntax() == []
-
-
-# Signing in a fill
-@pytest.mark.usefixtures("batch_fill")
-def test_fill_signs_two_fields(sample_template_with_full_key, tmp_path):
-    pdf = PdfWrapper(sample_template_with_full_key, generate_appearance_streams=True)
-
-    pdf.fill(
-        {
-            "Signature19": DigitalSignature(make_signer_id("Jane Roe")),
-            "Nom Prénom": "Jane Roe",
-            "Signature17": DigitalSignature(make_signer_id("John Doe")),
-        },
-        readonly=True,
-    )
-
-    stream = pdf.read()
-    assert_signed_revisions(stream, _signers(["Signature19", "Signature17"]))
-    first = stream[: get_revisions(stream)[0].end]
-    # the later field stayed writable until its own revision
-    assert PdfWrapper(first).widgets["Signature17"].readonly is not True
-    reopened = PdfWrapper(stream)
-    assert all(widget.readonly for widget in reopened.widgets.values())
-    assert all(widget.readonly for widget in pdf.widgets.values())
-    assert reopened.data["Nom Prénom"] == "Jane Roe"
-    assert pdf.data["Signature17"] is None
-    assert pdf.data["Signature19"] is None
-    path = tmp_path / "signed.pdf"
-    pdf.write(path)
-    assert path.read_bytes() == stream
-    with pytest.raises(InvalidOperationError):
-        pdf.fill({"Nom Prénom": "John Doe"})
-
-
-@pytest.mark.usefixtures("batch_fill")
-def test_fill_draws_and_signs_two_fields(image_samples):
-    # the drawing and the text are in the first revision, which every
-    # signature covers
-    pdf = build_signature_form(
-        Fields.SignatureField("second", 1, 300, 100, width=200, height=50),
-        Fields.SignatureField("third", 1, 300, 170, width=200, height=50),
-        Fields.TextField("name", 1, 100, 600),
-        generate_appearance_streams=True,
-    )
-    template = pdf.read()
-    pdf.widgets["third"].draw_on_page = True
-    pdf.widgets["third"].preserve_aspect_ratio = False
-    image = os.path.join(image_samples, "sample_signature.png")
-
-    pdf.fill(
-        {
-            "name": "Jane Roe",
-            "second": DigitalSignature(make_signer_id("John Doe")),
-            "third": image,
-            "signature": DigitalSignature(make_signer_id("Jane Roe")),
-        }
-    )
-
-    stream = pdf.read()
-    assert_signed_revisions(stream, _signers(["second", "signature"]))
-    assert "third" not in pdf.widgets
-    first = stream[: get_revisions(stream)[0].end]
-    assert_drawn_image(first, template, "third", image)
-    assert PdfWrapper(first).data["name"] == "Jane Roe"
-
-
-@pytest.mark.usefixtures("batch_fill")
-def test_fill_signs_two_fields_by_default(sample_template_with_full_key):
-    pdf = PdfWrapper(sample_template_with_full_key)
-
-    pdf.fill(
-        {
-            "Signature17": DigitalSignature(make_signer_id("John Doe")),
-            "Signature19": DigitalSignature(make_signer_id("Jane Roe")),
-        }
-    )
-
-    assert_signed_revisions(pdf.read(), _signers(["Signature17", "Signature19"]))
-
-
-@pytest.mark.usefixtures("batch_fill")
-def test_fill_signs_prefilled_form(pdf_samples):
-    pdf = PdfWrapper(
-        os.path.join(pdf_samples, "sample_template_filled.pdf"),
-        generate_appearance_streams=True,
-    ).bulk_create_fields(
-        [
-            Fields.SignatureField("second", 1, 300, 100, width=200, height=50),
-            Fields.SignatureField("third", 1, 300, 170, width=200, height=50),
-        ]
-    )
-    data = pdf.data
-
-    pdf.fill(
-        {
-            "third": DigitalSignature(make_signer_id("Alex Poe")),
-            "second": DigitalSignature(make_signer_id("John Doe")),
-        }
-    )
-
-    assert_signed_revisions(pdf.read(), _signers(["third", "second"]))
-    assert PdfWrapper(pdf.read()).data == data
-
-
-@pytest.mark.usefixtures("batch_fill")
-def test_fill_signs_reopened_form(sample_template_with_full_key):
-    filled = (
-        PdfWrapper(sample_template_with_full_key, generate_appearance_streams=True)
-        .fill({"Nom Prénom": "Jane Roe"})
-        .read()
-    )
-    pdf = PdfWrapper(filled, generate_appearance_streams=True)
-
-    pdf.fill(
-        {
-            "Signature17": DigitalSignature(make_signer_id("John Doe")),
-            "Signature19": DigitalSignature(make_signer_id("Jane Roe")),
-        }
-    )
-
-    assert_signed_revisions(pdf.read(), _signers(["Signature17", "Signature19"]))
-    assert PdfWrapper(pdf.read()).data["Nom Prénom"] == "Jane Roe"
-
-
-@pytest.mark.usefixtures("batch_fill")
-def test_fill_checks_appearances_first(monkeypatch, sample_template_with_full_key):
-    # the text value has no appearance stream by default, which blocks every
-    # signature before any ID is read
-    pdf = PdfWrapper(sample_template_with_full_key)
-    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
-    loads = _record_loads(monkeypatch)
-
-    with pytest.raises(InvalidOperationError, match="generate_appearance_streams"):
-        pdf.fill(
-            {
-                "Nom Prénom": "Jane Roe",
-                "Signature17": DigitalSignature(make_signer_id("John Doe")),
-                "Signature19": DigitalSignature(make_signer_id("Jane Roe")),
-            }
-        )
-
-    assert loads == []
-    assert_wrapper_unchanged(pdf, *before)
-
-
-@pytest.mark.usefixtures("batch_fill")
-def test_failed_append_restores_wrapper(monkeypatch, sample_template_with_full_key):
-    pdf = PdfWrapper(sample_template_with_full_key, generate_appearance_streams=True)
-    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
-    readers = [BytesIO(b"prefix" + make_signer_id(name)) for name in ("A", "B")]
-    for each in readers:
-        each.seek(len(b"prefix"))
-    values = {
-        "Nom Prénom": "Jane Roe",
-        "Signature17": DigitalSignature(readers[0]),
-        "Signature19": DigitalSignature(readers[1]),
-    }
-    original = sign.write_signed
-
-    def fails_to_append(writer, signature, signer, size, previous=None):
-        if previous is not None:
-            msg = "Cannot write PDF: the disk is full."
-            raise OutputOSError(msg)
-        return original(writer, signature, signer, size)
-
-    monkeypatch.setattr(sign, "write_signed", fails_to_append)
-    loads = _record_loads(monkeypatch)
-
-    with pytest.raises(OutputError, match="the disk is full"):
-        pdf.fill(values, readonly=True)
-
-    # nothing is signed or kept, and the IDs can be read again
-    assert_wrapper_unchanged(pdf, *before)
-    assert not any(widget.readonly for widget in pdf.widgets.values())
-    assert [each.tell() for each in readers] == [len(b"prefix")] * 2
-    _assert_forgotten(loads)
-    monkeypatch.setattr(sign, "write_signed", original)
-    pdf.fill(values, readonly=True)
-    assert_signed_revisions(
-        pdf.read(),
-        [
-            ("Signature17", get_fingerprint("A")),
-            ("Signature19", get_fingerprint("B")),
-        ],
-    )
-
-
-@pytest.mark.usefixtures("batch_fill")
-def test_fill_reads_shared_id_once(monkeypatch, sample_template_with_full_key):
-    loads = _record_loads(monkeypatch)
-    source = BytesIO(make_signer_id())
-
-    pdf = PdfWrapper(sample_template_with_full_key).fill(
-        {"Signature17": source, "Signature19": source}
-    )
-
-    assert [key for key, _ in loads] == ["Signature17"]
-    fingerprint = get_fingerprint("Jane Roe")
-    assert_signed_revisions(
-        pdf.read(), [("Signature17", fingerprint), ("Signature19", fingerprint)]
-    )
-
-
-@pytest.mark.usefixtures("batch_fill")
-def test_fill_lists_fields_once(monkeypatch, sample_template_with_full_key):
-    # output processing runs once, for the first revision
-    calls = []
-    original = output.sync_writer_fields
-
-    def listed(writer):
-        calls.append(writer)
-        original(writer)
-
-    monkeypatch.setattr(sign, "sync_writer_fields", listed)
-
-    PdfWrapper(sample_template_with_full_key).fill(
-        {
-            "Signature17": DigitalSignature(make_signer_id("John Doe")),
-            "Signature19": DigitalSignature(make_signer_id("Jane Roe")),
-        }
-    )
-
-    assert len(calls) == 1

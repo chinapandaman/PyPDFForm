@@ -36,6 +36,11 @@ from scripts.signature_checks import (
     run_update,
     unsigned,
 )
+from scripts.viewer_batch_signatures import (
+    batch_signatures,
+    check_batch,
+    check_batch_changes,
+)
 from scripts.viewers import (
     IMAGE_PATHS,
     MODES,
@@ -72,6 +77,8 @@ PREFILLED = Path(SAMPLES, "sample_template_filled.pdf")
 TEXT_TEMPLATE = Path(SAMPLES, "sample_template.pdf")
 HANDWRITING = Path(ROOT, "image_samples/sample_signature.png")
 SIGNER = "Jane Roe"
+# who signs Signature17 of FULL_KEY when SIGNER signs Signature19
+SECOND_SIGNER = "John Doe"
 # the longest common name that RFC 5280 allows, 64 characters
 LONG_NAME = "Alexandra Montgomery-Fitzwilliam, Office of Very Long Names Ltd."
 # a name that Helvetica's WinAnsiEncoding can show, and one it can't, for
@@ -91,7 +98,7 @@ def make_signers(folder):
     The ID of SIGNER is also saved without a password, as "no password".
     """
     signers = {}
-    for name in (SIGNER, LONG_NAME, ACCENTED_NAME, UNSHOWN_NAME):
+    for name in (SIGNER, SECOND_SIGNER, LONG_NAME, ACCENTED_NAME, UNSHOWN_NAME):
         key, certificate = make_signer(name)
         password = secrets.token_urlsafe(16)
         path = Path(folder, f"{len(signers)}.p12")
@@ -484,6 +491,9 @@ def signature_fields(directory, openssl):
         print("Errors that signing gives", file=report)
         full_key = full_key_signatures(signers, folder, report)
         others = appearance_signatures(signers, folder, report)
+        batches = batch_signatures(
+            FULL_KEY, (signers[SECOND_SIGNER], signers[SIGNER]), folder
+        )
         print(file=report)
 
         print("Checking the signatures", flush=True)
@@ -509,6 +519,19 @@ def signature_fields(directory, openssl):
         for label in ("python", "cli"):
             lines = check_changed(blank[label], directory, openssl)
             print("\n".join(lines), file=report)
+        print(file=report)
+
+        print(
+            "Both fields of page 5 of sample_template_with_full_key.pdf signed in "
+            "one fill, each signature checked with the tests' checks, pdfsig "
+            "-nocert, OpenSSL cms -verify -noverify and pyHanko, without trust "
+            "roots",
+            file=report,
+        )
+        for batch in batches:
+            print("\n".join(check_batch(batch, directory, openssl)), file=report)
+        lines = check_batch_changes(batches[0], directory, openssl)
+        print("\n".join(lines), file=report)
         print(file=report)
 
         print("Rendering the signatures", flush=True)
@@ -563,6 +586,15 @@ def signature_fields(directory, openssl):
                 },
                 5,
                 (FULL_KEY_FIELD, *FULL_KEY_VALUES),
+            ),
+            Sheet(
+                "batch",
+                {
+                    "blank": FULL_KEY.read_bytes(),
+                    **{each.label: each.stream for each in batches},
+                },
+                5,
+                ("Signature17", "Signature19"),
             ),
             # compared with the form opened with generated appearances, which
             # draws its text fields as the signed ones do

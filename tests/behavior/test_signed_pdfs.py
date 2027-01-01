@@ -28,6 +28,8 @@ from PyPDFForm._lib.pdf.form_fonts import load_form
 from PyPDFForm._lib.wrapper.core import WrapperCore
 from tests.support.builders import (
     get_fingerprint,
+    make_batch_signed,
+    with_second_signature,
     make_signed,
     rename_font,
     signature_value,
@@ -44,7 +46,7 @@ from tests.support.builders import (
 )
 from tests.support.checks import (
     assert_error_category,
-    assert_signed_field,
+    assert_signed_revisions,
     inject_write_failure,
 )
 
@@ -122,9 +124,26 @@ def unsigned_form(pdf_samples):
         return with_signature_field(f.read())
 
 
+@pytest.fixture(params=["one", "batch"])
+def signing(request, unsigned_form):
+    # the form to sign, and the key of each field to sign and its signer's
+    # fingerprint, in order: one field, as sign_field signs it, or a second
+    # field added and both signed in one fill, as #2395 signs them
+    signers = [("signature", get_fingerprint("Jane Roe"))]
+    if request.param == "one":
+        return unsigned_form, signers
+    return (
+        with_second_signature(unsigned_form),
+        [*signers, ("second", get_fingerprint("John Doe"))],
+    )
+
+
 @pytest.fixture
-def signed_form(unsigned_form):
-    return make_signed(unsigned_form)
+def signed_form(signing):
+    template, signers = signing
+    if len(signers) == 1:
+        return make_signed(template)
+    return make_batch_signed(template)
 
 
 def _assert_signed_error(error, message):
@@ -280,7 +299,9 @@ def test_overlap_sample_can_change(pdf_samples):
 
 
 @pytest.mark.parametrize("options", MODES.values(), ids=MODES)
-def test_signed_pdf_reads_and_writes_signed_bytes(signed_form, tmp_path, options):
+def test_signed_pdf_reads_and_writes_signed_bytes(
+    signing, signed_form, tmp_path, options
+):
     # the appearance options don't change the signed bytes, set when the PDF
     # is opened or later, and a reopened PDF reads the same
     pdf = PdfWrapper(signed_form, **options)
@@ -298,7 +319,7 @@ def test_signed_pdf_reads_and_writes_signed_bytes(signed_form, tmp_path, options
         assert output == signed_form
     reopened = PdfWrapper(path, **options)
     assert reopened.read() == signed_form
-    assert_signed_field(reopened.read(), "signature", get_fingerprint("Jane Roe"))
+    assert_signed_revisions(reopened.read(), signing[1])
 
 
 def test_signed_pdf_ignores_caches(signed_form):
@@ -317,14 +338,15 @@ def test_signed_pdf_ignores_caches(signed_form):
         CacheControl.enable()
 
 
-def test_signed_pdf_can_be_inspected(signed_form, unsigned_form, monkeypatch):
+def test_signed_pdf_can_be_inspected(signing, signed_form, monkeypatch):
     # reading what the PDF holds changes nothing and processes no output,
-    # even for the version; the signed field has no value to fill again, and
-    # no sample
+    # even for the version; the signed fields have no value to fill again,
+    # and no sample
     pdf = PdfWrapper(signed_form)
-    unsigned = PdfWrapper(unsigned_form)
+    unsigned = PdfWrapper(signing[0])
     samples = unsigned.sample_data
-    del samples["signature"]
+    for key, _ in signing[1]:
+        del samples[key]
     monkeypatch.setattr(
         WrapperCore, "_egress", lambda *_: pytest.fail("output was processed")
     )

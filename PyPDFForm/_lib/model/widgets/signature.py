@@ -169,3 +169,21 @@ class Signature(Widget[bytes | str | PathLike | Readable[bytes]]):
             return None
 
         return read_bytes(self.value, f"{field_label(self.name, self)} value")
+
+
+def is_signature_field(widget: Widget | None) -> bool:
+    """
+    Tells whether a widget is a signature field, signed or drawn.
+
+    An image field is a `Signature` too, but never signs, so this is False
+    for it, as for any other widget. The data of a fill can give a signature
+    field only once, since which value signs or is drawn would otherwise
+    depend on which one was kept.
+
+    Args:
+        widget (Widget | None): The widget, or None for no field.
+
+    Returns:
+        bool: Whether it is a signature field.
+    """
+    return isinstance(widget, Signature) and widget.signs_digitally is not None

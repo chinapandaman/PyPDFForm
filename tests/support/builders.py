@@ -1371,6 +1371,31 @@ def make_signed(stream, key="signature", name="Jane Roe"):
     return sign_field(stream, key, signature, when=SIGNING_TIME)
 
 
+def with_second_signature(stream):
+    # the PDF with an empty signature field "second" on page 1, below where
+    # build_signature_form puts "signature", for make_batch_signed
+    second = Fields.SignatureField("second", 1, 300, 50, width=200, height=60)
+    return PdfWrapper(stream).bulk_create_fields([second]).read()
+
+
+@cache
+def make_batch_signed(stream):
+    # fills the empty signature fields "signature" and "second", as
+    # with_second_signature adds it, with the digital IDs of Jane Roe and
+    # John Doe, in that order, in one fill, so the PDF has a revision for
+    # each; made once per PDF in each process
+    return (
+        PdfWrapper(stream)
+        .fill(
+            {
+                "signature": DigitalSignature(make_signer_id("Jane Roe")),
+                "second": DigitalSignature(make_signer_id("John Doe")),
+            }
+        )
+        .read()
+    )
+
+
 def make_signer_id(name="Jane Roe", password=None):
     # the PKCS#12 data of make_signer's key and certificate for this name
     return make_digital_id(*make_signer(name), password=password)
@@ -1570,6 +1595,15 @@ def with_digest_algorithms(stream, algorithms):
 def with_changed_byte(stream, index, value):
     # the PDF with the byte at "index" replaced by the bytes "value"
     return stream[:index] + value + stream[index + 1 :]
+
+
+def with_changed_identifier(stream, end):
+    # the PDF with the last hexadecimal digit of the second file identifier
+    # in the trailer of the revision that ends at "end" changed, a byte that
+    # only this revision and the ones after it cover
+    trailer = stream.rindex(b"trailer", 0, end)
+    digit = stream.index(b"> ]", trailer) - 1
+    return with_changed_byte(stream, digit, b"1" if stream[digit] != ord("1") else b"2")
 
 
 def with_trailing_bytes(stream, data):

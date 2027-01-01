@@ -20,6 +20,8 @@ from PyPDFForm._lib.core.errors import (
 from tests.support.builders import (
     change_widgets,
     group_fields,
+    make_batch_signed,
+    with_second_signature,
     make_signed,
     nest_fields,
     with_parent_cycle,
@@ -878,12 +880,18 @@ def test_library_errors_signed_pdf_names_no_parameter():
         "update-script",
     ],
 )
+@pytest.mark.parametrize("batch", [False, True], ids=["one", "batch"])
 def test_signed_pdf_cli_changes(
-    sample_template_with_signature, template_stream, tmp_path, command, message
+    sample_template_with_signature, template_stream, tmp_path, command, message, batch
 ):
     # each command that writes a PDF, with the fewest arguments it takes,
-    # exits with status 2 without naming an option, and writes nothing
-    signed = make_signed(sample_template_with_signature)
+    # exits with status 2 without naming an option, and writes nothing; the
+    # PDF has one signature, or two that one fill made, as #2395 makes them
+    signed = (
+        make_batch_signed(with_second_signature(sample_template_with_signature))
+        if batch
+        else make_signed(sample_template_with_signature)
+    )
     paths = {"pdf": tmp_path / "signed.pdf", "other": tmp_path / "other.pdf"}
     paths["pdf"].write_bytes(signed)
     paths["other"].write_bytes(template_stream)

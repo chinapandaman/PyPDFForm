@@ -546,7 +546,7 @@ def test_hidden_entry_error_shows_no_value(schema, message):
             ["--value", "EXAMPLE-VALUE"],
             {"type": "object", "properties": {"value": schema}},
             "value",
-            hidden={"value"},
+            signatures={"value"},
         )
 
     assert error.value.message.startswith(message)

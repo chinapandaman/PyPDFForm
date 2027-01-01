@@ -506,24 +506,6 @@ def test_tilde_names_a_directory(tmp_path, template, monkeypatch):
     assert_signed_file(tmp_path / "output.pdf", signer="John Doe")
 
 
-@pytest.mark.usefixtures("no_prompt")
-def test_reject_two_signature_fields_before_asking(
-    tmp_path, sample_template_with_full_key, identity, unprotected
-):
-    pdf = tmp_path / "input.pdf"
-    pdf.write_bytes(sample_template_with_full_key)
-
-    result = run_fill(
-        tmp_path, pdf, {"Signature17": identity, "Signature19": unprotected}
-    )
-
-    assert_cli_error(
-        result,
-        "Cannot sign signature fields 'Signature17', 'Signature19' in one fill",
-        output_path=str(tmp_path / "output.pdf"),
-    )
-
-
 @pytest.mark.parametrize("generate", [False, True])
 def test_appearances_needed(
     tmp_path, sample_template_with_signature, identity, generate

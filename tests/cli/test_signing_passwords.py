@@ -5,28 +5,7 @@ import pytest
 
 from PyPDFForm._cli import signing
 from tests.support.checks import assert_cli_error
-from tests.support.cli import PASSWORD, assert_signed_file, run_fill
-
-PROMPT = "Password for the digital ID of signature field '{key}' (Enter for none): "
-
-
-@pytest.fixture
-def terminal(monkeypatch):
-    # a terminal on which each password asked for is the next of "answers",
-    # or raises it if it is an exception; returns the prompts asked
-    prompts = []
-    answers = []
-
-    def ask(prompt):
-        prompts.append(prompt)
-        answer = answers.pop(0)
-        if isinstance(answer, BaseException):
-            raise answer
-        return answer
-
-    monkeypatch.setattr(signing, "getpass", ask)
-    monkeypatch.setattr(signing, "has_terminal", lambda: True)
-    return prompts, answers
+from tests.support.cli import PASSWORD, PROMPT, assert_signed_file, run_fill
 
 
 @pytest.mark.usefixtures("no_prompt")
