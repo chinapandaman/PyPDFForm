@@ -235,6 +235,37 @@ def test_reject_repeated_signature_field(
     assert_wrapper_unchanged(pdf, *before)
 
 
+@pytest.mark.parametrize("draw_on_page", [False, True])
+@pytest.mark.parametrize("signing", [False, True])
+def test_repeated_image_field_keeps_last(image_samples, draw_on_page, signing):
+    # an image field is a Signature widget that never signs, so a repeated
+    # one shows its last image, shown in the field or drawn, as before, also
+    # in a fill that signs
+    first = os.path.join(image_samples, "sample_image.jpg")
+    last = os.path.join(image_samples, "sample_png_image.png")
+    form = build_signature_form(
+        Fields.ImageField("photo", 1, 100, 400, width=300, height=150)
+    ).read()
+
+    def prepared():
+        pdf = PdfWrapper(form)
+        pdf.widgets["photo"].draw_on_page = draw_on_page
+        return pdf
+
+    ids = [("signature", DigitalSignature(make_signer_id()))] if signing else []
+
+    stream = prepared().fill(_Pairs([("photo", first), ("photo", last), *ids])).read()
+
+    if not signing:
+        assert stream == prepared().fill({"photo": last}).read()
+        return
+    assert_signed_revisions(stream, _signers(["signature"]))
+    if draw_on_page:
+        assert_drawn_image(stream, form, "photo", last)
+    else:
+        assert_image_button(stream, form, "photo", last, (2, 2, 296, 146))
+
+
 def test_other_repeated_fields_keep_last(sample_template_with_full_key):
     # a repeated text field keeps its last value, as before
     pdf = PdfWrapper(sample_template_with_full_key, generate_appearance_streams=True)

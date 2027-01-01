@@ -477,7 +477,9 @@ def _get_digital_ids(
     given = set()
     for key, value in data.items():
         widget = widgets.get(key)
-        if isinstance(widget, Signature):
+        # an image field is a Signature too, but never signs, so its last
+        # value shows, as for other fields
+        if isinstance(widget, Signature) and widget.signs_digitally is not None:
             if key in given:
                 msg = (
                     f"Cannot fill signature field '{key}': the data gives it more "
