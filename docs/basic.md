@@ -125,7 +125,7 @@ Treat the output as untrusted too. [JavaScript](acro_js.md) in an uploaded PDF c
 
 A PDF is signed when one of its fields holds a digital signature, including a PDF you [signed with `fill()`](fill.md#sign-with-a-digital-id). Signature flags, an empty signature field or usage rights alone don't make a PDF signed.
 
-Any change to a signed PDF would invalidate its signatures, so PyPDFForm keeps it as it is:
+To preserve existing signatures, PyPDFForm treats a signed PDF as read-only:
 
 * `read()` and `write()` give the PDF's bytes as you opened them, whatever the [appearance options](#handling-appearance-streams).
 * Any change raises an [`InvalidOperationError`](#handle-errors) before anything changes, even one with no effect, such as `fill({})`. That includes filling, even to sign another signature field, changing a field's properties or value, creating, renaming or removing fields, drawing, annotating, registering fonts, setting the title or JavaScript, changing the version, [extracting pages](utils.md#extract-pages) and [merging](utils.md#merge-multiple-pdfs).
