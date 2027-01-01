@@ -31,7 +31,9 @@ This page introduces PyPDFForm's Python API, CLI, and global options. It also ex
     ???+ tip
         PyPDFForm provides an adapter for different file interaction methods in Python, which allows you to pass your PDF form to `PdfWrapper` as a file path, an open file object, or a `bytes` file stream. File paths can be strings or path objects such as `pathlib.Path`. This file adaptation applies to all PyPDFForm APIs. You can replace file path parameters with file objects or streams throughout the documentation.
 
-        A path that does not exist raises an [`InvalidInputError`](#handle-errors), which is also a `FileNotFoundError`. Open PDFs, fonts, images and digital IDs in binary mode. If `read()` returns anything other than `bytes` for these inputs, PyPDFForm raises an `InvalidInputError` that is also a `TypeError`. Open JavaScript files in text mode. To start without a template, use `PdfWrapper()`.
+        Open PDFs, fonts, images and digital IDs in binary mode, and JavaScript files in text mode. If a file object's `read()` returns anything other than `bytes` for a binary input, PyPDFForm raises an [`InvalidInputError`](#handle-errors) that is also a `TypeError`. A path that does not exist raises an `InvalidInputError` that is also a `FileNotFoundError`.
+
+        To start without a template, use `PdfWrapper()`.
 === "CLI"
     To see CLI help, run:
 
@@ -99,7 +101,7 @@ If your application accepts untrusted PDFs, images, or fonts, **isolate the work
 
 For a service that fills uploaded forms, take these steps for each request.
 
-1. Limit the total upload size as files arrive. Cap the number of concurrent jobs. Choose the file paths yourself, including paths for [signature](fill.md#fill-signature-field) and [image](fill.md#fill-image-field) fields in the fill data. A path from a user could make PyPDFForm read or sign with a digital ID or image it shouldn't, such as another user's.
+1. Limit the total upload size as files arrive. Cap the number of concurrent jobs. Choose the file paths yourself, including paths for [signature](fill.md#fill-signature-field) and [image](fill.md#fill-image-field) fields in the fill data. A path from a user could make PyPDFForm read an image or digital ID it shouldn't, such as another user's, and sign with that ID.
 2. Start a fresh, low-privilege worker with access only to its inputs, a private working directory, and the software it needs. Keep application credentials and network access out of the worker.
 3. Limit CPU time, memory, temporary storage, and output size before the worker opens the files. Set a deadline outside the worker. Even a small file can take a lot of memory to open.
 4. Check the page count inside the worker, since counting pages requires parsing the PDF. Open the form with `pdf = PdfWrapper(path)` and reject it if `len(pdf.pages)` exceeds your limit. The CLI doesn't report a page count, so run this check in the Python environment where the CLI is installed before calling `pypdfform fill`. Other tools can undercount pages in a damaged PDF.
