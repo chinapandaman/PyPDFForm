@@ -24,9 +24,8 @@ from ...pdf.default_appearance.edits import (
 )
 from ...pdf.default_appearance.reads import read_default_appearance
 from ...pdf.fields.inheritance import resolve_inherited_entry
-from ...pdf.fields.keys import get_widget_field
 from ...pdf.fields.properties import parse_alignment, parse_max_length
-from ...pdf.fields.types import check_field_flag
+from ...pdf.fields.types import check_field_or_widget_flag
 from .fields import remove_field_entry, update_field_flag
 
 
@@ -253,7 +252,10 @@ def update_text_field_multiline(annot: DictionaryObject, val: bool) -> None:
     This function modifies the Ff (flags) entry of the field, as
     `update_field_flag` does, to enable or disable the multiline property of
     the text field. Disabling a field that is not multiline leaves the
-    annotation unchanged, as `_has_flag` decides.
+    annotation unchanged. A flag that only the field or only a separate
+    widget's own flags have still needs clearing, as
+    `check_field_or_widget_flag` finds it, since `update_field_flag` changes
+    both.
 
     Args:
         annot (DictionaryObject): The annotation dictionary for the text field.
@@ -263,7 +265,7 @@ def update_text_field_multiline(annot: DictionaryObject, val: bool) -> None:
         ValueError: If the flags aren't a number, or they are changed and the
             `/Parent` chain has a cycle before any flags are found.
     """
-    if val or _has_flag(annot, MULTILINE):
+    if val or check_field_or_widget_flag(annot, MULTILINE):
         update_field_flag(annot, MULTILINE, bool(val))
 
 
@@ -275,7 +277,10 @@ def update_text_field_comb(annot: DictionaryObject, val: bool) -> None:
     `update_field_flag` does, to enable or disable the comb property of the
     text field, which displays fixed character positions for fields with a
     maximum length. Disabling a field that is not a comb field leaves the
-    annotation unchanged, as `_has_flag` decides.
+    annotation unchanged. A flag that only the field or only a separate
+    widget's own flags have still needs clearing, as
+    `check_field_or_widget_flag` finds it, since `update_field_flag` changes
+    both.
 
     Args:
         annot (DictionaryObject): The annotation dictionary for the text field.
@@ -285,32 +290,8 @@ def update_text_field_comb(annot: DictionaryObject, val: bool) -> None:
         ValueError: If the flags aren't a number, or they are changed and the
             `/Parent` chain has a cycle before any flags are found.
     """
-    if val or _has_flag(annot, COMB):
+    if val or check_field_or_widget_flag(annot, COMB):
         update_field_flag(annot, COMB, bool(val))
-
-
-def _has_flag(annot: DictionaryObject, flag: int) -> bool:
-    """
-    Checks whether a text field's widget or its field has a field flag.
-
-    A widget's own flags hide its field's from `check_field_flag`, and
-    `update_field_flag` changes both, so a flag that only the field has
-    still needs clearing.
-
-    Args:
-        annot (DictionaryObject): The widget annotation.
-        flag (int): The bit flag to check.
-
-    Returns:
-        bool: True if the widget, or the field it belongs to, has the flag,
-            its own or inherited.
-
-    Raises:
-        ValueError: If the flags found aren't a number.
-    """
-    return check_field_flag(annot, flag) or check_field_flag(
-        get_widget_field(annot), flag
-    )
 
 
 def update_text_field_max_length(annot: DictionaryObject, val: int | None) -> None:

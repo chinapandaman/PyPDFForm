@@ -7,18 +7,21 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject, NullObject
 
 from PyPDFForm import PdfWrapper
-from PyPDFForm._lib.core.constants import COMB, MULTILINE, READ_ONLY, REQUIRED
+from PyPDFForm._lib.appearance.generation.drawing import COMBO
+from PyPDFForm._lib.core.constants import COMB, MULTILINE, PASSWORD, READ_ONLY, REQUIRED
 from PyPDFForm._lib.model.widgets.radio import Radio
 from PyPDFForm._lib.operations.style.fields import update_field_readonly
 from PyPDFForm._lib.pdf.fields.types import RADIO
 from tests.support.builders import (
     NO_EXPORT_FLAG,
     OTHER_FLAG,
+    edit_pdf,
     get_field,
     nest_fields,
     page_annotations,
     save,
     set_parent_entry,
+    with_drawing,
     with_flagged_kid_widget,
     with_parent_cycle,
 )
@@ -27,6 +30,7 @@ from tests.support.checks import (
     get_kid_flags,
     get_nested_entries,
     get_normal_appearance,
+    require_normal_appearance,
 )
 
 FLAG_PROPERTIES = [
@@ -37,19 +41,10 @@ FLAG_PROPERTIES = [
 ]
 
 # a field whose kid widget has flags of its own, but whose own flags can't
-# be read
-UNREADABLE_FIELD_FLAGS = [
-    pytest.param(
-        partial(with_parent_cycle, name="test", own_kid=True),
-        "the /Parent chain of the field has a cycle",
-        id="cycle",
-    ),
-    pytest.param(
-        partial(nest_fields, values={"test": String("x")}, entry="/Ff"),
-        "Cannot read the field flags: /Ff .* is not a number",
-        id="not-a-number",
-    ),
-]
+# be read, since a cycle comes before any; flags that aren't a number can't
+# be opened, as test_reject_field_flags_that_are_not_a_number checks
+UNREADABLE_FIELD_FLAGS = partial(with_parent_cycle, name="test", own_kid=True)
+CYCLE_MESSAGE = "the /Parent chain of the field has a cycle"
 
 
 @pytest.mark.parametrize("use_full_widget_name", [False, True])
@@ -125,12 +120,10 @@ def test_change_inherited_field_flag(
 def test_change_field_flag_of_kid_widget(
     sample_template_with_full_key, own, assert_widgets_match_output
 ):
-    # the widget of "Date mois" has no name, so its parent is the field
+    # the widget of "Date mois" has no name, so its parent is the field,
+    # which is read-only, and the widget has the same flags of its own or none
     stream = set_parent_entry(
-        sample_template_with_full_key,
-        "Date mois",
-        "/Ff",
-        OTHER_FLAG if own else OTHER_FLAG | READ_ONLY,
+        sample_template_with_full_key, "Date mois", "/Ff", OTHER_FLAG | READ_ONLY
     )
     with Pdf.open(BytesIO(stream)) as pdf:
         for page in pdf.pages:
@@ -198,18 +191,148 @@ def test_change_field_flag_of_widget_with_own_flags(
     assert_widgets_match_output(obj)
 
 
+@pytest.mark.parametrize(("name", "flag"), FLAG_PROPERTIES)
+@pytest.mark.parametrize("holder", ["test", "inner"], ids=["field", "parent"])
+@pytest.mark.parametrize(
+    ("field_has", "widget_has"),
+    [(True, False), (False, True), (True, True)],
+    ids=["field", "widget", "both"],
+)
+def test_read_field_flags_of_widget_with_own_flags(
+    template_stream,
+    field_has,
+    widget_has,
+    holder,
+    name,
+    flag,
+    assert_widgets_match_output,
+):
+    # "test" gets a kid widget with flags of its own; the field has flags of
+    # its own too, or inherits them from "inner", and each has another bit
+    # than the other. Only the field's are read, as pypdf, Poppler and PDFium
+    # read them, though qpdf and MuPDF read the widget's first
+    stream = with_flagged_kid_widget(
+        nest_fields(
+            template_stream, {holder: OTHER_FLAG | (flag if field_has else 0)}, "/Ff"
+        ),
+        "test",
+        NO_EXPORT_FLAG | (flag if widget_has else 0),
+    )
+    obj = PdfWrapper(stream, use_full_widget_name=True)
+
+    assert getattr(obj.widgets["outer.inner.test"], name) is field_has
+    assert_widgets_match_output(obj)
+
+
+@pytest.mark.parametrize(
+    ("field_has", "widget_has"), [(True, False), (False, True)], ids=["field", "widget"]
+)
+@pytest.mark.parametrize(
+    ("flag", "value"),
+    [(MULTILINE, "first\nsecond"), (COMB, "abc"), (PASSWORD, "secret")],
+    ids=["multiline", "comb", "password"],
+)
+def test_generated_appearance_of_widget_with_own_flags(
+    template_stream, flag, value, field_has, widget_has
+):
+    # "test" has an appearance with a value to empty, and a kid widget with
+    # field flags of its own, which differ from the field's; it is drawn as
+    # the field would be without the widget's flags
+    def set_flags(pdf):
+        get_field(pdf, "test").Ff = flag if field_has else 0
+
+    template = with_drawing(
+        template_stream,
+        "test",
+        b"0 0 1 1 re S /Tx BMC BT /Helv 9 Tf 2 4 Td (test) Tj ET EMC",
+        "test",
+    )
+    merged = edit_pdf(template, set_flags)
+    split = with_flagged_kid_widget(
+        template,
+        "test",
+        flag if widget_has else 0,
+        field_flags=flag if field_has else 0,
+    )
+    merged_result, split_result = (
+        PdfWrapper(each, generate_appearance_streams=True).fill({"test": value}).read()
+        for each in (merged, split)
+    )
+
+    appearance = get_normal_appearance(split_result, "test")
+    assert appearance == get_normal_appearance(merged_result, "test")
+    # a password field's appearance is removed, so the viewer draws the mask,
+    # and a comb field's too, since qpdf can't space the letters; a multiline
+    # field is drawn on two lines
+    assert (appearance is None) is (field_has and flag in (PASSWORD, COMB))
+    if field_has and flag == MULTILINE:
+        drawn = require_normal_appearance(split_result, "test")
+        assert b"(first) Tj" in drawn
+        assert b"(second) Tj" in drawn
+
+
+@pytest.mark.parametrize("selected", [None, 1], ids=["unselected", "selected"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        (
+            b"0 0 150 60 re S /Tx BMC BT /Helv 12 Tf 2 45 Td (one) Tj"
+            b" 0 -15 Td (two) Tj 0 -15 Td (three) Tj ET EMC"
+        ),
+        b"BT /Helv 12 Tf 2 45 Td (one) Tj ET",
+    ],
+    ids=["section", "no-section"],
+)
+def test_generated_appearance_of_dropdown_with_own_widget_flags(
+    template_stream, content, selected
+):
+    # "test" is a combo box whose appearance shows options, with a variable
+    # text section to empty or without one, and whose kid widget has field
+    # flags of its own, without the Combo flag of its field
+    def make_dropdown(pdf):
+        field = get_field(pdf, "test")
+        field.FT = Name.Ch
+        field.Ff = COMBO
+        field.Opt = Array(["one", "two", "three"])
+        field.Rect = Array([50, 700, 200, 760])
+        field.AP.N.BBox = Array([0, 0, 150, 60])
+        field.AP.N.Resources = pdf.Root.AcroForm.DR
+        field.DA = "/Helv 12 Tf 0 g"
+        del field.V
+
+    merged = edit_pdf(with_drawing(template_stream, "test", content, ""), make_dropdown)
+    outputs = []
+    for template in (merged, with_flagged_kid_widget(merged, "test", 0)):
+        obj = PdfWrapper(template, generate_appearance_streams=True)
+        if selected is not None:
+            obj.fill({"test": selected})
+        outputs.append(obj.read())
+
+    # it is drawn as the merged combo box is, with only its selected option,
+    # not as a list box, and both dictionaries keep their flags
+    appearance = get_normal_appearance(outputs[1], "test")
+    assert appearance == get_normal_appearance(outputs[0], "test")
+    assert [
+        option
+        for option in (b"one", b"two", b"three")
+        if b"(" + option + b")" in (appearance or b"")
+    ] == ([b"two"] if selected == 1 else [])
+    assert get_kid_flags(outputs[1], "test") == (COMBO, 0)
+
+
 @pytest.mark.parametrize("generate", [False, True], ids=["default", "generated"])
 @pytest.mark.parametrize(("name", "flag"), [("multiline", MULTILINE), ("comb", COMB)])
 def test_clear_field_flag_of_widget_with_own_flags_refreshes_appearance(
     template_filled_stream, name, flag, generate, assert_valid_appearances
 ):
     # "test" has an appearance, and a kid widget with field flags of its own:
-    # only its field has the flag, which PDF viewers read, or the widget too
+    # only its field has the flag, which PyPDFForm reads, or only the widget,
+    # which qpdf and MuPDF read first, so the appearance can show it, or both
     before = get_normal_appearance(template_filled_stream, "test")
     results = []
-    for widget_flags in (0, flag):
+    for field_flags, widget_flags in ((flag, 0), (0, flag), (flag, flag)):
         stream = with_flagged_kid_widget(
-            template_filled_stream, "test", widget_flags, field_flags=flag
+            template_filled_stream, "test", widget_flags, field_flags=field_flags
         )
         obj = PdfWrapper(stream, generate_appearance_streams=generate)
         setattr(obj.widgets["test"], name, False)
@@ -218,30 +341,53 @@ def test_clear_field_flag_of_widget_with_own_flags_refreshes_appearance(
         assert_valid_appearances(result)
         results.append(get_normal_appearance(result, "test"))
 
-    # either way, the old appearance is removed, or drawn again without the
+    # each way, the old appearance is removed, or drawn again without the
     # flag when appearance streams are generated
     assert before is not None
-    assert results[0] == results[1]
+    assert results == [results[0]] * 3
     assert (results[0] is None) is not generate
     assert results[0] != before
 
 
 @pytest.mark.parametrize("generate", [False, True], ids=["default", "generated"])
-def test_restyle_widget_with_own_flags_whose_field_flags_are_not_a_number(
+def test_restyle_widget_whose_own_flags_are_not_a_number(
     template_filled_stream, generate
 ):
-    # the widget's own flags are read, and the field's, which aren't a
+    # the field's flags are read, and the widget's own, which aren't a
     # number, can't change, so a change of how the field is drawn still works
     stream = with_flagged_kid_widget(
-        template_filled_stream, "test", 0, field_flags=String("x")
+        template_filled_stream, "test", String("x"), field_flags=0
     )
     obj = PdfWrapper(stream, generate_appearance_streams=generate)
+    assert obj.widgets["test"].multiline is False
     obj.widgets["test"].font_size = 20
     result = obj.read()
 
     assert PdfWrapper(result).widgets["test"].font_size == 20
-    assert get_kid_flags(result, "test") == ("x", 0)
+    assert get_kid_flags(result, "test") == (0, "x")
     assert (get_normal_appearance(result, "test") is None) is not generate
+
+
+@pytest.mark.parametrize(("name", "flag"), FLAG_PROPERTIES)
+def test_change_field_flag_of_widget_whose_own_flags_are_not_a_number(
+    template_stream, name, flag
+):
+    # the PDF opens, since only the field's flags are read, but a change
+    # writes the widget's own flags too, which can't be read
+    obj = PdfWrapper(
+        with_flagged_kid_widget(template_stream, "test", String("x"), field_flags=flag)
+    )
+    assert getattr(obj.widgets["test"], name) is True
+    original = obj.read()
+    setattr(obj.widgets["test"], name, False)
+
+    with pytest.raises(
+        ValueError, match="Cannot read the field flags: /Ff .* is not a number"
+    ):
+        obj.read()
+
+    assert getattr(obj.widgets["test"], name) is True
+    assert obj.read() == original
 
 
 @pytest.mark.parametrize(("name", "flag"), FLAG_PROPERTIES)
@@ -274,19 +420,21 @@ def test_change_field_flag_of_unnamed_field_keeps_shared_parent(
     assert_widgets_match_output(obj)
 
 
-@pytest.mark.parametrize("name", [name for name, _ in FLAG_PROPERTIES])
-@pytest.mark.parametrize(("build", "message"), UNREADABLE_FIELD_FLAGS)
+@pytest.mark.parametrize(("name", "flag"), FLAG_PROPERTIES)
 def test_change_field_flag_of_widget_with_own_flags_that_field_cannot_read(
-    template_stream, build, message, name
+    template_stream, name, flag
 ):
-    # the widget's own flags are read first, but the field's, which change
-    # too, can't be: a cycle comes before any, or they aren't a number
-    obj = PdfWrapper(with_flagged_kid_widget(build(template_stream), "test", 0))
+    # the field's flags, which change too, can't be read, since a cycle comes
+    # before any, so they read as none, whatever the widget's own flags say
+    stream = with_flagged_kid_widget(
+        UNREADABLE_FIELD_FLAGS(template_stream), "test", flag
+    )
+    obj = PdfWrapper(stream)
     assert getattr(obj.widgets["test"], name) is False
     original = obj.read()
     setattr(obj.widgets["test"], name, True)
 
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match=CYCLE_MESSAGE):
         obj.read()
 
     assert getattr(obj.widgets["test"], name) is False
@@ -294,14 +442,15 @@ def test_change_field_flag_of_widget_with_own_flags_that_field_cannot_read(
     assert obj.read() == original
 
 
-@pytest.mark.parametrize(("build", "message"), UNREADABLE_FIELD_FLAGS)
 def test_fill_readonly_of_widget_with_own_flags_that_field_cannot_read(
-    template_stream, build, message
+    template_stream,
 ):
-    obj = PdfWrapper(with_flagged_kid_widget(build(template_stream), "test", 0))
+    obj = PdfWrapper(
+        with_flagged_kid_widget(UNREADABLE_FIELD_FLAGS(template_stream), "test", 0)
+    )
     original = obj.read()
 
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match=CYCLE_MESSAGE):
         obj.fill({"test": "foo", "test_2": "bar"}, readonly=True)
 
     assert obj.read() == original
@@ -372,19 +521,24 @@ def test_change_flag_of_widget_that_is_its_own_parent(template_stream):
     assert obj.read() == original
 
 
+@pytest.mark.parametrize("kid", [False, True], ids=["merged", "kid-with-flags"])
 @pytest.mark.parametrize("holder", ["test", "outer"])
 @pytest.mark.parametrize(
     "value",
     [String(""), Array([]), Dictionary({}), True],
     ids=["string", "array", "dictionary", "boolean"],
 )
-def test_reject_field_flags_that_are_not_a_number(template_stream, value, holder):
-    # on the field, or on a field above its parent
+def test_reject_field_flags_that_are_not_a_number(template_stream, value, holder, kid):
+    # on the field, or on a field above its parent; the field's widget is
+    # merged with it, or a kid with flags of its own, which aren't read
     stream = nest_fields(template_stream, {holder: value}, "/Ff")
+    if kid:
+        stream = with_flagged_kid_widget(stream, "test", 0)
     message = "Cannot read the field flags: /Ff .* is not a number"
 
-    # they aren't read as no flags
-    with pytest.raises(ValueError, match=message):
+    # they aren't read as no flags; "test" comes before "test_2", which
+    # shares "outer"
+    with pytest.raises(ValueError, match=f"^Field 'test': {message}"):
         PdfWrapper(stream)
 
     # nor overwritten by a change

@@ -246,8 +246,9 @@ def _with_own_widget_flags(stream, name):
 
 @pytest.mark.parametrize("name", ["Signature17", "Signature19"])
 def test_readonly_on_field_and_flagged_widget(sample_template_with_full_key, name):
-    # PDF viewers read the field's flags and PyPDFForm the widget's own
-    # first, so both become read-only, each keeping its other flags
+    # PyPDFForm, Poppler and PDFium read the field's flags, and qpdf and
+    # MuPDF the widget's own first, so both become read-only, each keeping
+    # its other flags
     order = ["Signature17", "Signature19"]
     template = _with_own_widget_flags(sample_template_with_full_key, name)
 

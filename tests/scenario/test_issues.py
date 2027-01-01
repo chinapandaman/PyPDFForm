@@ -6650,8 +6650,8 @@ def test_ppf_2415_signed_fields_have_no_sample(
 
 def test_ppf_2423_flags_reach_field_of_flagged_widget(template_stream):
     # the example of #2423: "test" is a field that is Required (/Ff 2), with
-    # a kid widget that has field flags of its own (/Ff 0), which PyPDFForm
-    # reads first; PDF readers, such as pypdf, read the field's
+    # a kid widget that has field flags of its own (/Ff 0), which qpdf and
+    # MuPDF read first; PyPDFForm and pypdf read the field's, as #2425 fixed
     stream = with_flagged_kid_widget(template_stream, "test", 0, field_flags=2)
 
     filled = PdfWrapper(stream).fill({"test": "x"}, readonly=True).read()
@@ -6671,3 +6671,32 @@ def test_ppf_2423_flags_reach_field_of_flagged_widget(template_stream):
     cleared = PdfWrapper(multiline)
     cleared.widgets["test"].multiline = False
     assert get_kid_flags(cleared.read(), "test") == (0, 0)
+
+
+def test_ppf_2425_field_flags_of_flagged_widget_are_read(template_stream):
+    # the example of #2425: "test" is a field with a kid widget that has
+    # field flags of its own (/Ff 0), which qpdf and MuPDF read first;
+    # PyPDFForm reads the field's, as pypdf, Poppler and PDFium do
+    required = with_flagged_kid_widget(template_stream, "test", 0, field_flags=2)
+    assert (PdfReader(BytesIO(required)).get_fields() or {})["test"]["/Ff"] == 2
+    assert PdfWrapper(required).widgets["test"].required is True
+
+    # a Multiline field is drawn on two lines
+    multiline = with_flagged_kid_widget(template_stream, "test", 0, field_flags=4096)
+    assert PdfWrapper(multiline).widgets["test"].multiline is True
+    filled = PdfWrapper(multiline, generate_appearance_streams=True).fill(
+        {"test": "first\nsecond"}
+    )
+    with pikepdf.open(BytesIO(filled.read())) as pdf:
+        (widget,) = get_field(pdf, "test").Kids
+        assert [
+            bytes(args[0])
+            for args, _ in pikepdf.parse_content_stream(widget.AP.N, "Tj")
+        ] == [b"first", b"second"]
+
+    # a Password field has no appearance, so the viewer draws the mask
+    password = with_flagged_kid_widget(template_stream, "test", 0, field_flags=8192)
+    filled = PdfWrapper(password, generate_appearance_streams=True).fill(
+        {"test": "secret"}
+    )
+    assert "/AP" not in find_widget(filled.read(), "test")

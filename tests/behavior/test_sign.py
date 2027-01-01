@@ -1142,7 +1142,8 @@ def test_widget_not_kid_after_listing(
 @pytest.mark.parametrize(("field", "widget"), [(1, 0), (1, None), (0, 1)])
 def test_read_only_separate_widget(sample_template_with_signature, field, widget):
     # a field is read-only by its own flags, whatever its widget's /Ff says,
-    # and by its widget's; this is checked before the digital ID is read
+    # and by its widget's, which qpdf and MuPDF read first, though PyPDFForm
+    # reads the field's; this is checked before the digital ID is read
     def change(pdf):
         parent = get_field(pdf, "signature")
         parent.Ff = field

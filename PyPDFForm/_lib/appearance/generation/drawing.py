@@ -24,6 +24,7 @@ from ...core.pdf_names import (
     MK,
     BBox,
     DecodeParms,
+    Ff,
     Filter,
     Font,
     Length,
@@ -65,6 +66,7 @@ def draw_text(
     field: AcroFormField,
     annot: Dictionary,
     text: str | None,
+    flags: int,
     acroform: object,
     fonts: EmbeddedFonts,
 ) -> bool:
@@ -90,6 +92,8 @@ def draw_text(
         annot (Dictionary): The widget annotation, whose appearance, if it
             shows one, `fields._needs_drawing` could read.
         text (str | None): The text the widget shows, or None.
+        flags (int): The field flags (`/Ff`) of the field the widget belongs
+            to, as `ShownText` describes, rather than the flags of `field`.
         acroform (object): The AcroForm dictionary, for its resources.
         fonts: TrueType files in the form resources.
 
@@ -101,7 +105,6 @@ def draw_text(
             aren't found, or whose font or text `read_text_font` and
             `draw_field_text` can't use.
     """
-    flags = field.flags
     characteristics = annot.get(MK)
     rotation = (
         characteristics.get(R, 0) if isinstance(characteristics, Dictionary) else 0
@@ -293,6 +296,7 @@ def draw_spliced(
     field: AcroFormField,
     annot: Dictionary,
     text: str | None,
+    flags: int,
     acroform: object,
 ) -> bool:
     """
@@ -326,6 +330,8 @@ def draw_spliced(
         annot (Dictionary): The widget annotation, whose appearance, if it
             shows one, `fields._needs_drawing` could read.
         text (str | None): The text the widget shows, or None.
+        flags (int): The field flags (`/Ff`) of the field the widget belongs
+            to, as `ShownText` describes, rather than the flags of `field`.
         acroform (object): The AcroForm dictionary, for its resources.
 
     Returns:
@@ -349,7 +355,7 @@ def draw_spliced(
         if cleared is None:
             del annot[AP]
             data = None
-        elif text == "" and (field.field_type == Tx or field.flags & COMBO):
+        elif text == "" and (field.field_type == Tx or flags & COMBO):
             # List boxes still show their options without a selection.
             # qpdf would name a possibly missing font for an empty string.
             set_shown_appearance(annot, copy_stream(pdf, normal, cleared))
@@ -358,7 +364,7 @@ def draw_spliced(
             # the copy has no other reference, so qpdf draws in it
             set_shown_appearance(annot, _copy_for_drawing(pdf, normal))
 
-    _draw(field, Annotation(annot), text)
+    _draw(field, Annotation(annot), text, flags)
     # qpdf draws in the stream `get_shown_appearance` gets, or in a new
     # normal appearance, since `sync_acroform_fields` left the widget's
     # appearance a dictionary, or none
@@ -483,41 +489,50 @@ def _add_resources(stream: Stream, used: list[tuple[str, Name, object]]) -> None
     stream[Resources] = resources
 
 
-def _draw(field: AcroFormField, annotation: Annotation, text: str | None) -> None:
+def _draw(
+    field: AcroFormField, annotation: Annotation, text: str | None, flags: int
+) -> None:
     """
-    Draws a widget with qpdf, with a temporary value of the text it shows.
+    Draws a widget with qpdf, with a temporary value and temporary flags.
 
     qpdf draws a value in a stream as empty text and a dropdown's value
     instead of its displayed text, so the field gets the stream's text or
     the displayed text as a string while qpdf draws it. A stream qpdf can't
-    decode stays, so it draws empty text. The field's own value is restored
-    afterwards, or removed when it was inherited.
+    decode stays, so it draws empty text. qpdf's field of a separate widget
+    with flags of its own is the widget, whose own flags it reads, so when
+    they aren't the flags PyPDFForm reads, it gets those while qpdf draws,
+    and a combo box isn't drawn as a list box. The field's own entries are
+    restored afterwards, by value, or removed when they were inherited.
 
     Args:
-        field (AcroFormField): The field the widget belongs to.
+        field (AcroFormField): The field qpdf finds for the widget.
         annotation (Annotation): The widget.
         text (str | None): The text the widget shows, or None.
+        flags (int): The field flags (`/Ff`) of the field the widget belongs
+            to, as `ShownText` describes.
     """
-    owner = field.obj
-    original = owner.get(V)
     value = field.value
-    temporary = None
+    temporary: dict[str, object] = {}
     if isinstance(value, Stream):
         with suppress(PikepdfError, ValueError):
-            temporary = String(value.read_bytes())
+            temporary[V] = String(value.read_bytes())
     elif field.is_choice and text is not None and str(value) != text:
-        temporary = String(text)
+        temporary[V] = String(text)
+    if field.flags != flags:
+        temporary[Ff] = flags
 
-    if temporary is not None:
-        owner[V] = temporary
+    owner = field.obj
+    originals = {key: owner.get(key) for key in temporary}
+    for key, each in temporary.items():
+        owner[key] = each
     try:
         field.generate_appearance(annotation)
     finally:
-        if temporary is not None:
+        for key, original in originals.items():
             if original is None:
-                del owner[V]
+                del owner[key]
             else:
-                owner[V] = original
+                owner[key] = original
 
 
 def get_shown_appearance(annot: Dictionary) -> Stream | None:

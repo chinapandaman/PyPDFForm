@@ -36,7 +36,6 @@ from ...model.widgets import WidgetType
 from ...model.widgets.base import PropertyHook
 from ...model.widgets.dropdown import Dropdown
 from ...model.widgets.text import Text
-from ...pdf.fields.inheritance import get_inherited_value
 from ...pdf.fields.keys import get_widget_field, get_widget_key
 from ...pdf.fields.properties import (
     get_dropdown_choices,
@@ -415,9 +414,9 @@ def _get_drawn_state(annot: DictionaryObject, acroform: DictionaryObject) -> tup
     and comb flags, maximum length, options, and a dropdown's selected
     option, which new choices can move or clear, read as reopening the PDF
     reads them, so a hook that sets the value the PDF already has changes
-    none of them. The multiline and comb flags of the field the widget
-    belongs to are read too, as `_get_field_drawn_flags` describes, since a
-    widget's own flags hide them.
+    none of them. The multiline and comb flags are the field's, as
+    `get_field_flags` reads them, and those of a separate widget's own
+    flags, as `_get_widget_drawn_flags` describes.
 
     Args:
         annot (DictionaryObject): The widget annotation.
@@ -435,33 +434,37 @@ def _get_drawn_state(annot: DictionaryObject, acroform: DictionaryObject) -> tup
         get_text_field_alignment(annot),
         check_field_flag(annot, MULTILINE),
         check_field_flag(annot, COMB),
-        _get_field_drawn_flags(annot),
+        _get_widget_drawn_flags(annot),
         get_text_field_max_length(annot),
         get_dropdown_choices(annot),
         get_selected_option(annot) if get_widget_type(annot) is Dropdown else None,
     )
 
 
-def _get_field_drawn_flags(annot: DictionaryObject) -> int | None:
+def _get_widget_drawn_flags(annot: DictionaryObject) -> int | None:
     """
-    Reads the multiline and comb flags of the field a widget belongs to.
+    Reads the multiline and comb bits of a separate widget's own flags.
 
-    A widget's own flags hide its field's from `check_field_flag`, though PDF
-    viewers read the field's, and a flag hook changes both, as
-    `update_field_flag` describes. The field's flags are the ones it has or
-    inherits. Flags that aren't a number read as None. They can't change,
-    since changing a flag of such a field raises, so they compare equal
-    before and after the hooks, and the other hooks still apply.
+    PyPDFForm reads the field's flags, as `get_field_flags` describes, but
+    qpdf and MuPDF read a separate widget's own flags (`/Ff`) first, so an
+    appearance can have been drawn with them, and a flag hook changes both,
+    as `update_field_flag` describes. So a change of these bits alone still
+    redraws the widget. A widget merged with its field has no flags of its
+    own apart from the field's, so it reads as 0, as a separate widget
+    without flags does. Flags that aren't a number read as None. They can't
+    change, since changing a flag of such a widget raises, so they compare
+    equal before and after the hooks, and the other hooks still apply.
 
     Args:
         annot (DictionaryObject): The widget annotation.
 
     Returns:
-        int | None: The field's multiline and comb bits, or None when its
-            flags aren't a number.
+        int | None: The widget's own multiline and comb bits, 0 for a widget
+            merged with its field, or None when its flags aren't a number.
     """
-    flags = get_inherited_value(get_widget_field(annot), Ff)
+    if get_widget_field(annot) is annot:
+        return 0
     try:
-        return parse_field_flags(flags) & (MULTILINE | COMB)
+        return parse_field_flags(get_entry(annot, Ff)) & (MULTILINE | COMB)
     except UnsupportedFeatureValueError:
         return None
