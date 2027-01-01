@@ -6,6 +6,7 @@ from tests.support.checks import (
     assert_image_button,
     assert_ready_to_sign,
     assert_signed_field,
+    assert_signed_revisions,
 )
 
 
@@ -124,6 +125,34 @@ def test_fill_and_sign(static_pdfs, tmp_path):
     assert_ready_to_sign(stream)
     assert PdfWrapper(stream).data["Nom Prénom P5"] == "Jane Roe"
     assert PdfWrapper(stream).data["Fait à"] == "Paris"
+
+
+def test_fill_sig_several_signers(static_pdfs, tmp_path):
+    # the passwords that the example asks for with getpass
+    paths = {}
+    for name, signer in (("john", "John Doe"), ("jane", "Jane Roe")):
+        paths[name] = os.path.join(tmp_path, f"{name}.p12")
+        with open(paths[name], "wb") as f:
+            f.write(make_digital_id(*make_signer(signer), password=name.encode()))
+
+    john = DigitalSignature(paths["john"], password="john")
+    jane = DigitalSignature(paths["jane"], password="jane")
+    signed = PdfWrapper(
+        os.path.join(static_pdfs, "sample_template_with_full_key.pdf")
+    ).fill(
+        {
+            "Signature17": john,
+            "Signature19": jane,
+        },
+    )
+
+    assert_signed_revisions(
+        signed.read(),
+        [
+            ("Signature17", get_fingerprint("John Doe")),
+            ("Signature19", get_fingerprint("Jane Roe")),
+        ],
+    )
 
 
 def test_fill_sig(static_pdfs, image_samples, expect_pdf):

@@ -372,27 +372,6 @@ def test_none_leaves_signature_field_unsigned(sample_template_with_signature):
 
 
 # What a fill can sign
-def test_reject_two_digital_ids(sample_template_with_full_key):
-    pdf = PdfWrapper(sample_template_with_full_key)
-    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
-
-    with pytest.raises(InvalidOperationError) as error:
-        pdf.fill(
-            {
-                "Nom Prénom P5": "Jane Roe",
-                "Signature17": DigitalSignature(make_signer_id()),
-                "Signature19": make_signer_id("John Doe"),
-            }
-        )
-
-    assert str(error.value) == (
-        "Cannot sign signature fields 'Signature17', 'Signature19' in one fill: "
-        "PyPDFForm signs only one signature field of a PDF."
-    )
-    assert_error_category(error.value, InvalidOperationError, NotImplementedError)
-    assert_wrapper_unchanged(pdf, *before)
-
-
 def test_reject_digital_id_for_missing_key(sample_template_with_signature):
     pdf = PdfWrapper(sample_template_with_signature)
 

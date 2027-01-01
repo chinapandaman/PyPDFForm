@@ -6,9 +6,14 @@ import yaml
 from typer.testing import CliRunner
 
 from PyPDFForm import PdfWrapper
+from PyPDFForm._cli import signing
 from PyPDFForm._cli.root import cli_app
 from tests.support.builders import get_fingerprint, make_digital_id, make_signer
-from tests.support.checks import assert_ready_to_sign, assert_signed_field
+from tests.support.checks import (
+    assert_ready_to_sign,
+    assert_signed_field,
+    assert_signed_revisions,
+)
 
 runner = CliRunner()
 
@@ -228,6 +233,49 @@ def test_fill_and_sign(static_pdfs, tmp_path):
     assert_signed_field(stream, "Signature17", get_fingerprint("Jane Roe"))
     assert_ready_to_sign(stream)
     assert PdfWrapper(stream).data["Fait à"] == "Paris"
+
+
+@pytest.mark.cli_test
+def test_fill_sig_several_signers(static_pdfs, tmp_path, monkeypatch):
+    # the CLI asks for Jane's password, then John's, and signs Signature19
+    # first
+    for name, signer in (("john", "John Doe"), ("jane", "Jane Roe")):
+        with open(os.path.join(tmp_path, f"{name}.p12"), "wb") as f:
+            f.write(make_digital_id(*make_signer(signer), password=name.encode()))
+    with open(os.path.join(tmp_path, "data.yaml"), "w", encoding="utf-8") as f:
+        f.write("Signature19: jane.p12\nSignature17: john.p12\n")
+    prompts = []
+
+    def ask(prompt):
+        prompts.append(prompt)
+        return "jane" if "Signature19" in prompt else "john"
+
+    monkeypatch.setattr(signing, "getpass", ask)
+    monkeypatch.setattr(signing, "has_terminal", lambda: True)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        cli_app,
+        [
+            "fill",
+            os.path.join(static_pdfs, "sample_template_with_full_key.pdf"),
+            "-f",
+            "data.yaml",
+            "-o",
+            "output.pdf",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+
+    assert ["Signature19" in each for each in prompts] == [True, False]
+    with open(os.path.join(tmp_path, "output.pdf"), "rb") as f:
+        assert_signed_revisions(
+            f.read(),
+            [
+                ("Signature19", get_fingerprint("Jane Roe")),
+                ("Signature17", get_fingerprint("John Doe")),
+            ],
+        )
 
 
 @pytest.mark.cli_test

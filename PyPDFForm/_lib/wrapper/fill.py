@@ -13,7 +13,6 @@ from ..core.errors import (
     AppearancesNeededError,
     InvalidInputTypeError,
     InvalidInputValueError,
-    InvalidOperationNotImplementedError,
     UnsupportedFeatureValueError,
     field_label,
 )
@@ -49,8 +48,6 @@ _FillValue = (
 
 # what an AppearancesNeededError adds when the generator drew the appearances
 _NOT_GENERATED = "PyPDFForm can't generate the appearance streams they need."
-# the most signature fields one fill signs; #2395 lifts the limit
-_SIGNING_LIMIT = 1
 
 
 class _FillArguments(TypedDict, total=False):
@@ -102,21 +99,26 @@ class FillMethods(WrapperCore):
         `readonly` as True.
         A signature field without `draw_on_page` is signed with a digital ID:
         a `DigitalSignature`, or a PKCS#12 file as a path, bytes or a binary
-        file object, for an ID without a password. Only one field can be signed,
-        and a `DigitalSignature` only for such a field. Everything else the
-        call changes is applied first, and the PDF is prepared as `read()`
-        prepares it, with the wrapper's appearance settings, then signed, as
-        `sign_field` describes: the field keeps its widget, which shows who
+        file object, for an ID without a password, and a `DigitalSignature` is
+        only for such a field. Several fields can be signed in one call, in
+        the order of `data`. Everything else the call changes is applied
+        first, and the PDF is prepared as `read()` prepares it, with the
+        wrapper's appearance settings, then signed, as `sign_fields`
+        describes: the first field in the prepared PDF and each other one in
+        a revision appended to the one before it, so every signature covers
+        the signatures before it. Each field keeps its widget, which shows who
         signed it and when, and `readonly=True` makes it read-only too. The
         PDF is then signed, so `read()` and `write()` give the signed bytes and
-        every later change is rejected. The signature field's `value`,
-        `stream` and entry in `data` stay None. A form that asks viewers to
-        draw its fields, or a text field or dropdown with a value but no
-        appearance stream, can't be signed, since viewers would draw what the
-        signature doesn't cover, so `generate_appearance_streams=True` may be
-        needed even to only sign. The field, the PDF and the request are checked
-        before anything changes, as `check_signable` describes, and the
-        appearances once the PDF is prepared. The digital ID is read once.
+        every later change is rejected, including signing another field. The
+        signature fields' `value`, `stream` and entry in `data` stay None. A
+        form that asks viewers to draw its fields, or a text field or dropdown
+        with a value but no appearance stream, can't be signed, since viewers
+        would draw what the signatures don't cover, so
+        `generate_appearance_streams=True` may be needed even to only sign.
+        The fields, the PDF and the request are checked before anything
+        changes, as `check_signable` describes, and the appearances once the
+        PDF is prepared, before the first signature. Each digital ID is read
+        once, and if any field can't be signed, none is.
         Supplied and retained values are prepared before any assignments or PDF
         hooks are applied, so an invalid choice index or ambiguous dropdown string
         leaves widget values, pending hooks, and PDF state unchanged. Only supplied
@@ -165,15 +167,14 @@ class FillMethods(WrapperCore):
             UnsupportedFeatureError: If `readonly` is True and the parent fields of a field form
                 a cycle, or the radio option to select has no on state in its normal appearance
                 (`/N`). The error names the field and is also a `ValueError`. Nothing is
-                changed. Also if the field to sign or the PDF can't be signed, as `sign_field`
+                changed. Also if a field to sign or the PDF can't be signed, as `sign_fields`
                 describes, such as an encrypted PDF or a hidden field.
             InvalidOperationError: If the PDF is signed, whatever the arguments.
-                Nothing is changed. It is also a `ValueError`. Also if more than one field is to
-                be signed, which is also a `NotImplementedError`, or the field to sign can't be,
-                as `sign_field` describes, such as a read-only field or a form whose fields PDF
-                viewers would draw, which says how to generate the appearance streams. The
-                widget values and the PDF are restored.
-            OutputError: If signing fails, as `sign_field` describes. The widget values and
+                Nothing is changed. It is also a `ValueError`. Also if a field to sign can't be,
+                as `sign_fields` describes, such as a read-only field, two keys of one field or
+                a form whose fields PDF viewers would draw, which says how to generate the
+                appearance streams. The widget values and the PDF are restored.
+            OutputError: If signing fails, as `sign_fields` describes. The widget values and
                 the PDF are restored.
         """
 
@@ -307,8 +308,7 @@ class FillMethods(WrapperCore):
         The PDF must not be encrypted, and the fields must be ones that
         `check_signable` accepts in the stored PDF, before anything changes.
         Filling and output then change only their appearances, which
-        `sign_fields` checks once the PDF is prepared. A fill signs at most
-        `_SIGNING_LIMIT` fields.
+        `sign_fields` checks once the PDF is prepared.
 
         Args:
             digital_ids (dict[str, DigitalSignature]): The digital ID for each
@@ -321,9 +321,8 @@ class FillMethods(WrapperCore):
         Raises:
             InvalidInputError: If a field can't be signed, as `check_signable`
                 describes.
-            InvalidOperationError: If more fields are to be signed than a fill
-                signs, which is also a `NotImplementedError`, or a field can't
-                be signed, as `check_signable` describes.
+            InvalidOperationError: If a field can't be signed, as
+                `check_signable` describes.
             UnsupportedFeatureError: If a field has no name and is given by
                 its short name, the PDF is encrypted, or a field can't be
                 signed, as `check_signable` describes. It is also a
@@ -331,13 +330,6 @@ class FillMethods(WrapperCore):
         """
         if not digital_ids:
             return []
-        if len(digital_ids) > _SIGNING_LIMIT:
-            names = ", ".join(f"'{key}'" for key in digital_ids)
-            msg = (
-                f"Cannot sign signature fields {names} in one fill: PyPDFForm "
-                "signs only one signature field of a PDF."
-            )
-            raise InvalidOperationNotImplementedError(msg)
         if None in digital_ids:
             msg = (
                 "Cannot sign a signature field without a name by its short name. "

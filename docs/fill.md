@@ -280,6 +280,25 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and a
 
         signed.write("output.pdf")
         ```
+    === "Several Signers"
+        Give each signature field its own ID. This example signs both fields on page 5 of [this PDF](pdfs/sample_template_with_full_key.pdf) with `john.p12` and `jane.p12`:
+
+        ```python
+        from getpass import getpass
+
+        from PyPDFForm import DigitalSignature, PdfWrapper
+
+        john = DigitalSignature("john.p12", password=getpass("John's password: "))
+        jane = DigitalSignature("jane.p12", password=getpass("Jane's password: "))
+        signed = PdfWrapper("sample_template_with_full_key.pdf").fill(
+            {
+                "Signature17": john,
+                "Signature19": jane,
+            },
+        )
+
+        signed.write("output.pdf")
+        ```
 === "CLI"
     === "data.yaml"
         ```yaml
@@ -299,6 +318,17 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and a
         ```shell
         pypdfform --generate-appearance-streams fill sample_template_with_full_key.pdf -f data.yaml -o output.pdf
         ```
+    === "Several Signers"
+        ```yaml
+        Signature19: jane.p12
+        Signature17: john.p12
+        ```
+
+        ```shell
+        pypdfform fill sample_template_with_full_key.pdf -f data.yaml -o output.pdf
+        ```
+
+        The CLI asks for the password of `jane.p12`, then of `john.p12`, and signs `Signature19` first.
     === "Passwords From Standard Input"
         `passwords.json`, which a script writes, for example from a secret store:
 
@@ -310,7 +340,7 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and a
         pypdfform fill sample_template_with_signature.pdf -f data.yaml -o output.pdf --signature-passwords-from-stdin < passwords.json
         ```
 
-The CLI asks for the password of each digital ID on the terminal, naming the field, without showing what you type. If the terminal can't hide it, the CLI fails before you type anything. Press Enter for an ID without a password. Press Ctrl+C to stop, which exits with status 130. The end of input exits with status 1. Nothing is written in either case.
+The CLI asks for the password of each digital ID on the terminal, in the order of the fill data, naming the field, without showing what you type. If the terminal can't hide it, the CLI fails before you type anything. Press Enter for an ID without a password. Press Ctrl+C to stop, which exits with status 130. The end of input exits with status 1. Nothing is written in either case.
 
 For scripts, add `--signature-passwords-from-stdin` and give a JSON object on standard input with each signature field to sign and the password of its ID, or `null` for an ID without one. It must have exactly those fields. The CLI never takes passwords in fill files or arguments, and an error about a signature field's entry doesn't show what the entry holds. Without a terminal or this option, it fails without asking or reading any ID. Filling only images never asks for a password.
 
@@ -318,9 +348,11 @@ Before it asks for a password or reads standard input, the CLI checks the fill, 
 
 A field with a nested entry, such as `signature: {path: signer.p12}`, is signed too, unless the entry has `draw_on_page: true`.
 
+The fill data can give each signature field only once, and each key of its nested entry once. YAML and JSON keep only the last of a repeated key, so the CLI fails instead, before it asks for a password. Other repeated fields keep their last value.
+
 #### What signing needs
 
-* **One signature field.** A PDF can have one signature from PyPDFForm. Filling two fields with digital IDs raises an [`InvalidOperationError`](basic.md#handle-errors), and nothing is changed.
+* **One call for every signer.** Filling several signature fields with digital IDs signs them in the order you give them, each with its own ID. Each signature covers the PDF as it was when it was signed, including the signatures before it, and the last covers the whole file. If any field can't be signed, none is. You can't add a signature to a signed PDF later, even from PyPDFForm, so give every ID in the same call.
 * **An unsigned PDF.** After signing, the PDF is final. `read()` and `write()` give the signed bytes, and every change raises an `InvalidOperationError`, as for [any signed PDF](basic.md#verification-status). Keep the unsigned PDF if you need to edit it again.
 * **A field that can be signed.** It must be empty, writable and visible, with one widget on a page. The PDF must not be encrypted or have an XFA form, certification or usage rights. Otherwise filling raises an error and changes nothing.
 * **Appearance streams.** See below.

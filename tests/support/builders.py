@@ -1371,6 +1371,23 @@ def make_signed(stream, key="signature", name="Jane Roe"):
     return sign_field(stream, key, signature, when=SIGNING_TIME)
 
 
+@cache
+def make_batch_signed(stream):
+    # fills the empty signature fields "signature" and "second" with the
+    # digital IDs of Jane Roe and John Doe, in that order, in one fill, so
+    # the PDF has a revision for each; made once per PDF in each process
+    return (
+        PdfWrapper(stream)
+        .fill(
+            {
+                "signature": DigitalSignature(make_signer_id("Jane Roe")),
+                "second": DigitalSignature(make_signer_id("John Doe")),
+            }
+        )
+        .read()
+    )
+
+
 def make_signer_id(name="Jane Roe", password=None):
     # the PKCS#12 data of make_signer's key and certificate for this name
     return make_digital_id(*make_signer(name), password=password)

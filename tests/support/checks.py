@@ -7,9 +7,11 @@ import traceback
 import warnings
 from collections import Counter
 from contextlib import contextmanager
+from gc import get_referents
 from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
+from types import FunctionType, ModuleType
 from typing import NamedTuple, cast
 
 import pikepdf
@@ -23,7 +25,13 @@ from pypdf import PdfReader, PdfWriter, get_configuration
 from pypdf.generic import NameObject
 
 import PyPDFForm
-from PyPDFForm import CacheControl, PdfWrapper, PyPDFFormError
+from PyPDFForm import (
+    CacheControl,
+    DigitalSignature,
+    InvalidOperationError,
+    PdfWrapper,
+    PyPDFFormError,
+)
 from PyPDFForm._lib.core.pdf_names import (
     DR,
     AcroForm,
@@ -41,7 +49,12 @@ from PyPDFForm._lib.operations import output as egress
 from PyPDFForm._lib.operations.pages import PageSplitter
 from PyPDFForm._lib.pdf.fields.inline import share_inline_objects
 from PyPDFForm._lib.pdf.fields.keys import get_widget_field, get_widget_key
-from tests.support.builders import get_field, page_annotations, with_actions
+from tests.support.builders import (
+    SIGNING_TIME,
+    get_field,
+    page_annotations,
+    with_actions,
+)
 
 with warnings.catch_warnings():
     # pyHanko's signers import cryptography's DSA keys, which cryptography 51
@@ -2656,6 +2669,55 @@ def assert_error_category(error, category, builtin):
     assert isinstance(error, category)
     assert getattr(PyPDFForm, category.__name__) is category
     assert [each for each in BUILTIN_ERRORS if isinstance(error, each)] == [builtin]
+
+
+def record_loads(monkeypatch):
+    # the key of each DigitalSignature.load call, and the IDs it loaded
+    loads = []
+    original = DigitalSignature.load
+
+    def load(self, key):
+        identity = original(self, key)
+        loads.append((key, identity))
+        return identity
+
+    monkeypatch.setattr(DigitalSignature, "load", load)
+    return loads
+
+
+def assert_forgotten(loads):
+    # every ID that record_loads recorded forgot its private key
+    for _, identity in loads:
+        with pytest.raises(InvalidOperationError):
+            identity.sign(b"data", SIGNING_TIME)
+
+
+def find_secrets(roots, *secrets):
+    # the secrets that these objects refer to, directly or through other
+    # objects, as garbage collection sees references: text or bytes that a
+    # text or bytes object holds, text also as UTF-8, and classes that an
+    # object is an instance of; classes, functions and modules are shared
+    # code, which isn't followed
+    found, seen, pending = set(), set(), list(roots)
+    kinds = tuple(secret for secret in secrets if isinstance(secret, type))
+    texts = [secret for secret in secrets if isinstance(secret, str)]
+    # each secret that bytes can hold, and how they hold it
+    raw = [(secret, secret) for secret in secrets if isinstance(secret, bytes)]
+    raw += [(text, text.encode()) for text in texts]
+    while pending:
+        obj = pending.pop()
+        if id(obj) in seen or isinstance(obj, (type, FunctionType, ModuleType)):
+            continue
+        seen.add(id(obj))
+        found.update(kind for kind in kinds if isinstance(obj, kind))
+        if isinstance(obj, str):
+            found.update(text for text in texts if text in obj)
+        elif isinstance(obj, (bytes, bytearray, memoryview)):
+            data = bytes(obj)
+            found.update(secret for secret, form in raw if form in data)
+        else:
+            pending.extend(get_referents(obj))
+    return found
 
 
 def assert_wrapper_unchanged(pdf, stream, widgets, data):
