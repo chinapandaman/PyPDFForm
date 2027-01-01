@@ -112,6 +112,7 @@ from tests.support.builders import (
     with_empty_widget_kids,
     with_encryption,
     with_field_entry,
+    with_flagged_kid_widget,
     with_flipped_contents_byte,
     with_flipped_images,
     with_font_name,
@@ -173,6 +174,7 @@ from tests.support.checks import (
     get_font_resources,
     get_full_name,
     get_icon_images,
+    get_kid_flags,
     get_link_targets,
     get_name_bytes,
     get_own_fonts,
@@ -6644,3 +6646,24 @@ def test_ppf_2415_signed_fields_have_no_sample(
     result = CliRunner().invoke(cli_app, ["inspect", "sample", acrobat])
     assert result.exit_code == 0, result.output
     assert json.loads(result.output) == {}
+
+
+def test_ppf_2423_flags_reach_field_of_flagged_widget(template_stream):
+    # the example of #2423: "test" is a field that is Required (/Ff 2), with
+    # a kid widget that has field flags of its own (/Ff 0), which PyPDFForm
+    # reads first; PDF readers, such as pypdf, read the field's
+    stream = with_flagged_kid_widget(template_stream, "test", 0, field_flags=2)
+
+    filled = PdfWrapper(stream).fill({"test": "x"}, readonly=True).read()
+    assert PdfWrapper(filled).widgets["test"].readonly is True
+    assert (PdfReader(BytesIO(filled)).get_fields() or {})["test"]["/Ff"] == 3
+    assert get_kid_flags(filled, "test") == (3, 1)
+
+    styled = PdfWrapper(stream)
+    styled.widgets["test"].multiline = True
+    assert get_kid_flags(styled.read(), "test") == (4098, 4096)
+
+    # clearing a flag reaches the field too
+    cleared = PdfWrapper(stream)
+    cleared.widgets["test"].required = False
+    assert get_kid_flags(cleared.read(), "test") == (0, 0)

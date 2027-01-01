@@ -81,6 +81,8 @@ CHOSEN_DA = "/Cour 9 Tf 0 0 1 rg"
 OTHER_DA = "/Helv 5 Tf 0 g"
 # a flag that no property changes, which a change keeps
 OTHER_FLAG = 1 << 22
+# another, NoExport, for a second dictionary with flags
+NO_EXPORT_FLAG = 1 << 2
 
 
 # Saving and looking up fields
@@ -2745,6 +2747,28 @@ def with_split_widgets(stream, name, count):
     with Pdf.open(BytesIO(stream)) as pdf:
         split_widgets(pdf, get_field(pdf, name), count)
         return save(pdf)
+
+
+def with_flagged_kid_widget(stream, name, flags, field_flags=None, unnamed=False):
+    # the widget merged with the field with this name, wherever the field is
+    # in the tree, becomes a kid, as split_widgets makes it, with these field
+    # flags of its own, as in #2423; the field gets "field_flags" when given,
+    # and with "unnamed", it loses its name
+    def change(pdf):
+        field = next(
+            annot
+            for page in pdf.pages
+            for annot in page.get(Annots, [])
+            if str(annot.get("/T")) == name
+        )
+        (widget,) = split_widgets(pdf, field)
+        widget.Ff = flags
+        if field_flags is not None:
+            field.Ff = field_flags
+        if unnamed:
+            del field["/T"]
+
+    return edit_pdf(stream, change)
 
 
 def with_unnamed_widget_parent(stream, name):

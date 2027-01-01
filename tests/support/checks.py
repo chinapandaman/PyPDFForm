@@ -608,6 +608,13 @@ def find_widget(stream, name):
     pytest.fail(f"No widget named {name}.")
 
 
+def get_kid_flags(stream, name):
+    # the field flags of a kid widget's field, by its short name, and of the
+    # widget, or None without them
+    widget = find_widget(stream, name)
+    return widget[Parent].get_object().get("/Ff"), widget.get("/Ff")
+
+
 def get_normal_appearance(stream, name):
     # the data of the normal appearance stream of a field's widget, by its
     # short name, or None when the widget has no appearance
