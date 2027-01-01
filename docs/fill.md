@@ -38,7 +38,7 @@ Values already in a PDF aren't checked. For example, a PDF whose text is longer 
 The [generated JSON schema](inspect.md#generate-a-json-schema-that-describes-a-pdf-form) follows the same rules, with a few exceptions listed there. The CLI checks fill data against it.
 
 ???+ note
-    Earlier versions accepted other values. Any value that Python treats as true, such as `1` or `"yes"`, checked a checkbox, and a text field kept text longer than its maximum length. Convert such values first, for example with `bool(value)` for a checkbox.
+    Convert other values before filling, for example with `bool(value)` for a checkbox.
 
 ### Option indices
 
@@ -217,10 +217,7 @@ A `string` value that matches several different options is rejected. For example
 
 ## Fill signature field
 
-By default, filling a signature field signs the PDF with a digital ID. To draw a handwritten signature image on the page instead, set the field's `draw_on_page` property to `True`.
-
-???+ warning "Changed since PyPDFForm 7"
-    PyPDFForm 7 and earlier drew a signature image whenever you filled a signature field. Filling one with an image now tries to read the image as a digital ID and raises an [`InvalidInputError`](basic.md#handle-errors) that says to enable `draw_on_page`. PyPDFForm never guesses from the file which one you meant. To keep drawing images, [set `draw_on_page`](#draw-a-signature-image).
+By default, filling a signature field signs the PDF with a digital ID. To draw a handwritten signature image on the page instead, [set the field's `draw_on_page` property](#draw-a-signature-image) to `True`. PyPDFForm doesn't guess from the file which one you mean.
 
 ### Sign with a digital ID
 
@@ -390,7 +387,7 @@ Neither a read-only field nor a drawn signature image signs a PDF.
 
 ### Draw a signature image
 
-To draw a handwritten signature image on top of the page content, set the `draw_on_page` property to `True` on the signature field before filling it. Filling then draws the image and removes the field, as PyPDFForm 7 and earlier did. A drawing doesn't sign the PDF.
+To draw a handwritten signature image on top of the page content, set the `draw_on_page` property to `True` on the signature field before filling it. Filling then draws the image and removes the field. A drawing doesn't sign the PDF.
 
 The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and [this signature image](https://github.com/chinapandaman/PyPDFForm/raw/master/image_samples/sample_signature.png):
 
@@ -551,7 +548,7 @@ The examples below use [this PDF](pdfs/sample_template_with_image_field.pdf), [t
         replaced.write("replaced.pdf")
         ```
     === "Draw on Page"
-        PyPDFForm 7 and earlier drew the image on the page and removed the field, as a signature field with `draw_on_page` does. To do that, set the `draw_on_page` property to `True` on the image field before filling it:
+        To draw the image on the page and remove the field, as a signature field with `draw_on_page` does, set the `draw_on_page` property to `True` on the image field before filling it:
 
         ```python
         from PyPDFForm import PdfWrapper

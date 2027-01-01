@@ -133,8 +133,6 @@ To preserve existing signatures, PyPDFForm treats a signed PDF as read-only:
 
 PyPDFForm can't remove a signature, so keep an unsigned copy to edit. It doesn't check that a signature is valid either. Use a [signature validator](fill.md#check-the-signature) for that.
 
-PyPDFForm 7 and earlier allowed these changes, and rewrote signed PDFs even without them, which invalidated their signatures.
-
 ## Handling appearance streams
 
 For a PDF viewer to display content in a form field (especially text fields), it needs an "appearance stream." This stream defines how the field's content is rendered.
