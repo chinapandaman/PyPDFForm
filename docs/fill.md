@@ -224,7 +224,7 @@ By default, filling a signature field signs the PDF with a digital ID. To draw a
 
 ### Sign with a digital ID
 
-A digital ID is a PKCS#12 file, such as a `.p12` or `.pfx` file, that holds your private key and the certificate that names you. PyPDFForm signs with RSA keys from 2048 to 4096 bits and SHA-256. It signs on your computer, with the time of your computer's clock. It doesn't use a timestamp service.
+A digital ID is a PKCS#12 file, such as a `.p12` or `.pfx` file, that holds your private key and the certificate that names you. PyPDFForm signs with RSA keys from 2048 to 4096 bits and SHA-256, on your computer and with the time of its clock. It doesn't use a timestamp service. Choose ID paths yourself rather than taking them from users, as for [untrusted files](basic.md#process-untrusted-files).
 
 The signature covers the whole PDF. The field keeps its widget, which shows `Digitally signed by` and the name in the ID's certificate, and the date and time in your computer's time zone. The certificate's name is all it shows, so it can't tell readers whether to trust the signer.
 
@@ -342,10 +342,11 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and a
 
 #### What signing needs
 
-* **One call for every signer.** Filling several signature fields with digital IDs signs them in the order you give them, each with its own ID. Each signature covers the PDF as it was when it was signed, including the signatures before it, and the last covers the whole file. If any field can't be signed, none is. You can't add a signature to a signed PDF later, even from PyPDFForm, so give every ID in the same call. Give each signature field once. A mapping that gives one more than once, such as a `MultiDict`, raises an `InvalidOperationError` before any ID is read, also for a field you draw.
-* **An unsigned PDF.** After signing, the PDF is final. `read()` and `write()` give the signed bytes, and every change raises an `InvalidOperationError`, as for [any signed PDF](basic.md#verification-status). Keep the unsigned PDF if you need to edit it again.
+* **One call for every signer.** Filling several signature fields with digital IDs signs them in the order you give them, each with its own ID. Each signature covers the PDF as it was when it was signed, including the signatures before it, and the last covers the whole file. If any field can't be signed, none is. You can't add a signature to a signed PDF later, even from PyPDFForm, so give every ID in the same call.
+* **Each field once.** A mapping that gives a signature field more than once, such as a `MultiDict`, raises an `InvalidOperationError` before any ID is read, also for a field you draw.
+* **An unsigned PDF.** After signing, the PDF is final. `read()` and `write()` give the signed bytes, and every change raises an `InvalidOperationError`, as for [any signed PDF](basic.md#signed-pdfs). Keep the unsigned PDF if you need to edit it again.
 * **A field that can be signed.** It must be empty, writable and visible, with one widget on a page. The PDF must not be encrypted or have an XFA form, certification or usage rights. Otherwise filling raises an error and changes nothing.
-* **Appearance streams.** See below.
+* **Appearance streams** for every text field and dropdown with a value, as the [next section](#appearance-streams-for-signing) explains.
 
 #### Appearance streams for signing
 
@@ -354,21 +355,30 @@ A signature covers the PDF's appearance streams, which show the fields. A PDF vi
 * the form doesn't ask viewers to draw its fields (`/NeedAppearances`), as `need_appearances=True` or `--need-appearances` makes it do, and
 * each text field and dropdown with a value has an appearance stream. Empty fields may lack one.
 
-Otherwise filling raises an `InvalidOperationError` that names the fields, and nothing is changed. By default, filling a text field or dropdown removes its appearance stream, so [generate appearance streams](basic.md#handling-appearance-streams) with `PdfWrapper(template, generate_appearance_streams=True)` or `pypdfform --generate-appearance-streams fill input.pdf -f data.yaml -o output.pdf` to fill and sign in one call. Do the same to sign alone a PDF that asks viewers to draw its fields or has values without appearance streams, such as one filled earlier by default. Opening it again by default can't sign it, since only the generator draws the missing streams. The generator can't draw every field, so signing can still fail with it.
+Otherwise filling raises an `InvalidOperationError` that names the fields, and nothing is changed.
 
-The CLI asks for the password of each digital ID on the terminal, in the order of the fill data, naming the field, without showing what you type. If the terminal can't hide it, the CLI fails before you type anything. Press Enter for an ID without a password. Press Ctrl+C to stop, which exits with status 130. The end of input exits with status 1. Nothing is written in either case.
+By default, filling a text field or dropdown removes its appearance stream. To fill and sign in one call, [generate appearance streams](basic.md#handling-appearance-streams):
 
-For scripts, add `--signature-passwords-from-stdin` and give a JSON object on standard input with each signature field to sign and the password of its ID, or `null` for an ID without one. It must have exactly those fields. The CLI never takes passwords in fill files or arguments, and an error about a signature field's entry doesn't show what the entry holds. Without a terminal or this option, it fails without asking or reading any ID. Filling only images never asks for a password.
+* In Python, with `PdfWrapper(template, generate_appearance_streams=True)`.
+* In the CLI, with `pypdfform --generate-appearance-streams fill input.pdf -f data.yaml -o output.pdf`.
 
-Before it asks for a password or reads standard input, the CLI checks the fill, reads each ID, and checks that the output path isn't one of them. That is the only time it reads an ID, so an ID can come from a named pipe, such as `<(...)` in Bash. ID paths are used as written, relative to the current directory, as image paths are, so `~` isn't your home directory.
+Generate them too to sign, on its own, a PDF that asks viewers to draw its fields or has values without appearance streams, such as one filled earlier by default. Opening that PDF again by default can't sign it, since only the generator draws the missing streams. The generator [can't draw every field](basic.md#built-in-generator), so signing can still fail with it.
 
-A field with a nested entry, such as `signature: {path: signer.p12}`, is signed too, unless the entry has `draw_on_page: true`.
+#### Sign with the CLI
 
-The fill data can give each signature field only once, and each key of its nested entry once. YAML and JSON keep only the last of a repeated key, so the CLI fails instead, before it asks for a password. Other repeated fields keep their last value. The keys of a YAML merge (`<<`) count where the merge is, in the order of its mappings, and a mapping merged again counts once. A mapping that merges a signature field, and a signature field's entry, can give `<<` only once, since PyYAML 6.0.4 and later keep only the last.
+* **Passwords.** The CLI asks for the password of each digital ID on the terminal, in the order of the fill data, naming the field, without showing what you type. Press Enter for an ID without a password. If the terminal can't hide what you type, the CLI fails before you type anything. Press Ctrl+C to stop, which exits with status 130. The end of input exits with status 1. Nothing is written in either case.
+* **Passwords for scripts.** Add `--signature-passwords-from-stdin` and give a JSON object on standard input with each signature field to sign and the password of its ID, or `null` for an ID without one. It must have exactly those fields. Without a terminal or this option, the CLI fails without asking or reading any ID. A fill that signs no field, such as one that only draws images, never asks for a password.
+* **No passwords in files or arguments.** The CLI never takes passwords in fill files or arguments, and an error about a signature field's entry doesn't show what the entry holds.
+* **Reading IDs.** Before it asks for a password or reads standard input, the CLI checks the fill, reads each ID, and checks that the output path isn't one of them. That is the only time it reads an ID, so an ID can come from a named pipe, such as `<(...)` in Bash. ID paths are used as written, relative to the current directory, as image paths are, so `~` isn't your home directory.
+* **Nested entries.** A field with a nested entry, such as `signature: {path: signer.p12}`, is signed too, unless the entry has `draw_on_page: true`.
+* **Repeated keys.** The fill data can give each signature field only once, and each key of its nested entry once. YAML and JSON keep only the last of a repeated key, so the CLI fails instead, before it asks for a password. Other repeated fields keep their last value.
+* **YAML merges.** For the signing order and for repeats, the keys of a merge (`<<`) count where the merge is written, in the order of its mappings, and a mapping merged again counts once. A mapping that merges a signature field, and a signature field's entry, can give `<<` only once, since PyYAML 6.0.4 and later keep only the last.
 
-A digital ID that can't be read as PKCS#12, such as an image, raises an `InvalidInputError` that says to enable `draw_on_page`. A missing or wrong password raises an `InvalidInputError` that says to check the ID and password. Choose ID paths yourself rather than taking them from users, as for [untrusted files](basic.md#process-untrusted-files).
+#### When signing fails
 
-If filling fails or is interrupted, such as by Ctrl+C, the PDF and the fields are as they were, and a file object you gave is moved back to where it was. One that can't be moved back, such as a pipe, can't be read again, so give the ID again.
+* **An ID that isn't PKCS#12,** such as an image, raises an `InvalidInputError` that says to enable `draw_on_page`.
+* **A missing or wrong password** raises an `InvalidInputError` that says to check the ID and password.
+* **A fill that fails or is interrupted,** such as by Ctrl+C, leaves the PDF and the fields as they were, and moves a file object you gave back to where it was. One that can't be moved back, such as a pipe, can't be read again, so give the ID again.
 
 Some digital IDs, including some that Adobe Acrobat creates, hold a certificate with a serial number that isn't positive, which the certificate standard, RFC 5280, doesn't allow. When PyPDFForm loads such an ID, cryptography warns that a later version may reject it. The warning alone doesn't stop signing. In Python, the warning is a `CryptographyDeprecationWarning`. The CLI prints it as one line starting with `Warning:`. Warning filters, such as `PYTHONWARNINGS=ignore`, hide it in both. A new ID may not have the problem.
 
@@ -460,7 +470,7 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and [
         pypdfform fill sample_template_with_signature.pdf -f data.yaml -o output.pdf
         ```
 
-Drawing works with every [appearance setting](basic.md#handling-appearance-streams), as before. The settings aren't stored in the PDF, so a PDF you open again starts with `draw_on_page` set to `False`. In the CLI, a signature field takes `preserve_aspect_ratio` only with `draw_on_page: true` in the same entry.
+Drawing works with every [appearance setting](basic.md#handling-appearance-streams). `draw_on_page` and `preserve_aspect_ratio` aren't stored in the PDF, so a PDF you open again starts with `draw_on_page` set to `False`. In the CLI, a signature field takes `preserve_aspect_ratio` only with `draw_on_page: true` in the same entry.
 
 You can't change `draw_on_page` while a field has an image you assigned to its `value` but haven't filled. Set `value` to `None` first. A field that signs with a digital ID has no `value` to assign, since `fill()` takes the ID.
 
@@ -541,7 +551,7 @@ The examples below use [this PDF](pdfs/sample_template_with_image_field.pdf), [t
         replaced.write("replaced.pdf")
         ```
     === "Draw on Page"
-        PyPDFForm 7 and earlier draw the image on the page and remove the field, as a signature field with `draw_on_page` does. To do that, set the `draw_on_page` property to `True` on the image field before filling it:
+        PyPDFForm 7 and earlier drew the image on the page and removed the field, as a signature field with `draw_on_page` does. To do that, set the `draw_on_page` property to `True` on the image field before filling it:
 
         ```python
         from PyPDFForm import PdfWrapper

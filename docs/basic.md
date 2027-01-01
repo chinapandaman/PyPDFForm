@@ -340,4 +340,4 @@ This enables accessing fields by their full names. For instance, you can access 
 
     When the PDF has content PyPDFForm can't process, or the output can't be written, a command exits with status 1 and prints one line starting with `Error:`. Other errors exit with status 1 and show a traceback. A command that fails doesn't write a PDF.
 
-    If you cancel the [password prompt for a digital ID](fill.md#sign-with-a-digital-id), the command exits with status 130 for Ctrl+C and 1 for the end of input, and writes nothing.
+    If you cancel the [password prompt for a digital ID](fill.md#sign-with-the-cli), the command exits with status 130 for Ctrl+C and 1 for the end of input, and writes nothing.
