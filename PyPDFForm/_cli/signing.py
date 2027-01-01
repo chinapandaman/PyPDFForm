@@ -23,9 +23,9 @@ from typing import Any, NoReturn, TextIO
 import typer
 
 from .. import DigitalSignature, PdfWrapper, Widgets
+from .common import LINE_BREAK_ESCAPES
 from .internals import (
     ENABLE_DRAW_ON_PAGE,
-    LINE_BREAK_ESCAPES,
     check_fill,
     escape_key,
     is_nonpositive_serial_warning,

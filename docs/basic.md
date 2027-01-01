@@ -307,7 +307,7 @@ This enables accessing fields by their full names. For instance, you can access 
         print(error)  # Checkbox field 'check' does not support property 'max_length'.
     ```
 
-    A backslash in the name is written as `\\` and a line break as an escape, such as `\n`. A field without a name, which is keyed `None` without full names, reads as `None`, without quotes. So different fields' names read differently.
+    The name is written as Python writes a string: a backslash as `\\`, a line break or another character that doesn't print as an escape, such as `\n`, and a name with a single quote in double quotes, as in `"it's"`. A field without a name, which is keyed `None` without full names, reads as `None`, without quotes. So different fields' names read differently, also in a list of names.
 
     A file that can't be read, such as an image path that doesn't exist or data that isn't an image, raises an `InvalidInputError`. A file that can't be written raises an `OutputError`. You can also catch these as the original error, such as `FileNotFoundError`, `PermissionError`, or PIL's `UnidentifiedImageError`, which is kept as the cause:
 

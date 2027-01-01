@@ -8,7 +8,7 @@ one more.
 """
 
 from .._lib.backends.signing import is_nonpositive_serial_warning
-from .._lib.core.constants import LINE_BREAK_ESCAPES, PdfVersion
+from .._lib.core.constants import PdfVersion
 from .._lib.core.errors import (
     ENABLE_DRAW_ON_PAGE,
     GENERATE_APPEARANCES,
@@ -30,7 +30,6 @@ from .._lib.wrapper.rename import RENAME_ARGUMENT_RULES
 __all__ = [
     "ENABLE_DRAW_ON_PAGE",
     "GENERATE_APPEARANCES",
-    "LINE_BREAK_ESCAPES",
     "RENAME_ARGUMENT_RULES",
     "AppearancesNeededError",
     "PdfVersion",

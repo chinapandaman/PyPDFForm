@@ -215,13 +215,17 @@ def test_reject_value(request, template, key, value, builtin, message):
 
 
 @pytest.mark.parametrize(
-    ("key", "shown"), [(None, "None"), ("None", "'None'")], ids=["unnamed", "named"]
+    ("key", "shown"),
+    [(None, "None"), ("None", "'None'"), ("it's", '"it\'s"')],
+    ids=["unnamed", "named-none", "quote"],
 )
-def test_errors_tell_unnamed_field_apart(template_stream, key, shown):
-    # without full names, "test" has no name, so it is keyed None, and "test_2"
-    # is named "None"
+def test_errors_write_keys_as_python_does(template_stream, key, shown):
+    # without full names, "test" has no name, so it is keyed None; "test_2" is
+    # named "None", and "test_3" "it's", which is in double quotes, so that a
+    # key with a quote can't read as several keys
     stream = without_field_entry(template_stream, "test", "/T")
-    obj = PdfWrapper(with_field_entry(stream, "test_2", "/T", "None"))
+    stream = with_field_entry(stream, "test_2", "/T", "None")
+    obj = PdfWrapper(with_field_entry(stream, "test_3", "/T", "it's"))
 
     with pytest.raises(InvalidInputError) as filling:
         obj.fill({key: []})

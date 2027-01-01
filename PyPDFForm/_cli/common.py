@@ -31,7 +31,6 @@ from .. import (
 )
 from .internals import (
     GENERATE_APPEARANCES,
-    LINE_BREAK_ESCAPES,
     AppearancesNeededError,
     SignedPdfError,
     Widget,
@@ -137,6 +136,16 @@ def cli_bad_parameter(
 # how to fix an AppearancesNeededError in the CLI, for GENERATE_APPEARANCES
 GENERATE_APPEARANCES_CLI = (
     "To sign it, run pypdfform with --generate-appearance-streams."
+)
+
+# the characters str.splitlines() breaks lines at, written as escapes such
+# as "\n", so that a message with one, such as in the text of an error that
+# PyPDFForm translated, stays on one line; field keys are escaped already
+LINE_BREAK_ESCAPES = str.maketrans(
+    {
+        each: each.encode("unicode_escape").decode("ascii")
+        for each in "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+    }
 )
 
 # where validation errors say input data came from when no file gave it

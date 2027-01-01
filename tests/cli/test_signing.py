@@ -7,6 +7,7 @@ from io import BytesIO
 
 import pytest
 import yaml
+from cryptography.utils import CryptographyDeprecationWarning
 from pypdf import PdfReader
 from typer.testing import CliRunner
 
@@ -236,6 +237,23 @@ def test_nonpositive_serial_number(tmp_path, template_stream, field, in_signer, 
         field,
         get_certificate_fingerprint(certificate),
     )
+
+
+def test_serial_number_warning_tells_names_apart(capsys):
+    # the warning lists the fields, so one named "a', 'b" reads unlike "a" and
+    # "b", as the warnings for a fill of each show
+    shown = []
+    for keys in (["a", "b"], ["a', 'b"]):
+        with signing.serial_number_warnings(keys):
+            warnings.warn(
+                "Parsed a serial number which wasn't positive",
+                CryptographyDeprecationWarning,
+                stacklevel=1,
+            )
+        shown.append(capsys.readouterr().err)
+
+    assert "for signature field 'a', 'b' has a serial number" in shown[0]
+    assert "for signature field \"a', 'b\" has a serial number" in shown[1]
 
 
 def test_other_warnings_pass_through():

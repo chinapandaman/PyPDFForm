@@ -28,19 +28,13 @@ to a path of the caller's raises when the path can't name a file, such as one
 with a null character, as `UnusablePathError` describes.
 
 Messages name a field by its key, as `quote_key` writes it, so a key with a
-line break stays on one line and no two keys read the same.
+line break stays on one line and no two keys read the same, also in a list.
 """
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import cache
 from typing import Any, cast
-
-from .constants import LINE_BREAK_ESCAPES
-
-# how a message writes a field's key: each backslash doubled and each line
-# break as its escape, as `escape_key` describes
-_KEY_ESCAPES = {ord("\\"): "\\\\"} | LINE_BREAK_ESCAPES
 
 
 class PyPDFFormError(Exception):
@@ -341,12 +335,13 @@ def translating(category: type[PyPDFFormError], subject: str) -> Iterator[None]:
 
 def escape_key(key: Any) -> str:
     """
-    Writes a field's key as messages show it.
+    Writes a field's key as messages show it without quotes.
 
-    Each backslash is doubled and each line break written as its escape, such
-    as `\\n`, as in a Python string literal. So the key stays on one line, and
-    two different strings never read the same, such as one with a line break
-    and one with a backslash and an `n`.
+    The key is written as Python writes a string, without its quotes: each
+    backslash is doubled and each character that doesn't print, such as a
+    line break or a tab, is written as its escape, such as `\\n`. So the key
+    stays on one line, and two different strings never read the same, such
+    as one with a line break and one with a backslash and an `n`.
 
     Args:
         key (Any): The key of the field, or another key that data gives, such
@@ -355,27 +350,35 @@ def escape_key(key: Any) -> str:
     Returns:
         str: The key as messages show it.
     """
-    return str(key).translate(_KEY_ESCAPES)
+    text = str(key)
+    if text.isprintable() and "\\" not in text:
+        return text
+
+    return "".join(
+        each if each.isprintable() and each != "\\" else repr(each)[1:-1]
+        for each in text
+    )
 
 
 def quote_key(key: Any) -> str:
     """
-    Quotes a field's key for a message, as `escape_key` writes it.
+    Quotes a field's key for a message, as Python writes it.
 
-    The key of a field without a name, None without full names, is written as
-    `None`, without quotes, so it reads unlike the key of a field named
-    `None`.
+    A string is written as `repr` writes it, in single quotes, or in double
+    quotes when it has a single quote and no double quote, with the
+    characters `escape_key` escapes and any quote that would end it written
+    as escapes. So no two keys read the same, also in a list of keys, and
+    each stays on one line. The key of a field without a name, None without
+    full names, is written as `None`, without quotes, so it reads unlike the
+    key of a field named `None`.
 
     Args:
         key (Any): The key of the field.
 
     Returns:
-        str: The quoted key, such as `'test'`, or `None`.
+        str: The quoted key, such as `'test'`, `"it's"` or `None`.
     """
-    if key is None:
-        return "None"
-
-    return f"'{escape_key(key)}'"
+    return repr(str(key)) if isinstance(key, str) else repr(key)
 
 
 def field_label(key: Any, widget: Any = None) -> str:
