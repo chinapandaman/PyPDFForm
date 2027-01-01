@@ -33,6 +33,7 @@ from .common import (
 )
 from .create import create_cli
 from .inspect import inspect_cli
+from .internals import is_signature_field
 from .remove import remove_cli
 from .signing import (
     PASSWORDS_OPTION,
@@ -246,15 +247,13 @@ def fill(
     # whether it is drawn, would depend on which entry the parser kept, so it
     # can be given only once
     signatures = {
-        key
-        for key, widget in obj.widgets.items()
-        if isinstance(widget, Widgets.Signature) and widget.signs_digitally is not None
+        key for key, widget in obj.widgets.items() if is_signature_field(widget)
     }
     input_hint = "--file" if data is not None else "form field options"
     input_data = (
-        load_data_file(data, schema, input_hint, signatures, signatures)
+        load_data_file(data, schema, input_hint, signatures)
         if data is not None
-        else load_data_options(ctx.args, schema, input_hint, signatures, signatures)
+        else load_data_options(ctx.args, schema, input_hint, signatures)
     )
     digital = apply_entry_settings(obj, input_data, describe_input(data))
 

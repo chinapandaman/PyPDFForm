@@ -5,9 +5,7 @@ import pytest
 
 from PyPDFForm._cli import signing
 from tests.support.checks import assert_cli_error
-from tests.support.cli import PASSWORD, assert_signed_file, run_fill
-
-PROMPT = "Password for the digital ID of signature field '{key}' (Enter for none): "
+from tests.support.cli import PASSWORD, PROMPT, assert_signed_file, run_fill
 
 
 @pytest.mark.usefixtures("no_prompt")

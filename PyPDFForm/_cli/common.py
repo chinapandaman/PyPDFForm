@@ -37,7 +37,7 @@ from .internals import (
     get_page_count,
     is_finite_number,
 )
-from .repeated_keys import describe_repeats, load_json, load_yaml
+from .repeated_keys import load_json, load_options, load_yaml
 from .schemas.create import group_schema
 
 InputPdf = Annotated[
@@ -506,8 +506,7 @@ def load_data_file(
     data: Path,
     schema: dict,
     param_hint: str,
-    hidden: Collection[str] = (),
-    unique: Collection[str] = (),
+    signatures: Collection[str] = (),
 ) -> Any:
     """
     Loads a YAML or JSON CLI input file and validates it against a schema.
@@ -516,11 +515,11 @@ def load_data_file(
         data (Path): YAML or JSON file path.
         schema (dict): JSON schema to validate against.
         param_hint (str): CLI parameter associated with the input file.
-        hidden (Collection[str]): The top-level keys whose values errors
-            don't show, as `_validate_input_data` describes. Defaults to none.
-        unique (Collection[str]): The top-level keys that the file can give
-            only once, each with a nested entry that gives each of its keys
-            once, as `load_yaml` and `load_json` find them. Defaults to none.
+        signatures (Collection[str]): The keys of the signature fields, whose
+            values errors don't show, as `_validate_input_data` describes, and
+            which the file gives once, each with a nested entry that gives
+            each of its keys once, as `load_yaml` and `load_json` find them.
+            Defaults to none.
 
     Returns:
         Any: Parsed and validated input data.
@@ -533,7 +532,9 @@ def load_data_file(
     try:
         with open(data, encoding="utf-8") as f:
             input_data, repeats = (
-                load_yaml(f, unique) if input_kind == "YAML" else load_json(f, unique)
+                load_yaml(f, signatures)
+                if input_kind == "YAML"
+                else load_json(f, signatures)
             )
     except (OSError, ValueError, yaml.YAMLError) as exc:
         cli_bad_parameter(
@@ -548,7 +549,7 @@ def load_data_file(
         schema,
         f"{input_kind} file",
         param_hint,
-        hidden,
+        signatures,
     )
 
 
@@ -556,25 +557,23 @@ def load_data_options(
     options: list[str],
     schema: dict,
     param_hint: str,
-    hidden: Collection[str] = (),
-    unique: Collection[str] = (),
+    signatures: Collection[str] = (),
 ) -> Any:
     """
     Parses command-line data options and validates them against a schema.
 
     Options use ``--name value`` syntax. Each value is parsed with
-    :func:`yaml.safe_load`, as `load_yaml` parses it.
+    :func:`yaml.safe_load`, as `load_options` parses it.
 
     Args:
         options (list[str]): Unrecognized command arguments captured by Typer.
         schema (dict): JSON schema to validate the resulting option mapping
             against.
         param_hint (str): CLI parameter description used in error messages.
-        hidden (Collection[str]): The top-level keys whose values errors
-            don't show, as `_validate_input_data` describes. Defaults to none.
-        unique (Collection[str]): The names that can be given only once, each
-            with a nested entry that gives each of its keys once, as
-            `load_yaml` finds them. Defaults to none.
+        signatures (Collection[str]): The names of the signature fields, whose
+            values errors don't show, as `_validate_input_data` describes, and
+            which are given once, each with a nested entry that gives each of
+            its keys once, as `load_options` finds them. Defaults to none.
 
     Returns:
         Any: Parsed and validated option data.
@@ -590,26 +589,24 @@ def load_data_options(
             param_hint=param_hint,
         )
 
-    names = [option[2:] for option in options[::2]]
-    repeats = describe_repeats(
-        [name for index, name in enumerate(names) if name in names[:index]],
-        {},
-        unique,
-    )
-    input_data = {}
     try:
-        for name, value in zip(names, options[1::2], strict=True):
-            input_data[name], found = load_yaml(value, unique, name)
-            repeats += found
+        input_data, repeats = load_options(
+            list(
+                zip((option[2:] for option in options[::2]), options[1::2], strict=True)
+            ),
+            signatures,
+        )
     except (ValueError, yaml.YAMLError) as exc:
         cli_bad_parameter(
             "Use '--name value' pairs with valid values.",
             param_hint=param_hint,
             cause=exc,
         )
-    _reject_repeats(list(dict.fromkeys(repeats)), "CLI options", param_hint)
+    _reject_repeats(repeats, "CLI options", param_hint)
 
-    return _validate_input_data(input_data, schema, "CLI options", param_hint, hidden)
+    return _validate_input_data(
+        input_data, schema, "CLI options", param_hint, signatures
+    )
 
 
 def _reject_repeats(repeats: list[str], source: str, param_hint: str) -> None:

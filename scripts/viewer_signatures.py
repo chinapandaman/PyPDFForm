@@ -528,9 +528,9 @@ def signature_fields(directory, openssl):
             "roots",
             file=report,
         )
-        for batch in batches.values():
+        for batch in batches:
             print("\n".join(check_batch(batch, directory, openssl)), file=report)
-        lines = check_batch_changes(batches["batch-python"], directory, openssl)
+        lines = check_batch_changes(batches[0], directory, openssl)
         print("\n".join(lines), file=report)
         print(file=report)
 
@@ -591,7 +591,7 @@ def signature_fields(directory, openssl):
                 "batch",
                 {
                     "blank": FULL_KEY.read_bytes(),
-                    **{label: each.stream for label, each in batches.items()},
+                    **{each.label: each.stream for each in batches},
                 },
                 5,
                 ("Signature17", "Signature19"),

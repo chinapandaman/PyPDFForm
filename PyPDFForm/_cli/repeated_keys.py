@@ -76,7 +76,7 @@ def load_yaml(
         # the order, and drops repeats in a way that depends on PyYAML's
         # version
         if unique and key is None and _is_map(node):
-            given = _given(loader, node)
+            given, merges_again = _given(loader, node)
             names = [name for name, _ in given]
             entries: dict[str, list] = {}
             for name, value_node in given:
@@ -86,7 +86,7 @@ def load_yaml(
                 _repeated_names(names),
                 entries,
                 unique,
-                _merged_signatures(loader, node, unique),
+                _merged_signatures(loader, node, unique) if merges_again else (),
             )
         elif key in unique and _is_map(node):
             problems = describe_repeats([], {key: _repeated(loader, node)}, unique)
@@ -124,13 +124,9 @@ def load_json(file: IO[str], unique: Collection[str]) -> tuple[Any, list[str]]:
     repeats: dict[int, tuple[dict, list[str]]] = {}
 
     def collect(pairs: list[tuple[str, Any]]) -> dict:
-        result: dict = {}
-        repeated: list[str] = []
-        for name, value in pairs:
-            if name in result and name not in repeated:
-                repeated.append(name)
-            result[name] = value
-        if repeated:
+        # a dict keeps the last value of a key where the key first is
+        result = dict(pairs)
+        if repeated := _repeated_names([name for name, _ in pairs]):
             repeats[id(result)] = (result, repeated)
         return result
 
@@ -145,6 +141,38 @@ def load_json(file: IO[str], unique: Collection[str]) -> tuple[Any, list[str]]:
     }
     top = repeats[id(data)][1] if id(data) in repeats else []
     return data, describe_repeats(top, entries, unique)
+
+
+def load_options(
+    pairs: list[tuple[str, str]], unique: Collection[str]
+) -> tuple[dict, list[str]]:
+    """
+    Parses field options, finding repeated signature fields.
+
+    Each value is parsed as `load_yaml` parses the value of its field. A
+    repeat of a name in `unique`, or of a key in the nested entry of one, is
+    found, as `describe_repeats` describes them, each once.
+
+    Args:
+        pairs (list[tuple[str, str]]): The name and value of each option.
+        unique (Collection[str]): The keys of the signature fields.
+
+    Returns:
+        tuple[dict, list[str]]: The value of each name, the last one given,
+            and a description of each repeat.
+
+    Raises:
+        yaml.YAMLError: If a value can't be parsed.
+    """
+    data = {}
+    problems = describe_repeats(
+        _repeated_names([name for name, _ in pairs]), {}, unique
+    )
+    for name, value in pairs:
+        data[name], found = load_yaml(value, unique, name)
+        problems += found
+    # a signature field given twice with the same entry repeats its problems
+    return data, list(dict.fromkeys(problems))
 
 
 def describe_repeats(
@@ -189,7 +217,7 @@ def describe_repeats(
     ]
 
 
-def _given(loader: yaml.SafeLoader, node: yaml.MappingNode) -> list[tuple]:
+def _given(loader: yaml.SafeLoader, node: yaml.MappingNode) -> tuple[list[tuple], bool]:
     """
     Lists the entries of a YAML mapping in the order it gives them.
 
@@ -204,8 +232,10 @@ def _given(loader: yaml.SafeLoader, node: yaml.MappingNode) -> list[tuple]:
         node (yaml.MappingNode): The mapping, before its merges are resolved.
 
     Returns:
-        list[tuple]: The key of each entry but the merges, as `_key` gives
-            it, and its value node, leaving out keys that aren't scalars.
+        tuple[list[tuple], bool]: The key of each entry but the merges, as
+            `_key` gives it, and its value node, leaving out keys that aren't
+            scalars; and whether the mapping, or one it merges, gives `<<`
+            more than once.
 
     Raises:
         yaml.YAMLError: If a key can't be constructed.
@@ -213,12 +243,16 @@ def _given(loader: yaml.SafeLoader, node: yaml.MappingNode) -> list[tuple]:
     given = []
     # the mappings read so far, by their id; each is held by the document
     read: set[int] = set()
+    merges_again = False
 
     def entries(mappings: list) -> Iterator[tuple[yaml.Node, yaml.Node]]:
         # the entries of each mapping not read yet, marked when reached
+        nonlocal merges_again
         for mapping in mappings:
-            if isinstance(mapping, yaml.MappingNode) and id(mapping) not in read:
+            if id(mapping) not in read:
                 read.add(id(mapping))
+                merges = sum(key.tag == _MERGE for key, _ in mapping.value)
+                merges_again = merges_again or merges > 1
                 yield from mapping.value
 
     # the merges being read, the innermost last, so nesting needs no recursion
@@ -231,7 +265,7 @@ def _given(loader: yaml.SafeLoader, node: yaml.MappingNode) -> list[tuple]:
             stack.append(entries(_sources(entry[1])))
         elif (name := _key(loader, entry[0])) is not _NOT_SCALAR:
             given.append((name, entry[1]))
-    return given
+    return given, merges_again
 
 
 def _repeated(loader: yaml.SafeLoader, node: yaml.MappingNode) -> list:
@@ -251,18 +285,9 @@ def _repeated(loader: yaml.SafeLoader, node: yaml.MappingNode) -> list:
     Raises:
         yaml.YAMLError: If a key can't be constructed.
     """
-    repeated = _repeated_names([name for name, _ in _given(loader, node)])
-    read: set[int] = set()
-    pending = [node]
-    while pending:
-        mapping = pending.pop()
-        if id(mapping) not in read:
-            read.add(id(mapping))
-            merges = [value for key, value in mapping.value if key.tag == _MERGE]
-            if len(merges) > 1:
-                return [*repeated, "<<"]
-            pending.extend(source for value in merges for source in _sources(value))
-    return repeated
+    given, merges_again = _given(loader, node)
+    repeated = _repeated_names([name for name, _ in given])
+    return [*repeated, "<<"] if merges_again else repeated
 
 
 def _merged_signatures(
@@ -361,12 +386,13 @@ def _repeated_names(names: list) -> list:
         list: Each name it has more than once, once, in order.
     """
     seen = set()
-    repeated = []
+    # a dict, to keep the order of the first repeats in linear time
+    repeated: dict = {}
     for name in names:
-        if name in seen and name not in repeated:
-            repeated.append(name)
+        if name in seen:
+            repeated[name] = None
         seen.add(name)
-    return repeated
+    return list(repeated)
 
 
 def _key(loader: yaml.SafeLoader, node: yaml.Node) -> Any:

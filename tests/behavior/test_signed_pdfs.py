@@ -29,6 +29,7 @@ from PyPDFForm._lib.wrapper.core import WrapperCore
 from tests.support.builders import (
     get_fingerprint,
     make_batch_signed,
+    with_second_signature,
     make_signed,
     rename_font,
     signature_value,
@@ -131,9 +132,8 @@ def signing(request, unsigned_form):
     signers = [("signature", get_fingerprint("Jane Roe"))]
     if request.param == "one":
         return unsigned_form, signers
-    second = Fields.SignatureField("second", 1, 300, 50, width=200, height=60)
     return (
-        PdfWrapper(unsigned_form).bulk_create_fields([second]).read(),
+        with_second_signature(unsigned_form),
         [*signers, ("second", get_fingerprint("John Doe"))],
     )
 

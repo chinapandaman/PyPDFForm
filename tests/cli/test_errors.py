@@ -7,7 +7,7 @@ import typer
 from pikepdf import String
 from typer.testing import CliRunner
 
-from PyPDFForm import Fields, PdfWrapper
+from PyPDFForm import PdfWrapper
 from PyPDFForm._cli.common import library_errors
 from PyPDFForm._cli.root import cli_app
 from PyPDFForm._lib.core.errors import (
@@ -21,6 +21,7 @@ from tests.support.builders import (
     change_widgets,
     group_fields,
     make_batch_signed,
+    with_second_signature,
     make_signed,
     nest_fields,
     with_parent_cycle,
@@ -887,13 +888,7 @@ def test_signed_pdf_cli_changes(
     # exits with status 2 without naming an option, and writes nothing; the
     # PDF has one signature, or two that one fill made, as #2395 makes them
     signed = (
-        make_batch_signed(
-            PdfWrapper(sample_template_with_signature)
-            .bulk_create_fields(
-                [Fields.SignatureField("second", 1, 300, 50, width=200, height=60)]
-            )
-            .read()
-        )
+        make_batch_signed(with_second_signature(sample_template_with_signature))
         if batch
         else make_signed(sample_template_with_signature)
     )

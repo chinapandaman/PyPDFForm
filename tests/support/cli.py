@@ -12,17 +12,21 @@ from tests.support.checks import assert_signed_field
 runner = CliRunner()
 
 PASSWORD = "pässwörd-2392"
+# what the CLI asks for the password of the ID of the field "key"
+PROMPT = "Password for the digital ID of signature field '{key}' (Enter for none): "
 # a terminal wide enough that no error message wraps
 WIDE = {"COLUMNS": "250"}
 
 
 def run_fill(tmp_path, pdf, data, *options, stdin=None, output="output.pdf"):
-    # runs `pypdfform fill` with the data as a YAML file
+    # runs `pypdfform fill` with the data as a YAML file, whose keys keep
+    # their order, since several signature fields sign in that order
     data_path = tmp_path / "data.yaml"
     data_path.write_text(
         yaml.safe_dump(
             {k: str(v) if isinstance(v, os.PathLike) else v for k, v in data.items()},
             allow_unicode=True,
+            sort_keys=False,
         ),
         encoding="utf-8",
     )

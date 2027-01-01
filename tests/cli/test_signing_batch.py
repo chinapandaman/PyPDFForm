@@ -11,16 +11,14 @@ from PyPDFForm._cli.root import cli_app
 from tests.support.builders import (
     build_signature_form,
     get_fingerprint,
-    make_digital_id,
-    make_signer,
+    make_signer_id,
     under_parents,
 )
 from tests.support.checks import assert_cli_error, assert_signed_revisions
-from tests.support.cli import WIDE
+from tests.support.cli import PROMPT, WIDE, run_fill
 
 runner = CliRunner()
 
-PROMPT = "Password for the digital ID of signature field '{key}' (Enter for none): "
 PASSWORDS = {"Signature17": "john-pässwörd", "Signature19": "jane-pässwörd"}
 SIGNERS = {"Signature17": "John Doe", "Signature19": "Jane Roe"}
 # the example of #2395, in the opposite order of the page
@@ -36,22 +34,20 @@ def page_5(tmp_path, sample_template_with_full_key):
     pdf.write_bytes(sample_template_with_full_key)
     for key, name in (("Signature17", "john"), ("Signature19", "jane")):
         (tmp_path / f"{name}.p12").write_bytes(
-            make_digital_id(
-                *make_signer(SIGNERS[key]), password=PASSWORDS[key].encode()
-            )
+            make_signer_id(SIGNERS[key], password=PASSWORDS[key].encode())
         )
     return pdf
 
 
-def _fill(tmp_path, pdf, *arguments, data=None, name="data.yaml", stdin=None):
+def _fill(tmp_path, pdf, *arguments, data=None, name="data.yaml", stdin=None, root=()):
     # runs `pypdfform fill` in tmp_path with the data file's text as given,
-    # or with field options when `data` is None
+    # or with field options when `data` is None, after the root options
     if data is not None:
         (tmp_path / name).write_text(data, encoding="utf-8")
         arguments = ("-f", name, *arguments)
     return runner.invoke(
         cli_app,
-        ["fill", str(pdf), "-o", "both.pdf", *arguments],
+        [*root, "fill", str(pdf), "-o", "both.pdf", *arguments],
         input=stdin,
         env=WIDE,
     )
@@ -146,26 +142,16 @@ def test_sign_by_full_names_without_passwords(tmp_path, terminal, monkeypatch):
             "sign",
         )
     )
-    (tmp_path / "jane.p12").write_bytes(make_digital_id(*make_signer("Jane Roe")))
-    (tmp_path / "john.p12").write_bytes(make_digital_id(*make_signer("John Doe")))
-    (tmp_path / "data.yaml").write_text(
-        "second.sign: john.p12\nsignature.sign: jane.p12\n", encoding="utf-8"
-    )
+    (tmp_path / "jane.p12").write_bytes(make_signer_id("Jane Roe"))
+    (tmp_path / "john.p12").write_bytes(make_signer_id("John Doe"))
     prompts, answers = terminal
     answers += ["", ""]
 
-    result = runner.invoke(
-        cli_app,
-        [
-            "--use-full-widget-name",
-            "fill",
-            str(pdf),
-            "-f",
-            "data.yaml",
-            "-o",
-            "both.pdf",
-        ],
-        env=WIDE,
+    result = _fill(
+        tmp_path,
+        pdf,
+        data="second.sign: john.p12\nsignature.sign: jane.p12\n",
+        root=("--use-full-widget-name",),
     )
 
     assert result.exit_code == 0, result.output
@@ -191,8 +177,8 @@ def test_drawing_never_asks(tmp_path, image_samples, terminal, monkeypatch):
             Fields.SignatureField("third", 1, 300, 170, width=200, height=50),
         ).read()
     )
-    (tmp_path / "jane.p12").write_bytes(make_digital_id(*make_signer("Jane Roe")))
-    (tmp_path / "john.p12").write_bytes(make_digital_id(*make_signer("John Doe")))
+    (tmp_path / "jane.p12").write_bytes(make_signer_id("Jane Roe"))
+    (tmp_path / "john.p12").write_bytes(make_signer_id("John Doe"))
     data = {
         "second": "john.p12",
         "third": {
@@ -204,7 +190,7 @@ def test_drawing_never_asks(tmp_path, image_samples, terminal, monkeypatch):
     prompts, answers = terminal
     answers += ["", ""]
 
-    result = _fill(tmp_path, pdf, data=yaml.safe_dump(data, sort_keys=False))
+    result = run_fill(tmp_path, pdf, data, output="both.pdf")
 
     assert result.exit_code == 0, result.output
     assert prompts == [PROMPT.format(key=key) for key in ("second", "signature")]
@@ -367,22 +353,16 @@ def test_other_repeated_fields_keep_last(tmp_path, page_5, terminal, monkeypatch
     prompts, answers = terminal
     answers += [PASSWORDS["Signature17"]]
 
-    result = runner.invoke(
-        cli_app,
-        [
-            "--generate-appearance-streams",
-            "fill",
-            str(page_5),
-            "-o",
-            "both.pdf",
-            "--Nom Prénom P5",
-            "John Doe",
-            "--Nom Prénom P5",
-            "Jane Roe",
-            "--Signature17",
-            "john.p12",
-        ],
-        env=WIDE,
+    result = _fill(
+        tmp_path,
+        page_5,
+        "--Nom Prénom P5",
+        "John Doe",
+        "--Nom Prénom P5",
+        "Jane Roe",
+        "--Signature17",
+        "john.p12",
+        root=("--generate-appearance-streams",),
     )
 
     assert result.exit_code == 0, result.output

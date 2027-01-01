@@ -22,7 +22,7 @@ from ..core.rules.properties import Boolean
 from ..model.digital_signature import DigitalSignature
 from ..model.widgets.dropdown import Dropdown
 from ..model.widgets.image import Image
-from ..model.widgets.signature import Signature
+from ..model.widgets.signature import Signature, is_signature_field
 from ..operations.fill import ImageReads, fill
 from ..operations.sign import sign_fields
 from ..operations.sign_checks import check_signable, get_subject
@@ -477,9 +477,7 @@ def _get_digital_ids(
     given = set()
     for key, value in data.items():
         widget = widgets.get(key)
-        # an image field is a Signature too, but never signs, so its last
-        # value shows, as for other fields
-        if isinstance(widget, Signature) and widget.signs_digitally is not None:
+        if is_signature_field(widget):
             if key in given:
                 msg = (
                     f"Cannot fill signature field '{key}': the data gives it more "

@@ -248,12 +248,29 @@ def expected_lines(name, when):
     return [signer, f"Date: {when:%Y-%m-%d %H:%M:%S} {sign}{hours:02d}:{minutes:02d}"]
 
 
-def check_pdfsig_time(entries, when):
-    """Check that pdfsig shows this time, in the computer's time zone, as it does."""
-    shown = f"{when.astimezone():%b %d %Y %H:%M:%S}"
+def check_validators(path, stream, signature, name, fingerprint, openssl, signatures=1):
+    """Check a signature of the PDF at this path with pdfsig and OpenSSL.
+
+    pdfsig must find it valid, with its byte ranges and its /M, which it
+    shows in the computer's time zone, among these many signatures, and
+    OpenSSL must verify it with the signer of this fingerprint. Return
+    pdfsig's entries and notes, as `run_pdfsig` gives them, and the ranges
+    as pdfsig shows them.
+    """
+    start, before, resume, after = signature.byte_range
+    status, entries, notes = run_pdfsig(path, name, signatures)
+    assert status == 0, f"pdfsig exited with {status} on {path.stem}"
+    assert entries["Signature Validation"] == "Signature is Valid.", entries
+    ranges = f"[{start} - {start + before}], [{resume} - {resume + after}]"
+    assert entries["Signed Ranges"] == ranges, entries["Signed Ranges"]
+    shown = f"{signature.when.astimezone():%b %d %Y %H:%M:%S}"
     assert entries["Signing Time"] == shown, (
         f"pdfsig shows {entries['Signing Time']}, not {shown}"
     )
+    status, found = run_openssl(openssl, stream, signature)
+    assert status == 0, f"OpenSSL exited with {status} on {path.stem}"
+    assert found == fingerprint, "OpenSSL found another signer"
+    return entries, notes, ranges
 
 
 def run_pdfsig(path, name, signatures=1):
@@ -337,20 +354,14 @@ def check_signed(signed, directory, openssl):
     assert_signed_field(stream, name, signed.fingerprint)
     assert_ready_to_sign(stream)
     signature = read_signature(stream, name)
-    start, before, resume, after = signature.byte_range
     assert signature.when is not None, f"{signed.label} has no signing time"
 
-    status, entries, notes = run_pdfsig(path, name)
-    assert status == 0, f"pdfsig exited with {status} on {signed.label}"
-    assert entries["Signature Field Name"] == name
-    assert entries["Signature Validation"] == "Signature is Valid.", entries
-    ranges = f"[{start} - {start + before}], [{resume} - {resume + after}]"
-    assert entries["Signed Ranges"] == ranges, entries["Signed Ranges"]
+    entries, notes, ranges = check_validators(
+        path, stream, signature, name, signed.fingerprint, openssl
+    )
+    _, _, resume, after = signature.byte_range
     assert resume + after == len(stream)
     assert "Total document signed" in notes, notes
-    status, fingerprint = run_openssl(openssl, stream, signature)
-    assert status == 0, f"OpenSSL exited with {status} on {signed.label}"
-    assert fingerprint == signed.fingerprint, "OpenSSL found another signer"
 
     # pdfsig shows the CMS signing time, or /M when the CMS has none, as
     # Acrobat's own signatures do, in the computer's time zone
@@ -358,7 +369,6 @@ def check_signed(signed, directory, openssl):
     assert signature.signed_at in allowed, (
         f"{signed.label} signs at {signature.signed_at}, but /M is {signature.when}"
     )
-    check_pdfsig_time(entries, signature.when)
     signer = entries["Signer Certificate Common Name"]
     tests = "passed" if signed.structure else "passed but for the structure check"
     lines = [

@@ -41,6 +41,7 @@ from tests.support.builders import (
     get_fingerprint,
     make_signer_id,
     split_widgets,
+    with_changed_identifier,
     with_split_widgets,
 )
 from tests.support.checks import (
@@ -96,17 +97,6 @@ def _sign(stream, order, **options):
 
 def _signers(order):
     return [(key, get_fingerprint(SIGNERS[key])) for key in order]
-
-
-def _with_changed_identifier(stream, revision):
-    # the PDF with the last hexadecimal digit of the second file identifier
-    # in this revision's trailer changed, a byte that only this revision and
-    # the ones after it cover
-    trailer = stream.rindex(b"trailer", 0, revision.end)
-    digit = stream.index(b"> ]", trailer) - 1
-    changed = bytearray(stream)
-    changed[digit] = ord("1") if changed[digit] != ord("1") else ord("2")
-    return bytes(changed)
 
 
 def _read_signing_time(stream, name):
@@ -305,13 +295,13 @@ def test_change_in_later_revision_keeps_earlier_signatures():
     signed = _sign(_three_fields(), order)
     revisions = get_revisions(signed)
 
-    last = _with_changed_identifier(signed, revisions[2])
+    last = with_changed_identifier(signed, revisions[2].end)
     assert_signed_field(last, *signers[0], revisions[0].end)
     assert_signed_field(last, *signers[1], revisions[1].end)
     with pytest.raises(AssertionError, match="doesn't match the covered bytes"):
         assert_signed_field(last, *signers[2], revisions[2].end)
 
-    middle = _with_changed_identifier(signed, revisions[1])
+    middle = with_changed_identifier(signed, revisions[1].end)
     assert_signed_field(middle, *signers[0], revisions[0].end)
     for revision, signer in zip(revisions[1:], signers[1:], strict=True):
         with pytest.raises(AssertionError, match="doesn't match the covered bytes"):

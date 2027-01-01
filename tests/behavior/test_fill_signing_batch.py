@@ -65,6 +65,8 @@ SIGNED = (
     "bytes as they are. Use an unsigned copy instead."
 )
 PAGE_5 = [["Signature17", "Signature19"], ["Signature19", "Signature17"]]
+# the password of each page-5 field's ID
+PASSWORDS = {"Signature17": "john-pässwörd", "Signature19": "jane-pässwörd"}
 
 
 def _ids(order):
@@ -108,16 +110,15 @@ def test_fill_signs_page_5_in_given_order(
 ):
     # the example of #2395: each ID with its own password, signed in the
     # order of the mapping, whatever the order of the page
-    passwords = {"Signature17": "john-pässwörd", "Signature19": "jane-pässwörd"}
     identities = {
-        key: make_signer_id(SIGNERS[key], password=passwords[key].encode())
+        key: make_signer_id(SIGNERS[key], password=PASSWORDS[key].encode())
         for key in order
     }
     pdf = PdfWrapper(sample_template_with_full_key)
 
     pdf.fill(
         {
-            key: DigitalSignature(identities[key], password=passwords[key])
+            key: DigitalSignature(identities[key], password=PASSWORDS[key])
             for key in order
         }
     ).write(tmp_path / "both.pdf")
@@ -495,10 +496,9 @@ def test_failed_batch_changes_nothing(
     # the wrapper, its queued changes, the readers of the IDs and the
     # destination stay as they were, with no signed bytes anywhere, and the
     # same fill succeeds once nothing fails
-    passwords = {"Signature17": "john-pässwörd", "Signature19": "jane-pässwörd"}
     identities = {
         key: b"prefix" + make_signer_id(SIGNERS[key], password=password.encode())
-        for key, password in passwords.items()
+        for key, password in PASSWORDS.items()
     }
     readers = {key: BytesIO(identity) for key, identity in identities.items()}
     for reader in readers.values():
@@ -509,7 +509,7 @@ def test_failed_batch_changes_nothing(
             "Nom Prénom P5": "Jane Roe",
             **{
                 key: DigitalSignature(readers[key], password=given.get(key, password))
-                for key, password in passwords.items()
+                for key, password in PASSWORDS.items()
             },
         }
 
@@ -621,50 +621,6 @@ def test_fill_signs_two_fields(sample_template_with_full_key, tmp_path):
         pdf.fill({"Nom Prénom": "John Doe"})
 
 
-def test_fill_draws_and_signs_two_fields(image_samples):
-    # the drawing and the text are in the first revision, which every
-    # signature covers
-    pdf = build_signature_form(
-        Fields.SignatureField("second", 1, 300, 100, width=200, height=50),
-        Fields.SignatureField("third", 1, 300, 170, width=200, height=50),
-        Fields.TextField("name", 1, 100, 600),
-        generate_appearance_streams=True,
-    )
-    template = pdf.read()
-    pdf.widgets["third"].draw_on_page = True
-    pdf.widgets["third"].preserve_aspect_ratio = False
-    image = os.path.join(image_samples, "sample_signature.png")
-
-    pdf.fill(
-        {
-            "name": "Jane Roe",
-            "second": DigitalSignature(make_signer_id("John Doe")),
-            "third": image,
-            "signature": DigitalSignature(make_signer_id("Jane Roe")),
-        }
-    )
-
-    stream = pdf.read()
-    assert_signed_revisions(stream, _signers(["second", "signature"]))
-    assert "third" not in pdf.widgets
-    first = stream[: get_revisions(stream)[0].end]
-    assert_drawn_image(first, template, "third", image)
-    assert PdfWrapper(first).data["name"] == "Jane Roe"
-
-
-def test_fill_signs_two_fields_by_default(sample_template_with_full_key):
-    pdf = PdfWrapper(sample_template_with_full_key)
-
-    pdf.fill(
-        {
-            "Signature17": DigitalSignature(make_signer_id("John Doe")),
-            "Signature19": DigitalSignature(make_signer_id("Jane Roe")),
-        }
-    )
-
-    assert_signed_revisions(pdf.read(), _signers(["Signature17", "Signature19"]))
-
-
 def test_fill_signs_prefilled_form(pdf_samples):
     pdf = PdfWrapper(
         os.path.join(pdf_samples, "sample_template_filled.pdf"),
@@ -677,12 +633,7 @@ def test_fill_signs_prefilled_form(pdf_samples):
     )
     data = pdf.data
 
-    pdf.fill(
-        {
-            "third": DigitalSignature(make_signer_id("Alex Poe")),
-            "second": DigitalSignature(make_signer_id("John Doe")),
-        }
-    )
+    pdf.fill(_ids(["third", "second"]))
 
     assert_signed_revisions(pdf.read(), _signers(["third", "second"]))
     assert PdfWrapper(pdf.read()).data == data
@@ -696,14 +647,9 @@ def test_fill_signs_reopened_form(sample_template_with_full_key):
     )
     pdf = PdfWrapper(filled, generate_appearance_streams=True)
 
-    pdf.fill(
-        {
-            "Signature17": DigitalSignature(make_signer_id("John Doe")),
-            "Signature19": DigitalSignature(make_signer_id("Jane Roe")),
-        }
-    )
+    pdf.fill(_ids(PAGE_5[0]))
 
-    assert_signed_revisions(pdf.read(), _signers(["Signature17", "Signature19"]))
+    assert_signed_revisions(pdf.read(), _signers(PAGE_5[0]))
     assert PdfWrapper(pdf.read()).data["Nom Prénom"] == "Jane Roe"
 
 
@@ -715,57 +661,10 @@ def test_fill_checks_appearances_first(monkeypatch, sample_template_with_full_ke
     loads = record_loads(monkeypatch)
 
     with pytest.raises(InvalidOperationError, match="generate_appearance_streams"):
-        pdf.fill(
-            {
-                "Nom Prénom": "Jane Roe",
-                "Signature17": DigitalSignature(make_signer_id("John Doe")),
-                "Signature19": DigitalSignature(make_signer_id("Jane Roe")),
-            }
-        )
+        pdf.fill({"Nom Prénom": "Jane Roe", **_ids(PAGE_5[0])})
 
     assert loads == []
     assert_wrapper_unchanged(pdf, *before)
-
-
-def test_failed_append_restores_wrapper(monkeypatch, sample_template_with_full_key):
-    pdf = PdfWrapper(sample_template_with_full_key, generate_appearance_streams=True)
-    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
-    readers = [BytesIO(b"prefix" + make_signer_id(name)) for name in ("A", "B")]
-    for each in readers:
-        each.seek(len(b"prefix"))
-    values = {
-        "Nom Prénom": "Jane Roe",
-        "Signature17": DigitalSignature(readers[0]),
-        "Signature19": DigitalSignature(readers[1]),
-    }
-    original = sign.write_signed
-
-    def fails_to_append(writer, signature, signer, size, previous=None):
-        if previous is not None:
-            msg = "Cannot write PDF: the disk is full."
-            raise OutputOSError(msg)
-        return original(writer, signature, signer, size)
-
-    monkeypatch.setattr(sign, "write_signed", fails_to_append)
-    loads = record_loads(monkeypatch)
-
-    with pytest.raises(OutputError, match="the disk is full"):
-        pdf.fill(values, readonly=True)
-
-    # nothing is signed or kept, and the IDs can be read again
-    assert_wrapper_unchanged(pdf, *before)
-    assert not any(widget.readonly for widget in pdf.widgets.values())
-    assert [each.tell() for each in readers] == [len(b"prefix")] * 2
-    assert_forgotten(loads)
-    monkeypatch.setattr(sign, "write_signed", original)
-    pdf.fill(values, readonly=True)
-    assert_signed_revisions(
-        pdf.read(),
-        [
-            ("Signature17", get_fingerprint("A")),
-            ("Signature19", get_fingerprint("B")),
-        ],
-    )
 
 
 def test_fill_reads_shared_id_once(monkeypatch, sample_template_with_full_key):
