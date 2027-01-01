@@ -6,6 +6,7 @@ import yaml
 from typer.testing import CliRunner
 
 from PyPDFForm import Fields, PdfWrapper
+from PyPDFForm._cli.repeated_keys import load_yaml
 from PyPDFForm._cli.root import cli_app
 from tests.support.builders import (
     build_signature_form,
@@ -61,14 +62,26 @@ def _signers(order):
 
 
 # Signing in the order of the data
-def test_sign_both_in_file_order(tmp_path, page_5, terminal, monkeypatch):
-    # the passwords are asked for in the order of the file, and the fields
-    # are signed in that order
+@pytest.mark.parametrize(
+    "data",
+    [
+        DATA,
+        # resolving a merge puts its keys first
+        "Signature19: jane.p12\n<<: {Signature17: john.p12}\n",
+        # and the last mapping of a merged sequence first
+        "<<: [{Signature19: jane.p12}, {Signature17: john.p12}]\n",
+        "<<: {Signature19: jane.p12}\nSignature17: john.p12\n",
+    ],
+    ids=["file", "merge-after", "merged-sequence", "merge-before"],
+)
+def test_sign_both_in_file_order(tmp_path, page_5, terminal, monkeypatch, data):
+    # the passwords are asked for in the order of the file, with the keys of
+    # a merge where the merge is, and the fields are signed in that order
     monkeypatch.chdir(tmp_path)
     prompts, answers = terminal
     answers += [PASSWORDS["Signature19"], PASSWORDS["Signature17"]]
 
-    result = _fill(tmp_path, page_5, data=DATA)
+    result = _fill(tmp_path, page_5, data=data)
 
     assert result.exit_code == 0, result.output
     assert prompts == [PROMPT.format(key=key) for key in ("Signature19", "Signature17")]
@@ -422,6 +435,75 @@ def test_second_id_fails(tmp_path, page_5, monkeypatch):
         (tmp_path / "both.pdf").read_bytes(),
         _signers(["Signature19", "Signature17"]),
     )
+
+
+# Merges read as written
+@pytest.mark.parametrize(
+    ("data", "order", "repeats"),
+    [
+        ("S19: j\n<<: {S17: k}\n", ["S19", "S17"], []),
+        ("<<: [{S19: j}, {S17: k}]\nT: a\n", ["S19", "S17", "T"], []),
+        # a key that a merge gives too is where it first is
+        ("T: 1\n<<: {T: 2, S17: k}\n", ["T", "S17"], []),
+        # the keys of a merge within a merge are where it is
+        (
+            "x: &x {T: 1}\na: &a {<<: *x, S19: j}\n<<: [*a, *x]\nS17: k\n",
+            ["x", "a", "T", "S19", "S17"],
+            [],
+        ),
+        # PyYAML 6.0.3 repeats the keys of an alias merged again, and 6.0.4
+        # and later don't; either way, it is one entry
+        (
+            "x: &x {S17: k}\ny: &y {S19: j}\n<<: [*x, *y, *x]\n",
+            ["x", "y", "S17", "S19"],
+            [],
+        ),
+        ("&a {S17: k, <<: [*a]}", ["S17"], []),
+        ("&a {<<: *a}", [], []),
+        ("e: &e {path: a}\nS17: {<<: [*e, *e]}\n", ["e", "S17"], []),
+        # `=`, which resolving the merges makes a string
+        ("=: 1\nS17: k\n", ["=", "S17"], []),
+        (
+            "<<: [{S17: a}, {S17: b}]\n",
+            ["S17"],
+            ["signature field 'S17' is given more than once"],
+        ),
+        (
+            "S17: {<<: [{path: a}, {path: b}]}\n",
+            ["S17"],
+            ["'path' is given more than once in the entry of signature field 'S17'"],
+        ),
+    ],
+)
+def test_merges_read_as_written(data, order, repeats):
+    # the values are PyYAML's, in the order the YAML gives them, and the
+    # repeats don't depend on PyYAML's version
+    loaded, found = load_yaml(data, {"S17", "S19"})
+
+    assert loaded == yaml.safe_load(data)
+    assert list(loaded) == order
+    assert found == repeats
+
+
+@pytest.mark.usefixtures("no_prompt")
+def test_sign_alias_merged_again(tmp_path, page_5, monkeypatch):
+    # a mapping merged twice gives its signature field once
+    monkeypatch.chdir(tmp_path)
+
+    result = _fill(
+        tmp_path,
+        page_5,
+        "--signature-passwords-from-stdin",
+        data=(
+            "Signature19: {<<: [&jane {path: jane.p12}, *jane]}\n"
+            "<<: [&john {Signature17: john.p12}, *john]\n"
+        ),
+        stdin=json.dumps(PASSWORDS),
+    )
+
+    assert result.exit_code == 0, result.output
+    stream = (tmp_path / "both.pdf").read_bytes()
+    assert_signed_revisions(stream, _signers(["Signature19", "Signature17"]))
 
 
 # What the parsers give otherwise
