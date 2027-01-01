@@ -197,11 +197,10 @@ def library_errors(
     status 1. Messages name fields as `quote_key` writes them, and any other
     line break in a message is written as an escape like `\\n`, so each
     message is one line. A change to a signed PDF is rejected because of the
-    PDF, so it names no parameter, and so is
-    signing a PDF that needs appearance streams, whose message names the
-    global option that generates them. Each keeps
-    the library error as its cause. Other errors, such as programming errors,
-    are not caught, so their traceback is shown.
+    PDF, so it names no parameter, and so is signing a PDF that needs
+    appearance streams, whose message names the global option that generates
+    them. Each keeps the library error as its cause. Other errors, such as
+    programming errors, are not caught, so their traceback is shown.
 
     Args:
         input_hint (str, optional): CLI parameter that supplied the input,
@@ -611,8 +610,6 @@ def load_data_options(
 def _reject_repeats(repeats: list[str], source: str, param_hint: str) -> None:
     """
     Rejects input that gives a signature field, or a key of its entry, twice.
-
-    Field names are written as `quote_key` writes them, as in other errors.
 
     Args:
         repeats (list[str]): What the input repeats, as `describe_repeats`

@@ -221,7 +221,7 @@ def check_appended(
     return occurrence
 
 
-def get_subject(key: str) -> str:
+def get_subject(key: str | None) -> str:
     """What fails when a field can't be signed, for errors: `Cannot sign signature field 'key'`."""
     return f"Cannot sign signature field {quote_key(key)}"
 
@@ -296,9 +296,8 @@ def _check_distinct(keys: Sequence[str], occurrences: list[WidgetOccurrence]) ->
         field = id(occurrence.field.obj)
         if field in seen:
             msg = (
-                f"Cannot sign signature fields {quote_key(seen[field])} and {quote_key(key)} "
-                "in one "
-                "fill: both name the same field."
+                f"Cannot sign signature fields {quote_key(seen[field])} and "
+                f"{quote_key(key)} in one fill: both name the same field."
             )
             raise InvalidOperationValueError(msg)
         seen[field] = key

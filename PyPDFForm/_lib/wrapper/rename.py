@@ -211,6 +211,7 @@ class RenameMethods(WrapperCore):
                 msg = (
                     f"update_widget_key argument 'new_key' of {kind.__name__} "
                     f"field {quote_key(old_key)} must not be the key of a field of "
-                    f"another type, such as {other.__name__} field {quote_key(new_key)}."
+                    f"another type, such as {other.__name__} field "
+                    f"{quote_key(new_key)}."
                 )
                 raise InvalidInputValueError(msg)

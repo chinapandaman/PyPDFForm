@@ -11,7 +11,11 @@ from os import PathLike
 from os.path import expanduser
 from typing import Any
 
-from ...core.errors import InvalidOperationValueError, field_label
+from ...core.errors import (
+    ENABLE_DRAW_ON_PAGE,
+    InvalidOperationValueError,
+    field_label,
+)
 from ...core.inputs import Readable, read_bytes
 from ...core.rules.properties import Boolean
 from ...core.rules.values import ImageValue, ValueRule
@@ -108,8 +112,7 @@ class Signature(Widget[bytes | str | PathLike | Readable[bytes]]):
             self.check_unsigned("value")
             msg = (
                 f"{field_label(self.name, self)} signs with a digital ID, which "
-                "fill() takes, so its value can't be set. To draw an image, "
-                "enable `draw_on_page`."
+                f"fill() takes, so its value can't be set. {ENABLE_DRAW_ON_PAGE}"
             )
             raise InvalidOperationValueError(msg)
 

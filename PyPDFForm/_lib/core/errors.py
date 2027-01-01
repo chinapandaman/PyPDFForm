@@ -139,6 +139,10 @@ class AppearancesNeededError(InvalidOperationValueError):
 # how to fix an AppearancesNeededError in Python, which the CLI replaces
 GENERATE_APPEARANCES = "To sign it, open the PDF with generate_appearance_streams=True."
 
+# how to draw a file given to a signature field that signs with a digital ID,
+# for errors about the ID, since the file can be an image meant for drawing
+ENABLE_DRAW_ON_PAGE = "To draw an image, enable `draw_on_page`."
+
 
 class InvalidOperationNotImplementedError(InvalidOperationError, NotImplementedError):
     """

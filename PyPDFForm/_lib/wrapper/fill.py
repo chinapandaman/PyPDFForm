@@ -543,10 +543,7 @@ def _check_signs_digitally(key: str | None, widget: WidgetType | None) -> None:
             field.
     """
     if widget is None:
-        msg = (
-            f"Cannot sign signature field {quote_key(key)}: the PDF has no field with "
-            "this key."
-        )
+        msg = f"{get_subject(key)}: the PDF has no field with this key."
         raise InvalidInputValueError(msg)
     if not (isinstance(widget, Signature) and widget.signs_digitally):
         raise InvalidInputTypeError(_get_not_digital_message(key, widget))

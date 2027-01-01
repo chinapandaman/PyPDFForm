@@ -24,6 +24,7 @@ import typer
 
 from .. import DigitalSignature, PdfWrapper, Widgets
 from .internals import (
+    ENABLE_DRAW_ON_PAGE,
     LINE_BREAK_ESCAPES,
     check_fill,
     escape_key,
@@ -33,10 +34,6 @@ from .internals import (
 
 PASSWORDS_OPTION = "--signature-passwords-from-stdin"
 """The option that reads the passwords of digital IDs from standard input."""
-
-# ends the errors that stop before a digital ID is parsed, as the error for one
-# that isn't PKCS#12 ends, since the file can be an image meant for drawing
-_DRAW_HINT = "To draw an image, enable `draw_on_page`."
 
 
 def apply_entry_settings(pdf: PdfWrapper, data: dict, source: str) -> list[str]:
@@ -74,9 +71,9 @@ def apply_entry_settings(pdf: PdfWrapper, data: dict, source: str) -> list[str]:
             and entry.get("draw_on_page") is not True
         ):
             _bad_input(
-                f"Invalid {source} at {escape_key(key)}.preserve_aspect_ratio: a signature "
-                "field takes it only with draw_on_page: true, since only drawing "
-                "uses it.",
+                f"Invalid {source} at {escape_key(key)}.preserve_aspect_ratio: a "
+                "signature field takes it only with draw_on_page: true, since only "
+                "drawing uses it.",
                 None,
             )
         for name in widget.SETTING_RULES:
@@ -142,12 +139,7 @@ def prepare_signing(
     """
     check_fill(pdf, data)
     if digital and not from_stdin and not has_terminal():
-        _bad_input(
-            f"Cannot ask for the password of the digital ID of signature field "
-            f"{quote_key(digital[0])} without a terminal. Give it with {PASSWORDS_OPTION}. "
-            f"{_DRAW_HINT}",
-            None,
-        )
+        _cannot_ask_password(digital[0], " without a terminal")
 
     identities: dict[str, bytes] = {}
     for key in digital:
@@ -162,8 +154,8 @@ def prepare_signing(
             _bad_input(f"Signature field {quote_key(key)}: {error}", input_hint)
         if _names_file(output, opened):
             _bad_input(
-                f"The output path is the digital ID of signature field {quote_key(key)}, "
-                "which writing the PDF would replace.",
+                "The output path is the digital ID of signature field "
+                f"{quote_key(key)}, which writing the PDF would replace.",
                 "--output",
             )
 
@@ -182,9 +174,9 @@ def serial_number_warnings(keys: list[str]) -> Iterator[None]:
     certificate in the ID, as `is_nonpositive_serial_warning` describes.
     Python would show the line of PyPDFForm that loaded it, so the warning is
     shown as one line starting with `Warning:`, with field names as
-    `quote_key` writes them, as errors do. It doesn't say whether the ID signs, which
-    the command reports. Other warnings are shown as before, and warning
-    filters still apply.
+    `quote_key` writes them, as errors do. It doesn't say whether the ID
+    signs, which the command reports. Other warnings are shown as before, and
+    warning filters still apply.
 
     Args:
         keys (list[str]): The keys of the signature fields whose digital IDs
@@ -299,12 +291,7 @@ def _ask_password(key: str) -> str | None:
             warnings.simplefilter("error", GetPassWarning)
             password = getpass(prompt)
     except GetPassWarning:
-        _bad_input(
-            f"Cannot ask for the password of the digital ID of signature field "
-            f"{quote_key(key)}, since the terminal would show what is typed. Give it with "
-            f"{PASSWORDS_OPTION}. {_DRAW_HINT}",
-            None,
-        )
+        _cannot_ask_password(key, ", since the terminal would show what is typed")
     return password or None
 
 
@@ -394,13 +381,39 @@ def _collect(pairs: list[tuple[str, Any]], duplicates: list[str]) -> dict:
     return result
 
 
+def _cannot_ask_password(key: str, reason: str) -> NoReturn:
+    """
+    Reports that the password of a field's digital ID can't be asked for.
+
+    The error says how to give the password, and how to draw an image, since
+    it comes before the file is read as a digital ID, and the file can be an
+    image meant for drawing.
+
+    Args:
+        key (str): The key of the signature field.
+        reason (str): Why the password can't be asked for, as the message
+            gives it after the field, with its leading space or comma, such
+            as ` without a terminal`.
+
+    Raises:
+        typer.BadParameter: Always.
+    """
+    _bad_input(
+        "Cannot ask for the password of the digital ID of signature field "
+        f"{quote_key(key)}{reason}. Give it with {PASSWORDS_OPTION}. "
+        f"{ENABLE_DRAW_ON_PAGE}",
+        None,
+    )
+
+
 def _bad_input(message: str, param_hint: str | None) -> NoReturn:
     """
     Reports bad input about signing without the error that found it.
 
-    The error isn't chained, since what was read can hold passwords. Its
-    field names are written as `quote_key` writes them, and any other line
-    break in the message as an escape, so it stays on one line.
+    The error isn't chained, since what was read can hold passwords. Callers
+    name fields with `quote_key` or `escape_key`. Any line break left in the
+    message, such as in the text of an error, is written as an escape too, so
+    the message stays on one line.
 
     Args:
         message (str): The message.
