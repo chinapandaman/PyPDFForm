@@ -509,7 +509,7 @@ def gray_tiff(rows, depth, big_endian=False, white_is_zero=False):
     # significant bit, and each row ends on a byte
     order = ">" if big_endian else "<"
     width, height = len(rows[0]), len(rows)
-    data = b"".join(_pack_tiff_row(row, depth, order) for row in rows)
+    data = b"".join(_pack_tiff_row(row, width, depth, order) for row in rows)
     # (tag, whether it is a LONG rather than a SHORT, value): the width, the
     # height, the bits a sample, no compression, what 0 is, where the image
     # data starts, one sample a pixel, one strip of every row, and its length
@@ -535,12 +535,14 @@ def gray_tiff(rows, depth, big_endian=False, white_is_zero=False):
     return header + directory + struct.pack(f"{order}I", 0) + data
 
 
-def _pack_tiff_row(row, depth, order):
+def _pack_tiff_row(row, width, depth, order):
     # a row of gray_tiff's samples, "depth" bits each, in the byte order of
     # struct's "order"; samples of fewer than 16 bits are packed from the
-    # most significant bit, and the row ends on a byte
+    # most significant bit, and the row ends on a byte; a 16-bit row must
+    # have "width" samples, the width that the header gives, or struct
+    # raises
     if depth == 16:
-        return struct.pack(f"{order}{len(row)}H", *row)
+        return struct.pack(f"{order}{width}H", *row)
     bits = "".join(format(each, f"0{depth}b") for each in row)
     bits += "0" * (-len(bits) % 8)
     return int(bits, 2).to_bytes(len(bits) // 8, "big")
