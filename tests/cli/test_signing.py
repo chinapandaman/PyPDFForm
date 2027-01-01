@@ -267,6 +267,22 @@ def test_image_as_digital_id(tmp_path, template, image_samples):
     )
 
 
+def test_image_as_digital_id_without_terminal(tmp_path, template, image_samples):
+    # a fill file that gives a signature field an image, as PyPDFForm 7 drew
+    # it, run from a script: the CLI stops before reading the image, and says
+    # how to draw it as well as how to give a password
+    image = os.path.join(image_samples, "sample_signature.png")
+
+    result = run_fill(tmp_path, template, {"signature": image})
+
+    assert_cli_error(
+        result,
+        NO_TERMINAL,
+        "--signature-passwords-from-stdin. To draw an image, enable `draw_on_page`.",
+        output_path=str(tmp_path / "output.pdf"),
+    )
+
+
 @pytest.mark.parametrize(
     ("entry", "message"),
     [

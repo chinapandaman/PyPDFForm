@@ -29,6 +29,10 @@ from .internals import check_fill, is_nonpositive_serial_warning
 PASSWORDS_OPTION = "--signature-passwords-from-stdin"
 """The option that reads the passwords of digital IDs from standard input."""
 
+# ends the errors that stop before a digital ID is parsed, as the error for one
+# that isn't PKCS#12 ends, since the file can be an image meant for drawing
+_DRAW_HINT = "To draw an image, enable `draw_on_page`."
+
 
 def apply_entry_settings(pdf: PdfWrapper, data: dict, source: str) -> list[str]:
     """
@@ -135,7 +139,8 @@ def prepare_signing(
     if digital and not from_stdin and not has_terminal():
         _bad_input(
             f"Cannot ask for the password of the digital ID of signature field "
-            f"'{digital[0]}' without a terminal. Give it with {PASSWORDS_OPTION}.",
+            f"'{digital[0]}' without a terminal. Give it with {PASSWORDS_OPTION}. "
+            f"{_DRAW_HINT}",
             None,
         )
 
@@ -291,7 +296,7 @@ def _ask_password(key: str) -> str | None:
         _bad_input(
             f"Cannot ask for the password of the digital ID of signature field "
             f"'{key}', since the terminal would show what is typed. Give it with "
-            f"{PASSWORDS_OPTION}.",
+            f"{PASSWORDS_OPTION}. {_DRAW_HINT}",
             None,
         )
     return password or None

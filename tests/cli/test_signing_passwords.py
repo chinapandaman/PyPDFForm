@@ -92,7 +92,7 @@ def test_reject_terminal_that_shows_password(tmp_path, template, identity, monke
         result,
         "Cannot ask for the password of the digital ID of signature field "
         "'signature', since the terminal would show what is typed. Give it with "
-        "--signature-passwords-from-stdin.",
+        "--signature-passwords-from-stdin. To draw an image, enable `draw_on_page`.",
         output_path=str(tmp_path / "output.pdf"),
     )
     assert "may be echoed" not in result.output
@@ -104,7 +104,7 @@ def test_reject_without_terminal(tmp_path, template, identity):
     assert_cli_error(
         result,
         "Cannot ask for the password of the digital ID of signature field",
-        "--signature-passwords-from-stdin",
+        "--signature-passwords-from-stdin. To draw an image, enable `draw_on_page`.",
         output_path=str(tmp_path / "output.pdf"),
     )
 
