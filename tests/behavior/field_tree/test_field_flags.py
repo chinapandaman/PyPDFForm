@@ -151,17 +151,22 @@ def test_change_field_flag_of_kid_widget(
 @pytest.mark.parametrize(("name", "flag"), FLAG_PROPERTIES)
 @pytest.mark.parametrize("value", [True, False], ids=["set", "unset"])
 @pytest.mark.parametrize("holder", ["test", "inner"], ids=["field", "parent"])
+@pytest.mark.parametrize("differs", ["both", "field", "widget"])
 def test_change_field_flag_of_widget_with_own_flags(
-    template_stream, holder, value, name, flag, assert_widgets_match_output
+    template_stream, differs, holder, value, name, flag, assert_widgets_match_output
 ):
     # "test" gets a kid widget with flags of its own; the field has flags of
     # its own too, or inherits them from "inner", which "test_2" shares, and
-    # each has another bit than the other
+    # each has another bit than the other. The flag starts the other way from
+    # "value" in both of them, or only in the field or the widget, so a
+    # widget that reads as cleared can still have a field to clear
     before = 0 if value else flag
+    field_before = before if differs in ("both", "field") else flag ^ before
+    widget_before = before if differs in ("both", "widget") else flag ^ before
     stream = with_flagged_kid_widget(
-        nest_fields(template_stream, {holder: OTHER_FLAG | before}, "/Ff"),
+        nest_fields(template_stream, {holder: OTHER_FLAG | field_before}, "/Ff"),
         "test",
-        NO_EXPORT_FLAG | before,
+        NO_EXPORT_FLAG | widget_before,
     )
     obj = PdfWrapper(stream, use_full_widget_name=True)
     setattr(obj.widgets["outer.inner.test"], name, value)
@@ -175,7 +180,7 @@ def test_change_field_flag_of_widget_with_own_flags(
     assert widget["/Ff"] == NO_EXPORT_FLAG | after
     assert field["/Ff"] == OTHER_FLAG | after
     assert field["/Parent"].get_object().get("/Ff") == (
-        OTHER_FLAG | before if holder == "inner" else None
+        OTHER_FLAG | field_before if holder == "inner" else None
     )
     assert find_widget(result, "test_2").get("/Ff") is None
     fields = PdfReader(BytesIO(result)).get_fields() or {}
@@ -183,7 +188,7 @@ def test_change_field_flag_of_widget_with_own_flags(
     reopened = PdfWrapper(result, use_full_widget_name=True).widgets
     assert getattr(reopened["outer.inner.test"], name) is value
     assert getattr(reopened["outer.inner.test_2"], name) is (
-        holder == "inner" and not value
+        holder == "inner" and bool(field_before)
     )
     assert_widgets_match_output(obj)
 

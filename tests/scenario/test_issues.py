@@ -6663,7 +6663,11 @@ def test_ppf_2423_flags_reach_field_of_flagged_widget(template_stream):
     styled.widgets["test"].multiline = True
     assert get_kid_flags(styled.read(), "test") == (4098, 4096)
 
-    # clearing a flag reaches the field too
+    # clearing a flag reaches the field too, even when only the field has it
     cleared = PdfWrapper(stream)
     cleared.widgets["test"].required = False
+    assert get_kid_flags(cleared.read(), "test") == (0, 0)
+    multiline = with_flagged_kid_widget(template_stream, "test", 0, field_flags=4096)
+    cleared = PdfWrapper(multiline)
+    cleared.widgets["test"].multiline = False
     assert get_kid_flags(cleared.read(), "test") == (0, 0)
