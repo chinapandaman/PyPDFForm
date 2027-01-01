@@ -631,15 +631,22 @@ class PdfArray(list):
 
     def _check_items(self) -> None:
         """
-        Checks that every item is a `PdfWrapper`.
+        Checks that every item is a `PdfWrapper` whose PDF isn't signed.
 
         Raises:
-            InvalidInputError: If an item isn't. It is also a `TypeError`.
+            InvalidInputError: If an item isn't a `PdfWrapper`. It is also a
+                `TypeError`.
+            InvalidOperationError: If an item's PDF is signed. It is also a
+                `ValueError`.
         """
         for i, each in enumerate(self):
             if not isinstance(each, PdfWrapper):
                 msg = f"PdfArray item {i} must be a PdfWrapper, not {type(each).__name__}."
                 raise InvalidInputTypeError(msg)
+        for i, each in enumerate(self):
+            if each._signed_pdf is not None:  # noqa: SLF001 # pylint: disable=W0212
+                msg = f"Cannot merge PdfArray item {i}"
+                raise signed_pdf_error(msg)
 
     def _merge(
         self, *, fail_on_duplicate_names: bool = False, widgets_only: bool = False
@@ -658,10 +665,6 @@ class PdfArray(list):
         """
 
         self._check_items()
-        for i, each in enumerate(self):
-            if each._signed_pdf is not None:  # noqa: SLF001 # pylint: disable=W0212
-                msg = f"Cannot merge PdfArray item {i}"
-                raise signed_pdf_error(msg)
         if not self:
             return MergeResult(PdfWrapper(), [])
 

@@ -227,15 +227,7 @@ class FillMethods(WrapperCore):
                         if image_drawn_stream is not None
                         else filled_stream
                     )
-                    for widget in self.widgets.values():
-                        if isinstance(widget, Image) and not widget.draw_on_page:
-                            # the field shows the image now, and a pushbutton holds no
-                            # value, so the image isn't shown again by the next fill
-                            widget.__dict__["_value"] = None
-                        if widget.value is not None:
-                            # the PDF now holds it, so the next fill doesn't write it again
-                            record_pdf_value(widget)
-                            widget.held_value = widget.__dict__["_value"]
+                    _record_filled_values(self.widgets)
                     if image_drawn_stream is not None:
                         self._init_helper()
                     if signing:
@@ -436,6 +428,24 @@ def _check_mapping(data: object) -> None:
         raise InvalidInputTypeError(msg)
 
 
+def _record_filled_values(widgets: Mapping[str | None, WidgetType]) -> None:
+    """
+    Updates the widgets' values once a fill has written them to the PDF.
+
+    Args:
+        widgets (Mapping[str | None, WidgetType]): The wrapper's widgets.
+    """
+    for widget in widgets.values():
+        if isinstance(widget, Image) and not widget.draw_on_page:
+            # the field shows the image now, and a pushbutton holds no
+            # value, so the image isn't shown again by the next fill
+            widget.__dict__["_value"] = None
+        if widget.value is not None:
+            # the PDF now holds it, so the next fill doesn't write it again
+            record_pdf_value(widget)
+            widget.held_value = widget.__dict__["_value"]
+
+
 def _get_digital_ids(
     widgets: Mapping[str | None, WidgetType],
     data: Mapping[str, _FillValue] | Mapping[str | None, _FillValue],
@@ -474,26 +484,13 @@ def _get_digital_ids(
     result = {}
     # the DigitalSignature that holds each object given as an ID, by its id
     held: dict[int, DigitalSignature] = {}
-    given = set()
+    given: set[str | None] = set()
     for key, value in data.items():
         widget = widgets.get(key)
         if is_signature_field(widget):
-            if key in given:
-                msg = (
-                    f"Cannot fill signature field '{key}': the data gives it more "
-                    "than once."
-                )
-                raise InvalidOperationValueError(msg)
-            given.add(key)
+            _add_given_field(key, given)
         if isinstance(value, DigitalSignature):
-            if widget is None:
-                msg = (
-                    f"Cannot sign signature field '{key}': the PDF has no field "
-                    "with this key."
-                )
-                raise InvalidInputValueError(msg)
-            if not (isinstance(widget, Signature) and widget.signs_digitally):
-                raise InvalidInputTypeError(_get_not_digital_message(key, widget))
+            _check_signs_digitally(key, widget)
             result[key] = value
         elif (
             value is not None
@@ -505,6 +502,49 @@ def _get_digital_ids(
                 held[id(value)] = DigitalSignature(checked)
             result[key] = held[id(value)]
     return result
+
+
+def _add_given_field(key: str | None, given: set[str | None]) -> None:
+    """
+    Adds a signature field that a fill's data gives to the ones it gave before.
+
+    Args:
+        key (str | None): The key of the signature field.
+        given (set[str | None]): The keys of the signature fields that the
+            data gave before, which the key is added to.
+
+    Raises:
+        InvalidOperationError: If the data gave the field before, which is
+            also a `ValueError`.
+    """
+    if key in given:
+        msg = f"Cannot fill signature field '{key}': the data gives it more than once."
+        raise InvalidOperationValueError(msg)
+    given.add(key)
+
+
+def _check_signs_digitally(key: str | None, widget: WidgetType | None) -> None:
+    """
+    Checks that a `DigitalSignature` is given for a field that signs with one.
+
+    Args:
+        key (str | None): The key it is given for.
+        widget (WidgetType | None): The widget with this key, or None if no
+            field has it.
+
+    Raises:
+        InvalidInputError: If no field has the key, which is also a
+            `ValueError`, or the field isn't a signature field without
+            `draw_on_page`, which is also a `TypeError`. The error names the
+            field.
+    """
+    if widget is None:
+        msg = (
+            f"Cannot sign signature field '{key}': the PDF has no field with this key."
+        )
+        raise InvalidInputValueError(msg)
+    if not (isinstance(widget, Signature) and widget.signs_digitally):
+        raise InvalidInputTypeError(_get_not_digital_message(key, widget))
 
 
 def _get_not_digital_message(key: str | None, widget: WidgetType) -> str:
