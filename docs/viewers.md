@@ -14,7 +14,7 @@ These checks ran on Linux with PyPDFForm 7.1.0 on December 12, 2026, with all th
 | Apple CoreGraphics | Unverified. An earlier check showed only one line of a multiline field. | Unverified |
 | Adobe Acrobat and Reader | Unverified | Unverified |
 
-Browser viewers, interactive editing and physical printers are unverified. A tested renderer can still display a field incorrectly.
+Browser viewers, interactive editing and physical printers are unverified. A tested renderer can still display a field incorrectly. Separate checks of [image fields](#image-fields) and [digital signatures](#digital-signatures) also covered Adobe Acrobat, and the image check covered Apple CoreGraphics.
 
 ## Differences between renderers
 
@@ -23,8 +23,6 @@ Browser viewers, interactive editing and physical printers are unverified. A tes
 * **Multiline text:** When MuPDF drew a multiline field itself at automatic font size, it clipped the second line. The built-in generator draws every line.
 * **Dropdowns:** When MuPDF drew a dropdown itself, it showed the export value, such as `G`, instead of the label `Grape`. The built-in generator draws the label.
 * **Checkboxes:** With `need_appearances=True`, Poppler drew a checked box without its border.
-* **Image fields:** In a separate check on macOS on December 25, 2026, Poppler 26.12.0, PDFium 161.0.8216.0 and MuPDF 1.28.2 showed the image of a [filled image field](fill.md#fill-image-field) on screen by default and with `generate_appearance_streams=True`. Poppler and PDFium also showed it in print. Apple CoreGraphics showed it on screen in every mode. Adobe Acrobat 26.003.22210 showed it in every mode. Clicking the field there imported another image, which stayed after saving, and a read-only field didn't react. With `need_appearances=True`, Poppler drew only the field's background and border, and MuPDF drew an empty field. PDFium drew the image itself, almost to the field's edges. Hiding annotations hid the image in Poppler, PDFium and MuPDF. An image drawn with `draw_on_page` showed in Poppler, PDFium, MuPDF and Apple CoreGraphics in every mode, and in Poppler, PDFium and MuPDF also with annotations hidden.
-* **Digital signatures:** In a separate check on macOS on December 30, 2026, Poppler 26.12.0, PDFium 161.0.8216.0 and MuPDF 1.28.7 showed the signer's name and the signing time of a [signed field](fill.md#sign-with-a-digital-id) on screen, and Poppler and PDFium also in print. A long name got smaller, down to 4 pt, and then was cut off at the field's edge. A name that Helvetica can't show, such as a Chinese one, left `Digitally signed` without a name. Hiding annotations hid the signature, but not an image drawn with `draw_on_page`. MuPDF drew an unsigned signature field as an orange `SIGN` tag. Poppler's `pdfsig` and OpenSSL found every signature valid and covering the whole PDF, and found a changed byte. Adobe Acrobat 26.003.22210 showed the same signer and time in its signature panel, including the long and Chinese names in full. It found no change since signing, and found the changed byte. It called a signature valid when the digital ID was the reader's own, created in Acrobat, and its validity unknown when it didn't trust the signer. Its print preview showed the signature. On January 1, 2027, the same three engines showed both fields of a PDF that [several signers](fill.md#sign-with-a-digital-id) signed in one fill. `pdfsig`, OpenSSL and pyHanko 0.38.3 found each signature valid and covering the PDF up to its own revision, the last one the whole PDF. A changed byte that only the last signature covered failed only that one. Acrobat listed each signer in the order of signing, with its field, and found no change after any signature, also when the later field had a separate widget. It found the changed byte in the last signature only.
 * **Korean text:** In the tested Korean form, Poppler drew neither value, PDFium drew them only when it could find a Korean font, and MuPDF drew both. Results depend on the form and the fonts installed.
 
 Accented text, alignment, comb fields, field colors and untouched fields looked the same in all three.
@@ -39,5 +37,28 @@ Renderers disagree on how to draw a text field or checkbox whose appearance is m
 
 * in every tested renderer, when it had no appearance state
 * in PDFium, when it had no appearance and its on value wasn't `Yes`
+
+## Image fields
+
+A separate check on macOS on December 25, 2026, covered [filled image fields](fill.md#fill-image-field) and images drawn with `draw_on_page`, with Poppler 26.12.0, PDFium 161.0.8216.0, MuPDF 1.28.2, Apple CoreGraphics and Adobe Acrobat 26.003.22210.
+
+| Image | Poppler | PDFium | MuPDF | CoreGraphics | Acrobat |
+| --- | --- | --- | --- | --- | --- |
+| Filled field, by default and with `generate_appearance_streams=True` | Shown, also in print | Shown, also in print | Shown | Shown | Shown |
+| Filled field, with `need_appearances=True` | Only the field's background and border | Shown, drawn by PDFium almost to the field's edges | Empty field | Shown | Shown |
+| Filled field, annotations hidden | Hidden | Hidden | Hidden | Unverified | Unverified |
+| Drawn with `draw_on_page`, in every mode | Shown, also with annotations hidden | Shown, also with annotations hidden | Shown, also with annotations hidden | Shown | Unverified |
+
+In Acrobat, clicking a filled field imported another image, which stayed after saving. A read-only field didn't react.
+
+## Digital signatures
+
+A separate check on macOS on December 30, 2026, covered [signed fields](fill.md#sign-with-a-digital-id), with Poppler 26.12.0, PDFium 161.0.8216.0, MuPDF 1.28.7 and Adobe Acrobat 26.003.22210. A check on January 1, 2027, added a PDF that [several signers](fill.md#sign-with-a-digital-id) signed in one fill.
+
+* **Signed fields:** Poppler, PDFium and MuPDF showed the signer's name and the signing time on screen, and Poppler and PDFium also in print. Acrobat's print preview showed the signature too. A long name got smaller, down to 4 pt, and then was cut off at the field's edge. A name that Helvetica can't show, such as a Chinese one, left `Digitally signed` without a name. Acrobat's signature panel showed the same signer and time, including the long and Chinese names in full.
+* **Hidden annotations:** Poppler, PDFium and MuPDF hid the signature, but not an image drawn with `draw_on_page`.
+* **Unsigned fields:** MuPDF drew an unsigned signature field as an orange `SIGN` tag.
+* **Validation:** Poppler's `pdfsig` and OpenSSL found every signature valid and covering the whole PDF, and found a changed byte. Acrobat found no change since signing, and found the changed byte. It called a signature valid when the digital ID was the reader's own, created in Acrobat, and its validity unknown when it didn't trust the signer.
+* **Several signers:** Poppler, PDFium and MuPDF showed both fields. `pdfsig`, OpenSSL and pyHanko 0.38.3 found each signature valid and covering the PDF up to its own revision, the last one the whole PDF. A changed byte that only the last signature covered failed only that one, in Acrobat too. Acrobat listed the signers in the order of signing, each with its field, and found no change after any signature, also when the later field had a separate widget.
 
 The [Developer Guide](dev_test.md#checking-viewers) has the full results and how to repeat the checks.

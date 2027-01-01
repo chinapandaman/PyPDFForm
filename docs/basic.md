@@ -31,7 +31,9 @@ This page introduces PyPDFForm's Python API, CLI, and global options. It also ex
     ???+ tip
         PyPDFForm provides an adapter for different file interaction methods in Python, which allows you to pass your PDF form to `PdfWrapper` as a file path, an open file object, or a `bytes` file stream. File paths can be strings or path objects such as `pathlib.Path`. This file adaptation applies to all PyPDFForm APIs. You can replace file path parameters with file objects or streams throughout the documentation.
 
-        A path that does not exist raises an [`InvalidInputError`](#handle-errors), which is also a `FileNotFoundError`. Open PDFs, fonts, images and digital IDs in binary mode. If `read()` returns anything other than `bytes` for these inputs, PyPDFForm raises an `InvalidInputError` that is also a `TypeError`. Open JavaScript files in text mode. To start without a template, use `PdfWrapper()`.
+        Open PDFs, fonts, images and digital IDs in binary mode, and JavaScript files in text mode. If a file object's `read()` returns anything other than `bytes` for a binary input, PyPDFForm raises an [`InvalidInputError`](#handle-errors) that is also a `TypeError`. A path that does not exist raises an `InvalidInputError` that is also a `FileNotFoundError`.
+
+        To start without a template, use `PdfWrapper()`.
 === "CLI"
     To see CLI help, run:
 
@@ -99,7 +101,7 @@ If your application accepts untrusted PDFs, images, or fonts, **isolate the work
 
 For a service that fills uploaded forms, take these steps for each request.
 
-1. Limit the total upload size as files arrive. Cap the number of concurrent jobs. Choose the file paths yourself, including paths for [signature](fill.md#fill-signature-field) and [image](fill.md#fill-image-field) fields in the fill data. A path from a user could make PyPDFForm read or sign with a digital ID or image it shouldn't, such as another user's.
+1. Limit the total upload size as files arrive. Cap the number of concurrent jobs. Choose the file paths yourself, including paths for [signature](fill.md#fill-signature-field) and [image](fill.md#fill-image-field) fields in the fill data. A path from a user could make PyPDFForm read an image or digital ID it shouldn't, such as another user's, and sign with that ID.
 2. Start a fresh, low-privilege worker with access only to its inputs, a private working directory, and the software it needs. Keep application credentials and network access out of the worker.
 3. Limit CPU time, memory, temporary storage, and output size before the worker opens the files. Set a deadline outside the worker. Even a small file can take a lot of memory to open.
 4. Check the page count inside the worker, since counting pages requires parsing the PDF. Open the form with `pdf = PdfWrapper(path)` and reject it if `len(pdf.pages)` exceeds your limit. The CLI doesn't report a page count, so run this check in the Python environment where the CLI is installed before calling `pypdfform fill`. Other tools can undercount pages in a damaged PDF.
@@ -114,10 +116,24 @@ Treat the output as untrusted too. [JavaScript](acro_js.md) in an uploaded PDF c
 | Feature | Status and limitations |
 | --- | --- |
 | Encryption | **Tested** with RC4 and AES on PDFs that open without a password. PyPDFForm keeps the encryption, owner password, and permissions. It doesn't enforce those permissions, so it can fill a form even when the PDF forbids filling. A [merge](utils.md#merge-multiple-pdfs) uses the first encrypted input's settings. PDFs that need a password to open are **unsupported**. |
-| Preserving existing digital signatures | **Tested.** When a field of a PDF holds a signature, `read()` and `write()` give the PDF's bytes as you opened them, whatever the [appearance options](#handling-appearance-streams). Any change raises an [`InvalidOperationError`](#handle-errors) before anything changes, even one with no effect, such as `fill({})`. That includes filling, even to sign another signature field, changing a field's properties or value, creating, renaming or removing fields, drawing, annotating, registering fonts, setting the title or JavaScript, changing the version, [extracting pages](utils.md#extract-pages) and [merging](utils.md#merge-multiple-pdfs). CLI commands that change a PDF fail the same way and write nothing. Keep an unsigned copy to edit. PyPDFForm can't remove a signature. Signature flags, an empty signature field or usage rights alone don't make a PDF signed. PyPDFForm doesn't check that a signature is valid, so use a signature validator. PyPDFForm 7 and earlier allowed these changes, and rewrote signed PDFs even without them, which invalidated their signatures. |
-| Digital signatures | **Tested** with PKCS#12 IDs with RSA keys from 2048 to 4096 bits, which PyPDFForm checks with an independent CMS validator in its tests. [Filling a signature field](fill.md#sign-with-a-digital-id) signs the PDF with a digital ID by default, which covers the whole PDF and makes it final, as for existing signatures. One fill can sign several fields, each with its own ID, in the order you give them. Each signature then covers the signatures before it, and no signature can be added later. Signing needs [appearance streams](fill.md#appearance-streams-for-signing) for every text field and dropdown with a value, so it can need `generate_appearance_streams=True`. The signing time is the computer's, with no timestamp service, and PyPDFForm checks no certificate trust or revocation. Poppler's `pdfsig` and OpenSSL [found its signatures valid](viewers.md#differences-between-renderers). Adobe Acrobat found them unchanged since signing. It called them valid when the digital ID was the reader's own, and their validity unknown for a signer it didn't trust. PyPDFForm 7 and earlier drew an image when filling a signature field, which [`draw_on_page`](fill.md#draw-a-signature-image) does now. A drawn image or a read-only field doesn't sign a PDF. |
-| Accessibility | **Unverified.** [Merging PDFs](utils.md#merge-multiple-pdfs) and [extracting pages](utils.md#extract-pages) drop document tags and language. Filling a signature field or an image field with `draw_on_page`, as for [signatures](fill.md#draw-a-signature-image) and [images](fill.md#fill-image-field), replaces it with an untagged image. If the field had a tag, that tag still points to the removed field. Filling an image field without `draw_on_page` keeps the field and its tag. Check tags and field labels, then test [reading and tab order](https://www.w3.org/WAI/WCAG21/Techniques/pdf/PDF3) with a screen reader and keyboard. |
+| Preserving existing digital signatures | **Tested.** PyPDFForm keeps a [signed PDF](#signed-pdfs) byte for byte and rejects every change to it. It doesn't check that a signature is valid. |
+| Digital signatures | **Tested** with PKCS#12 digital IDs with RSA keys from 2048 to 4096 bits, which PyPDFForm's tests check with an independent CMS validator. [Filling a signature field](fill.md#sign-with-a-digital-id) signs the whole PDF by default and makes it [final](#signed-pdfs), so every signer signs in the same fill. Signing needs [appearance streams](fill.md#appearance-streams-for-signing) for every text field and dropdown with a value, so it can need `generate_appearance_streams=True`. The signing time is the computer's, with no timestamp service, and PyPDFForm checks no certificate trust or revocation. Poppler's `pdfsig` and OpenSSL [found the signatures valid](viewers.md#digital-signatures). Adobe Acrobat found them unchanged since signing. It called them valid when the digital ID was the reader's own, and their validity unknown for a signer it didn't trust. |
+| Accessibility | **Unverified.** [Merging PDFs](utils.md#merge-multiple-pdfs) and [extracting pages](utils.md#extract-pages) drop document tags and language. Drawing a [signature](fill.md#draw-a-signature-image) or [image](fill.md#fill-image-field) with `draw_on_page` replaces its field with an untagged image. If the field had a tag, that tag still points to the removed field. Filling an image field without `draw_on_page` keeps the field and its tag. Check tags and field labels, then test [reading and tab order](https://www.w3.org/WAI/WCAG21/Techniques/pdf/PDF3) with a screen reader and keyboard. |
 | PDF/A | **Unverified.** Merging PDFs and extracting pages drop PDF/A identification and output intents. PDF/A forbids setting `/NeedAppearances` to true (`need_appearances=True` or `--need-appearances`). A transparent image in a signature or image field can add a soft mask (`/SMask`), which PDF/A-1 forbids. PDF/A-2 and later require [appearance streams](#handling-appearance-streams) for fields with nonzero width or height. By default, filling text fields and dropdowns removes their streams. Validate the output against the required profile with [veraPDF](https://docs.verapdf.org/validation/). |
+
+## Signed PDFs
+
+A PDF is signed when one of its fields holds a digital signature, including a PDF you [signed with `fill()`](fill.md#sign-with-a-digital-id). Signature flags, an empty signature field or usage rights alone don't make a PDF signed.
+
+To preserve existing signatures, PyPDFForm treats a signed PDF as read-only:
+
+* `read()` and `write()` give the PDF's bytes as you opened them, whatever the [appearance options](#handling-appearance-streams).
+* Any change raises an [`InvalidOperationError`](#handle-errors) before anything changes, even one with no effect, such as `fill({})`. That includes filling, even to sign another signature field, changing a field's properties or value, creating, renaming or removing fields, drawing, annotating, registering fonts, setting the title or JavaScript, changing the version, [extracting pages](utils.md#extract-pages) and [merging](utils.md#merge-multiple-pdfs).
+* CLI commands that change a PDF fail the same way and write nothing.
+
+PyPDFForm can't remove a signature, so keep an unsigned copy to edit. It doesn't check that a signature is valid either. Use a [signature validator](fill.md#check-the-signature) for that.
+
+PyPDFForm 7 and earlier allowed these changes, and rewrote signed PDFs even without them, which invalidated their signatures.
 
 ## Handling appearance streams
 
@@ -125,7 +141,7 @@ For a PDF viewer to display content in a form field (especially text fields), it
 
 By default, when PyPDFForm fills a text field or dropdown, or changes how one looks, such as its font or alignment, it removes the field's old appearance stream, and the PDF viewer draws the field with its new value. A field is filled when its value is in the data or differs from the one in the PDF. Other fields keep their appearance streams.
 
-Check the [viewer and renderer matrix](viewers.md) for differences in fonts, line breaks, dropdowns and printing. PyPDFForm offers two other ways to handle appearance streams. [Signing with a digital ID](fill.md#appearance-streams-for-signing) needs an appearance stream for every text field and dropdown with a value, so it works by default or with the built-in generator, but not with `need_appearances=True`.
+Check the [viewer and renderer matrix](viewers.md) for differences in fonts, line breaks, dropdowns and printing. PyPDFForm offers two other ways to handle appearance streams.
 
 === "Library"
     Appearance stream handling options are set with keyword arguments when instantiating `PdfWrapper`.
@@ -160,6 +176,8 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
         ```shell
         pypdfform --generate-appearance-streams
         ```
+
+[Signing with a digital ID](fill.md#appearance-streams-for-signing) fails when the PDF asks viewers to draw its fields, as `need_appearances=True` alone makes it do, or when a text field or dropdown with a value has no appearance stream. Filling one removes its stream by default, so to fill those fields and sign in one call, use the built-in generator. It draws the streams and removes the request to draw fields, also with `need_appearances=True`.
 
 ### Built-in generator
 
@@ -322,4 +340,4 @@ This enables accessing fields by their full names. For instance, you can access 
 
     When the PDF has content PyPDFForm can't process, or the output can't be written, a command exits with status 1 and prints one line starting with `Error:`. Other errors exit with status 1 and show a traceback. A command that fails doesn't write a PDF.
 
-    If you cancel the [password prompt for a digital ID](fill.md#sign-with-a-digital-id), the command exits with status 130 for Ctrl+C and 1 for the end of input, and writes nothing.
+    If you cancel the [password prompt for a digital ID](fill.md#sign-with-the-cli), the command exits with status 130 for Ctrl+C and 1 for the end of input, and writes nothing.
