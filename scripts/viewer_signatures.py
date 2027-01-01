@@ -73,6 +73,8 @@ FULL_KEY_FIELD = "Signature17"
 FULL_KEY_VALUES = {"Nom Prénom P5": "Jane Roe", "Fait à": "Paris"}
 # the only sample whose form sets /NeedAppearances
 VIEWER_DRAWN = Path(SAMPLES, "scenario/issues/PPF-1162.pdf")
+# how the error for a form that asks viewers to draw its fields names the entry
+NEED_APPEARANCES = "(/NeedAppearances)"
 PREFILLED = Path(SAMPLES, "sample_template_filled.pdf")
 TEXT_TEMPLATE = Path(SAMPLES, "sample_template.pdf")
 HANDWRITING = Path(ROOT, "image_samples/sample_signature.png")
@@ -349,7 +351,7 @@ def appearance_signatures(signers, folder, report):
     lines += expect_error(
         "PPF-1162 by default",
         InvalidOperationError,
-        ["(/NeedAppearances)", "generate_appearance_streams=True"],
+        [NEED_APPEARANCES, "generate_appearance_streams=True"],
         lambda: pdf.fill({FIELD: identity()}),
     )
     with pikepdf.open(BytesIO(pdf.read())) as kept:
@@ -357,7 +359,7 @@ def appearance_signatures(signers, folder, report):
     lines += expect_cli_error(
         "CLI on PPF-1162 by default",
         run_cli(folder, path, {FIELD: str(jane.path)}, {FIELD: jane.password}),
-        ["(/NeedAppearances)", "--generate-appearance-streams"],
+        [NEED_APPEARANCES, "--generate-appearance-streams"],
     )
     template = PdfWrapper(source, **generated).read()
     with pikepdf.open(BytesIO(template)) as cleared:
@@ -386,7 +388,7 @@ def appearance_signatures(signers, folder, report):
     lines += expect_error(
         "need_appearances=True",
         InvalidOperationError,
-        ["(/NeedAppearances)", "generate_appearance_streams=True"],
+        [NEED_APPEARANCES, "generate_appearance_streams=True"],
         lambda: PdfWrapper(str(SIGNATURE_TEMPLATE), need_appearances=True).fill(
             {FIELD: identity()}
         ),
@@ -400,7 +402,7 @@ def appearance_signatures(signers, folder, report):
             {FIELD: jane.password},
             "--need-appearances",
         ),
-        ["(/NeedAppearances)", "--generate-appearance-streams"],
+        [NEED_APPEARANCES, "--generate-appearance-streams"],
     )
     centered = PdfWrapper(with_signature_field(TEXT_TEMPLATE.read_bytes()), **generated)
     centered.widgets["test"].alignment = 1

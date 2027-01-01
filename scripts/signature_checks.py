@@ -287,8 +287,8 @@ def run_pdfsig(path, name, signatures=1):
     blocks = re.split(r"^Signature #\d+:$", result.stdout, flags=re.MULTILINE)[1:]
     found, signed = None, 0
     for block in blocks:
-        entries = dict(re.findall(r"^  - ([^:\n]+): (.*)$", block, re.MULTILINE))
-        notes = re.findall(r"^  - ([^:\n]+)$", block, re.MULTILINE)
+        entries = dict(re.findall(r"^ {2}- ([^:\n]+): (.*)$", block, re.MULTILINE))
+        notes = re.findall(r"^ {2}- ([^:\n]+)$", block, re.MULTILINE)
         if "The signature form field is not signed." not in block:
             signed += 1
         if entries.get("Signature Field Name") == name:
