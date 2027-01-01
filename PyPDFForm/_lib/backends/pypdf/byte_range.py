@@ -6,9 +6,10 @@ covers: the whole PDF but the dictionary's own `/Contents` string, which
 holds the signature. `add_signature` adds a signature dictionary whose
 `/ByteRange` and `/Contents` are placeholders of a fixed length. They record
 where the writer writes them, so no text of the PDF is searched for.
-`write_signed` writes the PDF, fills in the `/ByteRange`, has the bytes it
-covers signed and puts the signature into the `/Contents` string, followed
-by zeros. Nothing else of the PDF changes after it is signed.
+`write_signed` writes the PDF, or only a revision that it appends to an
+earlier one, fills in the `/ByteRange`, has the bytes it covers signed and
+puts the signature into the `/Contents` string, followed by zeros. Nothing
+else of the PDF changes after it is signed.
 """
 
 from collections.abc import Callable, Mapping
@@ -25,7 +26,7 @@ from pypdf.generic import (
 
 from ...core.errors import OutputOSError
 from ...core.pdf_names import ByteRange, Contents
-from .adapter import add_object, write_pdf
+from .adapter import add_object, write_increment, write_pdf
 
 # the digits of the last three numbers of a /ByteRange, as many as a PDF of
 # up to 9.3 GiB needs
@@ -105,6 +106,7 @@ def write_signed(
     signature: IndirectObject,
     sign: Callable[[bytes], bytes],
     size: int,
+    previous: bytes | None = None,
 ) -> bytes:
     """
     Writes a PDF once, with a signature of the bytes that it writes.
@@ -116,7 +118,9 @@ def write_signed(
     PDF. `sign` then signs those two spans, one after the other, and the
     signature fills the string, followed by zeros. When the signature is
     larger than `size`, the PDF is written again with room for that size and
-    signed again; nothing is cut off.
+    signed again; nothing is cut off. With `previous`, the writer appends a
+    revision to it, as `write_increment` describes, so the signature covers
+    `previous` too, which stays as it is.
 
     Args:
         writer (PdfWriter): The writer, which isn't encrypted.
@@ -125,14 +129,18 @@ def write_signed(
         sign (Callable[[bytes], bytes]): Signs data, such as `DigitalId.sign`.
         size (int): The most bytes the signature is expected to take, such as
             `DigitalId.signature_size`.
+        previous (bytes | None): The PDF that the writer appends a revision
+            to, which `incremental_writer` opened, or None to write the whole
+            PDF. Defaults to None.
 
     Returns:
         bytes: The signed PDF.
 
     Raises:
-        OutputError: If writing the PDF fails, the PDF is too large for the
-            numbers of its `/ByteRange`, or the signature still doesn't fit
-            when the PDF is written again for it. It is also an `OSError`.
+        OutputError: If writing the PDF fails, as `write_increment`
+            describes with `previous`, the PDF is too large for the numbers
+            of its `/ByteRange`, or the signature still doesn't fit when the
+            PDF is written again for it. It is also an `OSError`.
     """
     dictionary = cast("DictionaryObject", signature.get_object())
     byte_range = cast("_Placeholder", dictionary[ByteRange])
@@ -141,7 +149,9 @@ def write_signed(
         contents.data = b"<" + b"00" * size + b">"
         byte_range.positions.clear()
         contents.positions.clear()
-        data = bytearray(write_pdf(writer))
+        data = bytearray(
+            write_pdf(writer) if previous is None else write_increment(writer, previous)
+        )
         start = _get_position(contents, data)
         end = start + len(contents.data)
         at = _get_position(byte_range, data)

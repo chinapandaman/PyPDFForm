@@ -49,6 +49,8 @@ with warnings.catch_warnings():
     warnings.filterwarnings(
         "ignore", "DSA is deprecated", CryptographyDeprecationWarning
     )
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    from pyhanko.sign.validation import async_validate_pdf_signature
     from pyhanko.sign.validation.generic_cms import async_validate_detached_cms
 
 # the subtype of a pop-up annotation, and the entry that links to one
@@ -2128,6 +2130,244 @@ def assert_signed_field(stream, name, signer, end=None):
     der = slot[: _get_der_length(slot, what)]
     assert not any(slot[len(der) :]), f"{what} has other bytes than zeros after it"
     assert_detached_cms(revision[start:before] + revision[resume:], der, signer, what)
+
+
+class Revision(NamedTuple):
+    # a revision of a PDF, as get_revisions reads it: the byte that ends it,
+    # after its %%EOF and end of line, where its cross-reference table
+    # starts, the number of each object that the table gives, with its
+    # generation and where it is stored, and its trailer, as bytes
+    end: int
+    start: int
+    objects: dict
+    trailer: bytes
+
+
+def get_revisions(stream):
+    # the revisions of a PDF, oldest first, read from its bytes rather than
+    # with pikepdf or pypdf: from the last startxref, each cross-reference
+    # section must be a table (ISO 32000-1, 7.5.4) followed by its trailer,
+    # whose /Prev gives where the section of the revision before it starts;
+    # that revision ends at the %%EOF after its own startxref
+    revisions, end = [], len(stream)
+    while True:
+        ending = re.search(
+            rb"startxref%s+(\d+)%s+%%%%EOF(\r\n|\r|\n)?\Z" % (WHITE_SPACE, WHITE_SPACE),
+            stream[:end],
+        )
+        assert ending, f"byte {end} doesn't end a revision"
+        start = int(ending[1])
+        assert stream[start : start + 4] == b"xref", (
+            f"the revision that ends at byte {end} has no cross-reference table"
+        )
+        at = stream.index(b"trailer", start)
+        tokens = stream[start + 4 : at].split()
+        objects, index = {}, 0
+        while index < len(tokens):
+            first, count = int(tokens[index]), int(tokens[index + 1])
+            index += 2
+            for number in range(first, first + count):
+                position, generation, kind = tokens[index : index + 3]
+                index += 3
+                if kind == b"n":
+                    objects[number] = (int(generation), int(position))
+        trailer = stream[at : ending.start()]
+        revisions.append(Revision(end, start, objects, trailer))
+        previous = re.search(rb"/Prev%s+(\d+)" % WHITE_SPACE, trailer)
+        if previous is None:
+            return revisions[::-1]
+        # so the walk ends, each step goes back
+        assert int(previous[1]) < start, (
+            f"the /Prev of the revision that ends at byte {end} doesn't go back"
+        )
+        found = re.compile(
+            rb"startxref%s+\d+%s+%%%%EOF(\r\n|\r|\n)?" % (WHITE_SPACE, WHITE_SPACE)
+        ).search(stream, int(previous[1]))
+        assert found, "the revision before has no end"
+        assert found.end() <= start, (
+            f"the revision before the one that ends at byte {end} ends after its "
+            "cross-reference table"
+        )
+        end = found.end()
+
+
+def _get_trailer_entry(trailer, key):
+    # the bytes of a trailer entry, such as "1 0 R" for /Root, or None
+    entry = re.search(
+        rb"/%s%s*(\d+%s+\d+%s+R|\d+|\[[^\]]*\])"
+        % (key, WHITE_SPACE, WHITE_SPACE, WHITE_SPACE),
+        trailer,
+    )
+    return None if entry is None else entry[1]
+
+
+def _get_field_objects(stream, name):
+    # the numbers of the field with this fully qualified name and of its
+    # widgets: one number when the field is its own widget
+    with Pdf.open(BytesIO(stream)) as pdf:
+        acroform = pdf.Root.get(AcroForm, Dictionary())
+        pending, seen = list(acroform.get(Fields, [])), set()
+        while pending:
+            field = pending.pop()
+            fields, widgets = _split_field_kids(field, seen)
+            pending.extend(fields)
+            if "/T" in field and get_full_name(field) == name:
+                return {each.objgen[0] for each in (field, *widgets)}
+    pytest.fail(f"the form has no field named {name}")
+
+
+def _get_entry_bytes(obj):
+    # the bytes of each entry of a dictionary, a reference as "N G R"; pikepdf
+    # gives numbers and booleans as Python's, which an array writes
+    return {key: Array([obj[key]]).unparse() for key in obj.keys()}  # noqa: SIM118
+
+
+def _get_field_flags(obj):
+    # a field's flags (/Ff), its own or inherited along its /Parent chain
+    seen = set()
+    while obj is not None and obj.objgen not in seen:
+        seen.add(obj.objgen)
+        if "/Ff" in obj:
+            return int(obj.Ff)
+        obj = obj.get("/Parent")
+    return 0
+
+
+def _assert_signing_entries(before, after, numbers, name):
+    # each of these objects, the field and widgets of the field with this
+    # name, changes from the PDF "before" to the PDF "after" only in the
+    # entries that signing changes: its value, which becomes a signature
+    # dictionary, the widget's appearance and appearance state, which goes,
+    # its flags, which add Locked, and its field flags, which may add
+    # ReadOnly
+    what = f"the revision that signs {name}"
+    with Pdf.open(BytesIO(before)) as old_pdf, Pdf.open(BytesIO(after)) as new_pdf:
+        for number in sorted(numbers):
+            old, new = old_pdf.get_object(number, 0), new_pdf.get_object(number, 0)
+            old_entries, new_entries = _get_entry_bytes(old), _get_entry_bytes(new)
+            for key in sorted(old_entries.keys() | new_entries.keys()):
+                if old_entries.get(key) == new_entries.get(key) or key == "/AP":
+                    continue
+                if key == "/V":
+                    assert old_entries.get(key, b"[ null ]") == b"[ null ]", (
+                        f"{what} changes the value of object {number}"
+                    )
+                    assert new.V.is_indirect, f"{what} gives object {number} a value"
+                elif key == "/AS":
+                    assert key not in new_entries, (
+                        f"{what} changes the appearance state of object {number}"
+                    )
+                elif key == "/F":
+                    assert int(new.F) == int(old.get("/F", 0)) | 128, (
+                        f"{what} changes other flags of object {number} than Locked"
+                    )
+                elif key == "/Ff":
+                    flags = _get_field_flags(old)
+                    assert int(new.Ff) in {flags, flags | 1}, (
+                        f"{what} changes other field flags of object {number} "
+                        "than ReadOnly"
+                    )
+                else:
+                    pytest.fail(f"{what} changes {key} of object {number}")
+
+
+def assert_signed_revisions(stream, signers):
+    # the PDF has one revision for each signer, a pair of a field's fully
+    # qualified name and its signer's fingerprint, in order, as
+    # assert_signed_field takes them, and each revision's signature covers
+    # the PDF from its first byte to the end of that revision, so it covers
+    # the revisions before it too. Each revision after the first is an
+    # incremental update that stores only its field and the field's widget,
+    # which an earlier revision has, changed only as _assert_signing_entries
+    # allows, and new objects, and whose trailer has the /Root and /Info of
+    # the trailer before it, its first file identifier but not its second, or
+    # no /ID after one without it, a larger /Size and a /Prev that gives
+    # where the table before it starts
+    revisions = get_revisions(stream)
+    assert len(revisions) == len(signers), (
+        f"the PDF has {len(revisions)} revisions, not {len(signers)}"
+    )
+    for revision, (name, signer) in zip(revisions, signers, strict=True):
+        assert_signed_field(stream, name, signer, revision.end)
+    for previous, revision, (name, _) in zip(
+        revisions, revisions[1:], signers[1:], strict=False
+    ):
+        size = int(_get_trailer_entry(previous.trailer, b"Size"))
+        changed = {number for number in revision.objects if number < size}
+        numbers = _get_field_objects(stream[: revision.end], name)
+        assert changed == numbers, (
+            f"the revision that signs {name} stores objects {sorted(changed)}"
+        )
+        _assert_signing_entries(
+            stream[: previous.end], stream[: revision.end], numbers, name
+        )
+        for key in (b"Root", b"Info"):
+            assert _get_trailer_entry(revision.trailer, key) == (
+                _get_trailer_entry(previous.trailer, key)
+            ), f"the revision that signs {name} has another /{key.decode()}"
+        assert int(_get_trailer_entry(revision.trailer, b"Size")) > max(
+            revision.objects
+        ), f"the /Size of the revision that signs {name} doesn't count its objects"
+        assert int(_get_trailer_entry(revision.trailer, b"Prev")) == previous.start, (
+            f"the /Prev of the revision that signs {name} isn't the table before it"
+        )
+        before, after = (
+            _get_trailer_entry(each, b"ID")
+            for each in (previous.trailer, revision.trailer)
+        )
+        if before is None:
+            assert after is None, f"the revision that signs {name} adds an /ID"
+            continue
+        before, after = (
+            re.findall(rb"<([0-9A-Fa-f]*)>", each or b"") for each in (before, after)
+        )
+        assert len(before) == len(after) == 2, (
+            f"the revision that signs {name} or the one before has no two file "
+            "identifiers"
+        )
+        assert after[0] == before[0], f"the revision that signs {name} has another /ID"
+        assert after[1] != before[1], (
+            f"the revision that signs {name} keeps the second file identifier"
+        )
+
+
+class Modification(NamedTuple):
+    # pyHanko's verdict on a signature of a whole PDF, as get_modification
+    # gives it: whether it matches the bytes it covers and is valid, the name
+    # of the ModificationLevel of the revisions after it, whether the
+    # document's DocMDP permissions allow them, and pyHanko's explanation
+    intact: bool
+    valid: bool
+    level: str | None
+    docmdp_ok: bool | None
+    explanation: str
+
+
+def get_modification(stream, name):
+    # pyHanko's verdict on the signature of the field with this fully
+    # qualified name, with the revisions after it, which assert_signed_field
+    # doesn't read; the signer isn't trusted, which doesn't change it
+    (signature,) = (
+        each
+        for each in PdfFileReader(BytesIO(stream)).embedded_signatures
+        if each.field_name == name
+    )
+    status = asyncio.run(
+        async_validate_pdf_signature(
+            signature,
+            signer_validation_context=ValidationContext(
+                trust_roots=[], allow_fetching=False
+            ),
+        )
+    )
+    level = status.modification_level
+    return Modification(
+        status.intact,
+        status.valid,
+        None if level is None else level.name,
+        status.docmdp_ok,
+        str(status.diff_result),
+    )
 
 
 def _get_signature(stream, name):

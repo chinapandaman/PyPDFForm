@@ -1,23 +1,28 @@
 """
-Sign a signature field of a PDF with a digital ID.
+Sign signature fields of a PDF with digital IDs.
 
-`sign_field` signs one empty signature field of an unsigned, unencrypted
-PDF form, whose key, with or without its parents' names, names only that
-field. It checks the PDF as it is given, before anything repairs it. Then it
-lists the form's fields and repairs their widgets, as `PdfWrapper.read()`
-does by default, finds the field again, gives its widget the appearance of
-a signature and its field a signature dictionary as its value, and writes
-the PDF, once unless the signature needs more room than it reserved. The
-signature covers every byte of the result but itself, so nothing may rewrite
-the result. `PdfWrapper.fill` signs with it, after it checks the field
-with `check_signable` before it changes anything.
+`sign_fields` signs empty signature fields of an unsigned, unencrypted PDF
+form, each in a revision of its own, and `sign_field` signs one. Each key,
+with or without its parents' names, names only its field. The PDF is checked
+as it is given, before anything repairs it, as `check_document` in
+`sign_checks.py` describes. Then the form's fields are listed and their
+widgets repaired, as `PdfWrapper.read()` does by default, and the first field
+is found again, given the appearance of a signature and a signature
+dictionary as its value, and the PDF written, once unless the signature needs
+more room than it reserved. Each other field is signed in a revision appended
+to the PDF that the field before it gave (ISO 32000-1, 7.5.6), which holds
+only its signature and the changes to its field and widget. A signature
+covers every byte of its revision but itself, so nothing may rewrite it.
+`PdfWrapper.fill` signs with `sign_fields`, after it checks the fields with
+`check_signable` before it changes anything.
 """
 
+from collections.abc import Sequence
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from functools import partial
-from typing import NamedTuple
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfWriter
 from pypdf.generic import (
     ByteStringObject,
     DictionaryObject,
@@ -28,45 +33,35 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from ..appearance.signature import format_utc_offset, get_text_area, show_signature
-from ..appearance.widget_box import Box, has_area, intersect
+from ..appearance.signature import format_utc_offset, show_signature
 from ..backends.pypdf.adapter import (
     field_writer,
     get_array,
+    get_changed_objects,
     get_dictionary,
     get_entry,
+    get_entry_bytes,
+    get_object_bytes,
+    incremental_writer,
     read_pdf,
     reading_pdf,
 )
 from ..backends.pypdf.byte_range import add_signature, write_signed
-from ..core.constants import HIDDEN, READ_ONLY
-from ..core.errors import (
-    InvalidInputValueError,
-    InvalidOperationValueError,
-    OutputOSError,
-    UnsupportedFeatureValueError,
-    naming_field,
-)
+from ..backends.signing import DigitalId
+from ..core.constants import READ_ONLY
+from ..core.errors import OutputOSError, UnsupportedFeatureValueError
 from ..core.pdf_names import (
-    FT,
-    OC,
-    SV,
-    XFA,
+    AP,
+    AS,
     AcroForm,
     Adobe_PPKLite,
     ByteRange,
     Contents,
-    CropBox,
     F,
+    Ff,
     Filter,
-    Lock,
     M,
-    MediaBox,
     Name,
-    P,
-    Parent,
-    Perms,
-    Rect,
     Sig,
     SigFlags,
     SubFilter,
@@ -75,42 +70,30 @@ from ..core.pdf_names import (
 )
 from ..core.pdf_names import Type as PdfType
 from ..model.digital_signature import DigitalSignature
-from ..model.widgets.signature import Signature
-from ..pdf.fields.appearances import check_shown_by_viewers
 from ..pdf.fields.graph import FieldGraph, WidgetOccurrence
-from ..pdf.fields.inheritance import get_inherited_value
-from ..pdf.fields.keys import get_widget_field, get_widget_key
-from ..pdf.fields.properties import get_field_rect
-from ..pdf.fields.signatures import find_signed_fields
-from ..pdf.fields.types import check_field_flag, get_widget_type
+from ..pdf.fields.inheritance import resolve_inherited_entry
+from ..pdf.fields.types import parse_field_flags
 from ..pdf.versions import get_newest_version, get_version
 from .output import sync_writer_fields
-from .style.fields import update_field_readonly
+from .sign_checks import (
+    Target,
+    check_appended,
+    check_document,
+    check_kids,
+    find_target,
+    get_flags,
+    get_subject,
+    get_visible,
+    is_listed,
+    locate,
+)
 
 # the PDF version that signatures with SHA-256 need (ISO 32000-1, Table 257)
 _SIGNATURE_VERSION = "1.6"
 # the form's signature flags: SignaturesExist and AppendOnly
 _SIGNATURE_FLAGS = 3
-# annotation flag bits
-_NO_ZOOM = 1 << 3
-_NO_ROTATE = 1 << 4
-_NO_VIEW = 1 << 5
+# the Locked annotation flag
 _LOCKED = 1 << 7
-
-
-class _Target(NamedTuple):
-    """
-    Where a signature field's widget is, to find it again in a rewritten PDF.
-
-    Attributes:
-        page (int): The one-based page number.
-        annotation_index (int): The zero-based index in the page's `/Annots`.
-        full_key (str): The field's fully qualified name.
-    """
-
-    page: int
-    annotation_index: int
-    full_key: str
 
 
 def sign_field(
@@ -133,7 +116,7 @@ def sign_field(
     its widget's, and has no lock (`/Lock`) or seed values (`/SV`), and
     whose parent fields don't form a cycle. The form's `/Fields` and `/Kids`
     must lead to its widget once, through its `/Parent` entries, as
-    `_check_kids` describes. The field must have one widget, which a page
+    `check_kids` describes. The field must have one widget, which a page
     lists once and which names no other page (`/P`), with a rectangle with
     an area that overlaps what the page shows (its `/MediaBox` and
     `/CropBox`), whose border leaves room for text in that part, as
@@ -174,9 +157,9 @@ def sign_field(
             appearance and the signature show, or None for now. A time
             without a time zone is in the computer's. It is shown to the
             second. Defaults to None.
-        readonly (bool): Whether to make the field read-only too, as filling
-            with `readonly=True` makes the other fields. The field must still
-            not be read-only in `pdf`. Defaults to False.
+        readonly (bool): Whether to make the field read-only too, as
+            `_add_signature` describes. The field must still not be read-only
+            in `pdf`. Defaults to False.
 
     Returns:
         bytes: The signed PDF.
@@ -192,25 +175,271 @@ def sign_field(
             as described above, which is an `AppearancesNeededError` that
             names the fields. It is also a `ValueError`.
         UnsupportedFeatureError: If the PDF or the field is one that can't
-            be signed, as described above, or its entries can't be read. It
-            is also a `ValueError`.
+            be signed, as described above, its entries can't be read, or
+            signing it would change other entries of its field and widget
+            than its value, appearance and flags, as `_add_signature`
+            describes. It is also a `ValueError`.
         OutputError: If writing or signing the PDF fails, as `write_signed`
             describes, or the result doesn't read back as signed. It is also
             an `OSError`.
     """
-    subject = f"Cannot sign signature field '{key}'"
-    target = _check_document(pdf, key, use_full_widget_name, subject, True)
+    return sign_fields(pdf, [(key, signature)], use_full_widget_name, when, readonly)
+
+
+def sign_fields(
+    pdf: bytes,
+    fields: Sequence[tuple[str, DigitalSignature]],
+    use_full_widget_name: bool = False,
+    when: datetime | None = None,
+    readonly: bool = False,
+) -> bytes:
+    """
+    Signs signature fields of a PDF with digital IDs, each in a revision of its own.
+
+    Each field and the PDF are checked first, as `sign_field` describes, in
+    the order given, and no two keys may name the same field, as
+    `check_document` describes. Then each digital ID is loaded, each
+    `DigitalSignature` once, though it signs several fields. The first field
+    is signed as `sign_field` describes, and each other one in a revision
+    appended to the PDF that the field before it gave, so the earlier
+    signatures keep covering their revisions. Before a field is signed in a
+    new revision, the PDF is checked again, as `check_appended` describes,
+    and nothing else is repaired or rewritten. The revision holds only what
+    signing the field changes: its widget's appearance and flags, its value,
+    read-only with `readonly`, and its signature dictionary. Its signature
+    covers the PDF up to its own end, and the result is read back to check
+    that the earlier revisions are kept as they are. Each ID forgets its
+    private key once the last field is signed, or signing fails, and no
+    signed PDF is given unless every field is signed.
+
+    Args:
+        pdf (bytes): The PDF.
+        fields (Sequence[tuple[str, DigitalSignature]]): The key of each
+            signature field to sign and its digital ID, in the order to sign
+            them, at least one.
+        use_full_widget_name (bool): Whether the keys are the fields' fully
+            qualified names. Defaults to False.
+        when (datetime | None): The signing time of every signature, as
+            `sign_field` describes, or None for the time each one is made.
+            Defaults to None.
+        readonly (bool): Whether to make each field read-only as it is
+            signed, as `sign_field` describes. Defaults to False.
+
+    Returns:
+        bytes: The signed PDF.
+
+    Raises:
+        InvalidInputError: If a field can't be found or signed, or a digital
+            ID can't be read, loaded or sign, as `sign_field` describes.
+        InvalidOperationError: If a field can't be signed, as `sign_field`
+            describes, or two keys name the same field. It is also a
+            `ValueError`.
+        UnsupportedFeatureError: If the PDF or a field can't be signed, as
+            `sign_field` describes, the field moved since the PDF was
+            checked, or signing it would change other objects than its field
+            and widget, or other entries of them than its value, appearance
+            and flags. It is also a `ValueError`.
+        OutputError: If writing or signing the PDF fails, as `write_signed`
+            describes, or the result doesn't read back as signed, with the
+            earlier revisions as they were. It is also an `OSError`.
+    """
+    keys = [key for key, _ in fields]
+    targets = check_document(pdf, keys, use_full_widget_name, True)
+    with ExitStack() as loaded:
+        identities: dict[int, DigitalId] = {}
+        for key, signature in fields:
+            if id(signature) not in identities:
+                identities[id(signature)] = loaded.enter_context(signature.load(key))
+        signed = _sign_first(
+            pdf,
+            keys[0],
+            targets[0],
+            identities[id(fields[0][1])],
+            use_full_widget_name,
+            when,
+            readonly,
+        )
+        for index in range(1, len(fields)):
+            signed = _sign_appended(
+                signed,
+                keys[index],
+                targets[: index + 1],
+                identities[id(fields[index][1])],
+                use_full_widget_name,
+                when,
+                readonly,
+            )
+    return signed
+
+
+def _sign_first(
+    pdf: bytes,
+    key: str,
+    target: Target,
+    identity: DigitalId,
+    use_full_widget_name: bool,
+    when: datetime | None,
+    readonly: bool,
+) -> bytes:
+    """
+    Signs the first field of a batch, as `sign_field` describes.
+
+    Args:
+        pdf (bytes): The PDF, which `check_document` checked.
+        key (str): The key of the signature field.
+        target (Target): Where its widget is.
+        identity (DigitalId): The loaded digital ID.
+        use_full_widget_name (bool): Whether `key` is a fully qualified name.
+        when (datetime | None): The signing time, or None for now.
+        readonly (bool): Whether to make the field read-only too.
+
+    Returns:
+        bytes: The signed PDF.
+
+    Raises:
+        UnsupportedFeatureError: If the field changed when the form's fields
+            were listed, or it can't be signed. It is also a `ValueError`.
+        OutputError: If writing or signing the PDF fails, or the result
+            doesn't read back as signed. It is also an `OSError`.
+    """
+    subject = get_subject(key)
     writer = field_writer(pdf)
     sync_writer_fields(writer)
     graph = FieldGraph.discover(writer)
-    occurrence = _find_target(graph, key, use_full_widget_name, subject)
-    if _locate(occurrence) != target or not _is_listed(graph, occurrence):
+    occurrence = find_target(graph, key, use_full_widget_name, subject)
+    if locate(occurrence) != target or not is_listed(graph, occurrence):
         msg = f"{subject}: the field changed when the form's fields were listed."
         raise UnsupportedFeatureValueError(msg)
-    _check_kids(graph, occurrence, subject)
-    widget = occurrence.widget.obj
-    visible = _get_visible(widget, writer.pages[occurrence.page - 1], subject)
+    check_kids(graph, occurrence, subject)
+    reference, when = _add_signature(
+        writer, occurrence, identity, when, readonly, subject
+    )
+    _set_signature_flags(writer)
+    version = get_newest_version([get_version(pdf), _SIGNATURE_VERSION])
+    writer.pdf_header = f"%PDF-{version}"
+    # the CMS signing time is /M's, which the appearance shows
+    signed = write_signed(
+        writer, reference, partial(identity.sign, when=when), identity.signature_size
+    )
+    if not _reads_as_signed(signed, target):
+        msg = f"{subject}: the signed PDF doesn't read back as signed."
+        raise OutputOSError(msg)
+    return signed
 
+
+def _sign_appended(
+    previous: bytes,
+    key: str,
+    targets: Sequence[Target],
+    identity: DigitalId,
+    use_full_widget_name: bool,
+    when: datetime | None,
+    readonly: bool,
+) -> bytes:
+    """
+    Signs another field of a batch in a revision appended to the signed PDF.
+
+    Args:
+        previous (bytes): The PDF that signing the earlier fields gave.
+        key (str): The key of the signature field.
+        targets (Sequence[Target]): Where the widgets of the earlier fields
+            are, followed by where this field's is.
+        identity (DigitalId): The loaded digital ID.
+        use_full_widget_name (bool): Whether `key` is a fully qualified name.
+        when (datetime | None): The signing time, or None for now.
+        readonly (bool): Whether to make the field read-only too.
+
+    Returns:
+        bytes: The PDF, with the revision.
+
+    Raises:
+        InvalidInputError: If the field can't be found, as `check_appended`
+            describes.
+        InvalidOperationError: If it can't be signed, as `check_appended`
+            describes.
+        UnsupportedFeatureError: If it can't be signed, as `check_appended`
+            describes, or signing it would change other objects than its
+            field and widget. It is also a `ValueError`.
+        OutputError: If writing or signing the revision fails, or the result
+            doesn't read back as signed, after `previous` as it is. It is
+            also an `OSError`.
+    """
+    subject = get_subject(key)
+    *earlier, target = targets
+    writer = incremental_writer(previous)
+    occurrence = check_appended(writer, key, target, earlier, use_full_widget_name)
+    reference, when = _add_signature(
+        writer, occurrence, identity, when, readonly, subject
+    )
+    own = {id(occurrence.widget.obj), id(occurrence.field.obj)}
+    if any(id(each) not in own for each in get_changed_objects(writer)):
+        msg = (
+            f"{subject}: signing it would change other objects of the PDF than "
+            "its field and widget."
+        )
+        raise UnsupportedFeatureValueError(msg)
+    signed = write_signed(
+        writer,
+        reference,
+        partial(identity.sign, when=when),
+        identity.signature_size,
+        previous,
+    )
+    if not signed.startswith(previous) or not _reads_as_signed(signed, target):
+        msg = (
+            f"{subject}: the signed PDF doesn't read back as signed after the "
+            "earlier revisions."
+        )
+        raise OutputOSError(msg)
+    return signed
+
+
+def _add_signature(
+    writer: PdfWriter,
+    occurrence: WidgetOccurrence,
+    identity: DigitalId,
+    when: datetime | None,
+    readonly: bool,
+    subject: str,
+) -> tuple[IndirectObject, datetime]:
+    """
+    Gives a signature field its appearance and a signature dictionary to fill in.
+
+    The widget gets the appearance that `show_signature` gives, for the name
+    of the ID's certificate and the signing time, with the text in the part
+    of the widget that the page shows, and the Locked flag. With `readonly`,
+    the field is made read-only in its own flags, with the bits it has or
+    inherits, and so is a separate widget that has field flags of its own,
+    so PDF viewers and PyPDFForm both read the field as read-only. No field
+    above it changes, since other fields can share it. The field's value
+    becomes the signature dictionary, as `sign_field` describes, which
+    `write_signed` fills in. Nothing else of the field and widget may
+    change, which the signature would cover: `_check_entries` compares
+    their entries with the ones they had.
+
+    Args:
+        writer (PdfWriter): The writer that signs.
+        occurrence (WidgetOccurrence): The field's widget on its page.
+        identity (DigitalId): The loaded digital ID.
+        when (datetime | None): The signing time, or None for now. A time
+            without a time zone is in the computer's.
+        readonly (bool): Whether to make the field read-only.
+        subject (str): What fails, for errors.
+
+    Returns:
+        tuple[IndirectObject, datetime]: The signature dictionary, and the
+            signing time, to the second, with its time zone.
+
+    Raises:
+        UnsupportedFeatureError: If the widget's rectangle, its page's
+            boundaries or its flags can't be read, or it has no room for the
+            text, as `get_visible` describes, or signing it would change
+            other entries of the field and widget, as `_check_entries`
+            describes. It is also a `ValueError`.
+    """
+    widget = occurrence.widget.obj
+    field = occurrence.field.obj
+    visible = get_visible(widget, writer.pages[occurrence.page - 1], subject)
     if when is None:
         # now, in the computer's time zone
         when = datetime.now(UTC).astimezone()
@@ -223,432 +452,85 @@ def sign_field(
         SubFilter: NameObject(adbe_pkcs7_detached),
         M: TextStringObject(_format_pdf_date(when)),
     }
-    with signature.load(key) as identity:
-        if identity.name is not None:
-            entries[Name] = TextStringObject(identity.name)
-        show_signature(writer, widget, identity.name, when, visible)
-        widget[NameObject(F)] = NumberObject(_get_flags(widget, subject) | _LOCKED)
-        if readonly:
-            update_field_readonly(widget, True)
-        reference = add_signature(writer, entries)
-        occurrence.field.obj[NameObject(V)] = reference
-        _set_signature_flags(writer)
-        version = get_newest_version([get_version(pdf), _SIGNATURE_VERSION])
-        writer.pdf_header = f"%PDF-{version}"
-        # the CMS signing time is /M's, which the appearance shows
-        signed = write_signed(
-            writer,
-            reference,
-            partial(identity.sign, when=when),
-            identity.signature_size,
-        )
+    if identity.name is not None:
+        entries[Name] = TextStringObject(identity.name)
+    # the field and widget, one dictionary when they are one
+    own = {id(widget): widget, id(field): field}
+    # their entries, with the changes that signing makes, without the
+    # appearance
+    expected = {key: get_entry_bytes(each) for key, each in own.items()}
+    flags = get_flags(widget, subject) | _LOCKED
+    for key in (AP, AS):
+        expected[id(widget)].pop(key, None)
+    expected[id(widget)][F] = get_object_bytes(NumberObject(flags))
+    # with readonly, the field flags that each dictionary gets
+    readonly_flags: list[tuple[DictionaryObject, int]] = []
+    if readonly:
+        inherited = resolve_inherited_entry(field, Ff, None).value
+        readonly_flags.append((field, parse_field_flags(inherited) | READ_ONLY))
+        widget_flags = get_entry(widget, Ff)
+        if widget is not field and widget_flags is not None:
+            readonly_flags.append((widget, parse_field_flags(widget_flags) | READ_ONLY))
+    for each, value in readonly_flags:
+        expected[id(each)][Ff] = get_object_bytes(NumberObject(value))
 
-    if not _reads_as_signed(signed, target):
-        msg = f"{subject}: the signed PDF doesn't read back as signed."
-        raise OutputOSError(msg)
-    return signed
+    show_signature(writer, widget, identity.name, when, visible)
+    widget[NameObject(F)] = NumberObject(flags)
+    for each, value in readonly_flags:
+        each[NameObject(Ff)] = NumberObject(value)
+    reference = add_signature(writer, entries)
+    field[NameObject(V)] = reference
+    expected[id(field)][V] = get_object_bytes(reference)
+    _check_entries(own, widget, expected, subject)
+    return reference, when
 
 
-def check_signable(pdf: bytes, key: str, use_full_widget_name: bool = False) -> None:
+def _check_entries(
+    own: dict[int, DictionaryObject],
+    widget: DictionaryObject,
+    expected: dict[int, dict[str, bytes]],
+    subject: str,
+) -> None:
     """
-    Checks that `sign_field` could sign a field of a PDF, but for its appearances.
+    Checks that signing a field changed only the entries that it changes.
 
-    Filling checks the field before it changes anything, as `sign_field`
-    describes, except what filling and output can change: whether PDF
-    viewers would draw fields themselves.
+    Those are the field's value (`/V`), the widget's appearance (`/AP`),
+    which `show_signature` replaces, its appearance state (`/AS`), which it
+    removes, its flags (`/F`), with Locked added, and, with `readonly`, the
+    field flags (`/Ff`) of the field and of a separate widget with flags of
+    its own, with ReadOnly added. Every other entry keeps its bytes, as
+    `get_entry_bytes` gives them, so no lock, seed value, action or flag that
+    the checks before signing didn't see is signed.
 
     Args:
-        pdf (bytes): The PDF.
-        key (str): The key of the signature field.
-        use_full_widget_name (bool): Whether `key` is the field's fully
-            qualified name. Defaults to False.
+        own (dict[int, DictionaryObject]): The widget and its field, one
+            dictionary when they are one, after signing, by their `id`.
+        widget (DictionaryObject): The widget.
+        expected (dict[int, dict[str, bytes]]): The entries that each of
+            them should have, but the widget's `/AP`, by the `id` of the
+            dictionary.
+        subject (str): What fails, for errors.
 
     Raises:
-        InvalidInputError: If no field has the key, or it isn't a signature
-            field, as `sign_field` describes.
-        InvalidOperationError: If several fields have the key, the PDF
-            already has a signature, or the field is read-only, as
-            `sign_field` describes.
-        UnsupportedFeatureError: If the PDF or the field can't be signed, as
-            `sign_field` describes.
+        UnsupportedFeatureError: If an entry differs. It is also a
+            `ValueError`.
     """
-    subject = f"Cannot sign signature field '{key}'"
-    _check_document(pdf, key, use_full_widget_name, subject, False)
+    for each in own.values():
+        entries = get_entry_bytes(each)
+        if each is widget:
+            entries.pop(AP, None)
+        if entries != expected[id(each)]:
+            msg = (
+                f"{subject}: signing it would change other entries of its field "
+                "and widget than its value, appearance and flags."
+            )
+            raise UnsupportedFeatureValueError(msg)
 
 
 def _format_pdf_date(when: datetime) -> str:
     """Writes a time, with its time zone, as a PDF date: `D:20261228140509-06'00'`."""
     offset = format_utc_offset(when, "'", "'")
     return f"D:{when:%Y%m%d%H%M%S}{offset}"
-
-
-@reading_pdf()
-def _check_document(
-    pdf: bytes,
-    key: str,
-    use_full_widget_name: bool,
-    subject: str,
-    appearances: bool,
-) -> _Target:
-    """
-    Checks that a PDF can be signed in a field, as `sign_field` describes.
-
-    Args:
-        pdf (bytes): The PDF, as it is given.
-        key (str): The key of the signature field.
-        use_full_widget_name (bool): Whether `key` is a fully qualified name.
-        subject (str): What fails, for errors.
-        appearances (bool): Whether to check that PDF viewers wouldn't draw
-            fields themselves, as `check_shown_by_viewers` describes.
-
-    Returns:
-        _Target: Where the field's widget is.
-
-    Raises:
-        InvalidInputError: If no field has the key, or it isn't a signature
-            field. It is also a `ValueError`.
-        InvalidOperationError: If several fields have the key, the PDF
-            already has a signature, which any value of the field is, the
-            field is read-only, or, with `appearances`, viewers would draw
-            fields themselves. It is also a `ValueError`.
-        UnsupportedFeatureError: If the PDF or the field can't be signed.
-            It is also a `ValueError`.
-    """
-    reader = read_pdf(pdf)
-    if reader.is_encrypted:
-        msg = f"{subject}: the PDF is encrypted."
-        raise UnsupportedFeatureValueError(msg)
-    form = get_dictionary(reader.root_object, AcroForm)
-    if form is not None and get_entry(form, XFA) is not None:
-        msg = f"{subject}: the PDF has an XFA form."
-        raise UnsupportedFeatureValueError(msg)
-    if get_dictionary(reader.root_object, Perms):
-        msg = f"{subject}: the PDF has certification or usage rights (/Perms)."
-        raise UnsupportedFeatureValueError(msg)
-
-    graph = FieldGraph.discover(reader)
-    signed = find_signed_fields(graph)
-    if signed:
-        msg = f"{subject}: field '{signed[0].full_key}' already has a signature."
-        raise InvalidOperationValueError(msg)
-    occurrence = _find_target(graph, key, use_full_widget_name, subject)
-    _check_field(graph, occurrence, subject)
-    _check_widget(reader, occurrence, subject)
-    if appearances:
-        check_shown_by_viewers(reader.root_object, graph, use_full_widget_name, subject)
-    return _locate(occurrence)
-
-
-def _find_target(
-    graph: FieldGraph, key: str, use_full_widget_name: bool, subject: str
-) -> WidgetOccurrence:
-    """
-    Finds the widget of the one field that has a key.
-
-    A field has the key when a widget of it on a page does, or, for a field
-    without kids that no page lists, the field itself. Fields are told apart
-    by identity, so two fields with the same name are two fields.
-
-    Args:
-        graph (FieldGraph): The graph of the PDF.
-        key (str): The key.
-        use_full_widget_name (bool): Whether `key` is a fully qualified name.
-        subject (str): What fails, for errors.
-
-    Returns:
-        WidgetOccurrence: The field's widget on its page.
-
-    Raises:
-        InvalidInputError: If no field has the key. It is also a
-            `ValueError`.
-        InvalidOperationError: If several fields have it. It is also a
-            `ValueError`.
-        UnsupportedFeatureError: If the field has no widget on a page, or
-            more than one widget. It is also a `ValueError`.
-    """
-    occurrences = [
-        each
-        for each in graph.widgets
-        if get_widget_key(each.widget.obj, use_full_widget_name) == key
-    ]
-    fields = {id(each.field.obj): each.field for each in occurrences}
-    on_pages = {id(each.widget.obj) for each in graph.widgets}
-    for node in graph.nodes.values():
-        if (
-            not node.children
-            and id(node.obj) not in on_pages
-            and get_widget_key(node.obj, use_full_widget_name) == key
-        ):
-            field = get_widget_field(node.obj)
-            fields.setdefault(id(field), graph.nodes[id(field)])
-
-    if not fields:
-        msg = f"{subject}: the PDF has no field with this key."
-        raise InvalidInputValueError(msg)
-    if len(fields) > 1:
-        hint = "" if use_full_widget_name else " Use full names to tell them apart."
-        msg = f"{subject}: {len(fields)} fields have this key.{hint}"
-        raise InvalidOperationValueError(msg)
-    (field,) = fields.values()
-    if not occurrences:
-        msg = f"{subject}: the field has no widget on a page."
-        raise UnsupportedFeatureValueError(msg)
-    occurrence = occurrences[0]
-    kids = field.children if field is not occurrence.widget else ()
-    if len(occurrences) > 1 or len(kids) > 1 or occurrence.widget.children:
-        msg = f"{subject}: PyPDFForm signs a field with one widget, which a page lists once."
-        raise UnsupportedFeatureValueError(msg)
-    return occurrence
-
-
-def _check_field(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -> None:
-    """
-    Checks that a field can be signed, as `sign_field` describes.
-
-    Args:
-        graph (FieldGraph): The graph of the PDF.
-        occurrence (WidgetOccurrence): The field's widget on its page.
-        subject (str): What fails, for errors.
-
-    Raises:
-        InvalidInputError: If it isn't a signature field. It is also a
-            `ValueError`.
-        InvalidOperationError: If it is read-only. It is also a
-            `ValueError`. A value, its own or inherited, is a signature, which
-            the PDF is checked for first.
-        UnsupportedFeatureError: If its parent fields form a cycle, its
-            form's fields don't lead to its widget by one path, its widget's
-            type isn't its own, it has a lock or seed values, or its
-            flags can't be read. It is also a `ValueError`.
-    """
-    widget, field = occurrence.widget.obj, occurrence.field.obj
-    if graph.last_in_lineage(occurrence.widget).parent is not None:
-        msg = f"{subject}: the field's parent fields form a cycle."
-        raise UnsupportedFeatureValueError(msg)
-    _check_kids(graph, occurrence, subject)
-    if get_widget_type(widget) is not Signature:
-        msg = f"{subject}: the field isn't a signature field."
-        raise InvalidInputValueError(msg)
-    if get_inherited_value(field, FT) != Sig:
-        msg = f"{subject}: the field's type isn't its widget's."
-        raise UnsupportedFeatureValueError(msg)
-    # a widget's own /Ff would hide the field's from check_field_flag
-    with naming_field(subject):
-        read_only = check_field_flag(widget, READ_ONLY) or check_field_flag(
-            field, READ_ONLY
-        )
-    if read_only:
-        msg = f"{subject}: the field is read-only."
-        raise InvalidOperationValueError(msg)
-    for entry, what in ((Lock, "a lock"), (SV, "seed values")):
-        if any(get_entry(each, entry) is not None for each in (widget, field)):
-            msg = f"{subject}: the field has {what} ({entry}), which PyPDFForm doesn't support."
-            raise UnsupportedFeatureValueError(msg)
-
-
-def _check_widget(
-    reader: PdfReader, occurrence: WidgetOccurrence, subject: str
-) -> None:
-    """
-    Checks that a signature field's widget can show a signature.
-
-    Args:
-        reader (PdfReader): The PDF.
-        occurrence (WidgetOccurrence): The widget on its page.
-        subject (str): What fails, for errors.
-
-    Raises:
-        UnsupportedFeatureError: If it names another page (`/P`), its flags,
-            its rectangle or its page's boundaries can't be read, it is hidden,
-            in optional content, kept the same size at every zoom (NoZoom) or
-            kept upright (NoRotate), its rectangle has no area or none that
-            the page shows, or its border leaves no room for text there, as
-            `_get_visible` describes. It is also a `ValueError`.
-    """
-    widget = occurrence.widget.obj
-    page_object = reader.pages[occurrence.page - 1]
-    page = page_object.indirect_reference
-    owner = widget.raw_get(P) if P in widget else None
-    if get_entry(widget, P) is not None and not (
-        isinstance(owner, IndirectObject)
-        and page is not None
-        and (owner.idnum, owner.generation) == (page.idnum, page.generation)
-    ):
-        msg = f"{subject}: its widget names another page (/P) than the one it is on."
-        raise UnsupportedFeatureValueError(msg)
-    flags = _get_flags(widget, subject)
-    if flags & (HIDDEN | _NO_VIEW):
-        msg = f"{subject}: its widget is hidden."
-        raise UnsupportedFeatureValueError(msg)
-    # a viewer that honors these flags draws such a widget from the upper
-    # left corner of its rectangle: the same size on screen at every zoom
-    # (NoZoom), or upright when the page or the view is turned (NoRotate);
-    # so the part of it that the page shows, where the text goes, can depend
-    # on how the page is viewed
-    if flags & _NO_ZOOM:
-        msg = (
-            f"{subject}: its widget has the NoZoom flag, so the signature "
-            "text may be clipped at other zoom levels."
-        )
-        raise UnsupportedFeatureValueError(msg)
-    if flags & _NO_ROTATE:
-        msg = (
-            f"{subject}: its widget has the NoRotate flag, so the signature "
-            "text may be clipped when the page or view is rotated."
-        )
-        raise UnsupportedFeatureValueError(msg)
-    if get_entry(widget, OC) is not None:
-        msg = f"{subject}: its widget is in optional content (/OC), which can hide it."
-        raise UnsupportedFeatureValueError(msg)
-    with naming_field(subject):
-        _, _, width, height = get_field_rect(widget)
-    if width <= 0 or height <= 0:
-        msg = f"{subject}: its widget's rectangle has no area."
-        raise UnsupportedFeatureValueError(msg)
-    _get_visible(widget, page_object, subject)
-
-
-def _get_visible(widget: DictionaryObject, page: DictionaryObject, subject: str) -> Box:
-    """
-    Gives the part of a widget that its page shows, which must have room for text.
-
-    The signature's text goes in this part, inside the widget's border, as
-    `get_text_area` gives it. So the text of a widget that the page shows
-    only part of is in that part.
-
-    Args:
-        widget (DictionaryObject): The widget, whose rectangle has an area.
-        page (DictionaryObject): Its page.
-        subject (str): What fails, for errors.
-
-    Returns:
-        Box: The part, from the lower left corner of the widget's rectangle.
-
-    Raises:
-        UnsupportedFeatureError: If the rectangle or the page's boundaries
-            can't be read, the page shows none of the rectangle, or the
-            widget's border leaves no room for text, in the whole widget or
-            in the part shown. It is also a `ValueError`.
-    """
-    rect = _read_box(widget, Rect, subject)
-    part = intersect(rect, _get_shown(page, subject))
-    if not has_area(part):
-        msg = f"{subject}: its widget is outside what its page shows (/MediaBox and /CropBox)."
-        raise UnsupportedFeatureValueError(msg)
-    left, bottom = rect[0], rect[1]
-    visible = (part[0] - left, part[1] - bottom, part[2] - left, part[3] - bottom)
-    if not has_area(get_text_area(widget)):
-        msg = f"{subject}: its widget's border leaves no room for the signature's text."
-        raise UnsupportedFeatureValueError(msg)
-    if not has_area(get_text_area(widget, visible)):
-        msg = (
-            f"{subject}: its widget's border leaves no room for the signature's "
-            "text in what its page shows (/MediaBox and /CropBox)."
-        )
-        raise UnsupportedFeatureValueError(msg)
-    return visible
-
-
-def _check_kids(graph: FieldGraph, occurrence: WidgetOccurrence, subject: str) -> None:
-    """
-    Checks that the form's fields lead to a widget by one path.
-
-    The widget and each field above it must be in the `/Kids` of its
-    `/Parent` once, and in no other `/Kids`, and a root in none. Only the
-    root may be in the form's `/Fields`, where listing the fields keeps it
-    once. So the form's fields lead to the widget on the page, through its
-    `/Parent` entries, and to no other.
-
-    Args:
-        graph (FieldGraph): The graph of the PDF, whose widget's parents
-            don't form a cycle.
-        occurrence (WidgetOccurrence): The widget on its page.
-        subject (str): What fails, for errors.
-
-    Raises:
-        UnsupportedFeatureError: If they lead to it by another path too, or
-            by none. It is also a `ValueError`.
-    """
-    for node in graph.lineage(occurrence.widget):
-        listed = {
-            key: parent.children.count(id(node.obj))
-            for key, parent in graph.nodes.items()
-            if id(node.obj) in parent.children
-        }
-        expected = {} if node.parent is None else {node.parent: 1}
-        a_root = any(each is node for each in graph.roots)
-        if listed != expected or (a_root and node.parent is not None):
-            msg = (
-                f"{subject}: the form's /Fields and /Kids must lead to its "
-                "widget once, through its /Parent entries."
-            )
-            raise UnsupportedFeatureValueError(msg)
-
-
-def _get_shown(page: DictionaryObject, subject: str) -> Box:
-    """
-    Gives the part of a page that viewers show: its media box, cropped.
-
-    Both boxes can be inherited from the page tree. Without a crop box, the
-    whole media box is shown.
-
-    Args:
-        page (DictionaryObject): The page.
-        subject (str): What fails, for errors.
-
-    Returns:
-        Box: The part.
-
-    Raises:
-        UnsupportedFeatureError: If the page has no media box, or a box isn't
-            four numbers. It is also a `ValueError`.
-    """
-    boxes = {}
-    for key in (MediaBox, CropBox):
-        owner = _find_inherited(page, key)
-        boxes[key] = None if owner is None else _read_box(owner, key, subject)
-    media, crop = boxes[MediaBox], boxes[CropBox]
-    if media is None:
-        msg = f"{subject}: its page has no /MediaBox."
-        raise UnsupportedFeatureValueError(msg)
-    return media if crop is None else intersect(media, crop)
-
-
-def _find_inherited(page: DictionaryObject, key: str) -> DictionaryObject | None:
-    """The page, or the node of the page tree above it, that has an entry."""
-    node: DictionaryObject | None = page
-    seen = set()
-    while node is not None and id(node) not in seen:
-        if get_entry(node, key) is not None:
-            return node
-        seen.add(id(node))
-        node = get_dictionary(node, Parent)
-    return None
-
-
-def _read_box(obj: DictionaryObject, key: str, subject: str) -> Box:
-    """
-    Reads a rectangle, such as `/Rect` or `/MediaBox`, with its sides in order.
-
-    Args:
-        obj (DictionaryObject): The dictionary with the rectangle.
-        key (str): Its key.
-        subject (str): What fails, for errors.
-
-    Returns:
-        Box: The rectangle.
-
-    Raises:
-        UnsupportedFeatureError: If it doesn't start with four numbers. It
-            is also a `ValueError`.
-    """
-    # like get_field_rect, numbers after the first four are left out
-    numbers = [each.get_object() for each in get_array(obj, key)[:4]]
-    if len(numbers) < 4 or not all(isinstance(each, (int, float)) for each in numbers):
-        msg = f"{subject}: {key} isn't an array of four numbers."
-        raise UnsupportedFeatureValueError(msg)
-    x0, y0, x1, y1 = (float(each) for each in numbers)
-    return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
 
 
 def _set_signature_flags(writer: PdfWriter) -> None:
@@ -667,51 +549,14 @@ def _set_signature_flags(writer: PdfWriter) -> None:
         form[NameObject(SigFlags)] = NumberObject(flags | _SIGNATURE_FLAGS)
 
 
-def _get_flags(widget: DictionaryObject, subject: str) -> int:
-    """
-    Reads a widget's annotation flags (`/F`).
-
-    Args:
-        widget (DictionaryObject): The widget annotation.
-        subject (str): What fails, for errors.
-
-    Returns:
-        int: The flags, 0 when missing or null.
-
-    Raises:
-        UnsupportedFeatureError: If they aren't an integer. It is also a
-            `ValueError`.
-    """
-    flags = get_entry(widget, F)
-    if flags is None:
-        return 0
-    if not isinstance(flags, NumberObject):
-        msg = f"{subject}: its widget's flags (/F) aren't an integer."
-        raise UnsupportedFeatureValueError(msg)
-    return int(flags)
-
-
-def _locate(occurrence: WidgetOccurrence) -> _Target:
-    """Where a widget is, and the fully qualified name of its field."""
-    return _Target(
-        occurrence.page, occurrence.annotation_index, occurrence.field.full_key
-    )
-
-
-def _is_listed(graph: FieldGraph, occurrence: WidgetOccurrence) -> bool:
-    """Whether the form's `/Fields` lists the field above a widget."""
-    root = graph.last_in_lineage(occurrence.widget)
-    return any(each is root for each in graph.roots)
-
-
 @reading_pdf()
-def _reads_as_signed(signed: bytes, target: _Target) -> bool:
+def _reads_as_signed(signed: bytes, target: Target) -> bool:
     """
     Checks that a signed PDF reads back as signed in a field.
 
     Args:
         signed (bytes): The signed PDF.
-        target (_Target): Where the field's widget is.
+        target (Target): Where the field's widget is.
 
     Returns:
         bool: True if the field there has a signature dictionary whose
@@ -720,7 +565,7 @@ def _reads_as_signed(signed: bytes, target: _Target) -> bool:
     """
     graph = FieldGraph.discover(read_pdf(signed))
     occurrence = next(
-        (each for each in graph.widgets if _locate(each) == target),
+        (each for each in graph.widgets if locate(each) == target),
         None,
     )
     value = get_dictionary(occurrence.field.obj, V) if occurrence else None
