@@ -373,7 +373,7 @@ Generate them too to sign, on its own, a PDF that asks viewers to draw its field
 
 #### When signing fails
 
-* **An ID that isn't PKCS#12,** such as an image, raises an `InvalidInputError` that says to enable `draw_on_page`. The CLI's errors for a password it can't ask for, without a terminal or on one that would show it, say so too, since they come before the ID is read as PKCS#12. A fill that also fills text fields or dropdowns checks their [appearance streams](#appearance-streams-for-signing) before it reads the ID, so it can fail with that error first.
+* **An ID that isn't PKCS#12,** such as an image, raises an `InvalidInputError` that says to enable `draw_on_page`. The CLI's errors for a password it can't ask for, without a terminal or on one that would show it, say so too, since they come before the ID is read as PKCS#12. Signing checks the [appearance streams](#appearance-streams-for-signing) of the whole form before it reads the ID, including those of values filled earlier, so a PDF that fails that check raises that error first.
 * **A missing or wrong password** raises an `InvalidInputError` that says to check the ID and password.
 * **A fill that fails or is interrupted,** such as by Ctrl+C, leaves the PDF and the fields as they were, and moves a file object you gave back to where it was. One that can't be moved back, such as a pipe, can't be read again, so give the ID again.
 
