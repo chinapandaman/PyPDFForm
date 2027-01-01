@@ -13,6 +13,7 @@ from ..core.errors import (
     AppearancesNeededError,
     InvalidInputTypeError,
     InvalidInputValueError,
+    InvalidOperationValueError,
     UnsupportedFeatureValueError,
     field_label,
 )
@@ -173,7 +174,9 @@ class FillMethods(WrapperCore):
                 Nothing is changed. It is also a `ValueError`. Also if a field to sign can't be,
                 as `sign_fields` describes, such as a read-only field, two keys of one field or
                 a form whose fields PDF viewers would draw, which says how to generate the
-                appearance streams. The widget values and the PDF are restored.
+                appearance streams. The widget values and the PDF are restored. Also if `data`
+                gives a signature field more than once, as a mapping such as a `MultiDict` can.
+                Nothing is changed.
             OutputError: If signing fails, as `sign_fields` describes. The widget values and
                 the PDF are restored.
         """
@@ -445,6 +448,9 @@ def _get_digital_ids(
     password, which is held in a new `DigitalSignature`, one for each object
     given, so an object given for several fields is read once. A
     `DigitalSignature` is checked for every key, even one that no field has.
+    The pairs of `data` are read once, so a signature field that a mapping
+    gives twice, such as a `MultiDict`, is found before a later value
+    replaces an earlier one.
 
     Args:
         widgets (Mapping[str | None, WidgetType]): The wrapper's widgets.
@@ -461,12 +467,24 @@ def _get_digital_ids(
             a signature field without `draw_on_page`, or such a field's value
             isn't bytes, a path or a readable object, which is also a
             `TypeError`. The error names the field.
+        InvalidOperationError: If `data` gives a signature field more than
+            once, drawn or signed, which is also a `ValueError`, since the
+            last value would sign it or be drawn, and no error would say so.
     """
     result = {}
     # the DigitalSignature that holds each object given as an ID, by its id
     held: dict[int, DigitalSignature] = {}
+    given = set()
     for key, value in data.items():
         widget = widgets.get(key)
+        if isinstance(widget, Signature):
+            if key in given:
+                msg = (
+                    f"Cannot fill signature field '{key}': the data gives it more "
+                    "than once."
+                )
+                raise InvalidOperationValueError(msg)
+            given.add(key)
         if isinstance(value, DigitalSignature):
             if widget is None:
                 msg = (

@@ -352,7 +352,7 @@ The fill data can give each signature field only once, and each key of its neste
 
 #### What signing needs
 
-* **One call for every signer.** Filling several signature fields with digital IDs signs them in the order you give them, each with its own ID. Each signature covers the PDF as it was when it was signed, including the signatures before it, and the last covers the whole file. If any field can't be signed, none is. You can't add a signature to a signed PDF later, even from PyPDFForm, so give every ID in the same call.
+* **One call for every signer.** Filling several signature fields with digital IDs signs them in the order you give them, each with its own ID. Each signature covers the PDF as it was when it was signed, including the signatures before it, and the last covers the whole file. If any field can't be signed, none is. You can't add a signature to a signed PDF later, even from PyPDFForm, so give every ID in the same call. Give each signature field once. A mapping that gives one more than once, such as a `MultiDict`, raises an `InvalidOperationError` before any ID is read, also for a field you draw.
 * **An unsigned PDF.** After signing, the PDF is final. `read()` and `write()` give the signed bytes, and every change raises an `InvalidOperationError`, as for [any signed PDF](basic.md#verification-status). Keep the unsigned PDF if you need to edit it again.
 * **A field that can be signed.** It must be empty, writable and visible, with one widget on a page. The PDF must not be encrypted or have an XFA form, certification or usage rights. Otherwise filling raises an error and changes nothing.
 * **Appearance streams.** See below.

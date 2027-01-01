@@ -1,6 +1,7 @@
 import copy
 import os
 import pickle
+from collections.abc import ItemsView, Mapping
 from io import BytesIO
 
 import pytest
@@ -73,6 +74,30 @@ def _ids(order):
 
 def _signers(order):
     return [(key, get_fingerprint(SIGNERS[key])) for key in order]
+
+
+class _Pairs(Mapping):
+    # a mapping whose items give a key more than once, as a MultiDict's do;
+    # looking a key up gives its first value
+    def __init__(self, pairs):
+        self.pairs = pairs
+
+    def __getitem__(self, key):
+        return next(value for each, value in self.pairs if each == key)
+
+    def __iter__(self):
+        return (key for key, _ in self.pairs)
+
+    def __len__(self):
+        return len(self.pairs)
+
+    def items(self):
+        return _PairsView(self)
+
+
+class _PairsView(ItemsView):
+    def __iter__(self):
+        return iter(self._mapping.pairs)
 
 
 # What a batch signs
@@ -167,6 +192,64 @@ def test_reject_ambiguous_short_name(monkeypatch):
     )
     assert loads == []
     assert_wrapper_unchanged(pdf, *before)
+
+
+@pytest.mark.parametrize(
+    "repeated",
+    [
+        [("Signature17", "john"), ("Signature19", "jane"), ("Signature17", "alex")],
+        [("Signature17", "john"), ("Signature17", "john")],
+        [("Signature17", "john"), ("Signature17", None)],
+        [("Signature19", "drawn"), ("Signature19", "drawn")],
+    ],
+    ids=["another-id", "same-id", "then-none", "drawn"],
+)
+def test_reject_repeated_signature_field(
+    monkeypatch, image_samples, sample_template_with_full_key, repeated
+):
+    # the last value would sign the field, or be drawn, and drop the others
+    # without an error; so a repeat fails before any ID is read, with the same
+    # ID, with None, and for a drawn field too
+    pdf = PdfWrapper(sample_template_with_full_key)
+    pdf.widgets["Signature19"].draw_on_page = "drawn" in dict(repeated).values()
+    before = (pdf.read(), pdf.widgets.copy(), pdf.data)
+    values = {
+        "john": DigitalSignature(make_signer_id("John Doe")),
+        "jane": DigitalSignature(make_signer_id("Jane Roe")),
+        "alex": DigitalSignature(make_signer_id("Alex Poe")),
+        "drawn": os.path.join(image_samples, "sample_signature.png"),
+        None: None,
+    }
+    loads = record_loads(monkeypatch)
+
+    with pytest.raises(InvalidOperationError) as error:
+        pdf.fill(_Pairs([(key, values[value]) for key, value in repeated]))
+
+    assert_error_category(error.value, InvalidOperationError, ValueError)
+    assert str(error.value) == (
+        f"Cannot fill signature field '{repeated[-1][0]}': the data gives it more "
+        "than once."
+    )
+    assert loads == []
+    assert_wrapper_unchanged(pdf, *before)
+
+
+def test_other_repeated_fields_keep_last(sample_template_with_full_key):
+    # a repeated text field keeps its last value, as before
+    pdf = PdfWrapper(sample_template_with_full_key, generate_appearance_streams=True)
+
+    pdf.fill(
+        _Pairs(
+            [
+                ("Nom Prénom P5", "John Doe"),
+                ("Signature17", DigitalSignature(make_signer_id("John Doe"))),
+                ("Nom Prénom P5", "Jane Roe"),
+            ]
+        )
+    )
+
+    assert_signed_revisions(pdf.read(), _signers(["Signature17"]))
+    assert PdfWrapper(pdf.read()).data["Nom Prénom P5"] == "Jane Roe"
 
 
 # A mixed batch
