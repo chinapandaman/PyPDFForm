@@ -340,6 +340,22 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and a
         pypdfform fill sample_template_with_signature.pdf -f data.yaml -o output.pdf --signature-passwords-from-stdin < passwords.json
         ```
 
+#### What signing needs
+
+* **One call for every signer.** Filling several signature fields with digital IDs signs them in the order you give them, each with its own ID. Each signature covers the PDF as it was when it was signed, including the signatures before it, and the last covers the whole file. If any field can't be signed, none is. You can't add a signature to a signed PDF later, even from PyPDFForm, so give every ID in the same call. Give each signature field once. A mapping that gives one more than once, such as a `MultiDict`, raises an `InvalidOperationError` before any ID is read, also for a field you draw.
+* **An unsigned PDF.** After signing, the PDF is final. `read()` and `write()` give the signed bytes, and every change raises an `InvalidOperationError`, as for [any signed PDF](basic.md#verification-status). Keep the unsigned PDF if you need to edit it again.
+* **A field that can be signed.** It must be empty, writable and visible, with one widget on a page. The PDF must not be encrypted or have an XFA form, certification or usage rights. Otherwise filling raises an error and changes nothing.
+* **Appearance streams.** See below.
+
+#### Appearance streams for signing
+
+A signature covers the PDF's appearance streams, which show the fields. A PDF viewer draws a field itself when the form asks it to, or when the field has a value but no appearance stream, and the signature doesn't cover what it draws. So PyPDFForm signs only when:
+
+* the form doesn't ask viewers to draw its fields (`/NeedAppearances`), as `need_appearances=True` or `--need-appearances` makes it do, and
+* each text field and dropdown with a value has an appearance stream. Empty fields may lack one.
+
+Otherwise filling raises an `InvalidOperationError` that names the fields, and nothing is changed. By default, filling a text field or dropdown removes its appearance stream, so [generate appearance streams](basic.md#handling-appearance-streams) with `PdfWrapper(template, generate_appearance_streams=True)` or `pypdfform --generate-appearance-streams fill input.pdf -f data.yaml -o output.pdf` to fill and sign in one call. Do the same to sign alone a PDF that asks viewers to draw its fields or has values without appearance streams, such as one filled earlier by default. Opening it again by default can't sign it, since only the generator draws the missing streams. The generator can't draw every field, so signing can still fail with it.
+
 The CLI asks for the password of each digital ID on the terminal, in the order of the fill data, naming the field, without showing what you type. If the terminal can't hide it, the CLI fails before you type anything. Press Enter for an ID without a password. Press Ctrl+C to stop, which exits with status 130. The end of input exits with status 1. Nothing is written in either case.
 
 For scripts, add `--signature-passwords-from-stdin` and give a JSON object on standard input with each signature field to sign and the password of its ID, or `null` for an ID without one. It must have exactly those fields. The CLI never takes passwords in fill files or arguments, and an error about a signature field's entry doesn't show what the entry holds. Without a terminal or this option, it fails without asking or reading any ID. Filling only images never asks for a password.
@@ -350,27 +366,11 @@ A field with a nested entry, such as `signature: {path: signer.p12}`, is signed 
 
 The fill data can give each signature field only once, and each key of its nested entry once. YAML and JSON keep only the last of a repeated key, so the CLI fails instead, before it asks for a password. Other repeated fields keep their last value. The keys of a YAML merge (`<<`) count where the merge is, in the order of its mappings, and a mapping merged again counts once. A mapping that merges a signature field, and a signature field's entry, can give `<<` only once, since PyYAML 6.0.4 and later keep only the last.
 
-#### What signing needs
-
-* **One call for every signer.** Filling several signature fields with digital IDs signs them in the order you give them, each with its own ID. Each signature covers the PDF as it was when it was signed, including the signatures before it, and the last covers the whole file. If any field can't be signed, none is. You can't add a signature to a signed PDF later, even from PyPDFForm, so give every ID in the same call. Give each signature field once. A mapping that gives one more than once, such as a `MultiDict`, raises an `InvalidOperationError` before any ID is read, also for a field you draw.
-* **An unsigned PDF.** After signing, the PDF is final. `read()` and `write()` give the signed bytes, and every change raises an `InvalidOperationError`, as for [any signed PDF](basic.md#verification-status). Keep the unsigned PDF if you need to edit it again.
-* **A field that can be signed.** It must be empty, writable and visible, with one widget on a page. The PDF must not be encrypted or have an XFA form, certification or usage rights. Otherwise filling raises an error and changes nothing.
-* **Appearance streams.** See below.
-
 A digital ID that can't be read as PKCS#12, such as an image, raises an `InvalidInputError` that says to enable `draw_on_page`. A missing or wrong password raises an `InvalidInputError` that says to check the ID and password. Choose ID paths yourself rather than taking them from users, as for [untrusted files](basic.md#process-untrusted-files).
-
-Some digital IDs, including some that Adobe Acrobat creates, hold a certificate with a serial number that isn't positive, which the certificate standard, RFC 5280, doesn't allow. When PyPDFForm loads such an ID, cryptography warns that a later version may reject it. The warning alone doesn't stop signing. In Python, the warning is a `CryptographyDeprecationWarning`. The CLI prints it as one line starting with `Warning:`. Warning filters, such as `PYTHONWARNINGS=ignore`, hide it in both. A new ID may not have the problem.
 
 If filling fails or is interrupted, such as by Ctrl+C, the PDF and the fields are as they were, and a file object you gave is moved back to where it was. One that can't be moved back, such as a pipe, can't be read again, so give the ID again.
 
-#### Appearance streams for signing
-
-A signature covers the PDF's appearance streams, which show the fields. A PDF viewer draws a field itself when the form asks it to, or when the field has a value but no appearance stream, and the signature doesn't cover what it draws. So PyPDFForm signs only when:
-
-* the form doesn't ask viewers to draw its fields (`/NeedAppearances`), as `need_appearances=True` or `--need-appearances` makes it do, and
-* each text field and dropdown with a value has an appearance stream. Empty fields may lack one.
-
-Otherwise filling raises an `InvalidOperationError` that names the fields, and nothing is changed. By default, filling a text field or dropdown removes its appearance stream, so [generate appearance streams](basic.md#handling-appearance-streams) with `PdfWrapper(template, generate_appearance_streams=True)` or `pypdfform --generate-appearance-streams fill input.pdf -f data.yaml -o output.pdf` to fill and sign in one call. Do the same to sign alone a PDF that asks viewers to draw its fields or has values without appearance streams, such as one filled earlier by default. Opening it again by default can't sign it, since only the generator draws the missing streams. The generator can't draw every field, so signing can still fail with it.
+Some digital IDs, including some that Adobe Acrobat creates, hold a certificate with a serial number that isn't positive, which the certificate standard, RFC 5280, doesn't allow. When PyPDFForm loads such an ID, cryptography warns that a later version may reject it. The warning alone doesn't stop signing. In Python, the warning is a `CryptographyDeprecationWarning`. The CLI prints it as one line starting with `Warning:`. Warning filters, such as `PYTHONWARNINGS=ignore`, hide it in both. A new ID may not have the problem.
 
 #### Check the signature
 
