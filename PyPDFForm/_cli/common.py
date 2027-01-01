@@ -145,6 +145,9 @@ LINE_BREAK_ESCAPES = str.maketrans(
     }
 )
 
+# where validation errors say input data came from when no file gave it
+_CLI_OPTIONS = "CLI options"
+
 
 def _one_line(exc: Exception) -> str:
     """
@@ -351,7 +354,7 @@ def describe_input(data: Path | None) -> str:
             name them.
     """
     if data is None:
-        return "CLI options"
+        return _CLI_OPTIONS
 
     return f"{_input_file_kind(data)} file"
 
@@ -602,10 +605,10 @@ def load_data_options(
             param_hint=param_hint,
             cause=exc,
         )
-    _reject_repeats(repeats, "CLI options", param_hint)
+    _reject_repeats(repeats, _CLI_OPTIONS, param_hint)
 
     return _validate_input_data(
-        input_data, schema, "CLI options", param_hint, signatures
+        input_data, schema, _CLI_OPTIONS, param_hint, signatures
     )
 
 
