@@ -248,8 +248,8 @@ def expected_lines(name, when):
     return [signer, f"Date: {when:%Y-%m-%d %H:%M:%S} {sign}{hours:02d}:{minutes:02d}"]
 
 
-def run_pdfsig(path, name):
-    """Run pdfsig without certificate checks on a PDF with one signature.
+def run_pdfsig(path, name, signatures=1):
+    """Run pdfsig without certificate checks on a PDF with these many signatures.
 
     pdfsig lists every signature field, and says that the others aren't
     signed. Return its exit status, its entries for the field with this
@@ -268,7 +268,7 @@ def run_pdfsig(path, name):
             signed += 1
         if entries.get("Signature Field Name") == name:
             found = entries, notes
-    assert signed == 1, f"pdfsig found {signed} signatures in {path.name}"
+    assert signed == signatures, f"pdfsig found {signed} signatures in {path.name}"
     assert found is not None, f"pdfsig didn't list {name} in {path.name}"
     return result.returncode, *found
 
@@ -471,7 +471,10 @@ def run_cli(folder, source, data, passwords, *options):
     command = find_cli()
     data_path, output = Path(folder, "data.yaml"), Path(folder, "output.pdf")
     output.unlink(missing_ok=True)
-    data_path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    # in the order given, which fields are signed in
+    data_path.write_text(
+        yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
     result = subprocess.run(
         [
             str(command),
