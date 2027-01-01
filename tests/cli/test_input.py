@@ -580,7 +580,7 @@ def test_write_failure_is_reported(template_stream, tmp_path, monkeypatch):
     [("a\nb", "'a\\nb'"), ("a\\nb", "'a\\\\nb'")],
     ids=["line-break", "backslash"],
 )
-def test_missing_field_name_is_one_line(template_stream, tmp_path, name, shown):
+def test_missing_field_name_is_escaped(template_stream, tmp_path, name, shown):
     # a name with a line break reads unlike one with a backslash and an "n"
     pdf = tmp_path / "input.pdf"
     pdf.write_bytes(template_stream)

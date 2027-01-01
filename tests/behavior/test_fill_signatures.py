@@ -17,6 +17,7 @@ from PyPDFForm import (
 )
 from PyPDFForm._lib.backends.pypdf import byte_range
 from tests.support.builders import (
+    build_look_alike_form,
     build_signature_form,
     edit_pdf,
     get_field,
@@ -483,28 +484,24 @@ def test_draw_on_page_rejects_non_boolean(sample_template_with_signature):
 @pytest.mark.parametrize(
     ("key", "shown"),
     [
-        ("Review\nSignature", "'Review\\nSignature'"),
-        ("Review\\nSignature", "'Review\\\\nSignature'"),
+        ("Review\nSignature", "Review\\nSignature"),
+        ("Review\\nSignature", "Review\\\\nSignature"),
     ],
     ids=["line-break", "backslash"],
 )
-def test_errors_tell_look_alike_keys_apart(key, shown):
+def test_errors_tell_look_alike_names_apart(key, shown):
     # a key with a line break and one with a backslash and an "n" are written
     # differently, each on one line, whichever message names them
-    form = build_signature_form(
-        Fields.SignatureField("Review\nSignature", 1, 50, 100, width=200, height=50),
-        Fields.SignatureField("Review\\nSignature", 1, 50, 200, width=200, height=50),
-    ).read()
-    pdf = PdfWrapper(form)
+    pdf = PdfWrapper(build_look_alike_form())
 
     with pytest.raises(InvalidInputError) as signing:
         pdf.fill({key: DigitalSignature(b"not a digital ID")})
     with pytest.raises(InvalidInputError) as setting:
         pdf.widgets[key].draw_on_page = "yes"
 
-    assert str(signing.value) == CANNOT_PARSE.format(key=shown[1:-1])
+    assert str(signing.value) == CANNOT_PARSE.format(key=shown)
     assert str(setting.value) == (
-        f"Signature field {shown} property 'draw_on_page' must be True or False, "
+        f"Signature field '{shown}' property 'draw_on_page' must be True or False, "
         "not str."
     )
 

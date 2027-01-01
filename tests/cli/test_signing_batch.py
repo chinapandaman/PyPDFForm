@@ -326,24 +326,23 @@ def test_reject_repeated_signature_field(
 
 @pytest.mark.parametrize(
     ("field", "shown"),
-    [("line\nbreak", "'line\\nbreak'"), ("line\\nbreak", "'line\\\\nbreak'")],
+    [
+        ("Review\nSignature", "'Review\\nSignature'"),
+        ("Review\\nSignature", "'Review\\\\nSignature'"),
+    ],
     ids=["line-break", "backslash"],
 )
 @pytest.mark.usefixtures("no_prompt")
-def test_repeated_field_names_escape_line_breaks(tmp_path, monkeypatch, field, shown):
+def test_repeated_field_names_are_escaped(
+    tmp_path, look_alike_template, monkeypatch, field, shown
+):
     # a name with a line break reads unlike one with a backslash and an "n"
     monkeypatch.chdir(tmp_path)
-    pdf = tmp_path / "input.pdf"
-    pdf.write_bytes(
-        build_signature_form(
-            Fields.SignatureField(field, 1, 300, 100, width=200, height=50)
-        ).read()
-    )
     key = json.dumps(field)
 
     result = _fill(
         tmp_path,
-        pdf,
+        look_alike_template,
         data=f'{{{key}: "a.p12", {key}: "b.p12"}}',
         name="data.json",
     )

@@ -8,7 +8,13 @@ from PIL import UnidentifiedImageError
 
 from PyPDFForm import InvalidInputError, PdfWrapper
 from PyPDFForm._lib.core.rules.properties import is_finite_number
-from tests.support.builders import get_field, save, under_parents
+from tests.support.builders import (
+    get_field,
+    save,
+    under_parents,
+    with_field_entry,
+    without_field_entry,
+)
 from tests.support.checks import assert_error_category, get_option_states
 
 TEXT = "Text field 'test' value"
@@ -214,11 +220,8 @@ def test_reject_value(request, template, key, value, builtin, message):
 def test_errors_tell_unnamed_field_apart(template_stream, key, shown):
     # without full names, "test" has no name, so it is keyed None, and "test_2"
     # is named "None"
-    with Pdf.open(BytesIO(template_stream)) as pdf:
-        del get_field(pdf, "test")["/T"]
-        get_field(pdf, "test_2").T = String("None")
-        stream = save(pdf)
-    obj = PdfWrapper(stream)
+    stream = without_field_entry(template_stream, "test", "/T")
+    obj = PdfWrapper(with_field_entry(stream, "test_2", "/T", "None"))
 
     with pytest.raises(InvalidInputError) as filling:
         obj.fill({key: []})

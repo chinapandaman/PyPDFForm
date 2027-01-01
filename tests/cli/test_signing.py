@@ -246,39 +246,33 @@ def test_other_warnings_pass_through():
         warnings.warn("other", UserWarning, stacklevel=1)
 
 
+@pytest.mark.parametrize(
+    ("pdf", "key", "shown"),
+    [
+        ("template", "signature", "signature"),
+        ("look_alike_template", "Review\nSignature", "Review\\nSignature"),
+        ("look_alike_template", "Review\\nSignature", "Review\\\\nSignature"),
+    ],
+    ids=["plain", "line-break", "backslash"],
+)
 @pytest.mark.usefixtures("no_prompt")
-def test_image_as_digital_id(tmp_path, template, image_samples):
-    # the image is read as a digital ID, after its password is read
+def test_image_as_digital_id(request, tmp_path, image_samples, pdf, key, shown):
+    # the image is read as a digital ID, after its password is read; the
+    # library's error names the field as the CLI's own messages do
     image = os.path.join(image_samples, "sample_signature.png")
 
     result = run_fill(
         tmp_path,
-        template,
-        {"signature": image},
+        request.getfixturevalue(pdf),
+        {key: image},
         "--signature-passwords-from-stdin",
-        stdin=json.dumps({"signature": None}),
+        stdin=json.dumps({key: None}),
     )
 
     assert_cli_error(
         result,
-        "Cannot parse the digital ID for signature field 'signature' as PKCS#12.",
+        f"Cannot parse the digital ID for signature field '{shown}' as PKCS#12.",
         "enable `draw_on_page`.",
-        output_path=str(tmp_path / "output.pdf"),
-    )
-
-
-def test_image_as_digital_id_without_terminal(tmp_path, template, image_samples):
-    # a fill file that gives a signature field an image, as PyPDFForm 7 drew
-    # it, run from a script: the CLI stops before reading the image, and says
-    # how to draw it as well as how to give a password
-    image = os.path.join(image_samples, "sample_signature.png")
-
-    result = run_fill(tmp_path, template, {"signature": image})
-
-    assert_cli_error(
-        result,
-        NO_TERMINAL,
-        "--signature-passwords-from-stdin. To draw an image, enable `draw_on_page`.",
         output_path=str(tmp_path / "output.pdf"),
     )
 
@@ -334,7 +328,7 @@ def test_reject_entry_before_asking(tmp_path, template, identity, entry, message
 )
 @pytest.mark.usefixtures("no_prompt")
 def test_signing_errors_escape_line_breaks(
-    tmp_path, line_break_template, identity, monkeypatch, entry, output, message
+    tmp_path, look_alike_template, identity, monkeypatch, entry, output, message
 ):
     # each error stays on one line, as for the other errors that name fields;
     # ID paths are relative to the current directory
@@ -343,7 +337,7 @@ def test_signing_errors_escape_line_breaks(
 
     result = run_fill(
         tmp_path,
-        line_break_template,
+        look_alike_template,
         {"Review\nSignature": entry},
         "--signature-passwords-from-stdin",
         stdin=json.dumps({"Review\nSignature": PASSWORD}),

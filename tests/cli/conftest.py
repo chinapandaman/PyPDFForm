@@ -1,13 +1,7 @@
 import pytest
 
 from PyPDFForm._cli import signing
-from PyPDFForm import Fields
-from tests.support.builders import (
-    build_signature_form,
-    make_digital_id,
-    make_signer,
-    with_signature_field,
-)
+from tests.support.builders import build_look_alike_form, make_digital_id, make_signer
 from tests.support.cli import PASSWORD
 
 
@@ -66,21 +60,9 @@ def terminal(monkeypatch):
 
 
 @pytest.fixture
-def line_break_template(tmp_path, template_stream):
-    # a PDF with an empty signature field named "Review\nSignature"
-    path = tmp_path / "line_break.pdf"
-    path.write_bytes(with_signature_field(template_stream, name="Review\nSignature"))
-    return path
-
-
-@pytest.fixture
 def look_alike_template(tmp_path):
-    # a PDF with the signature fields "Review\nSignature", with a line break,
-    # and "Review\\nSignature", with a backslash and an "n"
+    # build_look_alike_form's PDF, with the signature fields "Review\nSignature"
+    # and "Review\\nSignature"
     path = tmp_path / "look_alike.pdf"
-    form = build_signature_form(
-        Fields.SignatureField("Review\nSignature", 1, 50, 100, width=200, height=50),
-        Fields.SignatureField("Review\\nSignature", 1, 50, 200, width=200, height=50),
-    )
-    path.write_bytes(form.read())
+    path.write_bytes(build_look_alike_form())
     return path
