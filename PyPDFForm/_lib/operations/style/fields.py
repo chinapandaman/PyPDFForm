@@ -31,13 +31,15 @@ def update_field_flag(annot: DictionaryObject, flag: int, should_set: bool) -> N
     Sets or unsets a bit flag for a form field annotation.
 
     The field flags (`/Ff`) are resolved from the widget and the fields along
-    its `/Parent` chain, so a widget's own flags take precedence. The changed
-    flags replace the widget's own, and are otherwise written to the field the
-    widget belongs to, as `get_widget_field` describes, with the bits it
-    inherited, so fields above it, which other fields can share, are not
-    changed. All other bits are preserved. Hooks change a PDF writer that is
-    written only when every hook succeeds, so an error leaves the PDF
-    unchanged.
+    its `/Parent` chain, so a widget's own flags take precedence. The flag
+    is set or unset in the field the widget belongs to, as
+    `get_widget_field` describes, which PDF viewers read, with the bits it
+    has or inherits, so fields above it, which other fields can share, are
+    not changed. A separate widget with flags of its own, which PyPDFForm
+    reads first, gets the change too, with its own other bits. All other
+    bits are preserved, and every change is worked out before any is made.
+    Hooks change a PDF writer that is written only when every hook succeeds,
+    so an error leaves the PDF unchanged.
 
     Args:
         annot (DictionaryObject): The annotation dictionary for the form field.
@@ -46,13 +48,21 @@ def update_field_flag(annot: DictionaryObject, flag: int, should_set: bool) -> N
 
     Raises:
         ValueError: If the `/Parent` chain has a cycle before any flags are
-            found, or the flags found aren't a number.
+            found, or the flags found aren't a number. For a separate widget
+            with flags of its own, this holds for its field's flags too.
     """
     entry = resolve_inherited_entry(annot, Ff, None)
-    flags = parse_field_flags(entry.value)
-    entry.target[NameObject(Ff)] = NumberObject(
-        flags | flag if should_set else flags & ~flag
-    )
+    changes = [(entry.target, parse_field_flags(entry.value))]
+    field = get_widget_field(annot)
+    if entry.target is annot and field is not annot:
+        # the field's own or inherited bits, written to the field itself:
+        # resolving from a field without a name targets the field above it
+        inherited = resolve_inherited_entry(field, Ff, None).value
+        changes.append((field, parse_field_flags(inherited)))
+    for target, flags in changes:
+        target[NameObject(Ff)] = NumberObject(
+            flags | flag if should_set else flags & ~flag
+        )
 
 
 def remove_field_entry(
