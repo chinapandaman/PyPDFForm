@@ -1,6 +1,12 @@
 # Digitally sign signature fields by default and keep page drawing per field
 
-**December 26, 2026 · Proposed against `de2a6c2c`**
+**December 26, 2026 · Proposed against `de2a6c2c` · Completed January 1, 2027**
+
+All [eight steps](#work-in-order) are complete. Python and the CLI now [sign signature fields with a digital ID](../docs/fill.md#sign-with-a-digital-id) by default. Set `draw_on_page=True` to draw a handwritten signature image instead. PyPDFForm preserves signed PDFs byte for byte and rejects further edits.
+
+[PR #2427](https://github.com/chinapandaman/PyPDFForm/pull/2427) completed the second milestone. A single fill can sign several fields in the order supplied. If any signature fails, the fill leaves the PDF unchanged. The [Test Guide](../docs/dev_test.md#digital-signatures) records the Acrobat and independent validator checks for both milestones, including where pyHanko and Acrobat disagree about a later signature.
+
+The rest of this document is the original proposal, kept for reference.
 
 An applicant can fill a form and sign it with a digital ID in one call. A caller who needs the handwritten picture to stay on the page can still draw it. As in the [image field plan](2026-12-23-PyPDFForm-Image-Field-Filling-Plan.md), the choice belongs to each widget. A digital signature also covers the document's bytes. Once `fill()` succeeds, the signed document is final.
 
