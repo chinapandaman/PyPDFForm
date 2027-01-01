@@ -7,8 +7,8 @@ import traceback
 import warnings
 from collections import Counter
 from contextlib import contextmanager
-from gc import get_referents
 from decimal import Decimal
+from gc import get_referents
 from hashlib import sha256
 from io import BytesIO
 from types import FunctionType, ModuleType

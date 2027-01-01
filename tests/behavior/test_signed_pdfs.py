@@ -29,7 +29,6 @@ from PyPDFForm._lib.wrapper.core import WrapperCore
 from tests.support.builders import (
     get_fingerprint,
     make_batch_signed,
-    with_second_signature,
     make_signed,
     rename_font,
     signature_value,
@@ -39,6 +38,7 @@ from tests.support.builders import (
     with_form_entry,
     with_inline_signature,
     with_raw_names,
+    with_second_signature,
     with_signature,
     with_signature_field,
     with_split_widgets,
