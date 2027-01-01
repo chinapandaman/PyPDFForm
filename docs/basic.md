@@ -177,7 +177,7 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
         pypdfform --generate-appearance-streams
         ```
 
-[Signing with a digital ID](fill.md#appearance-streams-for-signing) needs an appearance stream for every text field and dropdown with a value, so it never works with `need_appearances=True`. Filling a text field or dropdown removes its stream by default, so filling those fields and signing in one call needs the built-in generator.
+[Signing with a digital ID](fill.md#appearance-streams-for-signing) fails when the PDF asks viewers to draw its fields, as `need_appearances=True` alone makes it do, or when a text field or dropdown with a value has no appearance stream. Filling one removes its stream by default, so to fill those fields and sign in one call, use the built-in generator. It draws the streams and removes the request to draw fields, also with `need_appearances=True`.
 
 ### Built-in generator
 

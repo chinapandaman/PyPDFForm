@@ -352,7 +352,7 @@ The examples below use [this PDF](pdfs/sample_template_with_signature.pdf) and a
 
 A signature covers the PDF's appearance streams, which show the fields. A PDF viewer draws a field itself when the form asks it to, or when the field has a value but no appearance stream, and the signature doesn't cover what it draws. So PyPDFForm signs only when:
 
-* the form doesn't ask viewers to draw its fields (`/NeedAppearances`), as `need_appearances=True` or `--need-appearances` makes it do, and
+* the form doesn't ask viewers to draw its fields (`/NeedAppearances`), as `need_appearances=True` or `--need-appearances` makes it do without the built-in generator, and
 * each text field and dropdown with a value has an appearance stream. Empty fields may lack one.
 
 Otherwise filling raises an `InvalidOperationError` that names the fields, and nothing is changed.
