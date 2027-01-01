@@ -209,6 +209,31 @@ def test_reject_value(request, template, key, value, builtin, message):
 
 
 @pytest.mark.parametrize(
+    ("key", "shown"), [(None, "None"), ("None", "'None'")], ids=["unnamed", "named"]
+)
+def test_errors_tell_unnamed_field_apart(template_stream, key, shown):
+    # without full names, "test" has no name, so it is keyed None, and "test_2"
+    # is named "None"
+    with Pdf.open(BytesIO(template_stream)) as pdf:
+        del get_field(pdf, "test")["/T"]
+        get_field(pdf, "test_2").T = String("None")
+        stream = save(pdf)
+    obj = PdfWrapper(stream)
+
+    with pytest.raises(InvalidInputError) as filling:
+        obj.fill({key: []})
+    with pytest.raises(InvalidInputError) as setting:
+        obj.widgets[key].max_length = "x"
+
+    assert str(filling.value) == (
+        f"Text field {shown} value must be a string, integer, or float, not list."
+    )
+    assert str(setting.value) == (
+        f"Text field {shown} property 'max_length' must be an integer, not str."
+    )
+
+
+@pytest.mark.parametrize(
     ("template", "key", "value", "expected"),
     [
         ("template_stream", "test", "text", "text"),

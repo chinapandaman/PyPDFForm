@@ -341,8 +341,8 @@ def escape_key(key: Any) -> str:
 
     Each backslash is doubled and each line break written as its escape, such
     as `\\n`, as in a Python string literal. So the key stays on one line, and
-    two different keys never read the same, such as one with a line break and
-    one with a backslash and an `n`.
+    two different strings never read the same, such as one with a line break
+    and one with a backslash and an `n`.
 
     Args:
         key (Any): The key of the field, or another key that data gives, such
@@ -358,12 +358,19 @@ def quote_key(key: Any) -> str:
     """
     Quotes a field's key for a message, as `escape_key` writes it.
 
+    The key of a field without a name, None without full names, is written as
+    `None`, without quotes, so it reads unlike the key of a field named
+    `None`.
+
     Args:
         key (Any): The key of the field.
 
     Returns:
-        str: The quoted key, such as `'test'`.
+        str: The quoted key, such as `'test'`, or `None`.
     """
+    if key is None:
+        return "None"
+
     return f"'{escape_key(key)}'"
 
 
