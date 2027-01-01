@@ -8,7 +8,7 @@ The benchmarks measure how much time and memory complete workflows take, and wha
 | --- | --- | --- |
 | `style_fill_write` | Sets the font, font size, and font color of every text field, and fills every text field, checkbox, and dropdown | `scenario/issues/1087.pdf`, with 8 pages and 254 fields |
 | `image_and_text` | Fills an image field, which keeps its widget and shows the image, the text fields, and the checkboxes | `sample_template_with_image_field.pdf`, with 3 pages and 7 fields |
-| `draw_image_and_text` | Fills the same fields, with `draw_on_page` on the image field, which draws the image on the page and removes the field, as filling a signature field with `draw_on_page` does | The same as `image_and_text` |
+| `draw_image_and_text` | Fills the same fields, with `draw_on_page` on the image field, which draws the image on the page and removes the field | The same as `image_and_text` |
 | `extract_10`, `extract_50`, `extract_100` | Extracts the first page | A generated form with that many pages and 10 text fields per page |
 | `merge_10`, `merge_100` | Sets a custom font on every field, then merges the forms | That many generated one-page forms, each with the same 10 field names |
 | `worker` | Repeats `style_fill_write` in one process, with new data each time | The same as `style_fill_write` |
@@ -172,7 +172,12 @@ Environments:
 
 ## Baseline
 
-These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. They were measured before runs started with a garbage collection, so newer results can differ from them. They also predate `draw_image_and_text`. Their `image_and_text` drew the image on the page, as `draw_image_and_text` does now. Time and memory are the median run, and the rest is the highest run. The range follows when the runs differ.
+These are the results for PyPDFForm 7.0.0 at [`619e54a3`](https://github.com/chinapandaman/PyPDFForm/commit/619e54a3435c66dbddc7612e3f9cc2b0508130fe), measured on December 3, 2026. They took about 9 minutes. Time and memory are the median run, and the rest is the highest run. The range follows when the runs differ.
+
+Newer results can differ, since the baseline predates two changes:
+
+* Runs didn't start with a garbage collection.
+* There was no `draw_image_and_text`. `image_and_text` drew the image on the page, as `draw_image_and_text` does now.
 
 | Environment | |
 | --- | --- |
