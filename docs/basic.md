@@ -139,7 +139,7 @@ For a PDF viewer to display content in a form field (especially text fields), it
 
 By default, when PyPDFForm fills a text field or dropdown, or changes how one looks, such as its font or alignment, it removes the field's old appearance stream, and the PDF viewer draws the field with its new value. A field is filled when its value is in the data or differs from the one in the PDF. Other fields keep their appearance streams.
 
-Check the [viewer and renderer matrix](viewers.md) for differences in fonts, line breaks, dropdowns and printing. PyPDFForm offers two other ways to handle appearance streams. [Signing with a digital ID](fill.md#appearance-streams-for-signing) needs an appearance stream for every text field and dropdown with a value, so it works by default or with the built-in generator, but not with `need_appearances=True`.
+Check the [viewer and renderer matrix](viewers.md) for differences in fonts, line breaks, dropdowns and printing. PyPDFForm offers two other ways to handle appearance streams.
 
 === "Library"
     Appearance stream handling options are set with keyword arguments when instantiating `PdfWrapper`.
@@ -174,6 +174,8 @@ Check the [viewer and renderer matrix](viewers.md) for differences in fonts, lin
         ```shell
         pypdfform --generate-appearance-streams
         ```
+
+[Signing with a digital ID](fill.md#appearance-streams-for-signing) needs an appearance stream for every text field and dropdown with a value, so it never works with `need_appearances=True`. Filling a text field or dropdown removes its stream by default, so filling those fields and signing in one call needs the built-in generator.
 
 ### Built-in generator
 
