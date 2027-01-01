@@ -14,6 +14,7 @@ from typing import NamedTuple
 from PyPDFForm import PdfWrapper
 from scripts.signature_checks import (
     Signer,
+    check_pdfsig_time,
     describe_text,
     expected_lines,
     read_signature,
@@ -111,6 +112,7 @@ def check_batch(batch, directory, openssl):
         assert status == 0, f"OpenSSL exited with {status} on {batch.label}"
         assert fingerprint == signer.fingerprint, "OpenSSL found another signer"
         assert signature.signed_at == signature.when, f"{key}'s CMS signing time"
+        check_pdfsig_time(entries, signature.when)
         modification = get_modification(stream, key)
         assert modification.intact, f"pyHanko: {key} doesn't match its bytes"
         assert modification.valid, f"pyHanko: {key} isn't valid"

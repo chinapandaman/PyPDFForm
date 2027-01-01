@@ -248,6 +248,14 @@ def expected_lines(name, when):
     return [signer, f"Date: {when:%Y-%m-%d %H:%M:%S} {sign}{hours:02d}:{minutes:02d}"]
 
 
+def check_pdfsig_time(entries, when):
+    """Check that pdfsig shows this time, in the computer's time zone, as it does."""
+    shown = f"{when.astimezone():%b %d %Y %H:%M:%S}"
+    assert entries["Signing Time"] == shown, (
+        f"pdfsig shows {entries['Signing Time']}, not {shown}"
+    )
+
+
 def run_pdfsig(path, name, signatures=1):
     """Run pdfsig without certificate checks on a PDF with these many signatures.
 
@@ -350,8 +358,7 @@ def check_signed(signed, directory, openssl):
     assert signature.signed_at in allowed, (
         f"{signed.label} signs at {signature.signed_at}, but /M is {signature.when}"
     )
-    shown_time = f"{signature.when.astimezone():%b %d %Y %H:%M:%S}"
-    assert entries["Signing Time"] == shown_time, entries["Signing Time"]
+    check_pdfsig_time(entries, signature.when)
     signer = entries["Signer Certificate Common Name"]
     tests = "passed" if signed.structure else "passed but for the structure check"
     lines = [
