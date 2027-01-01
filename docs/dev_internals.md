@@ -57,7 +57,7 @@ Filling and widget hooks empty a changed field's old value with `clear_variable_
 Follow these rules when changing them:
 
 * `draw_text` must decline anything it can't draw correctly, because only qpdf's appearances are checked afterwards.
-* Read field flags with `get_field_flags` in `_lib/pdf/fields/types.py`, as `ShownText` passes them, not from qpdf's `AcroFormField`. qpdf reads a separate widget's own `/Ff` first, and PyPDFForm reads the field's.
+* Read field flags with `get_field_flags` in `_lib/pdf/fields/types.py`, as `ShownText` passes them, not from qpdf's `AcroFormField`. qpdf reads a separate widget's own `/Ff` first, and PyPDFForm reads the field's, so `_draw` gives qpdf's field PyPDFForm's flags while qpdf draws, and then restores its own.
 * Measure text with the same glyph variants you draw. When the font lacks a variant, use the original character for both.
 * Read TrueType files, and get glyph names, the standard encoding and Unicode scripts, from `_lib/backends/fonttools.py`. It imports fontTools' tables on first use, so importing PyPDFForm doesn't load them.
 * When you add a text state operator to `content_section.py`, add its reset too.

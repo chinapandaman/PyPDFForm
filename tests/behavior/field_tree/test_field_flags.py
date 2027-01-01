@@ -271,19 +271,24 @@ def test_generated_appearance_of_widget_with_own_flags(
         assert b"(second) Tj" in drawn
 
 
-@pytest.mark.parametrize("kid", [False, True], ids=["merged", "kid-with-flags"])
-def test_generated_appearance_of_unselected_dropdown_with_own_widget_flags(
-    template_stream, kid
+@pytest.mark.parametrize("selected", [None, 1], ids=["unselected", "selected"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        (
+            b"0 0 150 60 re S /Tx BMC BT /Helv 12 Tf 2 45 Td (one) Tj"
+            b" 0 -15 Td (two) Tj 0 -15 Td (three) Tj ET EMC"
+        ),
+        b"BT /Helv 12 Tf 2 45 Td (one) Tj ET",
+    ],
+    ids=["section", "no-section"],
+)
+def test_generated_appearance_of_dropdown_with_own_widget_flags(
+    template_stream, content, selected
 ):
-    # "test" is a dropdown without a selection, whose appearance lists its
-    # options, and whose kid widget has field flags of its own, without the
-    # Combo flag of its field
-    border = b"0 0 150 60 re S"
-    content = (
-        border + b" /Tx BMC BT /Helv 12 Tf 2 45 Td (one) Tj"
-        b" 0 -15 Td (two) Tj 0 -15 Td (three) Tj ET EMC"
-    )
-
+    # "test" is a combo box whose appearance shows options, with a variable
+    # text section to empty or without one, and whose kid widget has field
+    # flags of its own, without the Combo flag of its field
     def make_dropdown(pdf):
         field = get_field(pdf, "test")
         field.FT = Name.Ch
@@ -295,20 +300,24 @@ def test_generated_appearance_of_unselected_dropdown_with_own_widget_flags(
         field.DA = "/Helv 12 Tf 0 g"
         del field.V
 
-    template = edit_pdf(
-        with_drawing(template_stream, "test", content, ""), make_dropdown
-    )
-    if kid:
-        template = with_flagged_kid_widget(template, "test", 0)
+    merged = edit_pdf(with_drawing(template_stream, "test", content, ""), make_dropdown)
+    outputs = []
+    for template in (merged, with_flagged_kid_widget(merged, "test", 0)):
+        obj = PdfWrapper(template, generate_appearance_streams=True)
+        if selected is not None:
+            obj.fill({"test": selected})
+        outputs.append(obj.read())
 
-    output = PdfWrapper(template, generate_appearance_streams=True).read()
-
-    # its value is cleared, as a dropdown's is, not drawn as a list box's is
-    appearance = get_normal_appearance(output, "test")
-    assert appearance is not None
-    assert border in appearance
-    for option in (b"one", b"two", b"three"):
-        assert option not in appearance
+    # it is drawn as the merged combo box is, with only its selected option,
+    # not as a list box, and both dictionaries keep their flags
+    appearance = get_normal_appearance(outputs[1], "test")
+    assert appearance == get_normal_appearance(outputs[0], "test")
+    assert [
+        option
+        for option in (b"one", b"two", b"three")
+        if b"(" + option + b")" in (appearance or b"")
+    ] == ([b"two"] if selected == 1 else [])
+    assert get_kid_flags(outputs[1], "test") == (COMBO, 0)
 
 
 @pytest.mark.parametrize("generate", [False, True], ids=["default", "generated"])
@@ -317,12 +326,13 @@ def test_clear_field_flag_of_widget_with_own_flags_refreshes_appearance(
     template_filled_stream, name, flag, generate, assert_valid_appearances
 ):
     # "test" has an appearance, and a kid widget with field flags of its own:
-    # only its field has the flag, which PDF viewers read, or the widget too
+    # only its field has the flag, which PyPDFForm reads, or only the widget,
+    # which qpdf and MuPDF read first, so the appearance can show it, or both
     before = get_normal_appearance(template_filled_stream, "test")
     results = []
-    for widget_flags in (0, flag):
+    for field_flags, widget_flags in ((flag, 0), (0, flag), (flag, flag)):
         stream = with_flagged_kid_widget(
-            template_filled_stream, "test", widget_flags, field_flags=flag
+            template_filled_stream, "test", widget_flags, field_flags=field_flags
         )
         obj = PdfWrapper(stream, generate_appearance_streams=generate)
         setattr(obj.widgets["test"], name, False)
@@ -331,12 +341,53 @@ def test_clear_field_flag_of_widget_with_own_flags_refreshes_appearance(
         assert_valid_appearances(result)
         results.append(get_normal_appearance(result, "test"))
 
-    # either way, the old appearance is removed, or drawn again without the
+    # each way, the old appearance is removed, or drawn again without the
     # flag when appearance streams are generated
     assert before is not None
-    assert results[0] == results[1]
+    assert results == [results[0]] * 3
     assert (results[0] is None) is not generate
     assert results[0] != before
+
+
+@pytest.mark.parametrize("generate", [False, True], ids=["default", "generated"])
+def test_restyle_widget_whose_own_flags_are_not_a_number(
+    template_filled_stream, generate
+):
+    # the field's flags are read, and the widget's own, which aren't a
+    # number, can't change, so a change of how the field is drawn still works
+    stream = with_flagged_kid_widget(
+        template_filled_stream, "test", String("x"), field_flags=0
+    )
+    obj = PdfWrapper(stream, generate_appearance_streams=generate)
+    assert obj.widgets["test"].multiline is False
+    obj.widgets["test"].font_size = 20
+    result = obj.read()
+
+    assert PdfWrapper(result).widgets["test"].font_size == 20
+    assert get_kid_flags(result, "test") == (0, "x")
+    assert (get_normal_appearance(result, "test") is None) is not generate
+
+
+@pytest.mark.parametrize(("name", "flag"), FLAG_PROPERTIES)
+def test_change_field_flag_of_widget_whose_own_flags_are_not_a_number(
+    template_stream, name, flag
+):
+    # the PDF opens, since only the field's flags are read, but a change
+    # writes the widget's own flags too, which can't be read
+    obj = PdfWrapper(
+        with_flagged_kid_widget(template_stream, "test", String("x"), field_flags=flag)
+    )
+    assert getattr(obj.widgets["test"], name) is True
+    original = obj.read()
+    setattr(obj.widgets["test"], name, False)
+
+    with pytest.raises(
+        ValueError, match="Cannot read the field flags: /Ff .* is not a number"
+    ):
+        obj.read()
+
+    assert getattr(obj.widgets["test"], name) is True
+    assert obj.read() == original
 
 
 @pytest.mark.parametrize(("name", "flag"), FLAG_PROPERTIES)

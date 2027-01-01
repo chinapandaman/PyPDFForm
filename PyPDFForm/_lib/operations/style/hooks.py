@@ -25,11 +25,12 @@ from ...backends.pypdf.adapter import (
 from ...core.constants import CHOICES_HOOK, COMB, DEFAULT_APPEARANCE_HOOKS, MULTILINE
 from ...core.errors import (
     PyPDFFormError,
+    UnsupportedFeatureValueError,
     field_label,
     name_field,
     naming_field,
 )
-from ...core.pdf_names import AcroForm, Annots, V
+from ...core.pdf_names import AcroForm, Annots, Ff, V
 from ...core.rules.sequences import Choice
 from ...model.widgets import WidgetType
 from ...model.widgets.base import PropertyHook
@@ -43,7 +44,7 @@ from ...pdf.fields.properties import (
     get_text_field_max_length,
     get_text_field_style,
 )
-from ...pdf.fields.types import check_field_flag, get_widget_type
+from ...pdf.fields.types import check_field_flag, get_widget_type, parse_field_flags
 from ...pdf.fields.values import (
     clear_variable_text,
     get_selected_option,
@@ -414,7 +415,8 @@ def _get_drawn_state(annot: DictionaryObject, acroform: DictionaryObject) -> tup
     option, which new choices can move or clear, read as reopening the PDF
     reads them, so a hook that sets the value the PDF already has changes
     none of them. The multiline and comb flags are the field's, as
-    `get_field_flags` reads them.
+    `get_field_flags` reads them, and those of a separate widget's own
+    flags, as `_get_widget_drawn_flags` describes.
 
     Args:
         annot (DictionaryObject): The widget annotation.
@@ -432,7 +434,37 @@ def _get_drawn_state(annot: DictionaryObject, acroform: DictionaryObject) -> tup
         get_text_field_alignment(annot),
         check_field_flag(annot, MULTILINE),
         check_field_flag(annot, COMB),
+        _get_widget_drawn_flags(annot),
         get_text_field_max_length(annot),
         get_dropdown_choices(annot),
         get_selected_option(annot) if get_widget_type(annot) is Dropdown else None,
     )
+
+
+def _get_widget_drawn_flags(annot: DictionaryObject) -> int | None:
+    """
+    Reads the multiline and comb bits of a separate widget's own flags.
+
+    PyPDFForm reads the field's flags, as `get_field_flags` describes, but
+    qpdf and MuPDF read a separate widget's own flags (`/Ff`) first, so an
+    appearance can have been drawn with them, and a flag hook changes both,
+    as `update_field_flag` describes. So a change of these bits alone still
+    redraws the widget. A widget merged with its field has no flags of its
+    own apart from the field's, so it reads as 0, as a separate widget
+    without flags does. Flags that aren't a number read as None. They can't
+    change, since changing a flag of such a widget raises, so they compare
+    equal before and after the hooks, and the other hooks still apply.
+
+    Args:
+        annot (DictionaryObject): The widget annotation.
+
+    Returns:
+        int | None: The widget's own multiline and comb bits, 0 for a widget
+            merged with its field, or None when its flags aren't a number.
+    """
+    if get_widget_field(annot) is annot:
+        return 0
+    try:
+        return parse_field_flags(get_entry(annot, Ff)) & (MULTILINE | COMB)
+    except UnsupportedFeatureValueError:
+        return None
