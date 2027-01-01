@@ -36,12 +36,19 @@ from PyPDFForm._lib.core.pdf_names import (
     DR,
     AcroForm,
     Annots,
+    ByteRange,
     ColorSpace,
+    Contents,
     Fields,
     Font,
     Kids,
+    Length,
     Parent,
+    Pattern,
+    Resources,
+    SMask,
     Subtype,
+    Type,
     Widget,
 )
 from PyPDFForm._lib.model.widgets.checkbox import Checkbox
@@ -70,6 +77,8 @@ with warnings.catch_warnings():
 POPUP = "/Popup"
 # the contents of the note that assert_annotation_graph expects to be kept
 KEEP_NOTE = "keep note"
+# the message of a check that the fields and annotations are the template's
+MEMBERSHIP_CHANGED = "the fields or annotations changed"
 
 
 def field_graph(form: PdfWrapper):
@@ -102,7 +111,7 @@ def describe_pdf(stream, timestamped=False):
             elif isinstance(obj, pikepdf.Stream):
                 properties = pikepdf.Dictionary(obj.stream_dict)
                 # the length of the stored, usually compressed, data
-                del properties["/Length"]
+                del properties[Length]
                 description[obj.objgen] = properties.unparse(), _read_stream(obj)
             elif timestamped and info is not None and obj.objgen == info.objgen:
                 dated = pikepdf.Dictionary(obj)
@@ -197,7 +206,7 @@ def assert_page_ownership(stream):
             obj.objgen
             for obj in pdf.objects
             if isinstance(obj, pikepdf.Dictionary)
-            and obj.get("/Type") == pikepdf.Name.Page
+            and obj.get(Type) == pikepdf.Name.Page
             and obj.objgen not in pages
         ]
         annots = {}
@@ -424,7 +433,7 @@ def _describe(obj, seen, pages):
             {
                 key: _describe(value, seen, pages)
                 for key, value in obj.stream_dict.items()
-                if key != "/Length"
+                if key != Length
             },
             _read_stream(obj),
         )
@@ -751,7 +760,7 @@ def assert_annotation_graph(
             if annotation[Subtype] == Widget:
                 widgets[get_widget_key(annotation, use_full_widget_name)] = reference
             elif annotation[Subtype] == "/Text":
-                notes[annotation["/Contents"]] = reference
+                notes[annotation[Contents]] = reference
             elif annotation[Subtype] == POPUP:
                 popups.append(reference)
             elif annotation[Subtype] == "/Link":
@@ -870,14 +879,14 @@ RESOURCE_OPERANDS = {
     "gs": ("/ExtGState", 0),
     "cs": (ColorSpace, 0),
     "CS": (ColorSpace, 0),
-    "scn": ("/Pattern", -1),
-    "SCN": ("/Pattern", -1),
+    "scn": (Pattern, -1),
+    "SCN": (Pattern, -1),
     "sh": ("/Shading", 0),
     "BDC": ("/Properties", 1),
     "DP": ("/Properties", 1),
 }
 # the color spaces that cs and CS name without a /ColorSpace resource
-BUILT_IN_COLOR_SPACES = {"/DeviceGray", "/DeviceRGB", "/DeviceCMYK", "/Pattern"}
+BUILT_IN_COLOR_SPACES = {"/DeviceGray", "/DeviceRGB", "/DeviceCMYK", Pattern}
 # the operators that show text, and the text rendering modes that paint
 # nothing: invisible, and clipping only
 TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
@@ -953,7 +962,7 @@ def count_font_files(stream):
 PLACEMENT_TOLERANCE = 0.1
 IDENTITY = (1, 0, 0, 1, 0, 0)
 # the entries of a stream that say how its data is stored
-STORAGE_ENTRIES = ("/Length", "/Filter", "/DecodeParms")
+STORAGE_ENTRIES = (Length, "/Filter", "/DecodeParms")
 # the operators that paint, besides Do, whose XObject is followed instead
 PAINTING_OPERATORS = {
     "S",
@@ -1156,19 +1165,32 @@ def _get_filled_area(path, clip):
     return _intersect(clip, *path[0])
 
 
+class _Following:
+    # what _follow tracks through one content stream
+    def __init__(self, graphics):
+        super().__init__()
+        # the graphics state, as a _Graphics, and the states that q saved
+        self.graphics = graphics
+        self.saved = []
+        # the optional content dictionary of each marked-content sequence, or
+        # None
+        self.marked = []
+        # the boxes of the current path, as (corners, matrix), or UNMEASURED
+        # for its other parts, and whether it becomes the clip where it ends
+        self.path = []
+        self.clipping = False
+
+
 def _follow(content, resources, graphics, inherited, drawing, described):
     # "inherited" is what the Form XObjects that paint the content add to what
     # it paints, as an _Inherited
-    saved = []
-    # the optional content dictionary of each marked-content sequence, or None
-    marked = []
-    # the boxes of the current path, as (corners, matrix), or UNMEASURED for
-    # its other parts, and whether it becomes the clip where it ends
-    path = []
-    clipping = False
+    state = _Following(graphics)
     for instruction in pikepdf.parse_content_stream(content):
         # the optional content dictionaries that the instruction belongs to
-        optional = (*inherited.optional, *(each for each in marked if each is not None))
+        optional = (
+            *inherited.optional,
+            *(each for each in state.marked if each is not None),
+        )
         if isinstance(instruction, pikepdf.ContentStreamInlineImage):
             data = instruction.iimage.unparse()
             _add_step(drawing, (INLINE_IMAGE, sha256(data).hexdigest()), optional)
@@ -1176,51 +1198,81 @@ def _follow(content, resources, graphics, inherited, drawing, described):
         operator, operands, resource = _describe_instruction(
             instruction, resources, described
         )
-        numbers = all(isinstance(each, float) for each in operands)
-        if operator == "q":
-            saved.append(graphics)
-        elif operator == "Q" and saved:
-            graphics = saved.pop()
-        elif operator == "cm" and numbers:
-            matrix = _multiply(tuple(operands), graphics.matrix)
-            graphics = graphics._replace(matrix=matrix)
-        elif operator == "gs" and isinstance(resource, Dictionary):
-            graphics = _set_transparency(graphics, resource)
-        elif operator == "Tr" and numbers and len(operands) == 1:
-            graphics = graphics._replace(text_mode=operands[0])
-        elif operator in TEXT_OPERATORS:
-            if (
-                _shows_characters(instruction)
-                and graphics.text_mode not in UNPAINTED_TEXT_MODES
-            ):
-                drawing.texts.append(len(drawing.steps))
-        elif operator == "re" and numbers and len(operands) == 4:
-            x, y, width, height = operands
-            path.append(((x, y, x + width, y + height), graphics.matrix))
-        elif operator in PATH_SEGMENT_OPERATORS:
-            path.append(UNMEASURED)
-        elif operator in ("W", "W*"):
-            clipping = True
-        elif operator in PATH_ENDING_OPERATORS:
-            if operator in FILLING_OPERATORS:
-                area = _get_filled_area(path, graphics.clip)
-                drawing.fills.append((len(drawing.steps), area))
-            if clipping:
-                graphics = graphics._replace(clip=_get_filled_area(path, graphics.clip))
-            path, clipping = [], False
-        elif operator == "sh":
-            drawing.fills.append((len(drawing.steps), graphics.clip))
-        elif operator in ("BMC", "BDC"):
-            marked.append(_get_marked_optional_content(instruction, resource))
-        elif operator == "EMC" and marked:
-            marked.pop()
-        elif operator == "Do" and isinstance(resource, Stream):
-            inside = _add_inherited(inherited, graphics, optional, resource)
-            step = (operator, operands, _rounded(graphics.matrix))
+        if operator == "Do" and isinstance(resource, Stream):
+            inside = _add_inherited(inherited, state.graphics, optional, resource)
+            step = (operator, operands, _rounded(state.graphics.matrix))
             _add_step(drawing, step, inside.optional)
-            _paint(resource, resources, graphics, inside, drawing, described)
+            _paint(resource, resources, state.graphics, inside, drawing, described)
             continue
+        # each of these follows only its own operators, and none shares one
+        _set_graphics(state, operator, operands, resource)
+        _follow_path(state, operator, operands, drawing)
+        _follow_marked_content(state, instruction, operator, resource)
+        if operator in TEXT_OPERATORS and _paints_characters(
+            instruction, state.graphics
+        ):
+            drawing.texts.append(len(drawing.steps))
         _add_step(drawing, (operator, operands), optional)
+
+
+def _are_numbers(operands):
+    # whether every operand, as _plain describes it, is a number
+    return all(isinstance(each, float) for each in operands)
+
+
+def _set_graphics(state, operator, operands, resource):
+    # follows an instruction that saves, restores or changes the graphics
+    # state: q, Q, cm, gs or Tr
+    if operator == "q":
+        state.saved.append(state.graphics)
+    elif operator == "Q" and state.saved:
+        state.graphics = state.saved.pop()
+    elif operator == "cm" and _are_numbers(operands):
+        matrix = _multiply(tuple(operands), state.graphics.matrix)
+        state.graphics = state.graphics._replace(matrix=matrix)
+    elif operator == "gs" and isinstance(resource, Dictionary):
+        state.graphics = _set_transparency(state.graphics, resource)
+    elif operator == "Tr" and _are_numbers(operands) and len(operands) == 1:
+        state.graphics = state.graphics._replace(text_mode=operands[0])
+
+
+def _follow_path(state, operator, operands, drawing):
+    # follows an instruction that builds, clips or ends the current path, or
+    # that paints a shading, and adds what it fills to the drawing
+    if operator == "re" and _are_numbers(operands) and len(operands) == 4:
+        x, y, width, height = operands
+        state.path.append(((x, y, x + width, y + height), state.graphics.matrix))
+    elif operator in PATH_SEGMENT_OPERATORS:
+        state.path.append(UNMEASURED)
+    elif operator in ("W", "W*"):
+        state.clipping = True
+    elif operator in PATH_ENDING_OPERATORS:
+        if operator in FILLING_OPERATORS:
+            area = _get_filled_area(state.path, state.graphics.clip)
+            drawing.fills.append((len(drawing.steps), area))
+        if state.clipping:
+            clip = _get_filled_area(state.path, state.graphics.clip)
+            state.graphics = state.graphics._replace(clip=clip)
+        state.path, state.clipping = [], False
+    elif operator == "sh":
+        drawing.fills.append((len(drawing.steps), state.graphics.clip))
+
+
+def _follow_marked_content(state, instruction, operator, resource):
+    # follows an instruction that starts or ends a marked-content sequence
+    if operator in ("BMC", "BDC"):
+        state.marked.append(_get_marked_optional_content(instruction, resource))
+    elif operator == "EMC" and state.marked:
+        state.marked.pop()
+
+
+def _paints_characters(instruction, graphics):
+    # whether a text-showing instruction shows characters in a text rendering
+    # mode that paints them
+    return (
+        _shows_characters(instruction)
+        and graphics.text_mode not in UNPAINTED_TEXT_MODES
+    )
 
 
 def _shows_characters(instruction):
@@ -1295,7 +1347,7 @@ def _paint(xobject, resources, graphics, inside, drawing, described):
         )
         _follow(
             xobject,
-            xobject.get("/Resources", resources),
+            xobject.get(Resources, resources),
             _Graphics(matrix, clip, text_mode=graphics.text_mode),
             inside._replace(forms=(*inside.forms, xobject)),
             drawing,
@@ -1319,8 +1371,8 @@ def _set_transparency(graphics, parameters):
     changes = {}
     if "/ca" in parameters:
         changes["alpha"] = float(parameters["/ca"])
-    if "/SMask" in parameters:
-        mask = parameters["/SMask"]
+    if SMask in parameters:
+        mask = parameters[SMask]
         changes["masked"] = not (isinstance(mask, Name) and mask == Name("/None"))
     if "/BM" in parameters:
         mode = parameters["/BM"]
@@ -1335,7 +1387,7 @@ def _describe_transparency(graphics):
     # what makes images painted with the graphics state transparent
     return (
         *([f"/ca {graphics.alpha:g}"] if graphics.alpha != 1 else []),
-        *(["/SMask"] if graphics.masked else []),
+        *([SMask] if graphics.masked else []),
         *([f"/BM {graphics.blend}"] if graphics.blend not in NORMAL_BLEND else []),
     )
 
@@ -1350,7 +1402,7 @@ def _get_visibility(pdf):
     is_on = _get_group_states(properties.get("/D", Dictionary()))
 
     def is_hidden(optional):
-        if optional.get("/Type") != Name.OCMD:
+        if optional.get(Type) != Name.OCMD:
             return not is_on(optional)
         if "/VE" in optional:
             return not _evaluate_visibility(optional.VE, is_on)
@@ -1441,13 +1493,13 @@ def _describe_resource(resource, described):
         return {
             key: _plain(value, described)
             for key, value in resource.stream_dict.items()
-            if key not in (*STORAGE_ENTRIES, "/Resources")
+            if key not in (*STORAGE_ENTRIES, Resources)
         }
     return _plain(resource, described)
 
 
 def _get_page_drawing(page):
-    return _get_drawing(page, page.get("/Resources", Dictionary()))
+    return _get_drawing(page, page.get(Resources, Dictionary()))
 
 
 def _get_box(widget, area):
@@ -1519,7 +1571,7 @@ def _get_appearance_drawing(widget, appearance):
     matrix = _multiply(form_matrix, to_rect)
     return _get_drawing(
         appearance,
-        appearance.get("/Resources", Dictionary()),
+        appearance.get(Resources, Dictionary()),
         matrix,
         _intersect(None, bounds, matrix),
     )
@@ -1622,11 +1674,11 @@ def _assert_picture(is_hidden, painted, placed, expected, keeps_alpha, what):
     else:
         _assert_samples(image, Name.DeviceRGB, 3, size, rgb, what)
     if keeps_alpha and alpha is not None:
-        mask = image.get("/SMask")
+        mask = image.get(SMask)
         assert isinstance(mask, Stream), f"{what} has no soft mask"
         _assert_samples(mask, Name.DeviceGray, 1, size, alpha, f"the mask of {what}")
     else:
-        assert "/SMask" not in image, f"{what} has a soft mask"
+        assert SMask not in image, f"{what} has a soft mask"
         assert "/Mask" not in image, f"{what} has a mask"
 
 
@@ -1745,9 +1797,7 @@ def assert_image_button(
     expected = _read_image(image, alpha)
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
-    assert _describe_membership(stream) == membership, (
-        "the fields or annotations changed"
-    )
+    assert _describe_membership(stream) == membership, MEMBERSHIP_CHANGED
     assert_catalog_fields(stream, membership[0])
     with Pdf.open(BytesIO(template)) as before, Pdf.open(BytesIO(stream)) as pdf:
         visibility = _get_visibility(pdf), _get_visibility(before)
@@ -1909,7 +1959,7 @@ def assert_drawn_raw_pages(stream, template, drawings):
         stream,
         template,
         _describe_membership(template),
-        "the fields or annotations changed",
+        MEMBERSHIP_CHANGED,
         lambda each, _: expected.get(each, []),
     )
 
@@ -2028,9 +2078,7 @@ def assert_signature_widget(stream, template, name):
     # assert_signed_field does
     membership = _describe_membership(template)
     assert any((Widget, name) in page for page in membership[1]), f"no {name}"
-    assert _describe_membership(stream) == membership, (
-        "the fields or annotations changed"
-    )
+    assert _describe_membership(stream) == membership, MEMBERSHIP_CHANGED
     assert_catalog_fields(stream, membership[0])
     assert_page_ownership(stream)
     assert_annotations_preserved(template, stream, [name])
@@ -2065,7 +2113,7 @@ def _assert_same_signature_field(widget, original, name):
     assert _get_inherited(original, "/V") is None, f"the template's {name} is signed"
     value = _get_inherited(widget, "/V")
     assert isinstance(value, Dictionary), f"{name} has no signature dictionary"
-    assert value.get("/Type", Name.Sig) == Name.Sig, f"the value of {name} isn't /Sig"
+    assert value.get(Type, Name.Sig) == Name.Sig, f"the value of {name} isn't /Sig"
     for key in ("/FT", "/Ff"):
         assert _plain(_get_inherited(widget, key), described) == _plain(
             _get_inherited(original, key), kept
@@ -2411,25 +2459,24 @@ def _get_signature(stream, name):
         assert value.get("/SubFilter") == DETACHED, (
             f"the signature of {name} isn't {DETACHED}"
         )
-        entries = {key: value.get(key) for key in ("/ByteRange", "/Contents")}
+        entries = {key: value.get(key) for key in (ByteRange, Contents)}
         for key, entry in entries.items():
             assert entry is not None, f"the signature of {name} has no {key}"
             assert not entry.is_indirect, (
                 f"the {key} of the signature of {name} isn't direct"
             )
-        assert isinstance(entries["/ByteRange"], Array), (
+        range_entry, contents_entry = entries[ByteRange], entries[Contents]
+        assert isinstance(range_entry, Array), (
             f"the /ByteRange of the signature of {name} isn't an array"
         )
-        assert isinstance(entries["/Contents"], pikepdf.String), (
+        assert isinstance(contents_entry, pikepdf.String), (
             f"the /Contents of the signature of {name} isn't a string"
         )
         number, generation = value.objgen
         # the numbers as plain integers, which outlive the open PDF; an entry
         # that isn't an integer becomes -1, which isn't a count of bytes either
-        byte_range = [
-            each if type(each) is int else -1 for each in entries["/ByteRange"]
-        ]
-        contents = bytes(entries["/Contents"])
+        byte_range = [each if type(each) is int else -1 for each in range_entry]
+        contents = bytes(contents_entry)
     # pikepdf doesn't give where an object is stored, so read it from the
     # cross-reference table that pypdf reads
     offset = PdfReader(BytesIO(stream)).xref.get(generation, {}).get(number)
