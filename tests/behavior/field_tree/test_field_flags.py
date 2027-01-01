@@ -22,7 +22,12 @@ from tests.support.builders import (
     with_flagged_kid_widget,
     with_parent_cycle,
 )
-from tests.support.checks import find_widget, get_nested_entries
+from tests.support.checks import (
+    find_widget,
+    get_kid_flags,
+    get_nested_entries,
+    get_normal_appearance,
+)
 
 FLAG_PROPERTIES = [
     ("readonly", READ_ONLY),
@@ -191,6 +196,52 @@ def test_change_field_flag_of_widget_with_own_flags(
         holder == "inner" and bool(field_before)
     )
     assert_widgets_match_output(obj)
+
+
+@pytest.mark.parametrize("generate", [False, True], ids=["default", "generated"])
+@pytest.mark.parametrize(("name", "flag"), [("multiline", MULTILINE), ("comb", COMB)])
+def test_clear_field_flag_of_widget_with_own_flags_refreshes_appearance(
+    template_filled_stream, name, flag, generate, assert_valid_appearances
+):
+    # "test" has an appearance, and a kid widget with field flags of its own:
+    # only its field has the flag, which PDF viewers read, or the widget too
+    before = get_normal_appearance(template_filled_stream, "test")
+    results = []
+    for widget_flags in (0, flag):
+        stream = with_flagged_kid_widget(
+            template_filled_stream, "test", widget_flags, field_flags=flag
+        )
+        obj = PdfWrapper(stream, generate_appearance_streams=generate)
+        setattr(obj.widgets["test"], name, False)
+        result = obj.read()
+        assert get_kid_flags(result, "test") == (0, 0)
+        assert_valid_appearances(result)
+        results.append(get_normal_appearance(result, "test"))
+
+    # either way, the old appearance is removed, or drawn again without the
+    # flag when appearance streams are generated
+    assert before is not None
+    assert results[0] == results[1]
+    assert (results[0] is None) is not generate
+    assert results[0] != before
+
+
+@pytest.mark.parametrize("generate", [False, True], ids=["default", "generated"])
+def test_restyle_widget_with_own_flags_whose_field_flags_are_not_a_number(
+    template_filled_stream, generate
+):
+    # the widget's own flags are read, and the field's, which aren't a
+    # number, can't change, so a change of how the field is drawn still works
+    stream = with_flagged_kid_widget(
+        template_filled_stream, "test", 0, field_flags=String("x")
+    )
+    obj = PdfWrapper(stream, generate_appearance_streams=generate)
+    obj.widgets["test"].font_size = 20
+    result = obj.read()
+
+    assert PdfWrapper(result).widgets["test"].font_size == 20
+    assert get_kid_flags(result, "test") == ("x", 0)
+    assert (get_normal_appearance(result, "test") is None) is not generate
 
 
 @pytest.mark.parametrize(("name", "flag"), FLAG_PROPERTIES)
