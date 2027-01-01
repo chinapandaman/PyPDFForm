@@ -576,6 +576,50 @@ def test_sign_alias_merged_again(tmp_path, page_5, monkeypatch):
 
 
 # What the parsers give otherwise
+@pytest.mark.parametrize(
+    ("data", "options", "message"),
+    [
+        ("!!set {}\n", [], "Invalid YAML file: the value is not of type 'object'"),
+        (
+            "!!set {Signature17: null}\n",
+            [],
+            "Invalid YAML file: the value is not of type 'object'",
+        ),
+        (
+            "Signature17: !!set {path: null, path: null}\n",
+            [],
+            (
+                "Invalid YAML file at Signature17: the value is not of type "
+                "'string', 'null', 'object'"
+            ),
+        ),
+        (
+            None,
+            ["--Signature17", "!!set {path: null, path: null}"],
+            (
+                "Invalid CLI options at Signature17: the value is not of type "
+                "'string', 'null', 'object'"
+            ),
+        ),
+    ],
+    ids=["empty-set", "set", "entry-set", "option-set"],
+)
+@pytest.mark.usefixtures("no_prompt")
+def test_sets_left_to_validation(tmp_path, page_5, monkeypatch, data, options, message):
+    # a set is a mapping node too, but constructs a set, which validation
+    # rejects as it is; the fill writes to the input, which stays as it was
+    monkeypatch.chdir(tmp_path)
+    before = page_5.read_bytes()
+    if data is not None:
+        (tmp_path / "data.yaml").write_text(data, encoding="utf-8")
+        options = ["-f", "data.yaml"]
+
+    result = runner.invoke(cli_app, ["fill", str(page_5), *options], env=WIDE)
+
+    assert_cli_error(result, message)
+    assert page_5.read_bytes() == before
+
+
 @pytest.mark.usefixtures("no_prompt")
 def test_checked_data_parses_as_before(tmp_path, page_5, monkeypatch):
     # an empty file, a key that isn't a scalar and an empty option give what

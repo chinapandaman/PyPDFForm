@@ -31,6 +31,9 @@ _NOT_SCALAR = object()
 _MERGE = "tag:yaml.org,2002:merge"
 # the tag of `=`, which resolving a mapping's merges makes a string
 _VALUE = "tag:yaml.org,2002:value"
+# the tag of a plain mapping; a set (`!!set`) is a mapping node too, which
+# constructs a set, so validation rejects it as it is
+_MAP = "tag:yaml.org,2002:map"
 
 
 def load_yaml(
@@ -45,7 +48,9 @@ def load_yaml(
     in the order the YAML gives them, as `_given` reads them. With
     `key`, the YAML is the value of that field alone, as a command-line
     option gives it, and a repeat in its nested entry is found when `key` is
-    in `unique`.
+    in `unique`. Only plain mappings are read so: anything else, such as a
+    set (`!!set`), which is a mapping node too, is constructed as it is, for
+    validation to reject.
 
     Args:
         stream (str | IO[str]): The YAML.
@@ -70,12 +75,12 @@ def load_yaml(
         # read before constructing, which resolves the merges: that changes
         # the order, and drops repeats in a way that depends on PyYAML's
         # version
-        if unique and key is None and isinstance(node, yaml.MappingNode):
+        if unique and key is None and _is_map(node):
             given = _given(loader, node)
             names = [name for name, _ in given]
             entries: dict[str, list] = {}
             for name, value_node in given:
-                if name in unique and isinstance(value_node, yaml.MappingNode):
+                if name in unique and _is_map(value_node):
                     entries.setdefault(name, []).extend(_repeated(loader, value_node))
             problems = describe_repeats(
                 _repeated_names(names),
@@ -83,13 +88,13 @@ def load_yaml(
                 unique,
                 _merged_signatures(loader, node, unique),
             )
-        elif key in unique and isinstance(node, yaml.MappingNode):
+        elif key in unique and _is_map(node):
             problems = describe_repeats([], {key: _repeated(loader, node)}, unique)
         data = loader.construct_document(node)
     finally:
         loader.dispose()
     if names is not None:
-        # a mapping node constructs a dict, whose keys are put in this order,
+        # a plain mapping constructs a dict, whose keys are put in this order,
         # and any other key, which there isn't, after them
         ordered = {name: data[name] for name in names if name in data}
         ordered.update(data)
@@ -314,6 +319,19 @@ def _merged_signatures(
         }
         gives[id(mapping)] = {**merged, **own}
     return list(found)
+
+
+def _is_map(node: yaml.Node) -> bool:
+    """
+    Tells whether a YAML node is a plain mapping, which constructs a dict.
+
+    Args:
+        node (yaml.Node): The node.
+
+    Returns:
+        bool: Whether it is a mapping node with the mapping tag.
+    """
+    return isinstance(node, yaml.MappingNode) and node.tag == _MAP
 
 
 def _sources(value: yaml.Node) -> list[yaml.MappingNode]:
