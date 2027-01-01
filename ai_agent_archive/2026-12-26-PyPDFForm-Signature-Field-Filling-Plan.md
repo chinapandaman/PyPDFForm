@@ -4,11 +4,11 @@
 
 All [eight steps](#work-in-order) are complete.
 
-**Milestone 1 (A–F)** ended on December 30, 2026, with [PR #2420](https://github.com/chinapandaman/PyPDFForm/pull/2420). [PR #2412](https://github.com/chinapandaman/PyPDFForm/pull/2412) made PyPDFForm preserve signed PDFs byte for byte and reject further edits. [PR #2413](https://github.com/chinapandaman/PyPDFForm/pull/2413) made [signing with a digital ID](../docs/fill.md#sign-with-a-digital-id) the default for signature fields in Python and the CLI. Set `draw_on_page=True` to draw a handwritten signature image instead.
+**Milestone 1 (A–F)** ended on December 30, 2026, with [PR #2421](https://github.com/chinapandaman/PyPDFForm/pull/2421). [PR #2412](https://github.com/chinapandaman/PyPDFForm/pull/2412) made PyPDFForm preserve signed PDFs byte for byte and reject further edits. [PR #2413](https://github.com/chinapandaman/PyPDFForm/pull/2413) made [signing with a digital ID](../docs/fill.md#sign-with-a-digital-id) the default for signature fields in Python and the CLI. Set `draw_on_page=True` to draw a handwritten signature image instead.
 
 **Milestone 2 (G–H)** ended on January 1, 2027, with [PR #2427](https://github.com/chinapandaman/PyPDFForm/pull/2427). A single fill can sign several fields in the order supplied. If any signature fails, the fill leaves the PDF unchanged.
 
-The [Test Guide](../docs/dev_test.md#digital-signatures) records the validator checks for both milestones. In the sample where the second field had a separate widget, pyHanko flagged the second revision when checking the first signature. Acrobat reported no change since the first signature.
+The [Test Guide](../docs/dev_test.md#digital-signatures) records the validator checks for both milestones. In the sample where the second field had a separate widget, pyHanko 0.38.3 flagged the second revision when checking the first signature. Acrobat reported no change since the first signature.
 
 The rest of this document is the original proposal, kept for reference.
 
