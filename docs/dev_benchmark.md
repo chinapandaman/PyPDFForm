@@ -97,7 +97,7 @@ make compare-benchmarks BEFORE=temp/before.json AFTER=temp/after.json
 git worktree remove /tmp/PyPDFForm-before
 ```
 
-To compare with a release, use its tag instead of `master`, such as `v7.0.0`. The merge tasks need PyPDFForm 7.0.0 or later.
+To compare with a release, use its tag instead of `master`, such as `v7.0.0`. The merge tasks need PyPDFForm 7.0.0 or later, and `image_and_text` needs 8.0.0 or later, since it checks that the filled image field stays. To compare with a 7.x release, measure both versions with `--task` for each task except `image_and_text`, and the comparison lists it as not compared. `draw_image_and_text` can still be compared, because 7.x releases ignore `draw_on_page` and always draw the image on the page, as that task does.
 
 The comparison stops if the machine, the CPUs the benchmark can use, Python, dependencies, inputs, settings, or tasks are different. The CPUs include container limits on Linux. Results saved before runs started with a garbage collection have different settings, so measure both versions again. Otherwise, it shows:
 
