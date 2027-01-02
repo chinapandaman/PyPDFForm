@@ -7,8 +7,8 @@ Please consider upgrading your version before reporting any potential vulnerabil
 
 | Version  | Supported          |
 |----------| ------------------ |
-| 7.3.0   | :white_check_mark: |
-| < 7.3.0 | :x:                |
+| 8.0.0   | :white_check_mark: |
+| < 8.0.0 | :x:                |
 
 ## Reporting a Vulnerability
 

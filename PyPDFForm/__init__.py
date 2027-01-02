@@ -15,7 +15,7 @@ PyPDFForm aims to make PDF form automation straightforward whether it is used
 from Python code or from the command line.
 """
 
-__version__ = "7.3.0"
+__version__ = "8.0.0"
 
 from ._lib.core.cache import CacheControl
 from ._lib.core.errors import (
