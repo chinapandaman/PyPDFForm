@@ -99,7 +99,11 @@ git worktree remove /tmp/PyPDFForm-before
 
 To compare with a release, use its tag instead of `master`, such as `v7.0.0`. The merge tasks need PyPDFForm 7.0.0 or later, and `image_and_text` needs 8.0.0 or later, since it checks that the filled image field stays. To compare with a 7.x release, measure both versions with `--task` for each task except `image_and_text`, and the comparison lists it as not compared. `draw_image_and_text` can still be compared, because 7.x releases ignore `draw_on_page` and always draw the image on the page, as that task does.
 
-The comparison stops if the machine, the CPUs the benchmark can use, Python, dependencies, inputs, settings, or tasks are different. The CPUs include container limits on Linux. Results saved before runs started with a garbage collection have different settings, so measure both versions again. Otherwise, it shows:
+The comparison stops if the machine, the CPUs the benchmark can use, Python, dependencies, inputs, settings, or tasks are different. The CPUs include container limits on Linux. Results saved before runs started with a garbage collection have different settings, so measure both versions again.
+
+It also stops if ReportLab encoded images differently. ReportLab encodes them as ASCII85 with its own Python code, or with faster code from `rl_accel` when it can import it. The image tasks took [about half as long or less](https://github.com/chinapandaman/PyPDFForm/blob/40b53861/ai_agent_archive/2027-01-02-PyPDFForm-Python-Performance-Audit.md#image-encoding) with `rl_accel`. So before its first run, each measured process records whether ASCII85 is on, which ReportLab's `useA85` setting controls, which encoder ReportLab uses, and which `rl_accel` is installed, even if ReportLab doesn't use it. `make benchmark` prints them after its tables, and stops if two processes differ. The comparison stops if the two results differ in any of them, or if either used an encoder that is neither ReportLab's nor `rl_accel`'s, such as one an experiment substituted. A result saved before encoders were recorded can't be compared with a newer one, so measure its version again.
+
+Otherwise, the comparison shows:
 
 * **Time and memory:** every result. A change is `within variation` if the two sets of runs overlap, and `higher` or `lower` if they don't.
 * **The memory of `worker`:** the memory after its last run, and how much it grew since run 2, its first warm run. A range would hide steady growth.
