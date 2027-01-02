@@ -6700,3 +6700,24 @@ def test_ppf_2425_field_flags_of_flagged_widget_are_read(template_stream):
         {"test": "secret"}
     )
     assert "/AP" not in find_widget(filled.read(), "test")
+
+
+@pytest.mark.parametrize("alpha", [128, 0], ids=["partial", "transparent"])
+def test_ppf_2444_draw_rotated_palette_png(template_stream, alpha):
+    # The first palette entry is opaque red. A 45-degree turn expands the
+    # two pixels to a 4 x 3 canvas with transparent space around them.
+    image = palette_key_png(bytes([255, alpha]))
+    raw = RawElements.RawImage(image, 1, 100, 100, 200, 100, rotation=45)
+    stream = PdfWrapper(template_stream).draw([raw]).read()
+
+    clear = (0, 0, 0, 0)
+    expected = pixels_png(
+        [
+            [clear] * 4,
+            [clear, (255, 0, 0, 255), (0, 0, 0, alpha), clear],
+            [clear] * 4,
+        ]
+    )
+    assert_drawn_raw_images(
+        stream, template_stream, 1, [((100, 100, 200, 100), expected, None)]
+    )
