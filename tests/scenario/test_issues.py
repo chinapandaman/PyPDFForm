@@ -6702,6 +6702,28 @@ def test_ppf_2425_field_flags_of_flagged_widget_are_read(template_stream):
     assert "/AP" not in find_widget(filled.read(), "test")
 
 
+@pytest.mark.parametrize("draw_on_page", [False, True], ids=["button", "page"])
+@pytest.mark.parametrize("alpha", [bytes([0, 128]), None], ids=["partial", "opaque"])
+def test_ppf_2444_fill_palette_png(
+    sample_template_with_image_field, draw_on_page, alpha
+):
+    # Each palette entry can have its own opacity. The PDF must preserve
+    # those samples and omit the soft mask for a palette without alpha.
+    template = sample_template_with_image_field
+    image = palette_key_png(transparency=alpha)
+    obj = PdfWrapper(template)
+    obj.widgets["image_1"].draw_on_page = draw_on_page
+
+    stream = obj.fill({"image_1": image}).read()
+
+    if draw_on_page:
+        assert_drawn_image(stream, template, "image_1", image, alpha=alpha)
+    else:
+        assert_image_button(
+            stream, template, "image_1", image, PPF_2345_ICON_AREA, alpha=alpha
+        )
+
+
 @pytest.mark.parametrize("alpha", [128, 0], ids=["partial", "transparent"])
 def test_ppf_2444_draw_rotated_palette_png(template_stream, alpha):
     # The first palette entry is opaque red. A 45-degree turn expands the

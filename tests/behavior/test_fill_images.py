@@ -19,12 +19,7 @@ from PyPDFForm import (
 )
 from PyPDFForm._lib.operations.sign import sign_fields
 from PyPDFForm._lib.wrapper import fill as wrapper_fill
-from tests.support.builders import (
-    SIGNING_TIME,
-    make_signer_id,
-    palette_key_png,
-    with_repeated_widget,
-)
+from tests.support.builders import SIGNING_TIME, make_signer_id, with_repeated_widget
 from tests.support.checks import (
     assert_drawn_image,
     assert_error_category,
@@ -188,24 +183,6 @@ def test_fill_keeps_image_field(
     reopened = PdfWrapper(stream)
     assert reopened.data["image_1"] is None
     assert reopened.data["test"] == "later"
-
-
-@pytest.mark.parametrize("draw_on_page", [False, True], ids=["button", "page"])
-@pytest.mark.parametrize("alpha", [bytes([0, 128]), None], ids=["partial", "opaque"])
-def test_fill_palette_png(sample_template_with_image_field, draw_on_page, alpha):
-    # Each palette entry can have its own opacity. The PDF must preserve
-    # those samples and omit the soft mask for a palette without alpha.
-    template = sample_template_with_image_field
-    image = palette_key_png(transparency=alpha)
-    obj = PdfWrapper(template)
-    obj.widgets["image_1"].draw_on_page = draw_on_page
-
-    stream = obj.fill({"image_1": image}).read()
-
-    if draw_on_page:
-        assert_drawn_image(stream, template, "image_1", image, alpha=alpha)
-    else:
-        assert_image_button(stream, template, "image_1", image, ICON_AREA, alpha=alpha)
 
 
 @pytest.mark.parametrize("reopen", [False, True])
