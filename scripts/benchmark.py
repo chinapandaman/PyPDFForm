@@ -13,10 +13,17 @@ measured process. The checks are assertions, so `run` stops if Python skips
 them. A failed check stops the benchmark with exit status 1, and the output is
 kept.
 
+Before its first run, each measured process records how ReportLab encodes
+ASCII85, which it uses for images: whether ASCII85 is on, whether the encoder
+is ReportLab's Python code, rl_accel's extension or unknown, and which
+rl_accel is installed, even if ReportLab doesn't use it. If two processes
+differ, `run` stops with exit status 1.
+
 `compare` shows what changed between two saved results. They must be from the
-same machine, available CPUs, Python, dependencies, inputs, settings, and
-tasks. Otherwise, it stops with exit status 1. It also checks the budgets, and
-exits with status 1 if one is broken.
+same machine, available CPUs, Python, dependencies, ASCII85 encoder, inputs,
+settings, and tasks, and the encoder must be known. Otherwise, it stops with
+exit status 1. It also checks the budgets, and exits with status 1 if one is
+broken.
 
 Usage:
     python scripts/benchmark.py run [--output FILE] [--source DIR]
@@ -59,6 +66,13 @@ IMAGE_FIELD = "image_1"
 ICON_INSET = 2
 FONT = ROOT / "font_samples" / "LiberationSerif-Regular.ttf"
 PACKAGES = ("cryptography", "fonttools", "pikepdf", "pillow", "pypdf", "reportlab")
+# what the measured processes record of how ReportLab encodes ASCII85
+ENCODER_KEYS = ("ascii85", "ascii85_encoder", "rl_accel")
+ENCODER_NAMES = {
+    "python": "Python encoder",
+    "accelerated": "accelerated encoder",
+    "unknown": "unknown encoder",
+}
 
 # the task that repeats in one process
 WORKER = "worker"
@@ -332,8 +346,49 @@ def get_peak_memory():
     return peak
 
 
+def get_encoder():
+    """
+    Returns how ReportLab encodes ASCII85 in this process.
+
+    ReportLab uses rl_accel's extension when it can import it, and its own
+    Python code otherwise. The encoder is the function that ReportLab's PDF
+    objects call, which encode images, so an installed rl_accel that
+    ReportLab couldn't import doesn't count.
+    """
+    from reportlab import rl_config
+    from reportlab.lib import rl_accel
+    from reportlab.pdfbase import pdfdoc
+
+    encoder = pdfdoc.asciiBase85Encode
+    # None if importing it failed or was blocked
+    extension = sys.modules.get("_rl_accel")
+    if extension is not None and encoder is getattr(
+        extension, "asciiBase85Encode", None
+    ):
+        kind = "accelerated"
+    # ReportLab defines its Python encoder only when the extension lacks one,
+    # or when it tests the extension
+    elif encoder is getattr(rl_accel, "_py_asciiBase85Encode", None):
+        kind = "python"
+    else:
+        kind = "unknown"
+    try:
+        version = metadata.version("rl_accel")
+    except metadata.PackageNotFoundError:
+        version = None
+    return {
+        "ascii85": bool(rl_config.useA85),
+        "ascii85_encoder": kind,
+        "rl_accel": version,
+    }
+
+
 def measure(name, source, runs):
-    """Runs a task several times in this process and prints each run as JSON."""
+    """
+    Runs a task several times in this process and prints each run as JSON.
+
+    The first line is ReportLab's ASCII85 encoder, found before any run.
+    """
     import pypdf
     import reportlab.pdfgen.canvas
 
@@ -343,6 +398,7 @@ def measure(name, source, runs):
     if package != source / "PyPDFForm":
         msg = f"measured {package} instead of {source / 'PyPDFForm'}"
         raise ScriptError(msg)
+    print(json.dumps({"encoder": get_encoder()}), flush=True)
 
     calls = {"parses": 0, "writes": 0}
     # PdfWriter reads a stream with PdfReader, so that counts too
@@ -880,7 +936,11 @@ def get_source(source):
 
 
 def run_process(name, source, runs):
-    """Measures runs of a task in a new process, then checks each output."""
+    """
+    Measures runs of a task in a new process, then checks each output.
+
+    Returns the process's ASCII85 encoder and its runs.
+    """
     output_dir = OUTPUTS / name
     shutil.rmtree(output_dir, ignore_errors=True)
     output_dir.mkdir(parents=True)
@@ -906,7 +966,9 @@ def run_process(name, source, runs):
     _, check = TASKS[name]
     samples = []
     checked = {}
-    for line in result.stdout.splitlines():
+    first, *lines = result.stdout.splitlines()
+    encoder = json.loads(first)["encoder"]
+    for line in lines:
         each = json.loads(line)
         output = output_dir / f"{len(samples)}.pdf"
         stream = output.read_bytes()
@@ -925,7 +987,21 @@ def run_process(name, source, runs):
             checked[key] = describe_output(stream)
         samples.append({**each["run"], **checked[key]})
         output.unlink()
-    return samples
+    return encoder, samples
+
+
+def check_same_encoder(first, process, encoder):
+    """Stops the script if a process encoded ASCII85 unlike the first one."""
+    first_process, first_encoder = first
+    if encoder != first_encoder:
+        msg = (
+            "the measured processes encoded ASCII85 differently, so their runs "
+            f"can't be compared:\n* {first_process}: {describe_encoder(first_encoder)}"
+            f"\n* {process}: {describe_encoder(encoder)}\n"
+            "Keep how ReportLab encodes ASCII85 the same for the whole run, "
+            "then measure again."
+        )
+        raise ScriptError(msg)
 
 
 def run(args):
@@ -962,22 +1038,30 @@ def run(args):
         "inputs": build_inputs(),
         "tasks": {},
     }
+    # each measured process, and how it encoded ASCII85
+    encoders = []
     for name in names:
         print(f"Measuring {name}", flush=True)
-        processes = (
-            [run_process(name, source, args.repeats)]
-            if name == WORKER
-            else [run_process(name, source, 2) for _ in range(args.runs)]
-        )
+        processes = []
+        turns = [args.repeats] if name == WORKER else [2] * args.runs
+        for number, runs in enumerate(turns, 1):
+            encoder, samples = run_process(name, source, runs)
+            encoders.append((f"{name} process {number}", encoder))
+            check_same_encoder(encoders[0], *encoders[-1])
+            processes.append(samples)
         results["tasks"][name] = {
             "cold": [samples[0] for samples in processes],
             "warm": [each for samples in processes for each in samples[1:]],
         }
+    # every process encoded ASCII85 as the first one did
+    _, encoder = encoders[0]
+    results["environment"].update(encoder)
     shutil.rmtree(WORK_DIR)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(results, indent=2) + "\n")
     print(format_results(results))
-    print(f"\nResults: {output}")
+    print(f"\nReportLab: {describe_encoder(encoder)}")
+    print(f"Results: {output}")
 
 
 # Reporting
@@ -1214,14 +1298,80 @@ def format_environment(environment):
     return ", ".join(f"{key} {value}" for key, value in environment.items())
 
 
-def check_comparable(before, after):
+def describe_encoder(encoder):
+    """Describes how a process encoded ASCII85 in one line."""
+    version = encoder["rl_accel"]
+    if version is None:
+        accelerator = "rl_accel not installed"
+    elif encoder["ascii85_encoder"] == "python":
+        accelerator = f"rl_accel {version} installed but unused"
+    else:
+        accelerator = f"rl_accel {version}"
+    setting = "ASCII85 on" if encoder["ascii85"] else "ASCII85 off"
+    return f"{setting}, {ENCODER_NAMES[encoder['ascii85_encoder']]}, {accelerator}"
+
+
+def join_words(words):
+    """Joins words as a sentence lists them, as in "a, b and c"."""
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
+
+
+def check_encoders(before, after, paths):
+    """Stops the script unless two results used the same known ASCII85 encoder."""
+    results = list(
+        zip(paths, (before["environment"], after["environment"]), strict=True)
+    )
+    missing = [path for path, each in results if "ascii85_encoder" not in each]
+    if len(missing) == len(results):
+        # both predate recording it, so they compare as they did
+        return
+    if missing:
+        msg = (
+            f"{missing[0]} was saved before results recorded how ReportLab "
+            "encodes ASCII85, so measure its version again"
+        )
+        raise ScriptError(msg)
+    # once, if a result is compared with itself
+    unknown = dict.fromkeys(
+        str(path) for path, each in results if each["ascii85_encoder"] == "unknown"
+    )
+    if unknown:
+        msg = (
+            f"{' and '.join(unknown)} encoded ASCII85 with neither ReportLab's "
+            "Python encoder nor rl_accel's, so the comparison can't tell whether "
+            "both versions encoded images the same way. Measure again without "
+            "replacing ReportLab's encoder."
+        )
+        raise ScriptError(msg)
+    old, new = ({key: each[key] for key in ENCODER_KEYS} for _, each in results)
+    titles = {
+        "ascii85": "ASCII85 setting",
+        "ascii85_encoder": "ASCII85 encoder",
+        "rl_accel": "rl_accel version",
+    }
+    different = [titles[key] for key in ENCODER_KEYS if old[key] != new[key]]
+    if different:
+        msg = (
+            f"the results have a different {join_words(different)}, so they "
+            f"can't be compared:\n* before: {describe_encoder(old)}\n"
+            f"* after: {describe_encoder(new)}\n"
+            "Measure both versions in the same environment."
+        )
+        raise ScriptError(msg)
+
+
+def check_comparable(before, after, paths):
     """Stops the script if two results can't be compared."""
     for part in ("environment", "settings", "inputs", "tasks"):
         old, new = before[part], after[part]
         if part == "tasks":  # their names, since their results may differ
             old, new = dict.fromkeys(old, True), dict.fromkeys(new, True)
         different = sorted(
-            key for key in old.keys() | new.keys() if old.get(key) != new.get(key)
+            key
+            for key in old.keys() | new.keys()
+            # the encoder is checked on its own, to say how to measure again
+            if old.get(key) != new.get(key)
+            and not (part == "environment" and key in ENCODER_KEYS)
         )
         if different:
             msg = (
@@ -1229,6 +1379,7 @@ def check_comparable(before, after):
                 f"{', '.join(different)}"
             )
             raise ScriptError(msg)
+    check_encoders(before, after, paths)
 
 
 def check_budgets(broken):
@@ -1246,8 +1397,9 @@ def check_budgets(broken):
 
 def compare(args):
     """Prints what changed between two results, and checks the budgets."""
-    before, after = (json.loads(path.read_text()) for path in (args.before, args.after))
-    check_comparable(before, after)
+    paths = args.before, args.after
+    before, after = (json.loads(path.read_text()) for path in paths)
+    check_comparable(before, after, paths)
     print(f"Before: {format_source(before['source'])}")
     print(f"After: {format_source(after['source'])}")
     print(f"Environment: {format_environment(after['environment'])}")
