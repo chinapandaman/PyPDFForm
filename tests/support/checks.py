@@ -1587,7 +1587,7 @@ def _read_image(image, alpha=None):
     # samples of such a TIFF whose 0 is white (PhotometricInterpretation 0,
     # which it also assumes without the tag), so they are inverted here
     with Image.open(BytesIO(image) if isinstance(image, bytes) else image) as each:
-        has_alpha = "A" in each.getbands() or "transparency" in each.info
+        has_alpha = each.has_transparency_data
         rgba = each.convert("RGBA")
         rgb = rgba.convert("RGB").tobytes()
         if each.mode in GRAY_16_BIT_MODES:
