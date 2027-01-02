@@ -557,14 +557,14 @@ def _pack_tiff_entry(tag, is_long, value, order):
     return entry + struct.pack(f"{order}HH", value, 0)
 
 
-def palette_key_png():
-    # a 2 x 1 palette PNG whose first pixel, red, is the first palette entry,
-    # which is transparent (tRNS), and whose second is black
+def palette_key_png(transparency=0):
+    # a 2 x 1 palette PNG with a red pixel and a black one. By default the
+    # first entry is transparent. Bytes give each entry its own alpha.
     image = Image.new("P", (2, 1))
     image.putpalette([255, 0, 0, 0, 0, 0])
     image.putdata([0, 1])
     with BytesIO() as f:
-        image.save(f, format="PNG", transparency=0)
+        image.save(f, format="PNG", transparency=transparency)
         return f.getvalue()
 
 
