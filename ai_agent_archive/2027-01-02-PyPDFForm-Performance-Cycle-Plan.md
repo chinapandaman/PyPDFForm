@@ -71,7 +71,9 @@ Limit the change to prototype copies returned by [build_widgets](../PyPDFForm/_l
 
 Build a deterministic one-page input with pikepdf, ten 250 × 50 point multiline text fields, Helvetica and size zero. Use separate cases for 80, 400 and 1,200 characters of prose and a 400-character unbroken word. Fix the text and vary the initial digit by field. Time opening, filling with generated appearances and writing. Use the usual fresh processes and warm repeats.
 
-Run each case twice on unchanged code with the default run counts. Record both sets of results in D's PR and leave the guide's [baseline](../docs/dev_benchmark.md#baseline) intact. Keep the +10% time budget unless the cold or warm median varies by more than 10%. For each such case, set a limit covering the larger variation in `SHORT_TIME_BUDGETS` and document the limit and measurements in the [Budgets table](../docs/dev_benchmark.md#budgets). Keep the default limits of +5% peak memory, +1% output size and no increase in counts.
+Run each case twice on unchanged code with the default run counts. Record both sets of measurements in D's PR and leave the guide's [baseline](../docs/dev_benchmark.md#baseline) intact.
+
+For each case, calculate how much the slower median exceeds the faster one, separately for cold and warm runs. Multiply the larger percentage by 1.5 to leave room for timing noise. Keep the default +10% time budget if it covers that result. Otherwise round up to the next whole percentage point, set the limit in `SHORT_TIME_BUDGETS` and add just the limit to the [Budgets table](../docs/dev_benchmark.md#budgets). For example, 9% variation gives a +14% budget. Keep the default limits of +5% peak memory, +1% output size and no increase in counts.
 
 **Done when** the checker independently verifies values, field geometry, chosen size, line breaks, clipping and valid appearances after reopening. Confirm it rejects an output with a missing line or wrong size even when the field value is correct. Verify that `make compare-benchmarks` checks every new case against its budgets.
 
