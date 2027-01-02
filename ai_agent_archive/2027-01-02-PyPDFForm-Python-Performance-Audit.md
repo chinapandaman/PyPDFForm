@@ -12,6 +12,8 @@ The [performance cycle plan](2027-01-02-PyPDFForm-Performance-Cycle-Plan.md) tur
 
 These are the nine [project benchmarks](../docs/dev_benchmark.md#tasks) with the normal installation. Time is the median in milliseconds. Each pair gives **cold / warm** results. A cold run starts in a fresh process. A warm run repeats the operation with the same inputs in that process. The worker changes the fill data on every turn.
 
+Some profiling overlapped this initial run, which also served as the control for the full-suite accelerator comparison. That overlap may have inflated the control times.
+
 | Task | Time (ms) | PDF opens | PDF writes |
 | --- | ---: | ---: | ---: |
 | `style_fill_write` | 546.31 / 450.09 | 9 / 4 | 5 / 3 |
@@ -28,7 +30,7 @@ The counts include in-memory operations. For example, a writer that opens a read
 
 The styled fill and worker use the same [eight-page form](../pdf_samples/input/scenario/issues/1087.pdf) with 254 fields. Both image tasks use the [image field template](../pdf_samples/input/sample_template_with_image_field.pdf). The harness generates the other forms with pikepdf. Each merge input has one page, the same ten field names and the same custom font. That makes collisions and style repetition common.
 
-The comparisons below use fresh controls for each experiment. That accounts for small differences from the table above. Percentages use unrounded medians. Profile percentages include time in called functions, so they can overlap.
+The focused comparisons below used fresh controls without profiling. That accounts for small differences from the table above. Percentages use unrounded medians. Profile percentages include time in called functions, so they can overlap.
 
 ## Image encoding
 
@@ -43,7 +45,7 @@ Both image tasks fill the same seven-field form with the same 773,900-byte JPEG.
 
 ReportLab 5.2.0 declares the `accel` extra. The experiment made `rl_accel` 0.9.3 available before importing ReportLab and verified that the measured process selected its encoder. The [benchmark script](../scripts/benchmark.py) records ReportLab's version but currently omits the selected encoder. Two runs can therefore appear to have the same dependencies while doing very different work.
 
-Repeating the full suite with the accelerator reduced image times by 53.1–67.4% and image peak memory by 6.7–7.5%. All nine tasks met every applicable [budget](../docs/dev_benchmark.md#budgets). Worker peak memory ended at 115.6 MiB versus 115.7 MiB in the control. This evidence covers the tested installation and JPEG. Other ReportLab versions, image formats and platforms need verification.
+The full-suite comparison reused the initial run as its control, so profiling overlapped part of the control. With the accelerator, image times fell by 53.1–67.4% and image peak memory by 6.7–7.5%. All nine tasks met every applicable [budget](../docs/dev_benchmark.md#budgets). Worker peak memory ended at 115.6 MiB versus 115.7 MiB in the control. Use the focused results above to estimate the image speedup. This evidence covers the tested installation and JPEG. Other ReportLab versions, image formats and platforms need verification.
 
 Two alternatives had drawbacks. Substituting `base64.a85encode` in a separate experiment reduced time by 36–46% but increased peak memory by **6.6–18.8%**, breaking the 5% limit in all four cases. Disabling ASCII85 changed PDF bytes in a preliminary check.
 
@@ -51,12 +53,12 @@ Two alternatives had drawbacks. Substituting `base64.a85encode` in a separate ex
 
 [build_widgets](../PyPDFForm/_lib/operations/inspect.py) deep-copies cached prototypes so edits belong to the caller. On `extract_100`, deep copying took 5.3% of the cold profile and 59.0% of the warm profile. Each generated page has ten text fields, so opening the largest input prepares 1,000 widgets even when the caller wants one page.
 
-| Task | Control (ms) | Specialized copy (ms) | Time saved | Observed ranges |
-| --- | ---: | ---: | ---: | --- |
-| `extract_10`, cold | 24.24 | 23.64 | 2.5% | Overlap |
-| `extract_10`, warm | 3.22 | 2.12 | 34.2% | Separate |
-| `extract_100`, cold | 178.97 | 175.20 | 2.1% | Overlap |
-| `extract_100`, warm | 18.86 | 8.68 | 54.0% | Separate |
+| Task | Control (ms) | Specialized copy (ms) | Time saved | Time ranges | Peak memory before → after (MiB) |
+| --- | ---: | ---: | ---: | --- | ---: |
+| `extract_10`, cold | 24.24 | 23.64 | 2.5% | Overlap | 61.1 → 61.0 |
+| `extract_10`, warm | 3.22 | 2.12 | 34.2% | Separate | 61.1 → 61.1 |
+| `extract_100`, cold | 178.97 | 175.20 | 2.1% | Overlap | 78.4 → 77.6 |
+| `extract_100`, warm | 18.86 | 8.68 | 54.0% | Separate | 78.4 → 77.6 |
 
 The experiment gave each text widget a copy of its attribute dictionary, hook map and committed state, plus a fresh empty hook queue. It copied the text value once and reused that copy for the widget's current, held and recorded values when they originally referred to the same object. It used generic copying for other widget types. The 100-page warm runs took 18.62–19.16 ms before and 8.37–8.98 ms after. The cold results are inconclusive.
 
@@ -76,9 +78,7 @@ The standard tasks do not stress [automatic text fitting](../PyPDFForm/_lib/appe
 The input was one generated page with ten 250 × 50 point multiline Helvetica fields, each with `/Helv 0 Tf 0 g`. These were the values for field indices 0 through 9.
 
 ```python
-phrase = (
-    "Please include the dates, locations and details for each person on the application. "
-)
+phrase = "Please include the dates, locations and details for each person on the application. "
 prose = {
     length: [str(index) + (phrase * 20)[: length - 1] for index in range(10)]
     for length in (80, 400, 1200)

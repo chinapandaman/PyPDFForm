@@ -16,7 +16,7 @@ Each row is a proposed issue. The order reflects priority. Independent items can
 | [B](#b-verify-optional-image-acceleration) | Verify and document optional acceleration for image fills | A | Tested installation guidance or a documented reason to defer it |
 | [C](#c-copy-cached-text-widgets-selectively) | Reduce the cost of copying cached text widgets | — | Faster warm extraction with independent widget state |
 | [D](#d-measure-automatic-text-fitting) | Add a repeatable benchmark for multiline fields at automatic font size | — | Checked short, long and unbroken text workloads |
-| [E](#e-reuse-text-measurements) | Reuse text measurements while fitting multiline fields | D | Faster long fills with identical lines, sizes and PDF output |
+| [E](#e-reuse-text-measurements) | Reuse text measurements while fitting multiline fields | D | Faster long fills with identical output, or measurements supporting a decision to stop |
 | [F](#f-evaluate-reuse-of-parsed-styles) | Evaluate bounded reuse of parsed default appearances | — | Repeated comparisons on shared and varied styles, with a decision |
 | [G](#g-trace-repeated-work-in-merges) | Trace repeated reads, copies and writes during form merges | — | A measured candidate for removing one pass, or a stopping decision |
 | [H](#h-remove-one-redundant-merge-pass) | Remove one redundant merge pass identified by profiling | Positive result from G | Fewer passes and faster merges with unchanged inputs and output |
@@ -49,7 +49,13 @@ In [the benchmark runner](../scripts/benchmark.py), capture the encoder selected
 2. Repeat `image_and_text` and `draw_image_and_text`, then all nine existing tasks. Add focused checks with the transparent PNG, small icon and vertical JPEG. Cover button retention, page drawing, aspect ratio, soft masks, refill after reopening and shared images. Use [image behavior tests](../tests/behavior/test_fill_images.py), [image copies](../tests/behavior/test_image_copies.py) and [snapshots](../tests/snapshots/test_fill_image.py).
 3. Verify installation and output with the oldest and newest supported Python and ReportLab versions where available. Record the OS, versions, whether a build was needed and which encoder ran. Keep performance comparisons on Linux or macOS. For other systems distinguish installation and correctness checks from timing results.
 
-**Done when** the evidence identifies where acceleration works, where it falls back and which combinations remain unverified. If the gain repeats with matching output and acceptable memory, add an opt-in example to [Installation](../docs/install.md) for verified environments, including how to check it. If the extra changes output or proves unreliable, record the cases and defer the recommendation. Leave default dependencies and the CLI install path unchanged.
+Because A rejects this pair, check every applicable [budget](../docs/dev_benchmark.md#budgets) by hand from the two JSON files. Use the default run counts and unrounded values, with the normal installation as the control. Report the following results side by side for cold and warm runs.
+
+* Compare median time against each task's limit and median peak memory against +5%.
+* For `worker`, check only warm median time and use the last run for memory. Allow +5% each for peak memory and, where available, memory in use.
+* For all tasks, allow +1% for maximum output size and no increase in the maximum of each count.
+
+**Done when** the evidence identifies where acceleration works, where it falls back and which combinations remain unverified. If the gain repeats with matching output and all applicable budgets pass, add an opt-in example to [Installation](../docs/install.md) for verified environments, including how to check it. If the extra changes output, proves unreliable or breaks a budget, record the cases and defer the recommendation. Leave default dependencies and the CLI install path unchanged.
 
 ## C. Copy cached text widgets selectively
 
@@ -63,9 +69,11 @@ Limit the change to prototype copies returned by [build_widgets](../PyPDFForm/_l
 
 **Deliverable.** Reproduce the [multiline experiment](2027-01-02-PyPDFForm-Python-Performance-Audit.md#fitting-multiline-text) through the project benchmark harness. Make the cases selectable with `--task` and keep the default nine tasks comparable. Document how to select the new cases for comparisons.
 
-Build a deterministic one-page input with pikepdf, ten 250 × 50 point multiline text fields, Helvetica and size zero. Use separate cases for 80, 400 and 1,200 characters of prose and a 400-character unbroken word. Fix the text and vary the initial digit by field. Time opening, filling with generated appearances and writing. Use the usual fresh processes and warm repeats. Record new baselines because the audit wrote to memory and cleared caches between observations.
+Build a deterministic one-page input with pikepdf, ten 250 × 50 point multiline text fields, Helvetica and size zero. Use separate cases for 80, 400 and 1,200 characters of prose and a 400-character unbroken word. Fix the text and vary the initial digit by field. Time opening, filling with generated appearances and writing. Use the usual fresh processes and warm repeats.
 
-**Done when** the checker independently verifies values, field geometry, chosen size, line breaks, clipping and valid appearances after reopening. Confirm it rejects an output with a missing line or wrong size even when the field value is correct. Check repeatability, output and peak memory on unchanged code. Explain which measurements are diagnostic until enough data exists to propose task-specific regression limits.
+Run each case twice on unchanged code with the default run counts. Record both sets of results in D's PR and leave the guide's [baseline](../docs/dev_benchmark.md#baseline) intact. Keep the +10% time budget unless the cold or warm median varies by more than 10%. For each such case, set a limit covering the larger variation in `SHORT_TIME_BUDGETS` and document the limit and measurements in the [Budgets table](../docs/dev_benchmark.md#budgets). Keep the default limits of +5% peak memory, +1% output size and no increase in counts.
+
+**Done when** the checker independently verifies values, field geometry, chosen size, line breaks, clipping and valid appearances after reopening. Confirm it rejects an output with a missing line or wrong size even when the field value is correct. Verify that `make compare-benchmarks` checks every new case against its budgets.
 
 ## E. Reuse text measurements
 
@@ -74,6 +82,8 @@ Build a deterministic one-page input with pikepdf, ten 250 × 50 point multiline
 In [variable_text.py](../PyPDFForm/_lib/appearance/variable_text.py), reuse measurements within one fit. Try counting lines without constructing every rejected layout. Keep the width and line-break rules shared with drawing. Preserve decimal precision, the half-point search, the minimum size, explicit breaks, repeated spaces and over-wide glyphs. Keep the existing path wherever the same measurement cannot be guaranteed. Avoid retaining caller text beyond the operation.
 
 **Done when** D shows repeatable savings and the existing [multiline](../tests/behavior/test_generated_multiline.py) and [Unicode](../tests/behavior/test_generated_unicode.py) tests pass, including the linear width-lookup check. Cover exact-fit boundaries, fractional widths, composite fonts, Thai clusters and fallback glyphs. Check the chosen lines and placement after reopening, plus borders and untouched appearances under the [appearance rules](../docs/dev_internals.md#generated-appearances).
+
+Close E with the measurements and leave the implementation unchanged if the cold saving fails to repeat on either the 400- or 1,200-character prose case, or if preserving identical output requires the existing path for most fonts.
 
 ## F. Evaluate reuse of parsed styles
 
