@@ -34,6 +34,7 @@ Usage:
 import argparse
 import gc
 import hashlib
+import inspect
 import json
 import math
 import os
@@ -353,7 +354,9 @@ def get_encoder():
     ReportLab uses rl_accel's extension when it can import it, and its own
     Python code otherwise. The encoder is the function that ReportLab's PDF
     objects call, which encode images, so an installed rl_accel that
-    ReportLab couldn't import doesn't count.
+    ReportLab couldn't import doesn't count. A function that replaced
+    either one is unknown, even if it took its name before ReportLab
+    imported it.
     """
     from reportlab import rl_config
     from reportlab.lib import rl_accel
@@ -362,13 +365,19 @@ def get_encoder():
     encoder = pdfdoc.asciiBase85Encode
     # None if importing it failed or was blocked
     extension = sys.modules.get("_rl_accel")
-    if extension is not None and encoder is getattr(
-        extension, "asciiBase85Encode", None
-    ):
-        kind = "accelerated"
     # ReportLab defines its Python encoder only when the extension lacks one,
     # or when it tests the extension
-    elif encoder is getattr(rl_accel, "_py_asciiBase85Encode", None):
+    python = getattr(rl_accel, "_py_asciiBase85Encode", None)
+    if (
+        extension is not None
+        and encoder is getattr(extension, "asciiBase85Encode", None)
+        # the extension's own function, rather than one put in its place
+        and inspect.isbuiltin(encoder)
+        and encoder.__self__ is extension
+    ):
+        kind = "accelerated"
+    # a function defined in rl_accel, rather than one put in its place
+    elif encoder is python and getattr(encoder, "__globals__", None) is vars(rl_accel):
         kind = "python"
     else:
         kind = "unknown"
