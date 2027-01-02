@@ -116,10 +116,10 @@ def convert_for_drawing(image_stream: bytes) -> Image.Image | None:
     color, so such an image is converted to RGBA, which ReportLab draws with
     a soft mask. The color is matched at the PNG's own bit depth, as
     `_get_color_key_alpha` describes, and a 16-bit grayscale PNG is reduced
-    first. Another image that marks transparent pixels without an alpha
-    channel, such as a GIF, is converted as Pillow reads it, except a
-    palette PNG, whose transparent entries ReportLab masks itself. Other
-    images need no conversion.
+    first. A palette PNG with transparency is converted to RGBA so ReportLab
+    masks every pixel with its palette entry's opacity and rotation leaves
+    the new corners transparent. Other images with transparent pixels but
+    no alpha channel, such as GIFs, are converted as Pillow reads them.
 
     Args:
         image_stream (bytes): The image data as bytes.
@@ -131,11 +131,9 @@ def convert_for_drawing(image_stream: bytes) -> Image.Image | None:
     with Image.open(BytesIO(image_stream)) as image:
         reduced = _reduce_gray_samples(image)
         is_png = image.format == "PNG"
-        if (
-            "transparency" not in image.info
-            or "A" in image.getbands()
-            or (is_png and image.mode == "P")
-        ):
+        if is_png and image.mode == "P":
+            return image.convert("RGBA") if image.has_transparency_data else None
+        if "transparency" not in image.info or "A" in image.getbands():
             return reduced
         rgba = (image if reduced is None else reduced).convert("RGBA")
         if is_png:
